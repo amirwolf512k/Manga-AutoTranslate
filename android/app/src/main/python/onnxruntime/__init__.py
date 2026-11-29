@@ -1,11 +1,105 @@
 
+import os
+
 import numpy as np
 
-__version__ = "1.31.0-android-shim-v5"
+# v1.14.523 — هم‌ردیفِ onnxruntime-androidِ باندل‌شده (1.28.0 — همانِ K3)
+__version__ = "1.28.0-android-shim-v6"
 
 
 def preload_dlls(*a, **k):
     pass
+
+
+def _env_flag(name):
+    try:
+        return str(os.environ.get(name, "")
+                   ).strip().lower() in ("1", "true", "yes", "on")
+    except Exception:
+        return False
+
+
+def _is_arm64():
+    _m = ""
+    try:
+        import platform as _pf
+        _m = _pf.machine().lower()
+    except Exception:
+        try:
+            _m = (os.uname().machine or "").lower() if hasattr(os, "uname") else ""
+        except Exception:
+            _m = ""
+    return _m in ("aarch64", "arm64", "arm64v8", "aarch64_be")
+
+
+_BIG_CORES = None
+
+
+def _big_core_count():
+    # v1.14.523 — شمارِ هسته‌هایِ خوشهٔ قوی (big cluster) از cpufreq؛
+    # همان کاری که حالتِ «فشار» K3 عملاً میکند: همهٔ هسته‌هایِ قوی به کار.
+    global _BIG_CORES
+    if _BIG_CORES is not None:
+        return _BIG_CORES
+    n = 0
+    try:
+        import glob as _g
+        _freqs = {}
+        for _d in _g.glob(
+                "/sys/devices/system/cpu/cpu*/cpufreq/cpuinfo_max_freq"):
+            try:
+                with open(_d, "r", encoding="ascii", errors="ignore") as _fh:
+                    _freqs[_d] = int(_fh.read().strip())
+            except Exception:
+                pass
+        if _freqs:
+            _mx = max(_freqs.values())
+            n = sum(1 for _f in _freqs.values() if _f >= int(_mx * 0.95))
+    except Exception:
+        n = 0
+    if n < 1:
+        try:
+            n = int(os.cpu_count() or 4)
+        except Exception:
+            n = 4
+        if n > 8:
+            n = 8
+    _BIG_CORES = max(1, int(n))
+    return _BIG_CORES
+
+
+_BOOST_LOGGED = False
+
+
+def _arm64_thread_boost(thr):
+    # v1.14.523 — تند-پروفایلِ K3: موتور برایِ صرفه‌جویی، رویِ اندروید ۲
+    # نخ میگذارد؛ شیم (لایهٔ ORT، نه کدِ استخراج/پاکسازی) آن را تا شمارِ
+    # هسته‌هایِ قوی بالا میبرد. MANGA_ORT_THREADS صریح → احترام کامل.
+    global _BOOST_LOGGED
+    try:
+        _t = int(thr)
+    except Exception:
+        return thr
+    try:
+        if _t <= 0 or not _is_arm64():
+            return thr
+        if str(os.environ.get("MANGA_ORT_THREADS", "")).strip():
+            return thr
+        _b = int(_big_core_count())
+        if _b > _t:
+            _new = min(_b, 8)
+            if not _BOOST_LOGGED:
+                _BOOST_LOGGED = True
+                try:
+                    print(f"[+] ORT اندروید (arm64): تند-پروفایلِ K3 — "
+                          f"نخِ سشن: {_t} → {_new} (خوشهٔ هسته‌هایِ قوی)",
+                          flush=True)
+                except Exception:
+                    pass
+            return _new
+    except Exception:
+        pass
+    return thr
 
 try:
     from java import jclass, jarray
@@ -125,8 +219,13 @@ class SessionOptions:
 
 
 def get_available_providers():
-    return ["CPUExecutionProvider", "XnnpackExecutionProvider",
-            "NnapiExecutionProvider"]
+    # v1.14.523 — مثلِ K3: NNAPI به‌صورتِ پیش‌فرض خاموش (برایِ مدلهایِ
+    # داینامیک مثلِ LaMa-manga-dyn کند/ناپایدار و اغلب کندتر از CPUِ خودِ
+    # ORT)؛ روشنش کن با MANGA_ALLOW_NNAPI=1.
+    _prov = ["CPUExecutionProvider", "XnnpackExecutionProvider"]
+    if _env_flag("MANGA_ALLOW_NNAPI"):
+        _prov.append("NnapiExecutionProvider")
+    return _prov
 
 
 def get_device():
@@ -420,6 +519,7 @@ def _build_java_session_options(sess_options):
     try:
         thr = int(getattr(sess_options, "intra_op_num_threads", 0) or 0)
         if thr > 0:
+            thr = _arm64_thread_boost(thr)
             jopt.setIntraOpNumThreads(thr)
     except Exception:
         pass
@@ -478,9 +578,16 @@ def _build_java_session_options(sess_options):
         _cfg = dict(getattr(sess_options, "_cfg", {}) or {})
         for _ck in _cfg:
             try:
-                jopt.addSessionConfigEntry(str(_ck), str(_cfg[_ck]))
+                # v1.14.523 — اسمِ متدِ جاوایِ درست: addConfigEntry (در
+                # 1.21.1 و 1.28.0 هردو هست)؛ قبلاً addSessionConfigEntry
+                # زده می‌شد که وجود ندارد → configها (مثلِ خاموشیِ
+                # intra_op spinning) بی‌صدا می‌افتادند.
+                jopt.addConfigEntry(str(_ck), str(_cfg[_ck]))
             except Exception:
-                pass
+                try:
+                    jopt.addSessionConfigEntry(str(_ck), str(_cfg[_ck]))
+                except Exception:
+                    pass
     except Exception:
         pass
     return jopt
@@ -502,6 +609,25 @@ class InferenceSession:
                 if _pn != "CPUExecutionProvider" and not any(
                         e[0] == _pn for e in getattr(sess_options, "_eps", [])):
                     sess_options.append_execution_provider(_pn)
+        except Exception:
+            pass
+        # v1.14.523 — XNNPACK اختیاری (پیش‌فرضِ خاموش؛ K3 هم از CPUِ خالص
+        # استفاده میکند): MANGA_XNNPACK=1 → XNNPACK برایِ سشنهایِ CPUِ arm64
+        try:
+            if _env_flag("MANGA_XNNPACK") and _is_arm64() \
+                    and sess_options is not None:
+                _names = set()
+                for _p in (providers or []):
+                    if isinstance(_p, (tuple, list)) and _p:
+                        _names.add(str(_p[0]))
+                    else:
+                        _names.add(str(_p))
+                for _e in (getattr(sess_options, "_eps", []) or []):
+                    _names.add(str(_e[0]))
+                if "XnnpackExecutionProvider" not in _names:
+                    sess_options.append_execution_provider(
+                        "XnnpackExecutionProvider",
+                        {"intra_op_num_threads": str(_big_core_count())})
         except Exception:
             pass
         jopt = _build_java_session_options(sess_options)
