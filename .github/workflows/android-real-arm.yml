@@ -131,6 +131,23 @@ jobs:
             *) echo "::warning::root shell unavailable — will try su 0 / run-as fallbacks" ;;
           esac
 
+      - name: Disable animations (uiautomator idle-state fix)
+        run: |
+          # redroid: انیمیشنهای فعال → «could not get idle state» →
+          # uiautomator dump هرگز جواب نمیدهد. خاموشیِ سراسری:
+          adb -s localhost:5555 shell settings put global window_animation_scale 0.0
+          adb -s localhost:5555 shell settings put global transition_animation_scale 0.0
+          adb -s localhost:5555 shell settings put global animator_duration_scale 0.0
+          adb -s localhost:5555 shell svc power stayon true || true
+          echo "== animation scales:"
+          adb -s localhost:5555 shell settings get global animator_duration_scale || true
+          # آزمونِ سلامتِ uiautomator رویِ لانچر (قبل از اپ):
+          adb -s localhost:5555 shell input keyevent 82 || true
+          sleep 2
+          adb -s localhost:5555 shell uiautomator dump /sdcard/probe.xml || true
+          adb -s localhost:5555 shell cat /sdcard/probe.xml 2>/dev/null | head -c 200 || true
+          echo
+
       - name: Download released arm64 APK (the real build)
         run: |
           curl -fL --retry 3 --max-time 900 -o /tmp/MangaTranslator-arm64.apk \

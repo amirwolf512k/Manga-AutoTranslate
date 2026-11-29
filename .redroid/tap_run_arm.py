@@ -41,16 +41,76 @@ def screen_size():
 
 
 def dump():
+    # روش ۱: فایل رویِ sdcard
     sh("adb", "shell", "rm", "-f", "/sdcard/ui.xml")
-    for _ in range(4):
+    for _ in range(3):
         r = sh("adb", "shell", "uiautomator", "dump", "/sdcard/ui.xml")
         out = (r.stdout or "") + (r.stderr or "")
         if "dumped" in out or "hover" in out:
             c = sh("adb", "shell", "cat", "/sdcard/ui.xml")
             if "<node" in (c.stdout or ""):
                 return c.stdout
+        elif out.strip():
+            print(f"[dump-raw] {out.strip()[:150]}")
+        time.sleep(3)
+    # روش ۲ (v2): /dev/tty — خروجیِ مستقیم، بدونِ فایل
+    for _ in range(2):
+        r = sh("adb", "exec-out", "uiautomator", "dump", "/dev/tty")
+        s = (r.stdout or "")
+        i = s.find("<?xml")
+        if i < 0:
+            i = s.find("<hierarchy")
+        if i >= 0 and "<node" in s:
+            return s[i:]
+        if (s + (r.stderr or "")).strip():
+            print(f"[dump-tty-raw] {((s + (r.stderr or ''))[:150]).strip()}")
         time.sleep(3)
     return ""
+
+
+def blind_bottom_tap():
+    """فال‌بکِ بدونِ uiautomator (v2): اسکرول تا تهِ فرم +
+    پیداکردنِ دکمهٔ قرمزِ بزرگِ پایین با OpenCV → تپ."""
+    w, h = screen_size()
+    for _ in range(7):
+        sh("adb", "shell", "input", "swipe", str(w // 2),
+           str(int(h * 0.80)), str(w // 2), str(int(h * 0.12)), "700")
+        time.sleep(0.7)
+    time.sleep(1.2)
+    sh("adb", "shell", "screencap", "-p", "/sdcard/bottom.png")
+    sh("adb", "pull", "/sdcard/bottom.png", "/tmp/bottom.png")
+    try:
+        import cv2
+        import numpy as np
+        img = cv2.imread("/tmp/bottom.png")
+        if img is None:
+            print("[blind] screenshot خوانده نشد")
+            return False
+        hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+        # قرمزِ تمِ اپ (#ff4a3d): دو بازهٔ hue
+        m1 = cv2.inRange(hsv, (0, 110, 120), (8, 255, 255))
+        m2 = cv2.inRange(hsv, (172, 110, 120), (180, 255, 255))
+        mask = cv2.morphologyEx(m1 | m2, cv2.MORPH_CLOSE,
+                                np.ones((11, 11), np.uint8))
+        n, _, stats, _ = cv2.connectedComponentsWithStats(mask)
+        cands = []
+        for i in range(1, n):
+            x, y, bw, bh, area = stats[i]
+            if bw > 320 and bh > 70 and area > 40000:
+                cands.append((int(y + bh), int(x + bw // 2), int(y + bh // 2)))
+        if not cands:
+            print("[blind] دکمهٔ قرمزِ بزرگ پیدا نشد")
+            return False
+        cands.sort()
+        _, cx, cy = cands[-1]
+        if cy > h - 170:
+            cy = h - 210
+        sh("adb", "shell", "input", "tap", str(cx), str(cy))
+        print(f"[blind] tapped {cx},{cy}")
+        return True
+    except Exception as e:
+        print(f"[blind] cv2 failed: {e}")
+        return False
 
 
 def nodes(xml):
@@ -103,10 +163,23 @@ def main():
         sh("adb", "shell", "input", "swipe", str(w // 2), str(int(h * 0.3)),
            str(w // 2), str(int(h * 0.8)), "300")
         time.sleep(1)
-    for attempt in range(30):
+    for attempt in range(18):
         xml = dump()
         if not xml:
             print(f"[tap-run-arm] dump failed (attempt {attempt})")
+            if attempt == 11:
+                print("[tap-run-arm] uiautomator بی‌فایده → فال‌بکِ تصویری")
+                pre_len = len(manga_log())
+                if blind_bottom_tap():
+                    time.sleep(8)
+                    if len(manga_log()) > pre_len:
+                        print("[tap-run-arm] job started ✔ (blind)")
+                        return 0
+                    time.sleep(8)
+                    if len(manga_log()) > pre_len:
+                        print("[tap-run-arm] job started ✔ (blind, slow)")
+                        return 0
+                print("[tap-run-arm] blind tap نتیجه نداد")
             time.sleep(3)
             continue
         _all_nodes = list(nodes(xml))
