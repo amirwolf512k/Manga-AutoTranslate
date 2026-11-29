@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.506"
+APP_VER = "1.14.524"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 # v1.14.505 — HTTP یکپارچهٔ اپ: aiohttp (درخواستِ سازنده) با فالبکِ خودکارِ
@@ -5349,6 +5349,335 @@ _REFRESH_FAB_JS = """
 """
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+#  تونلِ bore — ورودِ جایگزین وقتی سایتِ میزبان، گرادیو را بالا نمی‌آورد
+#  (مثلِ کولب/سرورهایی که لینکِ عمومی گرادیو را می‌بندند → http://bore.pub:…)
+#  باینریِ bore برایِ «همین سیستم» از ریلیزهای گیت‌هاب دانلود و نصب می‌شود
+#  (ویندوز x64/x86 · لینوکس x86_64/aarch64/armv7 · مک x86_64/arm64) و لینکِ
+#  ورود هم در خروجیِ کنسول و هم در بنرِ نارنجیِ بالای اپ نمایش داده می‌شود.
+#    MANGA_BORE=1           → اجبارِ تونل (همیشه روشن)
+#    MANGA_BORE=0           → خاموشیِ کامل
+#    MANGA_BORE_SERVER=host → سرورِ دلخواه (پیش‌فرض: bore.pub)
+# ═══════════════════════════════════════════════════════════════════════════
+BORE_SERVER = (os.environ.get("MANGA_BORE_SERVER") or "bore.pub").strip() or "bore.pub"
+_BORE_LOCK = threading.Lock()
+_BORE = {"url": "", "status": "off", "proc": None}   # off|starting|running|failed
+_BORE_URL_RE = re.compile(r"([a-zA-Z0-9][a-zA-Z0-9.\-]*\.[a-zA-Z]{2,}):(\d{2,5})")
+_BORE_IP_RE = re.compile(r"((?:\d{1,3}\.){3}\d{1,3}):(\d{2,5})")
+_BORE_API = "https://api.github.com/repos/ekzhang/bore/releases/latest"
+_BORE_TAG_FALLBACK = "v0.6.0"   # آخرین ریلیزی که نامِ فایلهایش مطمئن است
+
+
+def _bore_mode():
+    m = (os.environ.get("MANGA_BORE") or "").strip().lower()
+    if m in ("0", "off", "no", "false", "disable", "disabled"):
+        return "off"
+    if m in ("1", "on", "yes", "true", "force"):
+        return "on"
+    return "auto"
+
+
+def _bore_targets():
+    """فهرستِ targetهای ریلیزِ bore سازگار با همین سیستم، به‌ترتیبِ اولویت."""
+    try:
+        import platform
+        sysname = (platform.system() or "").lower()
+        mach = (platform.machine() or "").lower()
+    except Exception:
+        return None
+    if sysname == "windows":
+        if mach in ("amd64", "x86_64", "x64"):
+            return ("x86_64-pc-windows-msvc",)
+        if mach in ("i386", "i686", "x86"):
+            return ("i686-pc-windows-msvc",)
+        if mach in ("arm64", "aarch64"):
+            return ("aarch64-pc-windows-msvc",)
+        return None
+    if sysname == "darwin":
+        if mach in ("arm64", "aarch64"):
+            return ("aarch64-apple-darwin",)
+        return ("x86_64-apple-darwin",)
+    if sysname in ("linux", ""):
+        if mach in ("x86_64", "amd64"):
+            return ("x86_64-unknown-linux-musl", "x86_64-unknown-linux-gnu")
+        if mach in ("aarch64", "arm64"):
+            return ("aarch64-unknown-linux-musl", "aarch64-unknown-linux-gnu")
+        if mach.startswith("armv7"):
+            return ("armv7-unknown-linux-musleabihf", "armv7-unknown-linux-gnueabihf")
+        if mach in ("arm", "armv6", "armv6l", "armv8l"):
+            return ("arm-unknown-linux-musleabi", "arm-unknown-linux-gnueabi")
+        if mach in ("i386", "i686"):
+            return ("i686-unknown-linux-musl",)
+        return None
+    return None
+
+
+def _bore_cache_dir():
+    d = os.path.join(os.path.expanduser("~"), ".cache", "manga_bore")
+    try:
+        os.makedirs(d, exist_ok=True)
+    except Exception:
+        pass
+    return d
+
+
+def _bore_find_local():
+    """اگر bore از قبل حاضر است (پوشهٔ جاری مثلِ ./bore یا در PATH) همان."""
+    for name in ("bore", "bore.exe"):
+        p = os.path.join(os.getcwd(), name)
+        if os.path.isfile(p):
+            return p
+    try:
+        return shutil.which("bore")
+    except Exception:
+        return None
+
+
+def _bore_get_binary(log=print):
+    """باینریِ bore برایِ همین سیستم: حاضر → کش → دانلود از ریلیزِ گیت‌هاب."""
+    p = _bore_find_local()
+    if p:
+        return p
+    targets = _bore_targets()
+    if not targets:
+        log("[bore] برایِ این سیستم باینریِ bore منتشر نشده — تونل در دسترس نیست.")
+        return None
+    exe_name = "bore.exe" if os.name == "nt" else "bore"
+    cache = _bore_cache_dir()
+    # ۱) دانلودِ قبلی در کش؟
+    for t in targets:
+        cand = os.path.join(cache, t, exe_name)
+        if os.path.isfile(cand):
+            return cand
+    # ۲) فهرستِ فایلهایِ آخرین ریلیز از گیت‌هاب
+    pairs = []
+    try:
+        req = urllib.request.Request(
+            _BORE_API, headers={"User-Agent": "manga-app-bore",
+                                "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=25) as r:
+            info = json.loads(r.read().decode("utf-8", "replace") or "{}")
+        for a in (info.get("assets") or []):
+            name = (a.get("name") or "").lower()
+            url = a.get("browser_download_url") or ""
+            if name and url:
+                pairs.append((name, url))
+    except Exception as e:
+        log(f"[bore] فهرستِ ریلیزها از گیت‌هاب نیامد ({e}) — تلاش با نسخهٔ مشخص…")
+    # ۳) دانلودِ نخستینِ target سازگار
+    for t in targets:
+        ext = ".zip" if ("windows" in t or "msvc" in t) else ".tar.gz"
+        url = None
+        for name, u in pairs:
+            if name.endswith(f"-{t}{ext}") or name.endswith(f"-{t}.zip"):
+                url = u
+                break
+        if not url:
+            url = (f"https://github.com/ekzhang/bore/releases/download/"
+                   f"{_BORE_TAG_FALLBACK}/bore-{_BORE_TAG_FALLBACK}-{t}{ext}")
+        dest = os.path.join(cache, t)
+        try:
+            os.makedirs(dest, exist_ok=True)
+            log(f"[bore] دانلودِ باینریِ سازگار با همین سیستم ({t}) …")
+            req = urllib.request.Request(url, headers={"User-Agent": "manga-app-bore"})
+            with urllib.request.urlopen(req, timeout=90) as r:
+                blob = r.read()
+            import io
+            if url.lower().endswith(".zip"):
+                import zipfile
+                with zipfile.ZipFile(io.BytesIO(blob)) as z:
+                    z.extractall(dest)
+            else:
+                import tarfile
+                with tarfile.open(fileobj=io.BytesIO(blob), mode="r:*") as tf:
+                    try:
+                        tf.extractall(dest, filter="data")
+                    except TypeError:
+                        tf.extractall(dest)
+            exe = None
+            for root, _dirs, files in os.walk(dest):
+                if exe_name in files:
+                    exe = os.path.join(root, exe_name)
+                    break
+            if not exe:
+                log(f"[bore] در بستهٔ دانلودشده «{exe_name}» پیدا نشد.")
+                continue
+            if os.name != "nt":
+                try:
+                    os.chmod(exe, 0o755)
+                except Exception:
+                    pass
+            log(f"[+] bore برایِ همین سیستم نصب شد: {exe}")
+            return exe
+        except Exception as e:
+            log(f"[bore] دانلود/نصب نیامد ({t}): {e}")
+            continue
+    return None
+
+
+def _bore_reader(proc, log=print):
+    """خروجیِ bore را می‌خواند و نخستینِ «host:port» سازگار را لینکِ ورود می‌کند."""
+    server_host = BORE_SERVER.split("/")[0].split(":")[0].lower()
+    try:
+        for line in proc.stdout:
+            line = line.rstrip("\r\n")
+            if not line:
+                continue
+            try:
+                log(f"[bore] {line}")
+            except Exception:
+                pass
+            m = _BORE_URL_RE.search(line) or _BORE_IP_RE.search(line)
+            if not m:
+                continue
+            host = (m.group(1) or "").lower()
+            if host and (host == server_host
+                         or host.endswith("." + server_host)
+                         or server_host.endswith("." + host)):
+                with _BORE_LOCK:
+                    _BORE["url"] = f"http://{m.group(1)}:{m.group(2)}"
+                    _BORE["status"] = "running"
+                log(f"[+] 🔗 تونلِ bore آماده است — ورود: {_BORE['url']}")
+    except Exception:
+        pass
+    finally:
+        with _BORE_LOCK:
+            if not _BORE["url"]:
+                _BORE["status"] = "failed"
+
+
+def _bore_start(port, log=print):
+    """تونلِ bore را برایِ پورت می‌زند و لینک را برمی‌گرداند (یا None)."""
+    with _BORE_LOCK:
+        if _BORE["proc"] is not None and _BORE["proc"].poll() is None:
+            return _BORE["url"] or None
+        if _BORE["status"] == "failed":
+            return None
+        _BORE["status"] = "starting"
+    exe = _bore_get_binary(log=log)
+    if not exe:
+        with _BORE_LOCK:
+            _BORE["status"] = "failed"
+        log("[bore] تونل ساخته نشد — بی‌درنگ ادامه می‌دهیم بدونِ تونل.")
+        return None
+    try:
+        proc = subprocess.Popen(
+            [exe, "local", str(port), "--to", BORE_SERVER],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, bufsize=1,
+            cwd=os.path.dirname(exe) or None)
+    except Exception as e:
+        log(f"[bore] اجرا نشد: {e}")
+        with _BORE_LOCK:
+            _BORE["status"] = "failed"
+        return None
+    with _BORE_LOCK:
+        _BORE["proc"] = proc
+    threading.Thread(target=_bore_reader, args=(proc, log), daemon=True,
+                     name="mt-bore-reader").start()
+    url = ""
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        with _BORE_LOCK:
+            url = _BORE["url"]
+            if _BORE["status"] == "failed":
+                break
+        if url:
+            break
+        time.sleep(0.5)
+    if url:
+        log("")
+        log("═" * 58)
+        log(f"  🔗 ورود به اپ از بیرون (تونلِ bore): {url}")
+        log("═" * 58)
+        log("")
+        return url
+    log("[bore] سرورِ تونل جواب نداد؛ اگر دیرتر وصل شد، لینک در اپ ظاهر می‌شود.")
+    return None
+
+
+def _bore_alive(port, timeout=6):
+    import urllib.error
+    try:
+        urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=timeout)
+        return True
+    except urllib.error.HTTPError:
+        return True        # سرور جواب می‌دهد — هر وضعیتی
+    except Exception:
+        return False
+
+
+def _bore_watch(demo, port, asked_share, log=print):
+    """نخِ پس‌زمینه: اگر لینکِ عمومی گرادیو نیامد (سد شد) یا اجبار شد،
+    تونلِ bore را می‌سازد و لینک را در اپ/کنسول نشان می‌دهد."""
+    mode = _bore_mode()
+    if mode == "off":
+        return
+
+    def work():
+        try:
+            if mode != "on":
+                # آیا گرادیو واقعاً بالا آمد؟
+                alive = False
+                deadline = time.time() + 90
+                while time.time() < deadline:
+                    if _bore_alive(port):
+                        alive = True
+                        break
+                    time.sleep(2)
+                if not alive:
+                    return          # خودِ گرادیو پایین است — تونل بی‌فایده است
+                if not asked_share:
+                    return          # اپِ محلیِ ساده — نیازی به ورودِ بیرونی نیست
+                # اگر لینکِ share آمد، تونلی لازم نیست؛ وگرنه bore
+                for _ in range(9):  # ~۴۵ ثانیه
+                    try:
+                        su = getattr(demo, "share_url", None)
+                    except Exception:
+                        su = None
+                    if su:
+                        log(f"[i] لینکِ عمومیِ گرادیو: {su}")
+                        return
+                    time.sleep(5)
+                log("[!] لینکِ عمومیِ گرادیو نیامد (سد شده؟) → ساختِ تونلِ bore …")
+            _bore_start(port, log=log)
+        except Exception as e:
+            try:
+                log(f"[bore] {e}")
+            except Exception:
+                pass
+
+    threading.Thread(target=work, daemon=True, name="mt-bore-watch").start()
+
+
+def _bore_banner_value():
+    """بنرِ نارنجیِ لینکِ تونل — خالی وقتی تونلی در کار نیست."""
+    with _BORE_LOCK:
+        url, status = _BORE["url"], _BORE["status"]
+    if not url and status != "starting":
+        return ""
+    box = ("margin:10px 0 2px;border:1px solid rgba(232,89,12,.5);"
+           "border-radius:12px;background:rgba(232,89,12,.09);"
+           "padding:10px 14px;font-size:.95em;line-height:2;"
+           "direction:rtl;text-align:right")
+    if url:
+        return (
+            f'<div style="{box}">'
+            f'<div>🔗 <b>{TX("app.bore_title", "ورودِ جایگزین (تونلِ bore):")}</b> '
+            f'<a href="{url}" target="_blank" rel="noopener" '
+            f'style="color:#e8590c;font-weight:800;text-decoration:underline;'
+            f'word-break:break-all">{url}</a></div>'
+            f'<div style="opacity:.82;font-size:.9em">'
+            f'{TX("app.bore_hint", "اگر صفحهٔ گرادیو برایتان باز نمی‌شود، این لینک را در مرورگر (یا گوشی) باز کنید.")}'
+            f'</div></div>')
+    return (
+        f'<div style="{box}">⏳ '
+        f'{TX("app.bore_wait", "در حال ساختنِ تونلِ جایگزینِ bore …")} '
+        f'<span style="opacity:.8;font-size:.9em">'
+        f'{TX("app.bore_wait2", "(اگر سایتِ میزبان گرادیو را سد کرده باشد، لینکِ ورود همین‌جا ظاهر می‌شود)")}'
+        f'</span></div>')
+
+
 def run_web():
     try:
         purge_web_secrets()
@@ -9207,6 +9536,9 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
 </div>
 """
         )
+
+        # بنرِ لینکِ تونلِ bore (وقتی میزبان، گرادیو را بالا نمی‌آورد)
+        bore_banner = gr.HTML(_bore_banner_value(), elem_id="mt_bore_banner")
 
         with gr.Group(elem_classes=["stepcard"]):
             gr.HTML('<div class="steptitle"><span class="stepnum">۱</span> ورودی — فایل یا لینک مانهوا</div>')
@@ -13639,6 +13971,21 @@ try { window.__mangaUpdateProg('', ''); } catch (e) {}
                 demo.load(js=_support_js)
             except Exception:
                 pass
+        # بنرِ تونلِ bore — با هر بار بازشدنِ صفحه تازه می‌شود
+        try:
+            demo.load(_bore_banner_value, None, [bore_banner])
+        except Exception:
+            try:
+                demo.load(fn=_bore_banner_value, outputs=[bore_banner])
+            except Exception:
+                pass
+        # و هر ۱۰ ثانیه خودش تازه می‌شود (فقط گرادیوهایی که Timer دارند)
+        try:
+            if hasattr(gr, "Timer"):
+                _bore_timer = gr.Timer(10)
+                _bore_timer.tick(_bore_banner_value, outputs=[bore_banner])
+        except Exception:
+            pass
 
 
     on_colab = ("google.colab" in sys.modules or bool(os.environ.get("COLAB_RELEASE_TAG")))
@@ -13668,6 +14015,9 @@ try { window.__mangaUpdateProg('', ''); } catch (e) {}
         blocked_paths=_blocked_paths,
     )
     _launch_kw.update(launch_kw)
+    # فال‌بکِ ورود: اگر لینکِ عمومی گرادیو سد شد، تونلِ bore می‌سازد
+    _bore_watch(demo, int(_launch_kw.get("server_port") or 7860),
+                bool(_launch_kw.get("share")))
     try:
         demo.queue(max_size=64).launch(**_launch_kw)
     except ValueError as _ve:
