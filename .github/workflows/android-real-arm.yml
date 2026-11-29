@@ -82,7 +82,7 @@ jobs:
             || exit 1
           docker pull --platform linux/arm64 "$TAG" || true
           docker run -d --privileged --name redroid \
-            -p 5555:5555 \
+            -p 6555:5555 \
             -v /tmp/redroid-data:/data \
             --platform linux/arm64 \
             "$TAG" \
@@ -99,8 +99,8 @@ jobs:
           adb start-server || true
           OK=0
           for i in $(seq 1 72); do
-            adb connect localhost:5555 >/dev/null 2>&1 || true
-            V=$(adb -s localhost:5555 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+            adb connect localhost:6555 >/dev/null 2>&1 || true
+            V=$(adb -s localhost:6555 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
             if [ "$V" = "1" ]; then OK=1; echo "boot completed after ~$((i*5))s"; break; fi
             if [ $((i % 6)) = 0 ]; then
               echo "--- wait $((i*5))s ---"
@@ -114,17 +114,23 @@ jobs:
             exit 1
           fi
           adb devices
-          echo "== Android: $(adb -s localhost:5555 shell getprop ro.build.version.release | tr -d '\r') \
-               abilist: $(adb -s localhost:5555 shell getprop ro.product.cpu.abilist | tr -d '\r')"
-          adb -s localhost:5555 shell "cat /proc/cpuinfo" 2>/dev/null | grep -m2 -E "CPU part|CPU implementer" || true
-          wm=$(adb -s localhost:5555 shell wm size | tr -d '\r'); echo "wm size: $wm"
+          # باید فقط یک دستگاه باشد — دو تا = «more than one device» در اسکریپتها
+          N=$(adb devices | grep -cw device || true)
+          if [ "$N" != "1" ]; then
+            echo "::error::expected exactly 1 adb device, got $N:"; adb devices; exit 1
+          fi
+          echo "ANDROID_SERIAL=localhost:6555" >> "$GITHUB_ENV"
+          echo "== Android: $(adb -s localhost:6555 shell getprop ro.build.version.release | tr -d '\r') \
+               abilist: $(adb -s localhost:6555 shell getprop ro.product.cpu.abilist | tr -d '\r')"
+          adb -s localhost:6555 shell "cat /proc/cpuinfo" 2>/dev/null | grep -m2 -E "CPU part|CPU implementer" || true
+          wm=$(adb -s localhost:6555 shell wm size | tr -d '\r'); echo "wm size: $wm"
 
       - name: adb root (release APK is not debuggable)
         run: |
-          adb -s localhost:5555 root || true
+          adb -s localhost:6555 root || true
           sleep 5
-          adb connect localhost:5555 >/dev/null 2>&1 || true
-          ID=$(adb -s localhost:5555 shell id | tr -d '\r')
+          adb connect localhost:6555 >/dev/null 2>&1 || true
+          ID=$(adb -s localhost:6555 shell id | tr -d '\r')
           echo "shell id: $ID"
           case "$ID" in
             *uid=0*) echo "ROOT OK" ;;
@@ -135,17 +141,17 @@ jobs:
         run: |
           # redroid: انیمیشنهای فعال → «could not get idle state» →
           # uiautomator dump هرگز جواب نمیدهد. خاموشیِ سراسری:
-          adb -s localhost:5555 shell settings put global window_animation_scale 0.0
-          adb -s localhost:5555 shell settings put global transition_animation_scale 0.0
-          adb -s localhost:5555 shell settings put global animator_duration_scale 0.0
-          adb -s localhost:5555 shell svc power stayon true || true
+          adb -s localhost:6555 shell settings put global window_animation_scale 0.0
+          adb -s localhost:6555 shell settings put global transition_animation_scale 0.0
+          adb -s localhost:6555 shell settings put global animator_duration_scale 0.0
+          adb -s localhost:6555 shell svc power stayon true || true
           echo "== animation scales:"
-          adb -s localhost:5555 shell settings get global animator_duration_scale || true
+          adb -s localhost:6555 shell settings get global animator_duration_scale || true
           # آزمونِ سلامتِ uiautomator رویِ لانچر (قبل از اپ):
-          adb -s localhost:5555 shell input keyevent 82 || true
+          adb -s localhost:6555 shell input keyevent 82 || true
           sleep 2
-          adb -s localhost:5555 shell uiautomator dump /sdcard/probe.xml || true
-          adb -s localhost:5555 shell cat /sdcard/probe.xml 2>/dev/null | head -c 200 || true
+          adb -s localhost:6555 shell uiautomator dump /sdcard/probe.xml || true
+          adb -s localhost:6555 shell cat /sdcard/probe.xml 2>/dev/null | head -c 200 || true
           echo
 
       - name: Download released arm64 APK (the real build)
@@ -157,9 +163,9 @@ jobs:
 
       - name: Install APK + permissions
         run: |
-          adb -s localhost:5555 install -r /tmp/MangaTranslator-arm64.apk
-          adb -s localhost:5555 shell pm grant com.amirwolf.mangatranslator android.permission.POST_NOTIFICATIONS || true
-          adb -s localhost:5555 shell dumpsys package com.amirwolf.mangatranslator | grep -E "versionName|versionCode|flags=|targetSdk" | head -5
+          adb -s localhost:6555 install -r /tmp/MangaTranslator-arm64.apk
+          adb -s localhost:6555 shell pm grant com.amirwolf.mangatranslator android.permission.POST_NOTIFICATIONS || true
+          adb -s localhost:6555 shell dumpsys package com.amirwolf.mangatranslator | grep -E "versionName|versionCode|flags=|targetSdk" | head -5
 
       - name: Push test assets (image + models + prefs) via root
         run: |
@@ -179,7 +185,7 @@ jobs:
           curl -fL --retry 3 --max-time 300  -o /tmp/models/chars.txt  "$rel/ppocrv6_chars.txt"
           curl -fL --retry 3 --max-time 600  -o /tmp/models/cls.onnx   "$ms/onnx/PP-OCRv4/cls/ch_ppocr_mobile_v2.0_cls_mobile.onnx"
           ls -la /tmp/models
-          A="adb -s localhost:5555"
+          A="adb -s localhost:6555"
           D="/data/user/0/com.amirwolf.mangatranslator"
           $A push /tmp/img5.webp        /data/local/tmp/test.webp
           $A push /tmp/models/det.onnx  /data/local/tmp/det.onnx
@@ -203,48 +209,48 @@ jobs:
 
       - name: Launch app + run translation (run 1 — cold)
         run: |
-          adb -s localhost:5555 shell am start -W -n com.amirwolf.mangatranslator/.MainActivity
+          adb -s localhost:6555 shell am start -W -n com.amirwolf.mangatranslator/.MainActivity
           sleep 8
-          adb -s localhost:5555 shell screencap -p /sdcard/launch.png
-          adb -s localhost:5555 pull /sdcard/launch.png /tmp/armout/01_launch.png || true
+          adb -s localhost:6555 shell screencap -p /sdcard/launch.png
+          adb -s localhost:6555 pull /sdcard/launch.png /tmp/armout/01_launch.png || true
           python3 .redroid/tap_run_arm.py || {
-            adb -s localhost:5555 shell screencap -p /sdcard/fail.png || true
-            adb -s localhost:5555 pull /sdcard/fail.png /tmp/armout/99_tap_fail.png || true
+            adb -s localhost:6555 shell screencap -p /sdcard/fail.png || true
+            adb -s localhost:6555 pull /sdcard/fail.png /tmp/armout/99_tap_fail.png || true
             exit 1
           }
 
       - name: Wait for engine (run 1)
         run: |
           python3 .redroid/wait_done_arm.py 60 || {
-            adb -s localhost:5555 shell screencap -p /sdcard/done.png || true
-            adb -s localhost:5555 pull /sdcard/done.png /tmp/armout/99_wait_fail.png || true
+            adb -s localhost:6555 shell screencap -p /sdcard/done.png || true
+            adb -s localhost:6555 pull /sdcard/done.png /tmp/armout/99_wait_fail.png || true
             exit 1
           }
-          adb -s localhost:5555 shell screencap -p /sdcard/done.png
-          adb -s localhost:5555 pull /sdcard/done.png /tmp/armout/02_done_run1.png || true
+          adb -s localhost:6555 shell screencap -p /sdcard/done.png
+          adb -s localhost:6555 pull /sdcard/done.png /tmp/armout/02_done_run1.png || true
 
       - name: Collect run 1 + red-stain gate
         run: |
-          adb -s localhost:5555 exec-out cat /data/user/0/com.amirwolf.mangatranslator/files/manga.log > /tmp/armout/manga_run1.log || true
-          adb -s localhost:5555 shell "ls -la /data/user/0/com.amirwolf.mangatranslator/files/work/out" | tee /tmp/armout/out_ls1.txt || true
-          adb -s localhost:5555 exec-out cat /data/user/0/com.amirwolf.mangatranslator/files/work/out/test.pdf > /tmp/armout/test_run1.pdf || true
-          adb -s localhost:5555 logcat -d -t 2500 > /tmp/armout/logcat_run1.txt || true
+          adb -s localhost:6555 exec-out cat /data/user/0/com.amirwolf.mangatranslator/files/manga.log > /tmp/armout/manga_run1.log || true
+          adb -s localhost:6555 shell "ls -la /data/user/0/com.amirwolf.mangatranslator/files/work/out" | tee /tmp/armout/out_ls1.txt || true
+          adb -s localhost:6555 exec-out cat /data/user/0/com.amirwolf.mangatranslator/files/work/out/test.pdf > /tmp/armout/test_run1.pdf || true
+          adb -s localhost:6555 logcat -d -t 2500 > /tmp/armout/logcat_run1.txt || true
           test -s /tmp/armout/test_run1.pdf
           python3 .ci_scripts/check_red.py /tmp/armout/test_run1.pdf /tmp/img5.webp
 
       - name: Run 2 (warm cache — speed comparison)
         run: |
-          adb -s localhost:5555 shell am force-stop com.amirwolf.mangatranslator || true
+          adb -s localhost:6555 shell am force-stop com.amirwolf.mangatranslator || true
           sleep 2
-          adb -s localhost:5555 shell ": > /data/user/0/com.amirwolf.mangatranslator/files/manga.log" || true
-          adb -s localhost:5555 logcat -c || true
-          adb -s localhost:5555 shell am start -W -n com.amirwolf.mangatranslator/.MainActivity || true
+          adb -s localhost:6555 shell ": > /data/user/0/com.amirwolf.mangatranslator/files/manga.log" || true
+          adb -s localhost:6555 logcat -c || true
+          adb -s localhost:6555 shell am start -W -n com.amirwolf.mangatranslator/.MainActivity || true
           sleep 8
           python3 .redroid/tap_run_arm.py
           python3 .redroid/wait_done_arm.py 60
-          adb -s localhost:5555 exec-out cat /data/user/0/com.amirwolf.mangatranslator/files/manga.log > /tmp/armout/manga_run2.log || true
-          adb -s localhost:5555 exec-out cat /data/user/0/com.amirwolf.mangatranslator/files/work/out/test.pdf > /tmp/armout/test_run2.pdf || true
-          adb -s localhost:5555 logcat -d -t 2000 > /tmp/armout/logcat_run2.txt || true
+          adb -s localhost:6555 exec-out cat /data/user/0/com.amirwolf.mangatranslator/files/manga.log > /tmp/armout/manga_run2.log || true
+          adb -s localhost:6555 exec-out cat /data/user/0/com.amirwolf.mangatranslator/files/work/out/test.pdf > /tmp/armout/test_run2.pdf || true
+          adb -s localhost:6555 logcat -d -t 2000 > /tmp/armout/logcat_run2.txt || true
 
       - name: Timing summary (arm64 real device)
         if: always()
