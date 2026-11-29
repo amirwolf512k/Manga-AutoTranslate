@@ -76,9 +76,9 @@ jobs:
 
       - name: Version consistency gate (VERSION vs gradle vs APP_VER)
         run: |
-          amirwolf512k
-          amirwolf5122
-          amirwolf512k
+          # amirwolf512k
+          # amirwolf5122
+          # amirwolf512k
           VV=$(sed -n 's/^versionName=//p' VERSION | tr -d '[:space:]')
           VC=$(sed -n 's/^versionCode=//p' VERSION | tr -d '[:space:]')
           GV=$(grep -oP 'versionName = "\K[^"]+' android/app/build.gradle.kts | head -1)
