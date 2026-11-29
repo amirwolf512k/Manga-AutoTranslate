@@ -5346,11 +5346,156 @@ _REFRESH_FAB_JS = """
 
 BORE_SERVER = (os.environ.get("MANGA_BORE_SERVER") or "bore.pub").strip() or "bore.pub"
 _BORE_LOCK = threading.Lock()
-_BORE = {"url": "", "status": "off", "proc": None}
+_BORE = {"url": "", "status": "off", "proc": None, "tee": False,
+         "fail_seen": False, "port": None}
 _BORE_URL_RE = re.compile(r"([a-zA-Z0-9][a-zA-Z0-9.\-]*\.[a-zA-Z]{2,}):(\d{2,5})")
 _BORE_IP_RE = re.compile(r"((?:\d{1,3}\.){3}\d{1,3}):(\d{2,5})")
 _BORE_API = "https://api.github.com/repos/ekzhang/bore/releases/latest"
 _BORE_TAG_FALLBACK = "v0.6.0"
+
+_SHARE_FAIL_PATTERNS = re.compile(
+    r"(could\s+not\s+create\s+share\s+link"
+    r"|login\s+to\s+server\s+failed"
+    r"|certificate\s+has\s+expired\s+or\s+is\s+not\s+yet\s+valid"
+    r"|certificate\s+is\s+not\s+yet\s+valid"
+    r"|status\.gradio\.app"
+    r"|share\s+link\s+.{0,60}(fail|error|unavailable))",
+    re.I)
+
+
+class _TunnelTee:
+    def __init__(self, stream):
+        self._stream = stream
+        self._lock = threading.Lock()
+        self._buf = ""
+        try:
+            self.encoding = getattr(stream, "encoding", None) or "utf-8"
+        except Exception:
+            self.encoding = "utf-8"
+        try:
+            self.errors = getattr(stream, "errors", None) or "replace"
+        except Exception:
+            self.errors = "replace"
+
+    def write(self, data):
+        try:
+            self._stream.write(data)
+        except Exception:
+            pass
+        try:
+            n = len(data)
+        except Exception:
+            n = 0
+        lines = []
+        try:
+            if isinstance(data, bytes):
+                data = data.decode("utf-8", "replace")
+            with self._lock:
+                self._buf += str(data)
+                while "\n" in self._buf:
+                    _line, self._buf = self._buf.split("\n", 1)
+                    lines.append(_line)
+        except Exception:
+            pass
+        for _line in lines:
+            _bore_fail_scan(_line)
+        return n
+
+    def writelines(self, seq):
+        for _s in seq:
+            self.write(_s)
+
+    def flush(self):
+        try:
+            self._stream.flush()
+        except Exception:
+            pass
+
+    def isatty(self):
+        try:
+            return bool(self._stream.isatty())
+        except Exception:
+            return False
+
+    def fileno(self):
+        return self._stream.fileno()
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
+
+def _bore_fail_scan(line):
+    try:
+        if not line:
+            return
+        with _BORE_LOCK:
+            if not _BORE.get("tee") or _BORE.get("fail_seen"):
+                return
+            port = _BORE.get("port")
+        if port is None:
+            return
+        if not _SHARE_FAIL_PATTERNS.search(line):
+            return
+        with _BORE_LOCK:
+            _BORE["fail_seen"] = True
+        if _bore_mode() == "off":
+            return
+        threading.Thread(target=_bore_trigger, args=(int(port),),
+                         name="mt-bore-now", daemon=True).start()
+    except Exception:
+        pass
+
+
+def _bore_trigger(port):
+    try:
+        print()
+        print("[!] خطایِ لینکِ عمومیِ گرادیو دیده شد → تونلِ bore همین حالا روشن می‌شود …")
+    except Exception:
+        pass
+    try:
+        _bore_start(port, force=True)
+    except Exception as e:
+        try:
+            print(f"[bore] {e}")
+        except Exception:
+            pass
+
+
+def _bore_install_tee(port, log=print):
+    with _BORE_LOCK:
+        if _BORE.get("tee"):
+            return
+        _BORE["tee"] = True
+        try:
+            _BORE["port"] = int(port)
+        except Exception:
+            _BORE["port"] = None
+    for _name in ("stdout", "stderr"):
+        try:
+            _cur = getattr(sys, _name, None)
+            if _cur is None or isinstance(_cur, _TunnelTee):
+                continue
+            setattr(sys, _name, _TunnelTee(_cur))
+        except Exception:
+            pass
+    try:
+        import logging
+
+        class _ShareFailHandler(logging.Handler):
+            _mt_share_watch = True
+
+            def emit(self, record):
+                try:
+                    _bore_fail_scan(record.getMessage())
+                except Exception:
+                    pass
+
+        _root = logging.getLogger()
+        if not any(getattr(_h, "_mt_share_watch", False)
+                   for _h in _root.handlers):
+            _root.addHandler(_ShareFailHandler())
+    except Exception:
+        pass
 
 
 def _bore_mode():
@@ -5524,11 +5669,11 @@ def _bore_reader(proc, log=print):
                 _BORE["status"] = "failed"
 
 
-def _bore_start(port, log=print):
+def _bore_start(port, log=print, force=False):
     with _BORE_LOCK:
         if _BORE["proc"] is not None and _BORE["proc"].poll() is None:
             return _BORE["url"] or None
-        if _BORE["status"] == "failed":
+        if _BORE["status"] == "failed" and not force:
             return None
         _BORE["status"] = "starting"
     exe = _bore_get_binary(log=log)
@@ -5575,8 +5720,9 @@ def _bore_start(port, log=print):
 
 def _bore_alive(port, timeout=6):
     import urllib.error
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=timeout)
+        opener.open(f"http://127.0.0.1:{port}/", timeout=timeout)
         return True
     except urllib.error.HTTPError:
         return True
@@ -5588,32 +5734,42 @@ def _bore_watch(demo, port, asked_share, log=print):
     mode = _bore_mode()
     if mode == "off":
         return
+    _bore_install_tee(port, log=log)
 
     def work():
         try:
-            if mode != "on":
-                alive = False
-                deadline = time.time() + 90
-                while time.time() < deadline:
-                    if _bore_alive(port):
-                        alive = True
-                        break
-                    time.sleep(2)
-                if not alive:
+            if mode == "on":
+                _bore_start(port, log=log, force=True)
+                return
+            alive = False
+            deadline = time.time() + 90
+            while time.time() < deadline:
+                if _bore_alive(port):
+                    alive = True
+                    break
+                time.sleep(2)
+            if not alive:
+                log("[bore] سرورِ محلی پاسخ نداد — تونل فقط با خطایِ لاگ روشن می‌شود.")
+                return
+            with _BORE_LOCK:
+                if _BORE.get("fail_seen") or _BORE.get("url"):
                     return
-                if not asked_share:
+            if not asked_share:
+                return
+            for _ in range(12):
+                try:
+                    su = getattr(demo, "share_url", None)
+                except Exception:
+                    su = None
+                if su:
+                    log(f"[i] لینکِ عمومیِ گرادیو: {su}")
                     return
-                for _ in range(9):
-                    try:
-                        su = getattr(demo, "share_url", None)
-                    except Exception:
-                        su = None
-                    if su:
-                        log(f"[i] لینکِ عمومیِ گرادیو: {su}")
+                with _BORE_LOCK:
+                    if _BORE.get("fail_seen"):
                         return
-                    time.sleep(5)
-                log("[!] لینکِ عمومیِ گرادیو نیامد (سد شده؟) → ساختِ تونلِ bore …")
-            _bore_start(port, log=log)
+                time.sleep(5)
+            log("[!] لینکِ عمومیِ گرادیو نیامد → ساختِ تونلِ bore …")
+            _bore_start(port, log=log, force=True)
         except Exception as e:
             try:
                 log(f"[bore] {e}")
@@ -13974,16 +14130,21 @@ try { window.__mangaUpdateProg('', ''); } catch (e) {}
     if _web_host():
         _blocked_paths = [str(CUSTOM_MODELS_PATH), str(CFG_PATH), str(HIST_PATH)]
         print("[🛡] میزبانِ وبِ عمومی: فایلهایِ حساسِ workspace از /file= بسته شدند.")
+    _env_share = (os.environ.get("MANGA_SHARE") or "").strip().lower()
+    _want_share = (on_colab or on_codespace or (not has_display())
+                   or _env_share in ("1", "on", "yes", "true", "force"))
     _launch_kw = dict(
         server_name="0.0.0.0",
         server_port=int(os.environ.get("MANGA_APP_PORT", "7860")),
-        share=on_colab or on_codespace or (not has_display()),
+        share=_want_share,
         inline=on_colab,
         show_error=True,
         allowed_paths=[str(WORK_DIR), str(OUT_DIR), str(UPLOAD_DIR), str(FONT_DIR)],
         blocked_paths=_blocked_paths,
     )
     _launch_kw.update(launch_kw)
+    if _bore_mode() != "off":
+        print("[*] تونلِ bore آماده است — اگر لینکِ عمومیِ گرادیو ساخته نشد، خودکار روشن می‌شود.")
     _bore_watch(demo, int(_launch_kw.get("server_port") or 7860),
                 bool(_launch_kw.get("share")))
     try:
