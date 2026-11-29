@@ -15,9 +15,6 @@ data class DetPreprocessResult(
     val shape: LongArray,
     val originalH: Int,
     val originalW: Int,
-    // v1.14.509 — پدینگِ سفیدِ RapidOcrAndroidOnnx: originalH/W ابعادِ
-    // تصویرِ «پدیده» است؛ DBPostProcessor با کمکردنِ padding کووردها را
-    // به فضایِ تصویرِ اصلی برمیگرداند.
     val padding: Int = 0,
 )
 
@@ -53,13 +50,6 @@ object DetPreprocessor {
         val originalH = src.rows()
         val originalW = src.cols()
 
-        // v1.14.509 — پدینگِ سفید ۵۰px دورِ تصویر قبل از det — همانِ
-        // RapidOcrAndroidOnnx (makePadding: BORDER_ISOLATED + سفید).
-        // پیادهسازی با Mat+submat+copyTo چون آرتیفکتِ org.opencv:opencv
-        // Imgproc.copyMakeBorder ندارد (کلاسِ Imgprocِ آن زیرمجموعه است) —
-        // نتیجه بایت‌به‌بایت همانِ BORDER_ISOLATED سفید است: قابِ سفید +
-        // تصویرِ دست‌نخورده در مرکز. متنِ لبه‌ای که قبلاً از دیتکتور
-        // میگریخت حالا داخلِ قاب میآید.
         var work = src
         var workOwned = false
         val pad = padding.coerceIn(0, 200)
@@ -78,9 +68,6 @@ object DetPreprocessor {
             work
         }
 
-        // main.cpp: resize = maxSideLen + 2*padding — رزولوشنِ محتوایِ
-        // اصلی همانِ حالتِ بدونِ پدینگ میماند (پدینگ سهمِ خودش را
-        // میگیرد، نه متن).
         val effectiveLimit = if (pad > 0) limitSideLen + 2 * pad else limitSideLen
         var resized = ImageUtils.resizeToMultipleOf32(input, effectiveLimit, limitType, maxSideLimit)
         if (input !== work) input.release()

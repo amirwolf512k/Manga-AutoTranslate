@@ -1,8 +1,4 @@
 # -*- coding: utf-8 -*-
-"""Bench v1.14.510 — استخراجِ واقعی روی همهٔ ci_imgs (۲ نخ — شبیهِ
-PC قدیمیِ ۱-۲GB). برای هر عکس: زمانِ استخراج، ناحیهها، خطوطِ متنی،
-مجموع کاراکتر و نمونه‌ها. A/B با MANGA_OCR_DET_PAD (۵۰ در برابرِ ۰)
-برای سنجشِ پدینگِ سفیدِ سبکِ RapidOcrAndroidOnnx."""
 import json
 import os
 import sys
@@ -13,10 +9,10 @@ sys.path.insert(0, ROOT)
 os.environ.setdefault("MANGA_FILES_DIR", ROOT)
 os.environ.setdefault("MANGA_OCR_THREADS", "2")
 
-import cv2  # noqa: E402
+import cv2
 
-import manga  # noqa: E402
-from manga import MangaTranslator  # type: ignore
+import manga
+from manga import MangaTranslator
 
 OUT = os.environ.get("BENCH_OUT", "/tmp/bench510")
 PAD = os.environ.get("MANGA_OCR_DET_PAD", "0")

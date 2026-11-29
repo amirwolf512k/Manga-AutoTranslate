@@ -58,8 +58,6 @@ class RapidOcr private constructor(
         return recognizeResult { engine.run(imageBytes) }
     }
 
-    // v1.14.511 — det/rec جدا (نجاتِ خطِ جامانده + دیباگِ det) —
-    // همانِ مودهایِ det_only/rec_onlyِ PC ولی نیتیو (سریع).
     suspend fun recognizeDetOnly(imageBytes: ByteArray): List<OCRBox> {
         if (imageBytes.isEmpty()) {
             throw OCRError.InvalidImage()

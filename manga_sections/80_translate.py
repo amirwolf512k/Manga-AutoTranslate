@@ -102,8 +102,6 @@ class _MangaTranslatorBody_80:
             return True
         return False
 
-    # v1.14.512 — الگوی سرتیترهای فصل/صفحه: متنِ واقعیِ داستان که در
-    # جایگاهِ «بنرِ لبهٔ صفحه» میافتد و نباید مثلِ اعتبارِ سایت رد شود.
     _BANNER_HEADER_RE = re.compile(
         r"(?i)\b(chapter|chap|episode|page|part|season|section|"
         r"prologue|epilogue|volume|vol)\b"
@@ -112,11 +110,6 @@ class _MangaTranslatorBody_80:
 
     @staticmethod
     def _banner_text_is_real(text: str) -> bool:
-        """v1.14.512 — آیا متنِ جایگاهِ بنرِ لبهٔ صفحه «متنِ واقعیِ
-        داستان» است (سرتیتر مثل CHAPTER 1 PAGE 1 / 第4話) یا اعتبارِ
-        ناشناختهٔ سایت (نامِ تیم/لوگو)؟ واترمارکها پیش از اینجا promo
-        شدهاند؛ این فقط متنِ باقی‌مانده را قضاوت میکند:
-        سرتیتر → واقعی؛ جملهٔ بلند → واقعی؛ نامِ کوتاه → اعتبار."""
         t = str(text or "").strip()
         if not t:
             return False
@@ -134,7 +127,6 @@ class _MangaTranslatorBody_80:
                 return True
         toks = re.findall(r"[A-Za-z0-9]+", t.lower())
         if len(toks) >= 4:
-            # جملهٔ واقعی (نه لوگو/نامِ تیم)
             return True
         return False
 

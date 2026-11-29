@@ -1,5 +1,4 @@
 
-
 package com.paddle.ocr.util
 
 import android.content.Context

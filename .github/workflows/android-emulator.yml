@@ -290,11 +290,6 @@ jobs:
           echo "[✓] OCR-direction fixture emulator gate passed"
           cp /tmp/emulout/* emul-artifacts/ || true
 
-      # v1.14.513 — گیتِ نوارِ بلند (۴e2e77 = 900x16000): کدِ برشِ
-      # BitmapRegionDecoder فقط برایِ >4096px فعال میشود — همانِ سناریوی
-      # «نمایشگرِ سیاهِ» گوشیِ کاربر. خروجیِ 16000px → برشهایِ ~3072px →
-      # نمایشگر باید بی-درز رندر شود؛ به‌علاوه کشِ vslices باید برش داشته
-      # باشد (اثباتِ اجرایِ مسیرِ جدید).
       - name: Run APK with tall webtoon (viewer slicing gate — 900x16000)
         run: |
           export ANDROID_AVD_HOME="$HOME/.android/avd"
@@ -436,4 +431,3 @@ jobs:
             emul-artifacts/**
           if-no-files-found: warn
           retention-days: 10
-

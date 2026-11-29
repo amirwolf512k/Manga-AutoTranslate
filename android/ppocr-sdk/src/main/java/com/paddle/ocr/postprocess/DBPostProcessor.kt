@@ -37,9 +37,6 @@ object DBPostProcessor {
         val pW = predShape[3].toInt()
         val scaleX = originalW.toDouble() / pW
         val scaleY = originalH.toDouble() / pH
-        // v1.14.509 — پدینگِ سفیدِ RapidOcrAndroidOnnx: کووردها از فضایِ
-        // تصویرِ پدیده به فضایِ تصویرِ اصلی برمیگردند (کمکردنِ padding) و
-        // سقفِ clamp هم ابعادِ بدونِ پدینگ است.
         val pad = padding.coerceIn(0, 200)
         val clampW = (originalW - 2 * pad).coerceAtLeast(1)
         val clampH = (originalH - 2 * pad).coerceAtLeast(1)
@@ -150,8 +147,6 @@ object DBPostProcessor {
         clampH: Int,
         pad: Int = 0,
     ): PointF {
-        // v1.14.509 — اگر پدینگ بود، مختصات در فضایِ تصویرِ پدیده است:
-        // کمکردنِ پدینگ + clamp به ابعادِ اصلی.
         val px = MathUtils.roundHalfToEven(point.x * scaleX) - pad
         val py = MathUtils.roundHalfToEven(point.y * scaleY) - pad
         return PointF(

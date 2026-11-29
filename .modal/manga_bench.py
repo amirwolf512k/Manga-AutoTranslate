@@ -1,18 +1,4 @@
 # -*- coding: utf-8 -*-
-"""بنچِ سرعتِ Manga-AutoTranslate رویِ GPUِ سرورلسِ Modal.
-
-v1.14.524 — الگویِ Borda/affordable-GPU-CI: رانرِ رایگانِ گیت‌هاب (CPU)
-خودش را بهِ Modal وصل میکند؛ GPU (T4/L4/A10G/…) فقط هنگامِ اجرا روشن
-میشود و ثانیه‌ای حساب میگردد. کریدیتِ رایگانِ Modal ماهانه ~۳۰ دلار =
-چند ده اجرایِ بنچِ T4.
-
-راه‌اندازی (یک‌بار):
-  1) در modal.com عضو شو (رایگان — بدونِ کارت)
-  2) رویِ سیستمِ خودت:  pip install modal  →  modal token new
-  3) دو Secret در ریپو بگذار: Settings → Secrets and variables → Actions:
-       MODAL_TOKEN_ID     و     MODAL_TOKEN_SECRET
-  4) Actions → «Speed Bench (Modal GPU)» → Run workflow
-"""
 
 import json
 import os
@@ -22,13 +8,10 @@ import subprocess
 import modal
 
 REPO = "https://github.com/amirwolf512k/Manga-AutoTranslate"
-GPU_TYPE = os.environ.get("MODAL_GPU", "T4")  # T4 = ارزان‌ترین
+GPU_TYPE = os.environ.get("MODAL_GPU", "T4")
 
 app = modal.App("manga-gpu-bench")
 
-# ایمیجِ یک‌بارِساخته (کش میشود): سیستم + پکیجهایِ سنگینِ pip. وارم‌آپِ
-# `import manga` مدلها را هم داخلِ ایمیج کش میکند (مُدل‌شِیرِ مشترک:
-# MANGA_FILES_DIR=/root/models_shared).
 image = (
     modal.Image.debian_slim(python_version="3.12")
     .apt_install("git", "libgl1", "libglib2.0-0", "libgomp1")
@@ -54,7 +37,6 @@ image = (
 
 
 def _clone(ref: str, work: str):
-    """clone با پشتیبانیِ برنچ/تگ/SHA."""
     if re.fullmatch(r"[0-9a-fA-F]{7,40}", ref or ""):
         subprocess.run(
             ["git", "clone", "--depth", "1", REPO, work],
@@ -74,7 +56,6 @@ def _clone(ref: str, work: str):
 
 @app.function(image=image, gpu=GPU_TYPE, timeout=5400)
 def run_bench(ref: str = "main") -> dict:
-    """GPU-bench + CPU/OpenVINO-bench رویِ همانِ ماشین — خروجیِ JSON."""
     out = {}
 
     def _one(tag: str, env_extra: dict) -> dict:

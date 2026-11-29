@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-"""shapely.geometry — شیمِ خالص (بخشِ v1.14.505)."""
 import math
 
 

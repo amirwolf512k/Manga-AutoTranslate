@@ -1,5 +1,4 @@
 
-
 package com.paddle.ocr.util
 
 interface OcrProgressSink {

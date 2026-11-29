@@ -1,6 +1,3 @@
-# v1.14.504 — گیتِ نمایشگرِ اندروید: دکمهٔ «نمایش» را میزند،
-# اسکرین‌شات میگیرد و بررسی میکند که صفحهٔ ترجمه واقعاً رندر شده
-# باشد (نه جعبهٔ سیاهِ خالی).
 import os
 import re
 import subprocess
@@ -39,7 +36,6 @@ def nodes(xml):
 
 
 def find_view_btn(xml):
-    # «📖  نمایش (N صفحه)» — نه «نمایش خروجی (PDF)»
     for txt, b in nodes(xml):
         if "نمایش" in txt and "PDF" not in txt and (b[2] - b[0]) > 60 \
                 and (b[3] - b[1]) > 30:
@@ -65,8 +61,6 @@ def main():
         print("[view] UI dump خالی ✘")
         return 1
     btn = find_view_btn(xml)
-    # v1.14.504a — جعبهٔ نتایج پایینِ فرم است: تا ۶ بار بالا میکشیم تا
-    # دکمهٔ «نمایش» پیدا شود
     tries = 0
     while btn is None and tries < 6:
         print(f"[view] دکمه پیدا نشد — اسکرول ({tries + 1}/6)")
@@ -85,16 +79,8 @@ def main():
     cy = (btn[1] + btn[3]) // 2
     print(f"[view] دکمهٔ نمایش: {btn} → tap ({cx},{cy})")
     sh("adb", "shell", "input", "tap", str(cx), str(cy))
-    # v1.14.510a — نمایشگر رویِ شبیه‌سازِ x86_64 گاهی کندتر از ۶ ثانیه
-    # لود میشود (رانِ 509a با ~۱۰s محتوا داشت؛ رانِ 510 در ۶s سیاه بود) —
-    # حالا تا ۳ بار با فاصله برداشته میشود و همانِ معیارِ check_viewer
-    # (روشن>۸٪، لبه>۰٫۴٪، میانگین>۱۴) درجا قضاوت میکند؛ چکِ نهایی بعدی
-    # همانِ فایلِ آخر را میبیند.
     out_path = "/tmp/emulout/viewer.png"
     ok = False
-    # v1.14.513 — MT_VIEW_TRIES: گیتِ نوارِ بلند (16000px) دیالوگ را بعدِ
-    # برشِ پس‌زمینه باز میکند — برشِ 16000px رویِ شبیه‌ساز چند ثانیه
-    # طول میکشد → پنجرهٔ انتظارِ بزرگتر برایِ آن گیت.
     tries = int(os.environ.get("MT_VIEW_TRIES", "3"))
     for attempt in range(tries):
         time.sleep(6 if attempt == 0 else 5)

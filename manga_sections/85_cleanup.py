@@ -1,25 +1,7 @@
 # BUILD-STRIP-START
-# v1.14.521 — پاکسازیِ «برش + انتقال» (قاعدهٔ صریحِ کاربر):
-#   دو عکس از عکسِ اصلی ساخته میشود:
-#   عکسِ ۱ (تمیز): جعبه‌های خطِ paddle-det (خط به خط / متن به متن) بریده
-#   میشود و جایِ هر خط با رنگِ زمینهٔ خودِ همان ردیف — نمونه از چهار
-#   جهتِ اطرافِ خط (چپ/راست و در لبه، بالا/پایین) — پر میشود؛ لبهٔ پرکرد
-#   با فیدرِ نرم میشود تا «برشِ مربعی» دیده نشود.
-#   عکسِ ۲ (متن): پیکسل‌های بریده‌شدهٔ متن در همان مختصاتِ اصلی روی بومِ
-#   سفید گذاشته میشوند (self._cc_last_text_layer → ذخیرهٔ {خروجی}_text).
-#   هیچ LaMa، هیچ barrier، هیچ تشخیصِ ساختار، هیچ آشکارسازِ شبح — رنگِ
-#   هر ردیف از خودِ تصویر خوانده میشود؛ سرریزِ رنگ (آبی/صورتی/مشکیِ
-#   ناکجاآباد) و شبحِ متن از پایه ناممکن میشوند. خطِ دورِ حباب و آرت
-#   هیچ‌وقت ماسک نمیشوند چون ماسک فقط «جعبهٔ خطِ متن» است.
-#   ناحیهٔ بدونِ poly (OCR خط خوانده) رد میشود — متنِ جامانده بهتر از
-#   حبابِ پاک‌شده است.
 class _MangaTranslatorBody_85:
 # BUILD-STRIP-END
 
-    # ── v1.14.519 — واترمارکِ خالصِ دامنه‌دار: پاک شود (نه ترجمه) ──
-    # کاربر: پرچمِ سایتِ جا‌مانده (ASURASCANS.COM) در خروجی میماند و «متنِ
-    # انگلیسیِ جامانده» دیده میشود. فقط متنِ «دامنه/سایت» پاک میشود؛
-    # اعتبارِ تیم/سایرِ promoها مثلِ قبل دست‌نخورده. خاموش: MANGA_CLEAN_WM=0
     _WM_TEXT_RE = None
 
     @staticmethod
@@ -34,10 +16,8 @@ class _MangaTranslatorBody_85:
             pass
         try:
             if MangaTranslator._WM_TEXT_RE is None:
-                # جعبهٔ مجاز: حروف/عدد/نقطه/جداکنندهها (+'>»' جونکِ OCR)
                 MangaTranslator._WM_TEXT_RE = _re.compile(
                     r"^[A-Z0-9 .\-|&'>]{2,40}$")
-                # دامنه یا نامِ سایت (ASURASCANS بدونِ TLD هم — پرچمِ 1.webp)
                 MangaTranslator._WM_DOM_RE = _re.compile(
                     r"\.(?:COM|NET|ORG|IO|CC|ME|XYZ|TO|APP|SCANS)\b")
                 MangaTranslator._WM_NAME_RE = _re.compile(
@@ -52,14 +32,9 @@ class _MangaTranslatorBody_85:
             return False
         if MangaTranslator._WM_DOM_RE.search(t):
             return True
-        # نامِ سایتِ بدونِ TLD (ASURASCANS): زیررشته — چون فقط promoهای
-        # کوتاهِ ≤۴۰ نویسه اینجا میآیند، ریسکِ تصادم نزدیکِ صفر است.
         if "ASURA" in t or "SCANS" in t:
             return True
         return False
-
-
-# ─────────── حفظ‌شدهٔ عرفی (قراردادِ بیرونی) ───────────
 
     def _is_non_english_script(self, text: str) -> bool:
 
@@ -107,9 +82,6 @@ class _MangaTranslatorBody_85:
             return True
         return False
 
-
-# ─────────── حفظ‌شدهٔ عرفی (قراردادِ بیرونی) ───────────
-
     @staticmethod
     def _strip_watermark_tokens(text: str) -> str:
 
@@ -120,9 +92,6 @@ class _MangaTranslatorBody_85:
                 t = re.sub(r"(?i)(?<![a-z0-9])" + re.escape(w) + r"(?![a-z0-9])", " ", t)
         return re.sub(r"\s{2,}", " ", t).strip(" \t.,:;!?…")
 
-
-# ─────────── حفظ‌شدهٔ عرفی (قراردادِ بیرونی) ───────────
-
     @staticmethod
     def _dialogue_despite_watermark(text: str) -> bool:
 
@@ -132,9 +101,6 @@ class _MangaTranslatorBody_85:
         words = [w for w in re.findall(r"[A-Za-z]{2,}", residue)
                  if any(c in "AEIOUaeiou" for c in w)]
         return len(words) >= 3
-
-
-# ─────────── حفظ‌شدهٔ عرفی (قراردادِ بیرونی) ───────────
 
     @staticmethod
     def _classify_text(text: str) -> str:
@@ -400,9 +366,6 @@ class _MangaTranslatorBody_85:
 
         return "dialogue"
 
-
-# ─────────── حفظ‌شدهٔ عرفی (قراردادِ بیرونی) ───────────
-
     @staticmethod
     def _column_line_groups(idxs, bbs, rtl: bool = True):
         try:
@@ -450,9 +413,6 @@ class _MangaTranslatorBody_85:
         except Exception:
             return None
 
-
-# ─────────── حفظ‌شدهٔ عرفی (قراردادِ بیرونی) ───────────
-
     @staticmethod
     def _group_polys_to_lines(polys_raw) -> list:
         items = []
@@ -489,12 +449,7 @@ class _MangaTranslatorBody_85:
         lines.sort(key=lambda b: b[1])
         return lines
 
-
-# ─────────── حفظ‌شدهٔ عرفی (قراردادِ بیرونی) ───────────
-
     def _lama_workers_auto(self) -> int:
-        # v1.14.504 — حینِ فازِ استخراج تک‌کارگره (کم‌فشار)؛
-        # پس از پایانِ استخراج با تمامِ توان
         if _extract_phase_active():
             return 1
         try:
@@ -517,15 +472,9 @@ class _MangaTranslatorBody_85:
         except Exception:
             return 1
 
-
-# ─────────── حفظ‌شدهٔ عرفی (قراردادِ بیرونی) ───────────
-
     def _clean_label(self) -> str:
         return {"lama-manga": "lama.onnx", "lama-big": "big-lama"}.get(
             str(getattr(self, "clean_method", "") or "").lower(), "opencv")
-
-
-# ─────────── حفظ‌شدهٔ عرفی (قراردادِ بیرونی) ───────────
 
     @staticmethod
     def _is_daily_quota_error(err: Exception) -> bool:
@@ -546,9 +495,6 @@ class _MangaTranslatorBody_85:
             return False
         return False
 
-
-# ═══════════════ v1.14.402 — بدنهٔ جدید: برش → پاکسازی → جای‌گذاری ═══════════════
-
     @staticmethod
     def _cc_workers() -> int:
         try:
@@ -558,15 +504,9 @@ class _MangaTranslatorBody_85:
         except Exception:
             pass
         try:
-            # v1.14.504 — یکسان‌سازی: حینِ فازِ استخراج تک‌کارگره؛
-            # فرمولِ نخ‌ها مثلِ PC برای همهٔ پلتفرم‌ها
             if _extract_phase_active():
                 return 1
             _c = os.cpu_count() or 2
-            # v1.14.502 — سرعت: ماشینِ پرهسته → کارگرِ بیشتر (هر برش
-            # مستقل است؛ سشنِ LaMa مشترک و ترد‌سیف است). دو هسته → دو
-            # کارگر (سشنِ LaMa روی این ماشینها ۱-۲ نخ دارد؛ دو runِ
-            # همزمان از هسته‌ها بهتر استفاده میکند)
             if _c >= 8:
                 return 4
             if _c >= 4:
@@ -591,18 +531,11 @@ class _MangaTranslatorBody_85:
             try:
                 if getattr(r, "no_touch", False):
                     continue
-                # v1.14.502 — فقط «متنِ واقعی» (درخواستِ سازنده):
-                # تبلیغِ سایت (promo) و SFX و junk هرگز پاک نمیشوند؛
-                # آرت‌ورک و بنرِ اعتبارِ سایت دست‌نخورده میماند.
                 _kd = str(getattr(r, "kind", "dialogue") or "dialogue")
                 if _kd in ("promo", "junk"):
-                    # v1.14.519 — واترمارکِ خالصِ دامنه‌دار (ASURASCANS.COM):
-                    # کاربر خواست پرچمِ سایتِ جا‌مانده پاک شود (نه ترجمه).
-                    # فقط متنِ «دامنه/سایت» — اعتبارِ تیم و متنهایِ دیگر
-                    # از قاعده دست‌نخورده میمانند. خاموش: MANGA_CLEAN_WM=0
                     if _kd == "promo" and self._wm_cleanable_text(
                             str(getattr(r, "source_text", "") or "")):
-                        pass  # ← پاکسازی میشود
+                        pass
                     else:
                         continue
                 if _kd == "sfx" and not _sfx_on:
@@ -639,11 +572,6 @@ class _MangaTranslatorBody_85:
                 _pa = float(np.abs(getattr(r, "angle", 0.0) or 0.0))
                 if _pa < 3.0:
                     polys = boxes
-            # v1.14.519 — قاعدهٔ کاربر «هم‌اندازه‌ایِ جعبه‌ها»: اگر
-            # جعبهٔ detِ ریپو (rect) و جعبهٔ detِ rapidocr (bboxِ polys)
-            # تقریباً یکی باشند (فاصلهٔ هر ضلع < ۵px)، برشِ پاکسازی باید
-            # «کمی بیشتر از حدِ detector onnx» باشد؛ وگرنه متنِ بزرگِ
-            # لبه‌دار بیرون از قاب، با رنگِ خودش/رنگِ غلط پاک میشود.
             _cut_extra = 0
             if polys:
                 try:
@@ -662,11 +590,6 @@ class _MangaTranslatorBody_85:
                         y2 = max(y2, min(h, ry + rh + _cut_extra))
                 except Exception:
                     _cut_extra = 0
-            # v1.14.502 — ریشهٔ «متنِ نجات‌یافتهٔ جا‌مانده» (تستِ واقعی
-            # dxa_10: EHH~ بالایِ rect): خطوطی که بعد از det با نجات به
-            # ناحیه چسبیدهاند poly بیرون از rect دارند؛ برش باید همهٔ
-            # polyها را بپوشاند وگرنه ماسک بالای برش کلیپ میشود و
-            # لبهٔ حروف میماند.
             for pp in polys:
                 try:
                     _px1 = int(np.floor(pp[:, 0].min())) - 2
@@ -692,8 +615,6 @@ class _MangaTranslatorBody_85:
     @staticmethod
     def _cc_merge_jobs(jobs: List[dict], gap: int = 10,
                        max_side: int = 180) -> List[dict]:
-        """فقط خرده‌های ریزِ چسبیده (هر دو ≤ max_side) یکی میشوند؛
-        هر ناحیهٔ بزرگ برشِ مستقل خودش را دارد — سبکِ برشِ واقعی."""
         if len(jobs) <= 1:
             return jobs
         jobs = sorted(jobs, key=lambda j: (j["y1"], j["x1"]))
@@ -764,20 +685,9 @@ class _MangaTranslatorBody_85:
                 cv2.MORPH_ELLIPSE, (k, k)))
         return m
 
-    # ═══ v1.14.522 — پاکسازی به سبکِ manga-cleaner-api (درخواستِ کاربر) ═══
-    # جریان: detector-v4 ناحیهٔ متن را میبُرَد → paddle-det جعبه‌های خطِ
-    # متن را میدهد (جعبه‌های «قرمز») → LaMa دقیقاً همان‌جا تمرکز میکند:
-    #   ۱) ماسک = جعبه‌های خطِ paddle-det + هالهٔ ۴px، بریده به ناحیهٔ detector
-    #   ۲) barrier = کامپوننتِ تیرهٔ «غیرمتنی» (خطِ دورِ حباب، آرت) محفوظ
-    #   ۳) زمینهٔ یکدست (حبابِ سفید) → پرکردِ فوری با رنگِ خودِ زمینه
-    #      (بدون AI — تمیزِ مطلق؛ رازِ تمیزیِ manga-cleaner-api همین است)
-    #   ۴) وگرنه LaMa روی برشِ ناحیه + زمینهٔ اطراف بازسازی میکند
-
     @staticmethod
     def _cc_barrier(gray: np.ndarray, text_core: np.ndarray,
                     min_area: int = 60, grow: int = 2) -> np.ndarray:
-        """خطِ دورِ حباب/آرت = کامپوننتِ تیرهٔ بزرگ که متن نیست
-        (حروف کامپوننت‌های کوچکی هستند که عمدتاً متن‌اند)."""
         try:
             ink = (gray < 110).astype(np.uint8)
             n, lab, st, _ = cv2.connectedComponentsWithStats(
@@ -805,8 +715,6 @@ class _MangaTranslatorBody_85:
                       box: tuple, margin: int = 14,
                       paper_min: int = 200, max_std: float = 6.0) -> \
             Optional[np.ndarray]:
-        """زمینهٔ یکدستِ روشنِ دورِ متن (حبابِ سفید): جایِ متن با همان
-        رنگ پر میشود — بدونِ AI، بدونِ شبح. وگرنه None (مسیرِ LaMa)."""
         try:
             h, w = crop.shape[:2]
             gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
@@ -826,7 +734,6 @@ class _MangaTranslatorBody_85:
             g = gray[Y1:Y2, X1:X2]
             if float(g[ring > 0].astype(np.float32).std()) > max_std:
                 return None
-            # رنگِ پرکرد = میانهٔ بافتِ گردِ حباب
             med = np.median(crop[Y1:Y2, X1:X2][ring > 0].reshape(-1, 3),
                             axis=0)
             out = crop.copy()
@@ -838,7 +745,6 @@ class _MangaTranslatorBody_85:
 
     def _cc_lama_call(self, crop: np.ndarray, msk: np.ndarray) -> \
             Optional[np.ndarray]:
-        """LaMa روی برش؛ سشنِ مشترکِ `_cc_lama_obj`."""
         _cm = str(getattr(self, "clean_method", "") or "").strip().lower()
         if _cm == "opencv":
             try:
@@ -870,12 +776,9 @@ class _MangaTranslatorBody_85:
             return None
 
     def _cc_clean_job(self, out: np.ndarray, job: dict) -> str:
-        """یک ناحیهٔ detector: ماسک از جعبه‌های خطِ paddle-det →
-        flat-fill یا LaMa → جای‌گذاریِ فقط پیکسل‌های ماسک."""
         try:
             H, W = out.shape[:2]
             rx1, ry1, rx2, ry2 = job["x1"], job["y1"], job["x2"], job["y2"]
-            # زمینهٔ اطراف برای LaMa (میدانِ دیدِ مدل)
             x1, y1, x2, y2 = rx1, ry1, rx2, ry2
             try:
                 _side = min(x2 - x1, y2 - y1)
@@ -893,12 +796,10 @@ class _MangaTranslatorBody_85:
             polys = list(job.get("polys") or [])
             if not polys:
                 return "skip"
-            # جعبه‌های خطِ paddle-det (قرمز) — ماسکِ تمرکزِ LaMa
             m = self._cc_polys_mask(ch, cw, polys, x1, y1, grow=4)
             if int(cv2.countNonZero(m)) < 12:
                 return "skip"
             gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
-            # پنلِ تیره: متنِ سفید/روشن رویِ مشکی — barrier معنا ندارد
             if float(np.median(gray)) < 80.0:
                 barrier = np.zeros_like(gray, dtype=np.uint8)
             else:
@@ -906,7 +807,6 @@ class _MangaTranslatorBody_85:
                     gray, cv2.dilate(m, cv2.getStructuringElement(
                         cv2.MORPH_ELLIPSE, (5, 5))))
             erase = cv2.bitwise_and(m, cv2.bitwise_not(barrier))
-            # جعبهٔ ناحیه در مختصاتِ برش (+۴px)
             bx = (max(0, rx1 - x1 + 4), max(0, ry1 - y1 + 4),
                   min(cw, rx2 - x1 + 5), min(ch, ry2 - y1 + 5))
             _limit = np.zeros((ch, cw), np.uint8)
@@ -914,13 +814,11 @@ class _MangaTranslatorBody_85:
             erase = cv2.bitwise_and(erase, _limit)
             if int(cv2.countNonZero(erase)) < 12:
                 return "skip"
-            # ۱) زمینهٔ یکدست (حبابِ سفید) → پرکردِ فوری
             flat = self._cc_flat_fill(crop, erase, bx)
             if flat is not None:
                 sel = erase > 0
                 out[y1:y2, x1:x2][sel] = flat[sel]
                 return "bgfill"
-            # ۲) LaMa روی همان ماسکِ متمرکز
             cleaned = self._cc_lama_call(crop, erase)
             if cleaned is None:
                 return "skip"
@@ -975,7 +873,6 @@ class _MangaTranslatorBody_85:
         if not jobs:
             return image.copy()
         self._cc_page_image = image
-        # سشنِ LaMa یک‌بار (هیچ کارگری در قفلِ ساخت معطل نمیماند)
         _cm = str(getattr(self, "clean_method", "") or "").strip().lower()
         self._cc_lama_obj = None
         if _cm != "opencv" and getattr(self, "use_lama", False):
@@ -1034,4 +931,3 @@ class _MangaTranslatorBody_85:
             return self._clean_image_page(image, regions, page_boxes)
         with _lk:
             return self._clean_image_page(image, regions, page_boxes)
-

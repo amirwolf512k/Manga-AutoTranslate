@@ -1,17 +1,5 @@
 name: Android Real-arm64 Test (released APK on redroid)
 
-# v1.14.523 — تستِ APK واقعیِ arm64 (همان که کاربر روی گوشی نصب
-# میکند) رویِ اندرویدِ واقعیِ arm64 — بدونِ امولاتور و بدونِ
-# ترجمهٔ ABI (libndk/libhoudini):
-#
-#   رانرِ رایگانِ arm64 گیت‌هاب (Ampere — مثلِ CPU گوشی)
-#     + redroid (اندروید 13 داخلِ داکر — binder, نه VM)
-#     + MangaTranslator-arm64.apk (release واقعی از ریلیز `apk`)
-#     + همان گیتِ قرمزِ هارنسِ امولاتور (check_red روی img5.webp)
-#
-# چرا run-as نه؟ APK واقعی release غیرِ دیباگ‌پذیر است → همهٔ
-# تزریق‌ها/خواندن‌ها با شلِ root (redroid) انجام میشود.
-
 on:
   workflow_dispatch:
   push:

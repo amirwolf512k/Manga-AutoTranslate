@@ -1,9 +1,7 @@
-
 import os
 
 import numpy as np
 
-# v1.14.523 — هم‌ردیفِ onnxruntime-androidِ باندل‌شده (1.28.0 — همانِ K3)
 __version__ = "1.28.0-android-shim-v6"
 
 
@@ -36,8 +34,6 @@ _BIG_CORES = None
 
 
 def _big_core_count():
-    # v1.14.523 — شمارِ هسته‌هایِ خوشهٔ قوی (big cluster) از cpufreq؛
-    # همان کاری که حالتِ «فشار» K3 عملاً میکند: همهٔ هسته‌هایِ قوی به کار.
     global _BIG_CORES
     if _BIG_CORES is not None:
         return _BIG_CORES
@@ -72,9 +68,6 @@ _BOOST_LOGGED = False
 
 
 def _arm64_thread_boost(thr):
-    # v1.14.523 — تند-پروفایلِ K3: موتور برایِ صرفه‌جویی، رویِ اندروید ۲
-    # نخ میگذارد؛ شیم (لایهٔ ORT، نه کدِ استخراج/پاکسازی) آن را تا شمارِ
-    # هسته‌هایِ قوی بالا میبرد. MANGA_ORT_THREADS صریح → احترام کامل.
     global _BOOST_LOGGED
     try:
         _t = int(thr)
@@ -91,7 +84,7 @@ def _arm64_thread_boost(thr):
             if not _BOOST_LOGGED:
                 _BOOST_LOGGED = True
                 try:
-                    print(f"[+] ORT اندروید (arm64): تند-پروفایلِ K3 — "
+                    print(f"[+] ORT اندروید (arm64): تند-پروفایل — "
                           f"نخِ سشن: {_t} → {_new} (خوشهٔ هسته‌هایِ قوی)",
                           flush=True)
                 except Exception:
@@ -219,9 +212,6 @@ class SessionOptions:
 
 
 def get_available_providers():
-    # v1.14.523 — مثلِ K3: NNAPI به‌صورتِ پیش‌فرض خاموش (برایِ مدلهایِ
-    # داینامیک مثلِ LaMa-manga-dyn کند/ناپایدار و اغلب کندتر از CPUِ خودِ
-    # ORT)؛ روشنش کن با MANGA_ALLOW_NNAPI=1.
     _prov = ["CPUExecutionProvider", "XnnpackExecutionProvider"]
     if _env_flag("MANGA_ALLOW_NNAPI"):
         _prov.append("NnapiExecutionProvider")
@@ -578,10 +568,6 @@ def _build_java_session_options(sess_options):
         _cfg = dict(getattr(sess_options, "_cfg", {}) or {})
         for _ck in _cfg:
             try:
-                # v1.14.523 — اسمِ متدِ جاوایِ درست: addConfigEntry (در
-                # 1.21.1 و 1.28.0 هردو هست)؛ قبلاً addSessionConfigEntry
-                # زده می‌شد که وجود ندارد → configها (مثلِ خاموشیِ
-                # intra_op spinning) بی‌صدا می‌افتادند.
                 jopt.addConfigEntry(str(_ck), str(_cfg[_ck]))
             except Exception:
                 try:
@@ -598,9 +584,6 @@ class InferenceSession:
         if not _OK:
             raise ImportError("شیم ORT اندروید لود نشد: %s" % (_IMPORT_ERR,))
         try:
-            # v1.14.505 — rapidocr 3.10 مانندِ ORTِ رسمی providers را به‌صورتِ
-            # لیستِ تاپلِ (name, cfg) می‌دهد — فقط نام را جدا کن (EPهای جاوا
-            # با addXnnapi/addNnapi از sess_options خوانده می‌شوند).
             for _p in (providers or []):
                 if isinstance(_p, (tuple, list)) and _p:
                     _pn = str(_p[0])
@@ -611,8 +594,6 @@ class InferenceSession:
                     sess_options.append_execution_provider(_pn)
         except Exception:
             pass
-        # v1.14.523 — XNNPACK اختیاری (پیش‌فرضِ خاموش؛ K3 هم از CPUِ خالص
-        # استفاده میکند): MANGA_XNNPACK=1 → XNNPACK برایِ سشنهایِ CPUِ arm64
         try:
             if _env_flag("MANGA_XNNPACK") and _is_arm64() \
                     and sess_options is not None:

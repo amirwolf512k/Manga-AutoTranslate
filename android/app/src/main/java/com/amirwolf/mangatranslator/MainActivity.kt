@@ -68,8 +68,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var logBox: TextView
     private lateinit var resultsBox: LinearLayout
     private lateinit var liveBox: LinearLayout
-    // v1.14.509 — اسکرولِ اصلی فرم؛ بعد از پایانِ کار دکمه‌هایِ نتیجه
-    // (نمایش/دانلود) خودکار به دید میآیند.
     private lateinit var mainScroll: ScrollView
     private var resultsScrolled = false
     private lateinit var runBtn: Button
@@ -497,10 +495,6 @@ class MainActivity : AppCompatActivity() {
             topMargin = dp(14); bottomMargin = dp(6)
         })
 
-        // v1.14.509 — جعبهٔ نتیجه‌ها (نمایش/دانلود) از داخلِ کارتِ لاگ بیرون
-        // آمد و مستقیماً زیرِ دکمهٔ شروع نشست: (۱) با جمع‌شدنِ لاگ دیگر
-        // دکمه‌ها مخفی نمیشوند (۲) رویِ گوشی نتیجه همیشه جلویِ چشم است —
-        // لاگِ ۲۳۰px دیگر دکمهٔ نمایش را زیرِ fold نمیگوید.
         resultsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(resultsBox, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -672,9 +666,6 @@ class MainActivity : AppCompatActivity() {
         }, 120_000)
     }
 
-    // v1.14.504a — منبعِ اول = مخزنِ اصلی (amirwolf512k) که با هر پوش تازه
-    // میشود؛ قبلاً فقط amirwolf5122 بود که راکد مانده بود (VERSION=401)
-    // و آپدیت‌چکر هیچ‌وقت نسخهٔ جدید نمی‌دید.
     private val UPD_MIRRORS = listOf(
         "https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/",
         "https://gh-proxy.com/raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/",
@@ -3329,9 +3320,6 @@ class MainActivity : AppCompatActivity() {
         releaseKeepAwake()
     }
 
-    // v1.14.509 — بعد از پایانِ کار (یا اولینِ صفحهٔ زنده) جعبهٔ نتیجه‌ها
-    // خودکار به دید میآید — رویِ گوشی دکمهٔ «نمایش» دیگر زیرِ لاگ گم
-    // نمیشود؛ گیتِ شبیه‌ساز هم همین‌طور دکمه را میبیند.
     private fun scrollResultsIntoView() {
         try {
             if (resultsBox.childCount == 0) return
@@ -3397,7 +3385,7 @@ class MainActivity : AppCompatActivity() {
                         liveBox.removeAllViews()
                         liveBtn = null
                         showResults(s)
-                        scrollResultsIntoView()   // v1.14.509
+                        scrollResultsIntoView()
                         autoSaveLog()
 
                     } else ui.postDelayed({ pollLoop() }, 800)
@@ -3435,10 +3423,6 @@ class MainActivity : AppCompatActivity() {
                     try {
                         val pw = pg.width.coerceAtLeast(1)
                         val ph = pg.height.coerceAtLeast(1)
-                        // v1.14.512 — صفحهٔ «نوارِ بلندِ» وبتون را با
-                        // سقفِ ۳۴۰۰ کوچک نکن (ناخوانا میشد) — تا ۱۲۰۰۰
-                        // رندر میشود و نمایشگر خودش آن را به برشهایِ ~۳۰۷۲
-                        // بی‌درز تقسیم میکند (ریشهٔ «نمایشگرِ سیاه»).
                         val cap = if (ph > pw * 2f) 12000 else maxDim
                         val sc = (cap.toFloat() /
                                 maxOf(pw, ph).toFloat()).coerceIn(0.05f, 3.0f)
@@ -3586,8 +3570,6 @@ class MainActivity : AppCompatActivity() {
             val lp = resultsBox.getChildAt(i).layoutParams as LinearLayout.LayoutParams
             lp.topMargin = dp(7)
         }
-        // v1.14.509 — اولینِ بار که دکمهٔ زندهٔ «نمایش» ظاهر شد، یک بار
-        // اسکرول میکنیم تا کاربر ببیند؛ بعد از آن خودش میداند.
         if (!resultsScrolled) {
             resultsScrolled = true
             scrollResultsIntoView()
@@ -3637,21 +3619,10 @@ class MainActivity : AppCompatActivity() {
                 setPadding(dp(6), dp(4), dp(6), dp(4))
             }
             resultsBox.addView(tv)
-            scrollResultsIntoView()   // v1.14.509
+            scrollResultsIntoView()
         } catch (_: Exception) {}
     }
 
-    // ══ v1.14.512 — برشِ نوارهای بلند در نمایشگر (ریشهٔ «نمایشگرِ سیاه») ══
-    // رویِ گوشیِ واقعی، نوارهایِ وبتونِ بلند (تا ۱۶هزار پیکسل) از سقفِ
-    // بافتِ GPU/حافظهٔ WebView بزرگترند → <img> سیاه/خالی میماند و کلِ
-    // نمایشگر جعبهٔ سیاه دیده میشد (شبیه‌سازِ x86_64 با عکسهایِ کوچک
-    // این را نشان نمیداد). راه‌حل: هر عکسِ بلندتر از ۴۰۹۶px با
-    // BitmapRegionDecoder (بدونِ بازکردنِ کلِ عکس در رم) به برشهایِ
-    // ~۳۰۷۲pxِ «بی‌درز» تقسیم میشود؛ برشها در reader.html بدونِ فاصله
-    // پشتِ سرِ هم میچسبند. برایِ دیباگ، فایلِ base و JSONِ اورلی هم با
-    // همانِ مرزها برش میخورند تا اورلیِ det/pdet/rec و مقایسهٔ
-    // قبل/بعد دقیق بمانند (مرزها تابعِ خودِ ارتفاع است → نسخهٔ نهایی و
-    // دیباگِ یک صفحه همیشه برشهایِ یکسانی میگیرند).
     private val viewerSliceH = 3072
     private val viewerSliceLimit = 4096
     private val viewerSliceTail = 1024
@@ -3688,9 +3659,6 @@ class MainActivity : AppCompatActivity() {
             .joinToString("") { "%02x".format(it) }.substring(0, 16)
     } catch (_: Exception) { src.nameWithoutExtension + "_" + src.length() }
 
-    // v1.14.514 — لاگِ نمایشگر: هر خطا/قدمِ مهمِ نمایشگر با ساعت در
-    // files/viewer_log.txt میرود (سقفِ ۱۲۰KB) — عیب‌یابیِ «مشکلِ نمایشِ
-    // گوشی» بدونِ کاتل لاگ (این adb از دور در دسترس نیست).
     private fun viewerLog(msg: String, t: Throwable? = null) {
         try {
             android.util.Log.w("MangaView", msg, t)
@@ -3708,7 +3676,6 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {}
     }
 
-    // برشِ یک عکسِ عادی (نهایی/زنده) — ناموفق = خودِ فایل (بدون تغییر)
     private fun viewerSliceImage(src: File, bounds: List<IntArray>): List<File> {
         val dir = File(cacheDir, "vslices/" + viewerSliceKey(src))
         val ext = if (src.extension.lowercase() in IMG_EXT) src.extension.lowercase() else "jpg"
@@ -3753,9 +3720,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // برشِ مجموعهٔ دیباگ: sNN.jpg (دیباگ) + sNN_base.jpg (base) +
-    // sNN.json (اورلی) — همانِ قراردادی که shouldInterceptRequest از
-    // نامِ فایلِ برش انتظار دارد (/db/ → *_base، /dj/ → *.json).
     private fun viewerSliceDebugSet(src: File, bounds: List<IntArray>): List<File> {
         val dir = File(cacheDir, "vslices/" + viewerSliceKey(src))
         val ext = if (src.extension.lowercase() in IMG_EXT) src.extension.lowercase() else "jpg"
@@ -3830,8 +3794,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // JSONِ اورلی ({size,det,pdet,rec}) را با همانِ مرزهایِ برش میشکند
-    // (det: [x1,y1,x2,y2,...]، rec: [x,y,w,h,...]، pdet: چندضلعی [[x,y]..])
     private fun viewerSplitJson(j: JSONObject, bounds: List<IntArray>): List<JSONObject> {
         val out = mutableListOf<JSONObject>()
         for (b in bounds) {
@@ -3903,7 +3865,6 @@ class MainActivity : AppCompatActivity() {
         return false
     }
 
-    // یک مسیر را به برشهایش گسترش میدهد (dbg: مجموعهٔ دیباگ با base/json)
     private fun expandViewerPath(path: String, dbg: Boolean): List<String> {
         val f = File(path)
         if (!f.isFile()) return listOf(path)
@@ -3923,17 +3884,12 @@ class MainActivity : AppCompatActivity() {
         return Pair(ps, ds)
     }
 
-    // v1.14.503 — ریشهٔ «دکمهٔ نمایش هیچ نشان نمیدهد»: کلِ بدنه در
-    // try/catch — قبلاً هر خطا (مثل paths خالی) اپ را میانداخت و
-    // کاربر جز «هیچی» نمیدید. حالا همیشه دیالوگ باز میشود.
     private fun viewer(pathsRaw: List<String>, live: Boolean = false,
                        dbg: Boolean = false, dbgPaths: List<String> = emptyList(),
                        total: Int = 0) {
         viewerLog("viewer open: live=$live dbg=$dbg pages=${pathsRaw.size}" +
                 " dbgPages=${dbgPaths.size} total=$total")
         try {
-            // v1.14.512 — نوارهایِ بلند قبل از بازشدنِ دیالوگ در
-            // پس‌زمینه برش میخورند (رویِ نخِ UI نیست) تا WebView سیاه نماند.
             if (needsViewerSlicing(pathsRaw) || needsViewerSlicing(dbgPaths)) {
                 viewerSliceExec.execute {
                     val prep = try { prepareViewerPaths(pathsRaw, dbgPaths) }
@@ -3980,11 +3936,6 @@ class MainActivity : AppCompatActivity() {
                             dbg: Boolean = false, dbgPaths: List<String> = emptyList(),
                             total: Int = 0,
                             rawLive: Int = -1, rawDbg: Int = -1) {
-        // v1.14.503 — قبلاً «paths خالی + total>0» از پاسِ اول رد میشد
-        // ولی در runTok با paths[0] کرش میکرد (IndexOutOfBounds) — دکمهٔ
-        // زندهٔ (۰/N صفحه) یعنی همین لحظه اپ میپرید. حالا با گاردِ
-        // dbgPaths و firstOrNull دیالوگ با جای‌نگهدار «در حال ترجمه…»
-        // باز میشود.
         if (pathsRaw.isEmpty() && dbgPaths.isEmpty() && total <= 0) return
         val paths: MutableList<String> = java.util.Collections.synchronizedList(
             mutableListOf<String>().apply { addAll(pathsRaw) })
@@ -4079,12 +4030,6 @@ class MainActivity : AppCompatActivity() {
                     "<script>window.UI_T=" + uj + ";</script></head>")
         } catch (_: Exception) { }
 
-        // v1.14.504 — ریشهٔ «نمایشگرِ سیاه»: loadDataWithBaseURL صفحه را در
-        // originِ تاریک (null) اجرا میکرد → fetch/ذخیره‌سازیِ مرورگر میمرد و
-        // روی بعضی گوشیها کلِ رندر سیاه میشد. حالا مثلِ نسخهٔ وب، صفحه با
-        // URLِ واقعی بارگذاری میشود و خودمان در shouldInterceptRequest
-        // پاسخ میدهیم → originِ واقعی، fetch سالم، localStorage سالم.
-        // اگر باز هم شکست خورد → یک‌بار مسیرِ قدیمی (سازگار) امتحان میشود.
         val htmlFinal = html
         val entryUrl = "https://localhost/$runTok/reader.html"
         val corsHdr = mapOf(
@@ -4181,9 +4126,6 @@ class MainActivity : AppCompatActivity() {
                 } catch (_: Exception) { null }
             }
 
-            // v1.14.504 — اگر فریمِ اصلی به هر دلیلی سرو نشد (شبکه/خطا)،
-            // یک‌بار مسیرِ سازگارِ قدیمی (loadDataWithBaseURL) امتحان میشود
-            // تا دیالوگ هرگز جعبهٔ سیاهِ مرده نماند.
             override fun onReceivedError(
                 view: android.webkit.WebView,
                 request: android.webkit.WebResourceRequest,
@@ -4208,8 +4150,6 @@ class MainActivity : AppCompatActivity() {
                 } catch (_: Exception) { }
             }
 
-            // v1.14.504 — پس از آماده‌شدنِ صفحه، وضعیتِ زنده دوباره رانده
-            // میشود (پوشِ اولیه پیش از لود میتوانست گم شود).
             override fun onPageFinished(
                 view: android.webkit.WebView?, url: String?,
             ) {
@@ -4243,8 +4183,6 @@ class MainActivity : AppCompatActivity() {
                 dlg.dismiss()
             }
 
-            // v1.14.504 — خطاهایِ JSِ نمایشگر به logcat میروند (تagged:
-            // MangaViewJS) تا در CI/گوشی قابلِ تشخیص باشند.
             override fun onConsoleMessage(
                 msg: android.webkit.ConsoleMessage?,
             ): Boolean {
@@ -4273,10 +4211,6 @@ class MainActivity : AppCompatActivity() {
         }
         dlg.show()
         if (live) {
-            // v1.14.512 — شمارِ فایلهایِ خامِ مصرفشده (برشها ممکن است
-            // چندتاکته باشند؛ شمارش خام از دوباره‌.append جلوگیری میکند).
-            // rawLive/rawDbg = شمارِ خامِ مصرفشده در لحظهٔ بازشدن (بدونِ
-            // برش: هر صفحه یک ورودی بود → همان paths.size).
             val liveFed = java.util.concurrent.atomic.AtomicInteger(
                 if (rawLive >= 0) rawLive else paths.size)
             val dbgFed = java.util.concurrent.atomic.AtomicInteger(
@@ -4287,10 +4221,6 @@ class MainActivity : AppCompatActivity() {
                     val curDbg: List<String>
                     synchronized(liveImages) { curLive = liveImages.toList() }
                     synchronized(liveDbgImages) { curDbg = liveDbgImages.toList() }
-                    // v1.14.512 — صفحه‌هایِ تازه هم از فیلترِ برشِ نوارِ
-                    // بلند رد میشوند (پس‌زمینه) و بعد append میشوند؛
-                    // برشها کش میشوند (viewerSliceKey = مسیر+mtime) →
-                    // دوباره‌کاری نیست.
                     if (curLive.size > liveFed.get() || curDbg.size > dbgFed.get()) {
                         viewerSliceExec.execute {
                             val nl = liveFed.get()

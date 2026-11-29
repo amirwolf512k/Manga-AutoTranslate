@@ -1,14 +1,4 @@
 # -*- coding: utf-8 -*-
-"""pyclipper — شیمِ خالصِ پایتن برای اندروید (v1.14.505).
-
-pyclipper واقعی افزونهٔ C است و چرخِ اندرویدیِ cp310 برایش وجود ندارد؛
-rapidocr فقط از PyclipperOffset.Execute(delta) برای «unclip» جعبه‌های
-متن استفاده میکند و ورودی‌اش همیشه کوادِ خروجیِ minAreaRect است که
-بلافاصله بعدِ Expand دوباره minAreaRect میشود — پس گسترشِ مستطیلِ
-minAreaRect به اندازهٔ delta در هر سمت، ریاضیاتاً معادلِ خروجیِ
-PyclipperOffset (JT_ROUND) برای همین ورودیهاست (پدِ 2×delta در w/h).
-این شیم رویِ PC هرگز نصب نمیشود (پکیجِ واقعی اولویت دارد).
-"""
 import cv2
 import numpy as np
 
@@ -44,7 +34,6 @@ def _as_pts(path):
 
 
 def _offset_path(pts, delta):
-    """گسترشِ چندضلعی به بیرون با delta — معادلِ Execute(delta) پیکلیپر."""
     d = abs(float(delta))
     if pts.shape[0] < 3:
         return None

@@ -1,15 +1,5 @@
 name: Speed Bench (Modal GPU)
 
-# v1.14.524 — GPU سرورلس رویِ Actions (الگویِ Borda/affordable-GPU-CI):
-# رانرِ رایگانِ ubuntu فقط «modal run» را صدا میزند؛ خودِ بنچ رویِ GPUِ
-# ابریِ Modal اجرا میشود (T4=ارزان، L4/A10G/A100=سریع‌تر). فقط وقتی که
-# بنچ واقعاً اجرا میشود GPU روشن است و ثانیه‌ای حساب میشود.
-#
-# پیش‌نیاز (یک‌بار — آموزشِ کامل در README و صفحهٔ راهنما):
-#   Settings → Secrets and variables → Actions → دو Secret:
-#     MODAL_TOKEN_ID      MODAL_TOKEN_SECRET
-#   (modal.com → عضویتِ رایگان → pip install modal → modal token new)
-
 on:
   workflow_dispatch:
     inputs:

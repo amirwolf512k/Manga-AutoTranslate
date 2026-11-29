@@ -1,8 +1,4 @@
 # -*- coding: utf-8 -*-
-"""QA v1.14.502 — پاکسازیِ واقعیِ درون‌پردازنه روی ci_imgs:
-برای هر عکس: extract_regions_phase (دیتکتور+OCR واقعی → نواحی با poly و
-kind واقعی) → clean_image (lama-manga خالص) → برای «هر ناحیه» برشِ
-قبل/بعد + OCRِ بعد → متنِ خوانای قوی = جا مانده (شبح)."""
 import json
 import os
 import sys
@@ -16,8 +12,8 @@ os.environ.setdefault("MANGA_FILES_DIR",
 import cv2
 import numpy as np
 
-import manga  # noqa
-from manga import MangaTranslator  # type: ignore
+import manga
+from manga import MangaTranslator
 
 OUT = "/tmp/qa502"
 METHOD = os.environ.get("QA_METHOD", "lama-manga")
@@ -46,7 +42,6 @@ _OCRS = {}
 
 
 def ocr_texts(img_bgr, lang="en"):
-    """OCR با rapidocr — متن‌های با اطمینان ≥۰٫۶ و طول ≥۲."""
     from rapidocr import RapidOCR
     if lang not in _OCRS:
         try:
@@ -90,7 +85,6 @@ def main():
         if img is None:
             print(f"[!] خوانده نشد: {name}")
             continue
-        # فاز ۱: استخراجِ واقعی (det + OCR + kind)
         t0 = time.time()
         try:
             regions, dbg, ctx = tr.extract_regions_phase(img)
@@ -98,12 +92,10 @@ def main():
             print(f"[!] extract خطا on {name}: {e}")
             continue
         t_ext = time.time() - t0
-        # فقط نواحی که پایپ‌لاین واقعی پاک میکند (همان قاعدهٔ 95_run)
         regs = [r for r in (regions or [])
                 if getattr(r, "kind", "") == "dialogue"
                 and ((getattr(r, "source_text", "") or "").strip()
                      or (getattr(r, "translated_text", "") or "").strip())]
-        # فاز ۲: پاکسازی
         t0 = time.time()
         try:
             cleaned = tr.clean_image(img, regions or [])
@@ -112,7 +104,6 @@ def main():
             cleaned = img.copy()
         t_cl = time.time() - t0
         cv2.imwrite(os.path.join(odir, "cleaned.png"), cleaned)
-        # فاز ۳: هر ناحیه — قبل/بعد + OCRِ بعد
         bad = []
         for i, r in enumerate(regs):
             x, y, w, h = [int(v) for v in r.rect[:4]]
@@ -125,7 +116,6 @@ def main():
             cv2.imwrite(os.path.join(odir, f"r{i:02d}_before.png"), a)
             cv2.imwrite(os.path.join(odir, f"r{i:02d}_after.png"), b)
             texts = ocr_texts(b, _lang[0] if _lang else "en")
-            # متنِ قوی = ≥۴ نویسهٔ حرف‌دار یا ≥۳ واژه
             strong = []
             for t, sc in texts:
                 letters = sum(1 for c in t if c.isalpha())

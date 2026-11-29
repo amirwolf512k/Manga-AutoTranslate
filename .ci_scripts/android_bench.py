@@ -1,22 +1,5 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""v1.14.518 — بنچِ سرعتِ استخراج + پاکسازی رویِ شبیه‌سازِ واقعیِ اندروید.
-
-همان سه عکسِ بنچِ PC (img6 / img2 / 4e2e77) با همان تنظیماتِ
-scripts/bench_speed_gh.py (clean_only + lama-manga + fake_test) از
-طریقِ UI واقعیِ اپ (دکمهٔ «شروع ترجمه» با tap_run) اجرا میشوند و از
-manga.log اینها پارس میشود:
-
-  • «[+] متن استخراج شد: N ناحیه | زمانِ استخراج: X ثانیه | موتور: …»
-  • «[⚡] OCR: N ناحیه | میانگینِ Xms»
-  • «[+] پاکسازی: X ثانیه با …»
-  • شمارِ «خطای موتور OCR» (باید صفر باشد)
-  • wall-clock کل هر عکس (tap → === END)
-
-اعداد مستقیماً با رانِ speed-testِ PC قابلِ مقایسه‌اند (همان عکسها،
-همان تنظیمات). پیش‌نیازها (قبل از این اسکریپت در workflow):
-APK نصب، مدلهای RT-DETR/LaMa/rapidocr روی filesDir، emulator بوت.
-"""
 import json
 import os
 import re
@@ -43,7 +26,6 @@ def run_as(*args, timeout=120):
 
 
 def set_prefs(inp_name):
-    """همان prefs بنچِ PC: clean_only + lama-manga + PDF + fake."""
     xml = (
         "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n"
         "<map>\n"
@@ -86,9 +68,6 @@ def parse_metrics(log):
                    log)
     if oc:
         m["ocr_avg_ms"] = int(oc.group(2))
-    # فرمتِ اندروید: «[+] پاکسازیِ برش‌ها (خالص): N برش | lama=A
-    # bgfill=B gradfill=C telea=D skip=E | X.Ys» — تفکیکِ روشها ریشهٔ
-    # کندیِ گوشی (برشهایِ LaMa) را نشان میدهد.
     cl = re.search(
         r"پاکسازیِ برش‌ها \(خالص\):\s*(\d+) برش\s*\|"
         r"\s*lama=(\d+)\s+bgfill=(\d+)\s+gradfill=(\d+)"
@@ -100,7 +79,6 @@ def parse_metrics(log):
         m["clean_bgfill"] = int(cl.group(3))
         m["clean_gradfill"] = int(cl.group(4))
     else:
-        # فرمتِ PC: «[+] پاکسازی: X ثانیه با …»
         cl2 = re.search(r"\[\+\] پاکسازی:\s*([\d.]+)\s*ثانیه", log)
         if cl2:
             m["clean_s"] = float(cl2.group(1))
@@ -154,7 +132,6 @@ def main():
         log = read_log()
         m = parse_metrics(log)
         m["wall_s"] = round(wall, 1)
-        # PDF گیت
         r = run_as("cat", f"files/work/out/{stem}.pdf", timeout=90)
         pdf_ok = len(r.stdout or "") > 8000
         m["pdf_ok"] = bool(pdf_ok)

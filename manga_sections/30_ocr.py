@@ -29,17 +29,7 @@ _MOBILE_LANG_MAP = {
 def _mobile_lang(lang):
     return _MOBILE_LANG_MAP.get(str(lang or "en").lower(), "latin")
 
-# ─────────── v1.14.515 — موتورِ OpenVINO برایِ OCR رویِ PC (x86_64) ───────────
-# درخواستِ کاربر: «برایِ CPUِ لینوکس/پی‌سی چیزی مثلِ NNAPI داریم؟»
-# پاسخ: OpenVINO (اینتل) — همانِ مدل‌های PP-OCRv6 رویِ موتورِ OpenVINO.
-# آزمونِ واقعیِ سندباکس (۲ هسته): img6 = 1.5s با OpenVINO در برابرِ 6.3s
-# با ORT-CPU = ۴.۲ برابر سریع‌تر، با همانِ مدلِ det-small/rec-medium.
-# نصب: pip install rapidocr-openvino==1.4.4 openvino==2024.1.0
-# (سریع‌تر: کافی است نصب باش؛ اگر نبود، بی‌صدا همان ORT-CPU میماند.)
-# خاموش‌کردن: MANGA_OV_OCR=0
-
 def _pc_x86_64() -> bool:
-    """PC واقعی (نه اندروید) با CPUِ x86_64 — هدفِ موتورِ OpenVINO."""
     try:
         if _on_android():
             return False
@@ -50,10 +40,6 @@ def _pc_x86_64() -> bool:
 
 
 def _ov_ocr_enabled() -> bool:
-    # v1.14.517 — پیش‌فرضِ واحد با نصب (10_install._ov_ocr_wanted):
-    # صریحِ MANGA_OV_OCR مقدم است؛ وگرنه فقط PCِ ضعیف (≤۲ هسته، بدونِ
-    # GPU) — آزمونِ واقعی: ۲هسته OV 40.6s در برابرِ ORT 63.6s (برد)؛
-    # رانِ GH ۴هسته: ORT 16.4s در برابرِ OV 23.7s (باخت) → همانِ v514.
     try:
         return bool(_ov_ocr_wanted())
     except Exception:
@@ -67,17 +53,6 @@ def _ov_ocr_enabled() -> bool:
 
 
 def _ov_make_thread_safe(ov_eng) -> bool:
-    """v1.14.517 — ریشهٔ «خطای موتور OCR + کندی» رویِ PC x86_64:
-    InferRequestِ OpenVINO تک‌نخی است — دو نخِ همزمانِ پایپ‌لاین
-    (workers=2) رویِ یک request «RuntimeError: Infer Request is busy»
-    میگیرند؛ نتیجه: ارورهای پیاپی + نجاتِ تک‌کواردیِ کند با ORT
-    (آزمونِ واقعی: img6 از 1.5s تک‌نخی به 15s دو-نخیِ خراب افتاد).
-    فیکس: هر نخ requestِ خودش را از همانِ CompiledModel میسازد
-    (get_compiled_model → create_infer_request) — وزنها بینِ نخها
-    مشترکاند، فقط بافرِ ورودی/خروجی جدا (آزمون: ۲ نخ × ۲۰ استنتاجِ
-    det = صفر خطا). اسمِ سشن در det «infer» و در rec «session» است؛
-    هر دو با یک پوششِ قابل‌فراخوان عوض میشوند. خروجی: True=وصله شد
-    (چند-نخیِ کامل) / False=نشد (فراخواننده قفل میاندازد)."""
     _names = ("text_det", "text_cls", "text_rec")
     _sess_attrs = ("infer", "session")
     _patched = 0
@@ -136,17 +111,9 @@ class _OvOcrResult:
 
 
 class _OvOcrEngineAdapter:
-    """rapidocr_openvino (فرمِ قدیمیِ خروجی: list[box, text, score])
-    → رابطِ API جدیدِ rapidocr (boxes/txts/scores) — همهٔ مسیرهای
-    داخلِ اپ همانندِ ORT کار میکنند."""
 
     def __init__(self, ov_eng):
         self._ov = ov_eng
-        # v1.14.517 — InferRequestِ OpenVINO تک‌نخی است؛ با workers=2 دو
-        # نخِ همزمان «Infer Request is busy» میگرفتند → خطای موتور +
-        # مسیرِ نجاتِ کند (خواندنِ تک‌تکِ کواردها با ORT). هر نخ requestِ
-        # خودش را از همانِ CompiledModel میگیرد (وزنها مشترک). اگر وصله
-        # نشد → قفلِ کامل (درست ولی سریال).
         self._ov_lock = None
         if not _ov_make_thread_safe(ov_eng):
             self._ov_lock = threading.Lock()
@@ -185,12 +152,10 @@ class _OvOcrEngineAdapter:
                     txts.append(str(it[1]))
                     scores.append(float(it[2]))
                 elif _is_box and len(it) == 1:
-                    # det-only: [box]
                     boxes.append(_arr.astype(np.float32))
                     txts.append("")
                     scores.append(0.0)
                 elif len(it) >= 2 and isinstance(first, str):
-                    # rec-only: [text, score]
                     txts.append(str(first))
                     scores.append(float(it[1]))
                 elif _is_box:
@@ -202,14 +167,11 @@ class _OvOcrEngineAdapter:
 
 def _build_openvino_ocr_engine(mdir, det_name, rec_name,
                                 det_speed=None):
-    """ساختِ موتورِ OCR با OpenVINO رویِ PCِ x86_64 — همانِ مدل‌های
-    v6 خودِ اپ (det-small + rec-medium + همانِ فایلِ کلیدها).
-    خروجی: engine (آداپتور) یا None (فالبکِ ORT)."""
     if not _pc_x86_64() or not _ov_ocr_enabled():
         return None
     try:
         if _ORT_CUDA_OK is True:
-            return None  # GPU فعال است — ORT-GPU بهتر است
+            return None
     except Exception:
         pass
     try:
@@ -232,12 +194,6 @@ def _build_openvino_ocr_engine(mdir, det_name, rec_name,
                 keys_path = _kp
                 break
         kw = {"det_model_path": det_path, "rec_model_path": rec_path}
-        # v1.14.517 — نخِ داخلیِ OpenVINO: به‌طورِ پیش‌فرض هر request
-        # «همهٔ هستهها» را میگیرد؛ با N کارگرِ همزمانِ ناحیه →
-        # oversubscription (رانِ واقعیِ GH با ۴ هسته و ۳ کارگر: ۱۲ نخ
-        # رویِ ۴ هسته). هر request حالا cores//workers نخ میگیرد
-        # (۲هسته/۲کارگر=۱، ۴هسته/۳کارگر=۱، ۸هسته/۴کارگر=۲).
-        # MANGA_OV_THREADS=N → عددِ صریح؛ MANGA_OV_THREADS=off → بی‌محدود.
         _ov_threads = 0
         try:
             _ovt_raw = str(os.environ.get("MANGA_OV_THREADS", "") or "").strip().lower()
@@ -264,16 +220,10 @@ def _build_openvino_ocr_engine(mdir, det_name, rec_name,
         except Exception:
             kw["det_limit_side_len"] = 960
             kw["det_limit_type"] = "max"
-        # v1.14.515 — Global.max_side_lenِ موتورِ قدیمی (۲۰۰۰) وب‌تونِ
-        # بلند (4e2e77: ۹۰۰×۱۶۰۰۰) را قبل از det کوچک میکرد و خطِ نجات
-        # گم میشد → مثلِ rapidocrِ جدید: بدونِ پیش‌کوچک‌شدن.
         kw["max_side_len"] = 100000
         if keys_path:
             kw["rec_keys_path"] = keys_path
         eng = _OvRapidOCR(**kw)
-        # v1.14.515 — وصلهٔ فرهنگِ v6/v5: موتورِ قدیمی [blank]+chars
-        # میسازد؛ مدلِ v6 سرِ [space] هم دارد (len+1) → IndexError.
-        # بازسازی: [blank] + chars + [space] (همانِ rapidocrِ جدید).
         if keys_path:
             try:
                 _pp = eng.text_rec.postprocess_op
@@ -284,8 +234,6 @@ def _build_openvino_ocr_engine(mdir, det_name, rec_name,
                     _pp.dict = {c: i for i, c in enumerate(_pp.character)}
             except Exception:
                 pass
-        # پروبِ واقعی: یک کراپِ کوچک با متنِ واقعی بخوان تا مطمئن شویم
-        # موتور سالم است (خواندنِ متنِ واقعی = جریانِ کاملِ det+rec).
         try:
             _probe = np.full((96, 384, 3), 255, np.uint8)
             cv2.putText(_probe, "OCR PROBE 123", (12, 62),
@@ -311,8 +259,6 @@ def _build_openvino_ocr_engine(mdir, det_name, rec_name,
 _PAD_STATS = {"ms": 0.0, "n": 0, "lines": 0}
 
 def _ocr_pad_white(img, pad: int):
-    # v1.14.510 — قابِ سفیدِ BORDER_ISOLATED — همانِ makePaddingِ مرجعِ
-    # RapidOcrAndroidOnnx (padding=50, Scalar(255,255,255)).
     if img is None or getattr(img, "size", 0) == 0 or pad <= 0:
         return img
     try:
@@ -323,8 +269,6 @@ def _ocr_pad_white(img, pad: int):
         return img
 
 def _ocr_unpad_boxes(lines, pad: int, src_wh):
-    # v1.14.510 — برگرداندنِ کووردها از فضایِ تصویرِ پدیده به کراپِ اصلی
-    # (کمکردنِ پدینگ + clamp به ابعادِ بدونِ پدینگ — همانِ مرجع).
     if pad <= 0 or not lines:
         return lines
     _h, _w = int(src_wh[0]), int(src_wh[1])
@@ -425,7 +369,7 @@ class PaddleAndroidOCR:
                 "سلف‌تستِ پلِ RapidOCRِ اندروید مردود شد: "
                 + str(e)[:90])
         print(f"[+] OCR گوشی: RapidOCRِ اندروید آماده | "
-              f"RapidOcrAndroidOnnx (نیتیو — همانِ K3) | det=PP-OCRv6_small "
+              f"RapidOcrAndroidOnnx (نیتیو) | det=PP-OCRv6_small "
               f"cls=خاموش rec=PP-OCRv6_medium/{self.lang} "
               f"| threads={_intra} | pad=50 | det/rec-only نیتیو")
 
@@ -539,8 +483,6 @@ class PaddleAndroidOCR:
         _pad_stats_note(_t0, len(lines))
         return [lines] if lines else None
 
-    # v1.14.511 — det/rec جدا از پل (نیتیو): دیباگِ detِ آبی + نجاتِ
-    # خطِ جامانده — همانِ مودهایِ det_only/rec_onlyِ PC.
     def det_only(self, image_bgr):
         if image_bgr is None or getattr(image_bgr, "size", 0) == 0:
             return []
@@ -781,9 +723,6 @@ def speed_lab_env(p: dict) -> str:
         for _k in ("ms", "n", "lines"):
             _PAD_STATS[_k] = 0 if _k != "ms" else 0.0
 
-        # v1.14.506 — شتابِ گوشی (بدونِ تغییرِ مدل): نخهای بزرگِ CPU
-        # + EPِ سریعِ onnxruntime اندروید (XNNPACK/NEON با بنچمارکِ
-        # خودکار) — همانِ راهنمایِ استقرارِ PaddleOCR اندروید.
         _sp = ""
         if _on_android():
             try:
@@ -793,27 +732,14 @@ def speed_lab_env(p: dict) -> str:
             except Exception:
                 _sp = ""
 
-        # v1.14.505 — یکسان‌سازیِ کامل با PC: استخراجِ گوشی همان
-        # RapidOCRِ ONNX (PP-OCRv5/v6) با همان مدلهای PC است؛ نردبانِ
-        # اندروید فقط برای «تستِ سرعت» ساخته میشود.
-        # v1.14.510 — اندروید = PC کاملاً (مسیرِ جدا حذف شد) + سبکِ
-        # RapidOcrAndroidOnnx: det=small + rec=medium (PP-OCRv6)، 960/max،
-        # بی‌cls — رویِ همهٔ پلتفرمها (گوشی/PC قدیمی/لینوکس).
-        # پدینگِ ۵۰pxِ مرجع به‌صورتِ اختیاری (MANGA_OCR_DET_PAD) موجود
-        # است — آزمونِ ۱۸عکسی پوششِ برابر و متنِ لبه‌ایِ بدتر داد.
-        # v1.14.511 — همانِ K3: «همانِ مدلها» (PP-OCRv6 det=small +
-        # rec=medium) ولی استنتاجِ نیتیو (پلِ کاتلینِ RapidOcrAndroidOnnx
-        # — det+rec+det-only/rec-only، pad=50، cls=خاموش همانِ PC) —
-        # استخراجِ گوشی سریع میشود؛ PC بی‌تغییر. فالبکِ پایتونی فقط
-        # اگر پل آماده نشد (APK قدیمی/خراب).
         if _purge:
             return ("[⚡] روشِ استخراج: RapidOcrAndroidOnnx نیتیو — همانِ "
                     "PP-OCRv6 (det=small + rec=medium)، pad=50، "
-                    "cls=خاموش (همانِ K3)%s%s | v%s: %s"
+                    "cls=خاموش%s%s | v%s: %s"
                     % (_ms_l, _sp, APP_VER, _purge))
         return ("[⚡] روشِ استخراج: RapidOcrAndroidOnnx نیتیو — همانِ "
                 "PP-OCRv6 (det=small + rec=medium)، pad=50، cls=خاموش "
-                "(همانِ K3؛ فالبک: RapidOCRِ پایتونیِ PC)%s%s"
+                "(فالبک: RapidOCRِ پایتونیِ PC)%s%s"
                 % (_ms_l, _sp))
     except Exception:
         return ""
@@ -1091,21 +1017,10 @@ def _mt_speed_report() -> str:
 
 _RAPIDOCR_RECOVER_LOCK = threading.Lock()
 
-# ─── v1.14.506 — شتابِ OCR گوشی «بدونِ تغییرِ مدل» ───
-# همانِ راهنمایِ رسمیِ استقرارِ PaddleOCR اندروید: (۱) کنترلِ نخها
-# (برابرِ هستههای بزرگِ CPU)، (۲) کرنلهای بهینهٔ NEON از طریقِ
-# XNNPACK (شتابدهندهٔ رسمیِ موبایلِ onnxruntime — همان AAR جاوای
-# داخلِ APK)، (۳) گرمکردنِ نشستها. مدلها و نتایج دقیقاً همانِ PC
-# (PP-OCRv5/v6 ONNX) میمانند؛ فقط موتورِ اجرا رویِ گوشی سریعتر
-# میشود. انتخابِ EP با بنچمارکِ واقعی رویِ خودِ گوشی انجام میشود
-# و در فایل ذخیره میشود (فقط بارِ اول ~۲-۴ ثانیه).
 _ANDROID_OCR_EP_STATE = {"ep": None, "threads": 0}
 _ANDROID_OCR_EP_CACHE = "android_ocr_ep.json"
 
 def _android_perf_threads() -> int:
-    """تعدادِ نخِ مناسب برای OCR گوشی = تعدادِ هستههای بزرگِ CPU
-    (خوشهٔ پرقدرت). مثلِ دموی رسمیِ PaddleOCR اندروید که intra_op
-    را برابرِ هستههای بزرگ میگذارد (پیشفرضِ ۴)."""
     try:
         _n = os.cpu_count() or 4
     except Exception:
@@ -1158,9 +1073,6 @@ def _android_ep_cache_save(_d: dict) -> None:
         pass
 
 def _android_ocr_ep_pick(det_path: str, threads: int, log=print):
-    """انتخابِ EPِ OCR رویِ گوشی: cpu | xnnpack | nnapi (فقط با
-    env) | auto (پیشفرض: بنچمارکِ واقعی cpu در برابرِ xnnpack رویِ
-    خودِ مدلِ det و انتخابِ برنده؛ نتیجه کش میشود)."""
     _env = str(os.environ.get("MANGA_ANDROID_OCR_EP", "") or "").strip().lower()
     if _env in ("cpu", "xnnpack"):
         return _env, "env"
@@ -1263,9 +1175,6 @@ def _android_ocr_ep_pick(det_path: str, threads: int, log=print):
     return _ep, "bench"
 
 def _android_install_rapidocr_ep(ep: Optional[str], threads: int) -> bool:
-    """تزریقِ EPِ سریعِ گوشی به موتورِ RapidOCR (ساختارِ 3.10 مثلِ
-    PC فهرستِ EP ندارد؛ این وصله فقط رویِ اندروید نصب میشود و
-    انتخابِ CPU حالتِ خالص/پیشفرض است)."""
     if not _on_android():
         return False
     try:
@@ -1304,7 +1213,6 @@ def _android_install_rapidocr_ep(ep: Optional[str], threads: int) -> bool:
     return True
 
 def _android_ep_desc() -> str:
-    """توضیحِ کوتاهِ EP/نخ برای بنر — از وضعیتِ زنده یا کش."""
     try:
         _ep = _ANDROID_OCR_EP_STATE.get("ep")
         _th = int(_ANDROID_OCR_EP_STATE.get("threads") or 0)
@@ -1316,8 +1224,6 @@ def _android_ep_desc() -> str:
         if not _th:
             _th = _android_perf_threads()
         _eps = str(_ep or "auto").upper()
-        # v1.14.511 — این EP فقط برای «فالبکِ پایتونی» است (مسیرِ اصلیِ
-        # گوشی = پلِ نیتیوِ کاتلین) — برچسبْ روشن باشد.
         return "فالبکِ پایتونی: نخ=%d | EP=%s" % (_th, _eps)
     except Exception:
         return ""
@@ -1343,24 +1249,10 @@ class RapidOCRBackend:
         self._new_api = False
         self._mobile = None
         try:
-            # v1.14.504 — یکسان‌سازی: گاردِ CJK فقط با پرچمِ صریح (مثلِ PC)
             self._cjk_guard = _gate_default_off("MANGA_CJK_GUARD") and \
                 str(lang).lower() in ("en", "latin", "english")
         except Exception:
             self._cjk_guard = False
-        # v1.14.504 — یکسان‌سازیِ کامل با PC/وب/لینوکس: موتورِ اندروید از
-        # استخراج حذف شد؛ همه از همان RapidOCR (onnx) استفاده میکنند.
-        # v1.14.508 — بازگشتِ موتورِ سریعِ گوشی (سبکِ backup): رویِ اندروید
-        # موتورِ native پدل (پلِ PaddleOcrBridge + RapidOcrAndroidOnnx)
-        # موتورِ اصلیِ استخراج است — موتورِ پایتونیِ RapidOCR دیگر رویِ گوشی
-        # ساخته نمیشود (سریع + کم‌رم)؛ اگر پل آماده نشد به همان مسیرِ
-        # RapidOCRِ PC (504..507) فالبک میکند. PC/وب/لینوکس بی‌تغییر.
-        # v1.14.511 — همانِ K3: استنتاجِ «همانِ مدلهایِ PP-OCRv6
-        # (det=small + rec=medium)» به‌صورتِ نیتیو (کاتلین + onnxruntime)
-        # — نه پایتونی. حالا «هر» سازندهٔ RapidOCRBackend رویِ اندروید
-        # اولِ اول native میسازد (نه فقطِ mobile_engine) → هیچ موتورِ
-        # پایتونیِ اضافی (رم/کندی) رویِ گوشی ساخته نمیشود؛ اگر پل نبود
-        # فالبکِ پایتونی همانِ 504..510. PC/وب بی‌تغییر.
         self._prefer_gpu = prefer_gpu
         if _on_android():
             try:
@@ -1547,8 +1439,6 @@ class RapidOCRBackend:
             elif _env_ort_h4 > 0:
                 _intra = max(1, _env_ort_h4)
             elif _on_android():
-                # v1.14.506 — شتابِ گوشی: نخها برابرِ هستههای بزرگِ CPU
-                # (مثلِ دموی رسمیِ PaddleOCR اندروید)؛ قبلاً ۱-۲ بود.
                 _intra = _android_perf_threads()
             else:
                 _intra = 2
@@ -1556,8 +1446,6 @@ class RapidOCRBackend:
                 "EngineConfig.onnxruntime.intra_op_num_threads": int(_intra),
                 "EngineConfig.onnxruntime.inter_op_num_threads": 1,
             }
-            # v1.14.506 — شتابدهندهٔ گوشی (بدونِ تغییرِ مدل): انتخابِ EP
-            # با بنچمارکِ واقعی رویِ خودِ گوشی + وصلهٔ rapidocr.
             _android_ep_disp = ""
             if _on_android():
                 try:
@@ -1586,7 +1474,6 @@ class RapidOCRBackend:
             if _det_speed:
                 _det_disp = (f" | det={_det_speed.get('Det.limit_side_len', 736)}"
                                 f"/{_det_speed.get('Det.limit_type', 'min')}")
-            # v1.14.510 — نمایشِ پدینگِ سفیدِ سبکِ RapidOcrAndroidOnnx
             _det_pad_disp = ""
             try:
                 _ppx = _ocr_det_pad_px()
@@ -1596,10 +1483,6 @@ class RapidOCRBackend:
                 pass
             _intra_disp = _intra
             self.ocr_threads = int(_intra)
-            # v1.14.515 — PCِ x86_64 بدونِ GPU: موتورِ OpenVINO (تا ۴ برابر
-            # سریع‌تر از ORT-CPU رویِ همانِ مدل‌ها — آزمونِ img6: 1.5s/6.3s).
-            # فقط وقتی rapidocr-openvino + openvino نصب باشند؛ وگرنه بی‌صدا
-            # همان ORT-CPU. خاموش: MANGA_OV_OCR=0
             _ov_eng = None
             if not _gpu_flags:
                 try:
@@ -1609,15 +1492,6 @@ class RapidOCRBackend:
                     _ov_eng = None
             if _ov_eng is not None:
                 self.engine = _ov_eng
-                # v1.14.517 — پارامترهای موتورِ نجات (det_dbg برایِ
-                # det_only/نجاتِ خطِ جامانده و rec_rescue برایِ rec_only)
-                # همانِ مسیرِ ORT: قبلاً اینجا {} میگذاشتیم → هر دو با
-                # «پیش‌فرضِ rapidocr» (det=736/min + مدلِ پیش‌فرض + دانلودِ
-                # مجدد) ساخته میشدند → نجاتِ det رویِ 4e2e77 تنها ۲۰.۵s
-                # میخورد (۲۷ فراخوانی × ۷۵۸ms — کراپهایِ کوچک تا ۷۳۶
-                # بزرگ میشدند؛ همانِ ریشهٔ کندیِ v507) و کیفیتِ نجات با
-                # مدلِ متفاوتِ v5-mobile بود. حالا: همان مدلهایِ v6 +
-                # همان det=960/max + همان نخها.
                 try:
                     _p_ov = dict(_rec_params or {})
                 except Exception:
@@ -1767,9 +1641,6 @@ class RapidOCRBackend:
     def det_only(self, image_bgr: np.ndarray) -> List[np.ndarray]:
         if image_bgr is None or getattr(image_bgr, "size", 0) == 0:
             return []
-        # v1.14.511 — موتورِ native گوشی: det جدا در خودِ پل (نیتیو) —
-        # برایِ دیباگِ detِ آبی و نجاتِ خطِ جامانده؛ پدینگِ ۵۰px داخلِ پل
-        # اعمال/برمیگردد (همانِ مرجعِ RapidOcrAndroidOnnx).
         _nat = getattr(self, "_mobile", None)
         if _nat is not None:
             try:
@@ -1781,8 +1652,6 @@ class RapidOCRBackend:
         eng = self._det_dbg_engine()
         if eng is None:
             return []
-        # v1.14.510 — سبکِ RapidOcrAndroidOnnx: قابِ سفیدِ پدینگ پیش از det
-        # (متنِ لبه‌ای کراپ هم دیده میشود)؛ کووردها بعداً آنپَد میشوند.
         _pad = _ocr_det_pad_px()
         _img = _ocr_pad_white(image_bgr, _pad)
         try:
@@ -1842,8 +1711,6 @@ class RapidOCRBackend:
     def rec_only(self, image_bgr: np.ndarray):
         if image_bgr is None or getattr(image_bgr, "size", 0) == 0:
             return None
-        # v1.14.511 — موتورِ native گوشی: rec جدا در خودِ پل (نیتیو) —
-        # نوارِ تک‌خطیِ نجات؛ همانِ مودِ PC ولی نیتیو (سریع).
         _nat = getattr(self, "_mobile", None)
         if _nat is not None:
             try:
@@ -1960,9 +1827,6 @@ class RapidOCRBackend:
                 pass
 
     def _android_ep_warmup(self):
-        """v1.14.506 — گرمکردنِ نشستهای det/rec رویِ گوشی: ساختِ
-        نشست + کامپایلِ کرنلها (XNNPACK) همینجا انجام میشود تا
-        صفحهٔ اولِ واقعی این هزینه را نپردازد."""
         if not _on_android():
             return
         _ep = _ANDROID_OCR_EP_STATE.get("ep")
@@ -1999,11 +1863,6 @@ class RapidOCRBackend:
 
         if image_bgr is None or image_bgr.size == 0:
             return None
-        # v1.14.511 — موتورِ native گوشی (همانِ K3): استنتاجِ نیتیوِ
-        # همانِ مدلهایِ PP-OCRv6 (det=small + rec=medium) در پلِ کاتلین —
-        # det+rec رویِ کراپ؛ پدینگِ ۵۰px داخلِ پل اعمال/برمیگردد؛
-        # موتورِ پایتونی رویِ گوشی ساخته نمیشود (سریع + کم‌رم).
-        # PC/وب/لینوکس بی‌تغییر.
         if self._mobile is not None:
             try:
                 _out = self._mobile.ocr(image_bgr, crop_mode=crop_mode)
@@ -2030,15 +1889,8 @@ class RapidOCRBackend:
                 print(f"    [OCR] {_ncjk} خطِ پر از نویسهٔ چینی حذف شد "
                       "(گاردِ لاتین)")
             return [_lines] if _lines else None
-        # v1.14.510 — یکسان‌سازیِ کامل (اندروید = PC) + سبکِ
-        # RapidOcrAndroidOnnx: قابِ سفیدِ padding=50 دورِ کراپ پیش از det —
-        # متنِ چسبیده به لبهٔ کراپ هم دیده میشود؛ کووردها بعد از خواندن
-        # به فضایِ کراپِ اصلی برمیگردند. سهمِ پدینگ در سقفِ det از قبل
-        # جدا رزرو شده (1060/max) → رزولوشنِ متن عوض نمیشود.
         _pad = _ocr_det_pad_px()
         _img = _ocr_pad_white(image_bgr, _pad)
-        # v1.14.504 — یکسان‌سازی: مسیرِ موبایل حذف شد؛ همه (اندروید/PC/
-        # وب/لینوکس) از همان موتورِ RapidOCR میگذرند.
         if self._new_api:
             for _att in range(2):
                 try:
@@ -2160,8 +2012,6 @@ def _gate_default_on(env_name: str) -> bool:
 
 
 def _gate_default_off(env_name: str) -> bool:
-    # v1.14.504 — یکسان‌سازی: گیرهٔ «پیش‌فرض خاموش» — رفتارِ PC روی همهٔ
-    # پلتفرم‌ها مگر با پرچمِ صریح روشن شود
     return str(os.environ.get(env_name, "") or "").strip().lower() \
         in ("1", "true", "yes", "on")
 

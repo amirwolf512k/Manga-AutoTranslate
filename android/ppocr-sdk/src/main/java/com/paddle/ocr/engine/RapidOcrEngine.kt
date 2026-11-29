@@ -30,8 +30,6 @@ data class RapidOcrParams(
     val angleScoreThresh: Float = 0.9f,
     val recBatchSize: Int = 1,
     val recScoreThresh: Float = 0.0f,
-    // v1.14.509 — پدینگِ سفیدِ ۵۰px پیش از det — همانِ پیش‌فرضِ
-    // RapidOcrAndroidOnnx (OcrEngine.padding = 50).
     val detPadding: Int = 50,
 ) {
     internal fun toPaddleConfig(): PaddleOCRConfig = PaddleOCRConfig(
@@ -105,8 +103,6 @@ class RapidOcrEngine(
         return runWithOwnedMat(srcMat)
     }
 
-    // v1.14.511 — det جدا (بدونِ rec): برایِ «دیباگِ detِ» آبی و نجاتِ
-    // خطِ جامانده — همانِ مودِ det_onlyِ PC ولی نیتیو (سریع).
     fun runDetOnly(imageBytes: ByteArray): List<OCRBox> {
         if (imageBytes.isEmpty()) {
             throw OCRError.InvalidImage()
@@ -124,8 +120,6 @@ class RapidOcrEngine(
         }
     }
 
-    // v1.14.511 — rec جدا (بدونِ det): نوارِ تک‌خطیِ از قبل برش‌خورده را
-    // میخواند — همانِ مودِ rec_onlyِ PC ولی نیتیو (سریع).
     fun runRecOnly(imageBytes: ByteArray): Pair<String, Float> {
         if (imageBytes.isEmpty()) {
             throw OCRError.InvalidImage()

@@ -473,7 +473,7 @@ class _MangaTranslatorBody_60:
     @staticmethod
     def _ensure_avif_plugin() -> bool:
         try:
-            import pillow_avif  # noqa: F401
+            import pillow_avif
             return True
         except Exception:
             pass
@@ -486,7 +486,7 @@ class _MangaTranslatorBody_60:
             import subprocess as _sp, sys as _sys
             _sp.check_call([_sys.executable, "-m", "pip", "install", "-q",
                             "pillow-avif-plugin"])
-            import pillow_avif  # noqa: F401
+            import pillow_avif
             return True
         except Exception:
             return False

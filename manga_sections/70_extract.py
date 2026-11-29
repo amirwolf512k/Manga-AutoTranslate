@@ -474,10 +474,6 @@ class _MangaTranslatorBody_70:
                 )
             try:
                 _oc = self.ocr
-                # v1.14.511 — بازگشتِ مسیرِ موبایل نیتیو (همانِ K3):
-                # موتورِ native پدل det+rec را خودش رویِ کراپ میزند
-                # (crop_mode — پدینگ/بزرگ‌کردنِ سبکِ backup)؛ PC/وب همان
-                # مسیرِ قبلی بدونِ تغییر.
                 if _on_android() and getattr(_oc, "_mobile", None) \
                         is not None:
                     results = _oc.ocr(crop_bgr, crop_mode=True)
@@ -546,7 +542,6 @@ class _MangaTranslatorBody_70:
             avg_conf = float(np.mean(confs)) if confs else 0.0
             return joined, polys, avg_conf, entries
 
-        # v1.14.504 — یکسان‌سازی: امتیازدهی مثلِ PC (فقط زبان تصمیم میگیرد)
         _sc_cjk = not _latin_lang(self)
 
         def _score(txt: str, conf: float) -> float:
@@ -575,13 +570,6 @@ class _MangaTranslatorBody_70:
             base_scale = 1.35
         else:
             base_scale = 1.0
-        # v1.14.507 — صفحهٔ رزولوشن‌بلند (اسکنِ ≥۲۲۰۰px): متنِ داخلِ
-        # حباب از قبل بزرگ است؛ بزرگ‌کردنِ نرم‌افزاریِ ۱٫۸-۲٫۴x فقط
-        # پیکسلِ بی‌فایده است و det را روی کراپِ ۲-۴ برابری میاندازد.
-        # متن در طولِ ≥۱۶۰۰px همیشه ارتفاعِ کافی برای det دارد.
-        # (مثلاً img6 ۲۴۸۰px: scale 1.8→1.16؛ فصلِ ۱۱۲۰۰px: →1.0)
-        # کیفیتِ rec هم تغیر نمیکند — rec ارتفاعِ خط را خودش به ۴۸px
-        # نرمال میکند. برایِ گوشیِ کند و PC قدیمی ۲-۴ برابر صرفه.
         try:
             _plong = float(max(h, w))
             if _plong >= 2200.0:
@@ -1049,7 +1037,6 @@ class _MangaTranslatorBody_70:
                 mb = _bb_of(m_item[2])
                 if mb is not None:
                     hts.append(mb[3] - mb[1])
-            # v1.14.504 — یکسان‌سازی: مرتب‌سازی مثلِ PC (شاخهٔ اندروید حذف شد)
             row_h = max(8.0, (float(np.median(hts)) if hts else 8.0) * 0.75)
             merged.sort(key=lambda m_item: (
                 ((_bb_of(m_item[2])[1] if m_item[2] is not None else 0.0) // row_h),
@@ -2486,16 +2473,6 @@ class _MangaTranslatorBody_70:
                 if self.debug:
                     print(f"    [*] باکسِ خیلی کوچک حذف شد: ({x1},{y1},{bw}x{bh})")
                 continue
-            # v1.14.502→512 — سرعت + «فقط متنِ واقعی»: نوارِ اعتبارِ سایت
-            # (text_freeِ نازکِ چسبیده به لبهٔ بالا — و در وب‌تونِ بلند،
-            # لبهٔ پایین). تا 511 این باکس «بدونِ OCR» کلاً رد میشد؛
-            # آزمونِ پوششِ ۱۸عکسیِ ci_imgs (v512) نشان داد همین فیلترِ
-            # هندسی سرتیترِ واقعیِ صفحه را هم میبلعید (IMG_20261018:
-            # «CHAPTER 1 PAGE 1» در (190,1,257x40) —detector دید، رد شد).
-            # حالا بنرِ کاندید «OCR میشود» ولی فقط در صورتی ناحیه
-            # میسازد که متنِ واقعی باشد: متنِ واترمارک/اعتبار → promo
-            # (نه ترجمه، نه پاکسازی — همان رفتارِ قبل)، متنِ واقعی مثل
-            # سرتیتر → مسیرِ عادی. هندسه فقط برای پرچم است، نه حذف.
             _bc = str(b.get("class_name") or "")
             if _bc == "text_free":
                 _tall_strip = (float(h) / max(1.0, float(w))) > 2.0
@@ -2503,8 +2480,6 @@ class _MangaTranslatorBody_70:
                 _at_bot = _tall_strip and (
                     y2 >= h - max(120, int(0.03 * h)))
                 _thin = (bh <= 140)
-                # بنرِ اعتبار همیشه «وسط‌چین» است؛ کپشنِ راوی معمولاً
-                # گوشهٔ صفحه است → فقط وسط‌چینِ لبه‌ای پرچم میخورد
                 _centered = abs((x1 + x2) / 2.0 - w / 2.0) <= 0.18 * w
                 if (_at_top or _at_bot) and _thin and _centered:
                     _banner_flag = True
@@ -2537,17 +2512,12 @@ class _MangaTranslatorBody_70:
             n_workers = 1 if _img_par else max(
                 1, min(int(getattr(self, "max_workers", 3) or 1), len(cand)))
             _ocr_ts = isinstance(self.ocr, RapidOCRBackend)
-            # v1.14.511 — موتورِ نیتیوِ گوشی تک‌نمونه است (پلِ synchronized):
-            # استخرِ چندموتوریِ پایتونی نه سرعت میدهد نه لازم است — همانِ
-            # یک پل با ThreadPoolExecutor صف میشود (PNG-encode همپوشانی
-            # دارد) و هیچ موتورِ پایتونیِ اضافی در رم ساخته نمیشود.
             _native_on = (_ocr_ts and getattr(
                 self.__dict__.get("_ocr_main"), "_mobile", None) is not None)
             _dev_gpu = (self._ocr_gpu_active()
                         and str(getattr(self, "device_pref", "auto") or "auto")
                         != "cpu")
             _split_engs: list = []
-            # v1.14.504 — یکسان‌سازی: چندموتوری روی همهٔ پلتفرم‌ها
             if (not _img_par and _ocr_ts and len(cand) >= 2
                     and n_workers >= 2 and not _native_on):
                 _pool: list = []
@@ -2813,10 +2783,6 @@ class _MangaTranslatorBody_70:
 
             kind = self._classify_text(text)
 
-            # v1.14.512 — گیتِ بنرِ لبهٔ صفحه: متنِ واقعیِ داستان
-            # (سرتیتر مثل «CHAPTER 1 PAGE 1») نجات می‌یابد؛ اعتبارِ
-            # ناشناختهٔ سایت (نامِ تیم/لوگو که در هیچ الگویِ واترمارک
-            # نیست) مثلِ قبل کنار گذاشته میشود تا ترجمه/پاکسازی نشود.
             if b.get("banner"):
                 if MangaTranslator._is_watermark_text(text):
                     kind = "promo"
@@ -4270,9 +4236,6 @@ class _MangaTranslatorBody_70:
                 _crop = image[_cy1:_cy2, _cx1:_cx2]
                 if _crop is None or _crop.size == 0:
                     continue
-                # v1.14.502 — پیش‌چکِ ارزان (سرعت): اگر جوهرِ متنِ داخلِ
-                # برش از قبل با پالی‌های OCR پوشیده شده، پاسِ نجاتِ det
-                # لازم نیست — نیمی از هزینهٔ استخراج همین‌جا حذف میشود.
                 try:
                     _skip_det = False
                     _g = cv2.cvtColor(_crop, cv2.COLOR_BGR2GRAY)
@@ -5445,7 +5408,6 @@ class _MangaTranslatorBody_70:
                 _pre_t0 = time.time()
                 _pre_done_flag = {"d": False}
                 try:
-                    # v1.14.504 — یکسان‌سازی: مثلِ PC
                     _n_pre = max(2, min(4, (os.cpu_count() or 2)))
                 except Exception:
                     _n_pre = 2
@@ -5624,7 +5586,6 @@ class _MangaTranslatorBody_70:
                 _scan_tw = 1
                 try:
                     if len(_win_starts) > 1:
-                        # v1.14.504 — یکسان‌سازی: مثلِ PC
                         _scan_tw = max(2, min(3, (os.cpu_count() or 2) // 2))
                 except Exception:
                     _scan_tw = 1

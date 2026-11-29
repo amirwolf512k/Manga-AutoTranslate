@@ -1,6 +1,4 @@
 # -*- coding: utf-8 -*-
-"""تست v1.14.402 — برش→پاکسازی→جای‌گذاری روی صفحهٔ واقعی (بدون OCR — فقط det).
-قرارداد rect = (x, y, W, H) مطابق app واقعی."""
 import os
 import sys
 import time
@@ -14,8 +12,8 @@ os.environ.setdefault("MANGA_FILES_DIR",
                           os.path.abspath(__file__))), "det_models"))
 os.environ.setdefault("MANGA_LAMA_THREADS", "2")
 
-import manga  # noqa
-from manga import MangaTranslator, TextRegion  # type: ignore
+import manga
+from manga import MangaTranslator, TextRegion
 
 
 def main():
@@ -47,7 +45,6 @@ def main():
         r.rect = (x1, y1, w, h)
         r.det_class = str(b.get("class_name", "text_bubble"))
         r.kind = "dialogue"
-        # برشِ کاملِ باکس به‌عنوان پلی‌گونِ متن (سبکِ «برش بزن»)
         r.ocr_polys = [np.array([[x1, y1], [x2, y1], [x2, y2],
                                  [x1, y2]], dtype=np.int32)]
         regions.append(r)
@@ -64,7 +61,6 @@ def main():
     outp = os.path.join(out_dir, "v402b_clean.png")
     cv2.imwrite(outp, out)
     print(f"[+] saved {outp}")
-    # برش‌های قبل/بعد برای بازبینی
     for i, r in enumerate(regions[:30]):
         x, y, w, h = r.rect
         p = 10

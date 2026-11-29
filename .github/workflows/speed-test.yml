@@ -1,10 +1,5 @@
 name: Speed Test (OCR + Clean)
 
-# v1.14.517 — آزمونِ سرعتِ استخراج/پاکسازی رویِ همان محیطِ واقعیِ
-# بوتِ اپ (import manga → نصبِ pip + مدلها). برایِ A/B موتور:
-#    MANGA_OV_OCR=1 (پیش‌فرض — OpenVINO) در برابرِ MANGA_OV_OCR=0 (ORT)
-# گیتِ اصلی: «ارورهای موتور» باید صفر باشد و هر عکس ناحیه بدهد.
-
 on:
   workflow_dispatch:
     inputs:
@@ -66,10 +61,6 @@ jobs:
           if-no-files-found: warn
           retention-days: 10
 
-  # v1.14.518 — بنچِ سرعتِ گوشی (درخواستِ کاربر): همان سه عکسِ بنچِ PC
-  # (img6/img2/4e2e77) رویِ شبیه‌سازِ واقعیِ اندروید (APKِ واقعی، دکمهٔ
-  # «شروع ترجمه» با tap_run) → زمانِ استخراج/میانگین OCR/زمانِ پاکسازی
-  # از manga.log پارس میشود — اعداد مستقیماً با رانِ PC قابلِ مقایسه‌اند.
   speed-android:
     runs-on: ubuntu-latest
     timeout-minutes: 120

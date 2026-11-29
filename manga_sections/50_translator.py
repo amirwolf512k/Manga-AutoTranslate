@@ -39,7 +39,6 @@ class MangaTranslator:
                 return _e
             if self.__dict__.get("_ocr_cpu_failed"):
                 return None
-            # v1.14.504 — یکسان‌سازی: بدونِ شرطِ اندروید
             if not self._ocr_gpu_active():
                 return None
             _main = self.__dict__.get("_ocr_main")
@@ -64,7 +63,6 @@ class MangaTranslator:
 
     def _ocr_dual_setup(self):
         try:
-            # v1.14.504 — یکسان‌سازی: فقط گیرهٔ محیطی (مثلِ PC)
             if str(getattr(self, "device_pref", "auto") or "auto") == "cpu":
                 return None
             _main = self.__dict__.get("_ocr_main")
@@ -228,7 +226,6 @@ class MangaTranslator:
                 return None
             if str(getattr(self, "device_pref", "auto") or "auto") != "auto":
                 return None
-            # v1.14.504 — یکسان‌سازی: بدونِ شرطِ اندروید
             if not self.use_lama:
                 return None
             _main = getattr(self, "_lama", None)
@@ -326,7 +323,6 @@ class MangaTranslator:
             print("[*] روش پاکسازی: lama.onnx (پیش‌فرض).")
             return True
         if cm == "lama-big":
-            # v1.14.504 — big-lama هرگز روی گوشی نمی‌آید (دستورِ سازنده)
             if _on_android():
                 print("[*] big-lama روی گوشی نیست → lama.onnx.")
                 return True
@@ -347,7 +343,6 @@ class MangaTranslator:
             return False
 
         if force_gpu is True:
-            # v1.14.504 --gpu روی گوشی → lama.onnx (big-lama ممنوع)
             if _on_android():
                 print("[*] --gpu روی گوشی → lama.onnx.")
                 return True
@@ -355,7 +350,6 @@ class MangaTranslator:
             return True
 
         if force_lama:
-            # v1.14.504 --lama روی گوشی → lama.onnx (big-lama ممنوع)
             if _on_android():
                 print("[*] --lama روی گوشی → lama.onnx.")
                 return True
@@ -381,7 +375,6 @@ class MangaTranslator:
                   "(روی CPU کندتر ولی تمیزتر). برای غیرفعال‌سازی: --cpu")
             return True
 
-        # v1.14.504 — یکسان‌سازی: lama.onnx پیش‌فرضِ CPU روی همهٔ پلتفرم‌ها
         if has_ort:
             print("[*] CPU → پاک‌سازی پیش‌فرض با lama.onnx + flat (سبک و سریع). "
                   "برای big-lama: --clean-method lama-big | برای OpenCV: --clean-method opencv")
@@ -612,7 +605,6 @@ class MangaTranslator:
         except Exception:
             self.translation_top_p = 0.9
         self.two_pass_ocr = bool(two_pass_ocr)
-        # v1.14.504 — یکسان‌سازی: گیرهٔ محیطی برای همهٔ پلتفرم‌ها
         if os.environ.get(
                 "MANGA_TWO_PASS_OFF", "").strip().lower() in (
                 "1", "true", "yes"):
@@ -750,7 +742,6 @@ class MangaTranslator:
         main_lang = "en"
         for lang in _prio:
             if lang == "multi":
-                # v1.14.504 — یکسان‌سازی: مثلِ PC
                 main_lang = "korean"
                 break
             if lang in lang_map:
@@ -838,16 +829,6 @@ class MangaTranslator:
         except Exception:
             pass
 
-        # v1.14.508 — بازگشتِ موتورِ سریعِ گوشی (سبکِ backup — شاخهٔ
-        # backupِ «قسمتِ استخراجِ گوشی»): رویِ اندروید استخراج با پلِ native
-        # پدل (RapidOcrAndroidOnnx: det=small + rec=medium) اجرا میشود —
-        # همان چیزی که در backup سرعتش خوب بود؛ موتورِ پایتونی رویِ گوشی
-        # ساخته نمیشود (سریع + کم‌رم). اگر پل آماده نشد، خودِ سازنده به
-        # RapidOCRِ PC (رفتارِ 504..510) فالبک میکند — APK قدیمی هم عقب
-        # نمیماند. PC/وب/لینوکس بی‌تغییر.
-        # v1.14.511 — همانِ K3: همانِ مدلهایِ PP-OCRv6 ولی استنتاجِ
-        # نیتیو (کاتلین + onnxruntime) — نه پایتونی. گوشیِ ۸ هسته/۰.۶GB
-        # رم با پایتون ۱۸۵s/صفحه میکشید؛ نیتیو مثلِ K3 سریع است.
         if self.ocr is None and _on_android():
             try:
                 self.ocr = RapidOCRBackend(
@@ -856,7 +837,7 @@ class MangaTranslator:
                 self._ocr_backend_name = "rapidocr"
                 if getattr(self.ocr, "_mobile", None) is not None:
                     print("[*] اندروید: استخراجِ متن = پلِ native پدل "
-                          "(RapidOcrAndroidOnnx — همانِ K3: مدلهایِ "
+                          "(RapidOcrAndroidOnnx — مدلهایِ "
                           "PP-OCRv6 ولی نیتیو/سریع)")
                 else:
                     print("[*] اندروید: پلِ native آماده نشد → RapidOCRِ "
@@ -877,7 +858,6 @@ class MangaTranslator:
                     "  یا: pip install rapidocr  (یا rapidocr-onnxruntime)"
                 ) from e
 
-        # v1.14.504 — یکسان‌سازی: تنظیمِ نخ‌ها روی همهٔ پلتفرم‌ها
         if self.ocr is not None:
             _thr = int(getattr(self.ocr, "ocr_threads", 0) or 0)
             if _thr > 0:
@@ -903,7 +883,6 @@ class MangaTranslator:
                 prefer_gpu=self.use_gpu,
                 conf_thresh=self.det_confidence,
                 iou_thresh=0.45,
-                # v1.14.504 — یکسان‌سازی: فرمولِ واحد برای همهٔ پلتفرم‌ها
                 threads=max(1, int(self.max_workers or 2)),
                 multi_scale=(self._ocr_backend_name == "rapidocr"),
             )
@@ -985,9 +964,6 @@ class MangaTranslator:
 
         def _warm():
             try:
-                # v1.14.504 — حینِ فازِ استخراج، لودِ LaMa عقب می‌افتد تا با
-                # OCR بر سرِ CPU نزاع نکند؛ پرچمِ فاز دقیقاً با پایانِ
-                # استخراج خاموش میشود (بدونِ سقفِ زمانی).
                 _t_wait = time.time()
                 while _extract_phase_active() and time.time() - _t_wait < 3600.0:
                     time.sleep(0.3)
@@ -1007,12 +983,6 @@ class MangaTranslator:
             self._lama_preload_started = False
 
     def _get_lama(self, threads: int = 0, force: bool = False):
-        # v1.14.512 — شیءِ shim کارگرِ پاکسازی (کپیِ __dict__) مالکِ
-        # LaMa نیست؛ همیشه به نمونهٔ اصلی وگزارده میشود تا در هر اجرا
-        # فقط «یک» سشنِ LaMa ساخته شود. ریشهٔ کرشِ ویندوز (0xC0000005،
-        # کدِ خروج 3221225477): پیش‌بارگذاری + کارگرها هرکدام سشنِ
-        # DML خودشان را میساختند و سنجشِ تطبیقِ رنگ (runِ بدونِ قفل)
-        # با runهایِ پاکسازیِ همزمان تصادم میکرد.
         _owner = getattr(self, "_lama_owner", None)
         if _owner is not None and _owner is not self:
             try:
@@ -1109,7 +1079,6 @@ class MangaTranslator:
             return None
 
     def _get_lama_cpu_safe(self):
-        # v1.14.512 — shim کارگر → نمونهٔ اصلی (یک سشنِ CPUِ امن در کل اجرا)
         _owner = getattr(self, "_lama_owner", None)
         if _owner is not None and _owner is not self:
             try:
@@ -1210,13 +1179,6 @@ class MangaTranslator:
     def _get_lama_locked(self):
 
         if self._lama is None and self.use_lama:
-            # v1.14.504 — یکسان‌سازی: همان گیتِ رمِ PC برای همه (شاخهٔ
-            # اندروید حذف شد — خروجی یکسان، فقط گاردِ کرش)
-            # v1.14.512 — آستانهٔ گوشی ۱.۰→۰.۳۲GB: مدلِ nofft فقط
-            # ~۲۰۰MB رم میگیرد؛ رویِ گوشیهایِ ۰.۵GB آزاد LaMa باید
-            # کار کند (درخواستِ سازنده) — شکستِ ساخت/اینفرنس خودش به
-            # OpenCV/TELEA برمیگردد. PC (که معمولاً GPU است) همان ۱GB
-            # محتاطانه میماند.
             _av = self._available_ram_gb()
             _gate_gb = 0.32 if _on_android() else 1.0
             if _av and _av < _gate_gb:

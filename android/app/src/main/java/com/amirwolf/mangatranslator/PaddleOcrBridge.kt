@@ -61,9 +61,6 @@ object PaddleOcrBridge {
         return try {
             OpenCVUtils.init(context)
             val threads = numThreads.coerceIn(1, 8)
-            // v1.14.511 — cls خاموش (همانِ PC: «cls=خاموش»): یک استنتاجِ
-            // اضافه به‌ازایِ هر خط کم میشود و رفتار با PC یکی میشود؛
-            // زاویه را خودِ پایپ‌لاینِ پایتون (ang_corr/verify) درست میکند.
             val params = RapidOcrParams(doAngle = false)
             engine = runBlocking {
                 RapidOcr.create(
@@ -150,9 +147,6 @@ object PaddleOcrBridge {
         "RapidOCR ONNX (RapidOcrAndroidOnnx pipeline) — " +
                 "PP-OCRv6 (det=small + rec=MEDIUM) | cls=off | det/rec-only native"
 
-    // v1.14.511 — det جدا (بدونِ rec): دیباگِ detِ آبی + نجاتِ خطِ جامانده
-    // — همانِ مودِ det_onlyِ PC ولی نیتیو. خروجی: META|det|N + هر خط:
-    // "x1,y1,x2,y2,x3,y3,x4,y4" (مختصاتِ کواد در فضایِ تصویرِ ورودی).
     @JvmStatic
     fun recognizeDet(png: ByteArray): Array<String>? = synchronized(lock) {
         val eng = engine ?: return null
@@ -176,8 +170,6 @@ object PaddleOcrBridge {
         }
     }
 
-    // v1.14.511 — rec جدا (بدونِ det): نوارِ تک‌خطی — همانِ مودِ
-    // rec_onlyِ PC ولی نیتیو. خروجی: META|rec|1 + "0|conf|0,0,1,1|text|0".
     @JvmStatic
     fun recognizeRec(png: ByteArray): Array<String>? = synchronized(lock) {
         val eng = engine ?: return null

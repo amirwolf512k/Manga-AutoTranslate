@@ -196,12 +196,6 @@ def _preload_pip_cuda_libs() -> None:
         pass
 
 def _pip_cuda_libs_present() -> bool:
-    """v1.14.518 — آیا کتابخانه‌های CUDA از قبل در دسترسند؟
-    رویِ کُلَب GPU، torch با nvidia-*-cu12 wheelها نصب میشود (cudart/
-    cublas/cufft/curand/nvrtc/cudnn در site-packages/nvidia/*/lib و
-    torch/lib). در آن حالت نصبِ «onnxruntime-gpu[cuda,cudnn]» یعنی
-    دانلودِ چند گیگابایتِ تکراری در هر بوت — همینها با
-    _preload_pip_cuda_libs بارگذاری میشوند و کافی‌اند."""
     try:
         import glob as _glob
         import site as _site
@@ -250,11 +244,6 @@ def _ort_has_dml() -> bool:
         return False
 
 
-# v1.14.504 — پرچمِ «فازِ استخراج در جریان است»: پاکسازی حینِ استخراجِ
-# متن کم‌فشار است (تا OCR تمامِ CPU را داشته باشد) و پس از پایانِ
-# استخراج با تمامِ توان میرود. 95_run این پرچم را روشن/خاموش میکند و
-# _parallel_budget/_lama_workers_auto/_cc_workers/کارگرانِ صفحه به آن
-# نگاه میکنند.
 import threading as _threading_mod
 _EXTRACT_PHASE_EV = _threading_mod.Event()
 
@@ -277,7 +266,6 @@ def _extract_phase_active() -> bool:
 
 
 def _parallel_budget(kind: str = "ocr") -> int:
-    # v1.14.504 — حینِ استخراج، پاکسازی تک‌کارگره (کم‌فشار)
     if kind == "clean" and _extract_phase_active():
         try:
             _ev = int(os.environ.get("MANGA_REGION_WORKERS", "0") or 0)
@@ -337,7 +325,6 @@ def _parallel_budget(kind: str = "ocr") -> int:
         if _gpu:
             base += 1
     else:
-        # v1.14.504 — یکسان‌سازی: فرمولِ واحد برای همهٔ پلتفرم‌ها
         base = max(2, min(8, cpu - 1))
         if _gpu:
             base += 1
@@ -397,12 +384,6 @@ except Exception:
     _IS_ANDROID = False
 
 
-# v1.14.505 — خوددرمانیِ APKهای قدیمی (≤504): rapidocr داخلِ APK هست
-# ولی omegaconf/colorlog/pyclipper/shapely نه («No module named
-# 'omegaconf'»). شیم‌های خالصِ زیر کنارِ خودِ manga.py (پوشهٔ
-# updates — رویِ sys.path و نوشتنی) نوشته میشوند تا همان
-# RapidOCRِ ONNXِ PC کامل لود شود. رویِ APKهای جدید و PC هیچ
-# اثری ندارد (پکیجِ واقعی/وتورشده اولویت دارد).
 _ANDROID_SHIM_BLOBS = {
     "pyclipper/__init__.py": (
         "eNq9Vl1r21YYvtevOHQ3UmZrttOOEZpB6zgjpbM9xxnbjDGqLTdaVUlIcmLdtSNfsFz0orCL"
@@ -568,7 +549,6 @@ _ANDROID_SHIM_BLOBS = {
 }
 
 def _android_install_vendored_shims() -> None:
-    """نوشتنِ شیم‌های جا‌مانده در APKهای قدیمی — فقط اندروید."""
     try:
         if not _IS_ANDROID:
             return
@@ -585,7 +565,7 @@ def _android_install_vendored_shims() -> None:
                 _f.write("ok")
             os.remove(_probe)
         except Exception:
-            return  # فقطِ خواندنی (داخلِ APK) — رد
+            return
         _by_pkg = {}
         for _rel, _blob in _ANDROID_SHIM_BLOBS.items():
             _top = _rel.split("/")[0].split(".")[0]
@@ -594,7 +574,7 @@ def _android_install_vendored_shims() -> None:
         for _top, _files in _by_pkg.items():
             try:
                 _il.import_module(_top)
-                continue  # از قبل هست (APK جدید / وتورشده)
+                continue
             except Exception:
                 pass
             _ok = True
@@ -630,14 +610,6 @@ _android_install_vendored_shims()
 
 
 def _ov_ocr_wanted() -> bool:
-    """v1.14.517 — پیش‌فرضِ موتورِ OpenVINO OCR (همان در 10_install و
-    30_ocr — این تابع قبل از هر دو لود میشود):
-      • MANGA_OV_OCR صریح (1/0/on/off/...) مقدم است؛
-      • پیش‌فرض: فقط PCِ ضعیف (≤۲ هسته، بدونِ GPU) — آزمونِ واقعی:
-        سندباکس ۲هسته: OV 40.6s در برابرِ ORT 63.6s (۱٫۵ برابرِ برد)؛
-        رانِ GH ۴هسته: ORT 16.4s در برابرِ OV 23.7s (ORT میبرد) →
-        رفتارِ ۳+ هسته همانِ v514 (ORT) میماند.
-      • اندروید هرگز (موتورِ نیتیو خودش را دارد)."""
     if _IS_ANDROID:
         return False
     _raw = str(os.environ.get("MANGA_OV_OCR", "") or "").strip().lower()
@@ -662,14 +634,6 @@ def _ensure_all_dependencies() -> None:
         print("[*] اندروید: وابستگی‌ها داخل APK موجود است — بررسی pip رد شد.")
         return
     print("[*] بررسی وابستگی‌ها ...")
-    # v1.14.518 — هرگز numpyِ نصب‌شده را دست نمی‌زنیم (درخواستِ کاربر:
-    # «اگ نسخه نصب هست همون بمونه»). v1.14.517 وقتی پشتهٔ OV لازم بود
-    # «numpy<2» را نصب میکرد → رویِ کُلَب numpy 2.5.5 به 1.26 downgrade
-    # میشد و torch/cv2ِ بیلد‌شده برایِ numpy2 میشکستند (GPU runtime:
-    # LaMa شکسته؛ CPU runtime: نصبِ مجددِ cv2 در هر بوت). runtimeِ
-    # OpenVINO با numpy2 کاملاً سالم است (آزمونِ کامل: det+rec رویِ img6
-    # با numpy 2.5.5 → 45 خط/1.7s) → openvino با --no-deps نصب میشود
-    # و numpy فقط وقتی نصب میشود که اصلاً نباشد.
     core = []
     if not _can_import("numpy"):
         core.append("numpy")
@@ -725,11 +689,6 @@ def _ensure_all_dependencies() -> None:
     if misc:
         _pip_install(*misc)
 
-    # v1.14.515 — شتابِ OCRِ PCِ x86_64 (لینوکس/ویندوز) با OpenVINO.
-    # v1.14.517 — پیش‌فرض فقط PCِ ضعیف (≤۲ هسته — جایی که آزمونِ واقعی
-    # ۱٫۵ برابرِ سریعتر نشان داد: ۴۰٫۶s در برابرِ ۶۳٫۶s روی ۳ عکس)؛ روی
-    # ۳+ هسته ORT با intra=2×workers بهتر است (رانِ GH ۴هسته: ORT
-    # 16.4s در برابرِ OV 23.7s) → همان رفتارِ v514. صریح: MANGA_OV_OCR=1/0.
     try:
         if not _IS_ANDROID and _ov_ocr_wanted():
             import platform as _pl_mod
@@ -742,18 +701,13 @@ def _ensure_all_dependencies() -> None:
                 if not _have_ov:
                     print("[*] نصبِ موتورِ OpenVINO برایِ OCRِ سریعِ CPU "
                           "(PC x86_64) ...")
-                    # v1.14.518 — --no-deps: openvino==2024.1.0 سقفِ
-                    # numpy<2 دارد و وگرنه numpyِ نصب‌شده (مثلاً 2.5
-                    # کُلَب) را downgrade میکرد. runtime با numpy2 سالم
-                    # است (آزمونِ کاملِ det+rec). دو وابستگیِ سبکِ
-                    # بدونِ numpyِ آن جدا نصب میشوند.
                     _pip_install("--no-deps", "openvino==2024.1.0")
                     if not _can_import("openvino"):
                         _pip_install("openvino-telemetry", "packaging")
                     _pip_install("--no-deps", "rapidocr-openvino==1.4.4")
                 if _can_import("openvino"):
                     try:
-                        from openvino.runtime import Core as _OvCore  # noqa
+                        from openvino.runtime import Core as _OvCore
                         print("[+] OpenVINO برایِ OCR فعال شد "
                               "(شتابِ CPUِ PC — تا ۴ برابر).")
                     except Exception:
@@ -919,10 +873,6 @@ def _ensure_all_dependencies() -> None:
                         ok_pip = True
                         break
             if ok_pip:
-                # v1.14.518 — اگر کتابخانه‌های CUDA از قبل موجودند
-                # (کُلَب: torch با nvidia-*-cu12 wheelها)، نصبِ چند-
-                # گیگابایتیِ [cuda,cudnn] extras زائد است — همانها
-                # preload میشوند و CUDA EP بالا میآید.
                 if _pip_cuda_libs_present():
                     print("[*] کتابخانه‌های CUDA از قبل موجودند "
                           "(torch/nvidia wheels) → نصبِ extras چند-"
@@ -1111,10 +1061,8 @@ try:
 except ImportError:
     RapidOCR = None
 if not _HAS_RAPIDOCR:
-    # v1.14.505 — فالبکِ v3: rapidocrِ جدید هم با سازندهٔ بی‌پارامتر کار
-    # میکند؛ روی اندروید داخلِ APK وتور شده است.
     try:
-        from rapidocr import RapidOCR  # noqa: F811
+        from rapidocr import RapidOCR
         _HAS_RAPIDOCR = True
     except Exception:
         RapidOCR = None

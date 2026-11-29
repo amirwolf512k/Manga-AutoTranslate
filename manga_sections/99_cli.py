@@ -147,7 +147,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--top-p", type=float, default=0.9)
     p.add_argument(
         "--deep-thinking", dest="deep_thinking", action="store_true", default=True,
-        help="حالت تفکر عمیق (پیش‌فرض روشن — K3 v4.4): جمینای → thinkingLevel=high؛ "
+        help="حالت تفکر عمیق (پیش‌فرض روشن): جمینای → thinkingLevel=high؛ "
              "OpenAI-سازگار → reasoning_effort=high؛ بدونِ محدودیتِ مدل",
     )
     p.add_argument(
@@ -162,7 +162,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--max-tokens", default="auto",
         choices=["auto", "8192", "16384", "32768", "65536", "custom"],
-        help="حداکثر توکنِ خروجی (K3 v4.4). auto = نمی‌فرستد و سرویس‌دهنده "
+        help="حداکثر توکنِ خروجی. auto = نمی‌فرستد و سرویس‌دهنده "
              "خودش مدیریت میکند (پیش‌فرض)",
     )
     p.add_argument(

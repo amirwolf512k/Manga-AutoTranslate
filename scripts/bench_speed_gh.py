@@ -1,14 +1,4 @@
 # -*- coding: utf-8 -*-
-"""آزمونِ سرعت رویِ GitHub Actions — استخراج (OV در برابرِ ORT) + پاکسازی.
-
-v1.14.517 — بعدِ فیکسِ thread-safe بودنِ InferRequestِ OpenVINO. این
-اسکریپت در همان محیطِ بوتِ واقعیِ اپ اجرا میشود (import manga →
-10_install → همان pip/مدلها). سه خروجی:
-  ۱) استخراج: زمان + ناحیهها + شمارِ «خطای موتور OCR» (باید صفر باشد)
-  ۲) پاکسازیِ مسیرِ LaMa (کراپِ نویزی/آرتیِ مصنوعی) + صفحهٔ واقعی
-  ۳) جمع‌بندیِ سبز/قرمز
-A/B موتور: MANGA_OV_OCR=0 (ORT) در برابرِ پیش‌فرضِ OpenVINO
-"""
 import builtins
 import json
 import os
@@ -19,18 +9,15 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 os.environ.setdefault("MANGA_FILES_DIR", ROOT)
 
-# بوتِ کاملِ اپ اول: نصبِ pip (cv2/numpy/openvino/rapidocr) + مدل‌ها —
-# بعد از این بقیهٔ importها امن‌اند (روی رانرِ تازهٔ GH هنوز cv2 نیست).
-import manga  # noqa: E402
+import manga
 
-import cv2  # noqa: E402
-from manga import MangaTranslator  # type: ignore
+import cv2
+from manga import MangaTranslator
 
 OUT = os.environ.get("SPEED_OUT", "/tmp/speed.json")
 IMGS = ["img6.jpg", "img2.webp", "4e2e77.webp"]
 report = {"extract": {}, "clean": {}, "engine": "", "engine_errors": 0}
 
-# ─── شمارشِ ارورهای موتور از لاگِ جهانی (builtins) ───
 _ERR = {"n": 0}
 _orig_print = builtins.print
 
@@ -45,12 +32,10 @@ def _spy_print(*a, **kw):
     return _orig_print(*a, **kw)
 
 
-builtins.print = _spy_print  # type: ignore
+builtins.print = _spy_print
 
 
 def _mk_tr(method="lama-manga"):
-    # v1.14.524 — SPEED_GPU=1 → همان بنچ با مسیرِ GPU (onnxruntime-gpu
-    # auto-install/CUDA EP). فقط اسکریپتِ CI؛ منطقِ موتور دست‌نخورده.
     _gpu = str(os.environ.get("SPEED_GPU", "")).strip() == "1"
     return MangaTranslator(
         api_key=["dummy"], provider="gemini", ocr_langs=["en"],
@@ -61,12 +46,10 @@ def _mk_tr(method="lama-manga"):
     )
 
 
-# ─── ۱) استخراج + تایمینگِ فازها (هوکِ موتور/det/نجات) ───
 tr = _mk_tr()
 report["engine"] = type(getattr(tr.ocr, "engine", None)).__name__
 _regions_cache = {}
 
-# هوکها: هر فراخوانیِ موتور/det/نجات شمرده و زمانش جمع میشود
 _PHASE = {"ocr": [0, 0.0], "det_only": [0, 0.0], "rec_only": [0, 0.0],
           "bubble_det": [0, 0.0]}
 
@@ -115,8 +98,7 @@ for name in IMGS:
                 f"regions={len(regions or [])} engine={report['engine']} "
                 f"phases={_ph}", flush=True)
 
-# ─── ۲) پاکسازی — مسیرِ LaMa (کراپِ نویزی/آرتی) ───
-import numpy as np  # noqa: E402
+import numpy as np
 
 rng = np.random.default_rng(42)
 
@@ -160,7 +142,6 @@ for kind in ("noise", "art"):
     report["clean"][kind] = {"tag": tag, "s": round(dt, 2)}
     _orig_print(f"[SPEED] clean-path {kind}: {tag} {dt:.2f}s", flush=True)
 
-# ─── ۳) پاکسازی — صفحهٔ واقعی (flat + lama مخلوط) ───
 if "img6.jpg" in _regions_cache:
     img, regions = _regions_cache["img6.jpg"]
     regs = [r for r in (regions or [])
@@ -172,9 +153,8 @@ if "img6.jpg" in _regions_cache:
     _orig_print(f"[SPEED] clean-page img6: {dt:.1f}s crops={len(regs)}",
                 flush=True)
 
-# ─── ۴) جمع‌بندی ───
 report["engine_errors"] = _ERR["n"]
-builtins.print = _orig_print  # type: ignore
+builtins.print = _orig_print
 tot_ext = round(sum(v["s"] for v in report["extract"].values()), 1)
 print("\n══════════ جدولِ سرعت ══════════", flush=True)
 print(f"موتور: {report['engine']} | ارورهای موتور: "

@@ -1360,8 +1360,6 @@ HRESULT MtResReqHandler::Impl(
                     hdrs->Release();
                 }
             }
-            /* پروکسی‌های عکس مثلِ cdn.mangareader.pro/img-proxy?url=…%2F2.webp:
-               پسوندِ عکس در آخرِ کلِ URL (داخلِ کوئری) */
             if (!img) {
                 std::wstring f = u;
                 size_t h = f.find(L'#');
@@ -1396,7 +1394,6 @@ HRESULT MtMsgHandler::Impl(
         std::vector<std::wstring> links;
         std::wstring m(msg);
         CoTaskMemFree(msg);
-        /* پیام‌های قلابِ شبکه — عکس‌های fetch/XHR با نوعِ محتوای image/* */
         if (m.compare(0, 6, L"MTIMG ") == 0) {
             std::wstring u = m.size() > 6 ? m.substr(6) : L"";
             if (g_recording && !u.empty() && !MtJunkUrl(u))
@@ -1845,7 +1842,6 @@ static LRESULT MtEditProcInner(HWND h, UINT m, WPARAM w, LPARAM l) {
         OnGo();
         return 0;
     }
-    /* Ctrl+A در نوارِ آدرس = انتخابِ همه */
     if (m == WM_CHAR && w == 1) {
         SendMessageW(h, EM_SETSEL, 0, -1);
         return 0;
@@ -2216,7 +2212,6 @@ static LRESULT MenuWndProcInner(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_DRAWITEM:
         return MtOnDrawItem(wp, lp);
     case WM_KILLFOCUS:
-        /* دکمه‌های منو خودشان فوکوس می‌گیرند — منو نباید بسته شود (باگِ «دکمه کار نمیکند») */
         if (wp != 0 && IsChild(hwnd, (HWND)wp))
             return 0;
         DestroyWindow(hwnd);
@@ -2357,7 +2352,6 @@ static LRESULT BrWndProcInner(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         MtBrCreateControls(hwnd);
         return 0;
     case WM_CLOSE:
-        /* بستنِ مرورگر = ریستِ ضبط — دکمه از «شروع ضبط» شروع می‌کند */
         MtResetRecordUi();
         g_recNet.clear();
         g_recNetSeen.clear();
@@ -2522,7 +2516,6 @@ static LRESULT WndProcInner(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         int choice = (int)wp;
         MtCloseExtractMenu();
         if (!g_selUrls.empty()) {
-            /* مانگاپلاس: دانلودِ مستقیم عکس‌های رمزشده بی‌معنی است — لینک بده */
             if (g_selUrls.size() == 1 && MtIsMangaPlusUrl(g_selUrls[0]))
                 choice = 1;
             if (choice == 1)
@@ -2881,7 +2874,6 @@ static void MtOnExtractBtn(void) {
     if (g_lblStatus != NULL)
         SetWindowTextW(g_lblStatus, L"\u2026 \u062F\u0631 \u062D\u0627\u0644 \u0622\u0645\u0627\u062F\u0647\u200C\u0633\u0627\u0632\u06CC");
     if (MtIsMangaPlusUrl(g_lastSite)) {
-        /* مانگاپلاس: منوی «لینک/دانلود» نشان بده — هر دو از API رسمی می‌گیرند */
         std::vector<std::wstring> one;
         one.push_back(g_lastSite);
         g_selUrls = one;
@@ -3267,7 +3259,6 @@ static void MtShowFolderOverlay(void) {
     std::vector<std::wstring> all;
     {
         std::set<std::wstring> seen;
-        /* اول ترتیبِ سند (HTML)، بعدِ يافته‌های قدیمی، بعدِ شبکه */
         for (size_t i = 0; i < g_domOrder.size(); i++)
             if (seen.insert(g_domOrder[i]).second)
                 all.push_back(g_domOrder[i]);
@@ -3412,7 +3403,6 @@ HRESULT MtExecHandler::MtExecImpl(int mode, HRESULT errorCode,
     if (mode == 15) {
         std::vector<std::wstring> links;
         MtParseMaybeWrapped(resultObjectAsJson, links);
-        /* ترتيبِ تازه از سند HTML — عکس ۱ يعنی بالاترين عکس صفحه */
         g_domOrder = links;
         for (size_t i = 0; i < links.size(); i++)
             MtFoundAdd(links[i]);

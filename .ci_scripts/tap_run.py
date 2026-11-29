@@ -95,9 +95,6 @@ def main():
             print(f"[tap-run] dump failed (attempt {attempt})")
             time.sleep(3)
             continue
-        # v1.14.514a — فلکِ ANRِ لانچر (Pixel Launcher isn't responding):
-        # دیالوگِ سیستم رویِ اپ می‌نشیند و دکمهٔ شروع پنهان میشود؛
-        # «Wait» میزنیم (اِپ زنده میماند) و تلاش ادامه می‌یابد.
         _all_nodes = list(nodes(xml))
         if any(("isn't responding" in t) or ("پاسخ نمی‌دهد" in t)
                for t, _ in _all_nodes):

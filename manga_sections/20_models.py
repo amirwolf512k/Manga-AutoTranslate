@@ -1409,11 +1409,6 @@ class LamaMangaONNX:
                      t["mask_in"].astype(np.float32)}
             _t0 = time.time()
             try:
-                # v1.14.512 — runِ GPU این سنجش باید مثلِ خودِ پاکسازی از
-                # _dml_run (قفلِ سراسریِ DML) رد شود؛ بدونِ قفل، وقتی
-                # نمونهٔ دومی از LaMa در نخِ دیگری ساخته میشد، این runِ
-                # آزاد با runهایِ پاکسازیِ همزمان تصادم میکرد =
-                # کرشِ 0xC0000005 ویندوز (کدِ خروج 3221225477).
                 _out_g = np.asarray(
                     _dml_run(self.session, feeds)[0], np.float32)
             except Exception:
@@ -1603,11 +1598,6 @@ class LamaMangaONNX:
                 msk = cv2.copyMakeBorder(msk, 0, s - rh, 0, s - rw,
                                          cv2.BORDER_CONSTANT, value=0)
         elif not self._fixed_size and _mx <= s:
-            # v1.14.514 — کفِ مقیاس ۲۵۶ (قبلاً ۱۲۸): برشهایِ کوچکِ
-            # پاکسازی در ۱۲۸px دانه/لکه میسازند (آزمونِ img7: پرِ
-            # hpstd=19 در ۱۲۸ → ۷ در ۲۵۶)؛ یکدست‌سازیِ زمینهٔ حباب
-            # از این مسیر رد میشود پس فقط برشهایِ آرت/گرادیان هزینه
-            # را میپردازند.
             _min_side = 256
             try:
                 _env_ms = int(os.environ.get("MANGA_LAMA_MIN_SIDE", "0") or 0)
@@ -2365,19 +2355,10 @@ def _rapidocr_model_pair(lang: str, small: bool = False,
     return _det, "PP-OCRv6_medium_rec_onnx.onnx"
 
 def _pc_ocr_small() -> bool:
-    # v1.14.504 — یکسان‌سازی: همه‌جا مثلِ PC (مدلِ متوسط)؛ فقط با
-    # پرچمِ محیطی میتوان کوچک کرد
     _v = str(os.environ.get("MANGA_OCR_SMALL", "") or "").strip().lower()
     return _v in ("1", "true", "yes", "on")
 
 def _ocr_det_pad_px() -> int:
-    # v1.14.510 — پدینگِ سفیدِ RapidOcrAndroidOnnx (padding=50): قابِ
-    # سفید دورِ تصویر/کراپ پیش از det. «پیش‌فرضِ خاموش» — چون در این
-    # پایپ‌لاین کراپها از قبل حاشیهِ دیتکتور را دارند و آزمونِ واقعیِ
-    # ۱۸عکسیِ ci_imgs نشان داد: پوششِ متن برابر، زمانِ +۱۰٪ و متنِ
-    # لبه‌ای (img4 PROPOSED/لبهٔ سند) بدتر — مرجع متن را کنارِ لبهٔ
-    # «تصویرِ کامل» ندارد، ما متن را کنارِ لبهٔ «کراپ» داریم. برایِ
-    # رفتارِ لفظ‌به‌لفظِ مرجع: MANGA_OCR_DET_PAD=50.
     try:
         _v = str(os.environ.get("MANGA_OCR_DET_PAD", "0") or "").strip()
         if not _v:
@@ -2410,26 +2391,6 @@ def _ocr_det_resize_policy(lang: str):
             if _e_typ in ("min", "max"):
                 out["Det.limit_type"] = _e_typ
             return out or None
-        # v1.14.507 — شتابِ CJK (گوشی + PC قدیمی ۱-۲GB): ریشهٔ کندیِ
-        # استخراج این بود که rapidocr به‌طورِ پیش‌فرض 736/min است و
-        # «هر کراپِ کوچکِ حباب» را تا کنارِ ۷۳۶ پیکسل بزرگ میکرد
-        # (۲..۵ برابرِ پیکسلِ بی‌فایده)؛ و پایپ‌لاین به‌ازایِ هر ناحیه
-        # ۲-۴ واریانتِ OCR میزند → هزینه ضرب میشود. حالا همهٔ زبانها
-        # 960/max میگیرند: کراپِ حباب دیگر بزرگ نمیشود و فقط صفحهٔ
-        # بزرگتر از ۹۶۰ کوچک میشود. مدل همان PP-OCRv6 میماند و rec
-        # ارتفاعِ خط را خودش به ۴۸px نرمال میکند. آزمونِ پایپ‌لاینِ
-        # واقعی (det → _ocr_crop روی ci_imgs، ۲ هسته):
-        #   ko: 27.4→3.8s (7.2x) | zh: 20.2→5.1s (4x) | up0929_zh:
-        #   54.8→17.2s (3.2x، یک خطِ بیشتر) | ja: 16→6.6s (2.4x،
-        #   پوششِ برابر/بهتر — «無限の力» و «一緒にかんはりましょう»
-        #   فقط با 960/max خوانده شدند) | 4e2e77: 27→10.6s (2.6x).
-        # بازگرداندنِ رفتارِ قدیم: MANGA_OCR_DET_LIMIT=736
-        # MANGA_OCR_DET_TYPE=min.
-        # v1.14.510 — سبکِ RapidOcrAndroidOnnx (padding=50): سقفِ
-        # بزرگ‌نمایی سهمِ پدینگ را هم میگیرد (resize = maxSideLen +
-        # 2*padding — همانِ main.cppِ مرجع) → رزولوشنِ محتوایِ متن
-        # عوض نمیشود و det قابِ سفید را هم میبیند. فقط وقتی کاربر
-        # MANGA_OCR_DET_LIMIT را صریح ست کرده نگیرد (حرفِ کاربر مقدس).
         _out = {"Det.limit_side_len": 960, "Det.limit_type": "max"}
         if _ocr_det_pad_px() > 0 and _e_lim <= 0:
             _out["Det.limit_side_len"] = 960 + 2 * _ocr_det_pad_px()
@@ -2440,7 +2401,6 @@ def _ocr_det_resize_policy(lang: str):
     if _e_typ in ("min", "max"):
         out["Det.limit_type"] = _e_typ
     if _ocr_det_pad_px() > 0 and _e_lim <= 0:
-        # v1.14.510 — همانِ بالا: سهمِ پدینگ در سقفِ بزرگ‌نمایی
         out["Det.limit_side_len"] += 2 * _ocr_det_pad_px()
     return out
 

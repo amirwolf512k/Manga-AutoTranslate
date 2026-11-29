@@ -307,8 +307,6 @@ class _MangaTranslatorBody_95:
 
     def run(self, input_path: str, output_path: str, resume: bool = True,
             clean_old: bool = True) -> None:
-        # v1.14.504 — پوستهٔ ایمن: پرچمِ «فازِ استخراج» در هر حالتی
-        # (خطا/لغو/پایان) خاموش میشود تا پاکسازیِ کارِ بعدی کم‌فشار نماند.
         try:
             self._run_impl(input_path, output_path, resume, clean_old)
         finally:
@@ -317,8 +315,6 @@ class _MangaTranslatorBody_95:
     def _run_impl(self, input_path: str, output_path: str,
                   resume: bool = True, clean_old: bool = True) -> None:
         self._extraction_done = False
-        # v1.14.504 — فازِ استخراج شروع شد: پاکسازی کم‌فشار میشود تا OCR
-        # تمامِ CPU را داشته باشد؛ با پایانِ استخراج تمام‌قد میرود.
         _set_extract_phase(True)
         self._independent_pages = False
         _t_run = time.time()
@@ -887,14 +883,6 @@ class _MangaTranslatorBody_95:
                  if os.path.splitext(f)[1].lower() in IMAGE_EXTS),
                 key=MangaTranslator._natural_sort_key,
             )
-            # v1.14.515 — پوشهٔ محلی با چند عکس = صفحاتِ مستقل: هر صفحه
-            # دقیقاً مثلِ حالتِ تکی پردازش میشود — بدونِ چسباندنِ نوار
-            # (stitch) و بدونِ ریسایزِ گروهیِ عرض. ریشهٔ باگِ چند-عکسیِ
-            # گوشی: در حالتِ چسبیده، صفحات به عرضِ مشترک کوچک‌شده و در
-            # نوارِ ۴۰۰۰px چسبانده میشدند و متنِ ریزِ کنارِ حباب (img6:
-            # «You're the real attraction here.» بالای-چپ) در تشخیصِ
-            # نوارِ چسبیده گم میشد؛ حالتِ تکی همان متن را میگرفت.
-            # پرچمِ MANGA_STITCH_ANDROID=1 رفتارِ چسباندن را برمیگرداند.
             try:
                 if len(image_files) > 1 \
                         and not getattr(self, "stitch_explicit", False):
@@ -1280,9 +1268,6 @@ class _MangaTranslatorBody_95:
                 + "_debug" + page_ext)
 
         def _live_dbg_from_files(page_i: int, out_file: str) -> None:
-            """v1.14.505 — دامپِ دیباگِ صفحاتِ ردشده (resume) و بدونِ متن:
-            قبلاً این صفحات هیچ فایلی در live_debug نمیداشتند و نمایشگرِ
-            دیباگ به‌جای عکسِ اصلی، عکسِ ترجمه‌شده را نشان میداد."""
             try:
                 if not getattr(self, "debug", False):
                     return
@@ -1308,15 +1293,12 @@ class _MangaTranslatorBody_95:
                     if os.path.isfile(_bp):
                         _base = MangaTranslator._imread_any(_bp)
                     if _ovl is None or _base is None:
-                        return  # ناقص — فالبکِ نمایشگر خودش عکسِ دیباگ را می‌یابد
+                        return
                     _v = _vis.view(_DebugPageVis)
                     _v.ovl = _ovl
                     _v.base = _base
                     _live_dump(_v, dbg=True, slot=page_i + 1)
                     return
-                # فایلِ دیباگِ نهایی نیست (مثلاً صفحه بدونِ متن) → خودِ
-                # عکسِ اصلی با اورلیِ خالی دامپ میشود تا در حالتِ دیباگ
-                # «همیشه» عکسِ اصلی دیده شود، نه ترجمه‌شده.
                 _src = _src_of_page.get(page_i)
                 _img = None
                 if _src and os.path.isfile(_src):
@@ -1355,7 +1337,6 @@ class _MangaTranslatorBody_95:
                     _live_page_dump(out_file, key=out_file, slot=page_i + 1)
                 except Exception:
                     pass
-                # v1.14.505 — صفحهٔ resume هم باید در دیباگِ زنده دیده شود
                 try:
                     _live_dbg_from_files(page_i, out_file)
                 except Exception:
@@ -1713,8 +1694,6 @@ class _MangaTranslatorBody_95:
                                         slot=page_i + 1)
                     except Exception:
                         pass
-                    # v1.14.505 — صفحهٔ بدونِ متن: عکسِ اصلی در حالتِ دیباگ
-                    # دامپ میشود (قبلاً نمایشگر فالبک به ترجمه‌شده می‌رفت)
                     try:
                         _live_dbg_from_files(page_i, out_file)
                     except Exception:
@@ -1750,8 +1729,6 @@ class _MangaTranslatorBody_95:
                     if self.debug and _dbg_view_now is not None:
                         _live_dump(_dbg_view_now, dbg=True, slot=page_i + 1)
                     elif self.debug:
-                        # v1.14.505 — دیباگِ پایان‌صفحه نبود (خطا/ناقص) →
-                        # فایل‌های دیباگِ موجود یا عکسِ اصلی
                         try:
                             _live_dbg_from_files(page_i, out_file)
                         except Exception:
@@ -1957,7 +1934,6 @@ class _MangaTranslatorBody_95:
                 _e = 0
             if _e > 0:
                 return max(1, _e)
-            # v1.14.504 — یکسان‌سازی: فرمولِ واحد برای همهٔ پلتفرم‌ها
             _gpu = False
             try:
                 import onnxruntime as _ort
@@ -1984,8 +1960,6 @@ class _MangaTranslatorBody_95:
         pending_clean: set = set()
         extraction_done = {"v": False}
         _clean_cond = threading.Condition()
-        # v1.14.504 — حینِ فازِ استخراج فقط یک کارگرِ پاکسازی فعال است؛
-        # پس از پایانِ استخراج همهٔ کارگران با تمامِ توان کار میکنند.
         _clean_active = {"n": 0}
 
         def _wait_clean_slot() -> None:
@@ -2015,9 +1989,6 @@ class _MangaTranslatorBody_95:
             _txt_ok = lambda r: bool(
                 str(getattr(r, "source_text", "") or "").strip()
                 or str(getattr(r, "translated_text", "") or "").strip())
-            # v1.14.502 — فقط «متنِ واقعی» پاک میشود (درخواستِ سازنده):
-            # تبلیغِ سایت (promo) و SFX و junk دیگر هرگز واردِ پاکسازی
-            # نمیشوند — نه در حالتِ ترجمه، نه در حالتِ فقط-پاکسازی.
             regs = [r for r in regions
                     if r.kind == "dialogue"
                     and (((r.source_text or "").strip()
@@ -2083,11 +2054,6 @@ class _MangaTranslatorBody_95:
                 if _CLEAN_PAGES > 1:
                     _shim = object.__new__(type(self))
                     _shim.__dict__.update(self.__dict__)
-                    # v1.14.512 — shim مالکِ LaMa نیست؛ با این پرچم
-                    # _get_lama/_get_lama_cpu_safe به نمونهٔ اصلی
-                    # وگزارده میشوند → در کلِ اجرا فقط «یک» سشنِ LaMa
-                    # ساخته میشود (ریشهٔ کرشِ 3221225477 ویندوز/DML:
-                    # چند سشنِ LaMa + runِ بدونِ قفلِ سنجشِ تطبیق).
                     _shim._lama_owner = self
                     _pcn = _shim._clean_image_page(
                         im, regs, page_boxes=_pctxc.get("boxes"))
@@ -2387,7 +2353,6 @@ class _MangaTranslatorBody_95:
             _t.join()
 
         extraction_done["v"] = True
-        # v1.14.504 — استخراج تمام شد → پاکسازیِ باقی‌مانده تمام‌قد
         _set_extract_phase(False)
         with _clean_cond:
             _clean_cond.notify_all()

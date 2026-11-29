@@ -2,9 +2,6 @@ import subprocess
 import sys
 import time
 
-# v1.14.523 — مثلِ .ci_scripts/wait_done.py ولی root-aware برایِ APK
-# واقعیِ release رویِ redroid (run-as کار نمیکند).
-
 DEADLINE_MIN = int(sys.argv[1]) if len(sys.argv) > 1 else 45
 
 LOG_PATH = ("/data/user/0/com.amirwolf.mangatranslator/"

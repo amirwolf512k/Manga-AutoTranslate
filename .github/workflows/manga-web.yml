@@ -124,16 +124,6 @@ jobs:
             exit "$EXIT"
           fi
 
-  # ═══ v1.14.524 — GPU روی GitHub Actions (خود-میزبانی) ═══
-  # رانرهایِ رایگانِ گیت‌هاب GPU ندارند؛ این جابها فقط وقتی اجرا میشوند که
-  # یک رانرِ self-hosted با لیبلِ «gpu» به ریپو وصل باشد:
-  #   • پی‌سی/سرورِ خودت با کارتِ NVIDIA (آموزشِ وصل‌کردن: Settings →
-  #     Actions → Runners → New self-hosted runner → Linux x64)
-  #   • جلسهٔ Colab T4 که رانر را اجرا کرده باشد (سلولِ آخرِ
-  #     Speed_Bench_Colab.ipynb — همان «دادنِ کولب به Actions»)
-  # تا رانر وصل نشده باشد، جاب در صفِ «Waiting for a runner…» میماند —
-  # طبیعی است؛ Cancel بزن یا رانر را وصل کن.
-  # راهِ بدونِ ماشینِ شخصی: gpu-bench-modal.yml (GPU سرورلسِ Modal).
   web-gpu:
     if: ${{ inputs.gpu == true }}
     runs-on: [self-hosted, gpu]
@@ -212,7 +202,6 @@ jobs:
           path: web_gpu_run.log
           if-no-files-found: ignore
 
-  # ── بنچِ سرعتِ استخراج/پاکسازی روی GPU رانرِ خودت (GPU در برابرِ CPU+OV) ──
   speed-gpu:
     if: ${{ inputs.gpu == true }}
     runs-on: [self-hosted, gpu]

@@ -13,12 +13,9 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.524"
+APP_VER = "1.14.525"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-# v1.14.505 — HTTP یکپارچهٔ اپ: aiohttp (درخواستِ سازنده) با فالبکِ خودکارِ
-# requests — برایِ fetchImg و هر_GET مستقیمِ داخلِ اپ (موتور لایهٔ خودش را
-# در 00_base دارد).
 _APP_HTTP_BACKEND = "none"
 try:
     import aiohttp as _aiohttp_mod
@@ -469,7 +466,6 @@ def _web_host() -> bool:
 
 
 def _on_colab() -> bool:
-    """v1.14.503 — کلودِ گوگل (Colab): مرورگرِ داخلیِ وب مجاز است."""
     try:
         if os.environ.get("COLAB_RELEASE_TAG", "").strip():
             return True
@@ -2982,7 +2978,6 @@ class _DesktopApi:
                 headers["Referer"] = ref
             if cookie:
                 headers["Cookie"] = cookie
-            # v1.14.505 — aiohttp به‌جایِ requests (فالبکِ خودکار)
             r = _APP_HTTP_GET(u, headers=headers, timeout=25)
             if r.status_code != 200 or not r.content:
                 return ""
@@ -3312,7 +3307,7 @@ body, .gradio-container, footer, .gradio-container .prose {
   white-space: normal !important;
   line-height: 1.6 !important;
 }
-#manga_mode_grid label > button.k3q {
+#manga_mode_grid label > button.qbtn {
   margin: 0 !important;
   width: 15px !important;
   height: 15px !important;
@@ -3328,7 +3323,7 @@ body, .gradio-container, footer, .gradio-container .prose {
     padding: 6px 2px 5px !important;
   }
   #manga_mode_grid label > input[type="checkbox"] { grid-column: 1; grid-row: 1; }
-  #manga_mode_grid label > button.k3q { grid-column: 2; grid-row: 1; justify-self: end; }
+  #manga_mode_grid label > button.qbtn { grid-column: 2; grid-row: 1; justify-self: end; }
   #manga_mode_grid label > span,
   #manga_mode_grid .label-text {
     grid-column: 1 / -1;
@@ -3338,7 +3333,7 @@ body, .gradio-container, footer, .gradio-container .prose {
     text-align: right;
   }
 }
-button.k3q {
+button.qbtn {
   display: inline-flex; align-items: center; justify-content: center;
   width: 17px; height: 17px; border-radius: 50%;
   border: 1px solid var(--ink-line); background: var(--ink-surface2);
@@ -3346,9 +3341,9 @@ button.k3q {
   cursor: pointer; padding: 0; margin: 0 5px; flex: none;
   vertical-align: middle; font-family: inherit; user-select: none;
 }
-button.k3q:hover { color: var(--ink-text); border-color: var(--ink-red); }
-button.k3q:active { transform: scale(.9); }
-div.k3tip {
+button.qbtn:hover { color: var(--ink-text); border-color: var(--ink-red); }
+button.qbtn:active { transform: scale(.9); }
+div.qtip {
   position: fixed; z-index: 99999;
   background: #15151b; border: 1px solid var(--ink-line);
   color: var(--ink-text); font-size: .8rem; line-height: 1.8;
@@ -5349,23 +5344,13 @@ _REFRESH_FAB_JS = """
 """
 
 
-# ═══════════════════════════════════════════════════════════════════════════
-#  تونلِ bore — ورودِ جایگزین وقتی سایتِ میزبان، گرادیو را بالا نمی‌آورد
-#  (مثلِ کولب/سرورهایی که لینکِ عمومی گرادیو را می‌بندند → http://bore.pub:…)
-#  باینریِ bore برایِ «همین سیستم» از ریلیزهای گیت‌هاب دانلود و نصب می‌شود
-#  (ویندوز x64/x86 · لینوکس x86_64/aarch64/armv7 · مک x86_64/arm64) و لینکِ
-#  ورود هم در خروجیِ کنسول و هم در بنرِ نارنجیِ بالای اپ نمایش داده می‌شود.
-#    MANGA_BORE=1           → اجبارِ تونل (همیشه روشن)
-#    MANGA_BORE=0           → خاموشیِ کامل
-#    MANGA_BORE_SERVER=host → سرورِ دلخواه (پیش‌فرض: bore.pub)
-# ═══════════════════════════════════════════════════════════════════════════
 BORE_SERVER = (os.environ.get("MANGA_BORE_SERVER") or "bore.pub").strip() or "bore.pub"
 _BORE_LOCK = threading.Lock()
-_BORE = {"url": "", "status": "off", "proc": None}   # off|starting|running|failed
+_BORE = {"url": "", "status": "off", "proc": None}
 _BORE_URL_RE = re.compile(r"([a-zA-Z0-9][a-zA-Z0-9.\-]*\.[a-zA-Z]{2,}):(\d{2,5})")
 _BORE_IP_RE = re.compile(r"((?:\d{1,3}\.){3}\d{1,3}):(\d{2,5})")
 _BORE_API = "https://api.github.com/repos/ekzhang/bore/releases/latest"
-_BORE_TAG_FALLBACK = "v0.6.0"   # آخرین ریلیزی که نامِ فایلهایش مطمئن است
+_BORE_TAG_FALLBACK = "v0.6.0"
 
 
 def _bore_mode():
@@ -5378,7 +5363,6 @@ def _bore_mode():
 
 
 def _bore_targets():
-    """فهرستِ targetهای ریلیزِ bore سازگار با همین سیستم، به‌ترتیبِ اولویت."""
     try:
         import platform
         sysname = (platform.system() or "").lower()
@@ -5422,7 +5406,6 @@ def _bore_cache_dir():
 
 
 def _bore_find_local():
-    """اگر bore از قبل حاضر است (پوشهٔ جاری مثلِ ./bore یا در PATH) همان."""
     for name in ("bore", "bore.exe"):
         p = os.path.join(os.getcwd(), name)
         if os.path.isfile(p):
@@ -5434,7 +5417,6 @@ def _bore_find_local():
 
 
 def _bore_get_binary(log=print):
-    """باینریِ bore برایِ همین سیستم: حاضر → کش → دانلود از ریلیزِ گیت‌هاب."""
     p = _bore_find_local()
     if p:
         return p
@@ -5444,12 +5426,10 @@ def _bore_get_binary(log=print):
         return None
     exe_name = "bore.exe" if os.name == "nt" else "bore"
     cache = _bore_cache_dir()
-    # ۱) دانلودِ قبلی در کش؟
     for t in targets:
         cand = os.path.join(cache, t, exe_name)
         if os.path.isfile(cand):
             return cand
-    # ۲) فهرستِ فایلهایِ آخرین ریلیز از گیت‌هاب
     pairs = []
     try:
         req = urllib.request.Request(
@@ -5464,7 +5444,6 @@ def _bore_get_binary(log=print):
                 pairs.append((name, url))
     except Exception as e:
         log(f"[bore] فهرستِ ریلیزها از گیت‌هاب نیامد ({e}) — تلاش با نسخهٔ مشخص…")
-    # ۳) دانلودِ نخستینِ target سازگار
     for t in targets:
         ext = ".zip" if ("windows" in t or "msvc" in t) else ".tar.gz"
         url = None
@@ -5516,7 +5495,6 @@ def _bore_get_binary(log=print):
 
 
 def _bore_reader(proc, log=print):
-    """خروجیِ bore را می‌خواند و نخستینِ «host:port» سازگار را لینکِ ورود می‌کند."""
     server_host = BORE_SERVER.split("/")[0].split(":")[0].lower()
     try:
         for line in proc.stdout:
@@ -5547,7 +5525,6 @@ def _bore_reader(proc, log=print):
 
 
 def _bore_start(port, log=print):
-    """تونلِ bore را برایِ پورت می‌زند و لینک را برمی‌گرداند (یا None)."""
     with _BORE_LOCK:
         if _BORE["proc"] is not None and _BORE["proc"].poll() is None:
             return _BORE["url"] or None
@@ -5602,14 +5579,12 @@ def _bore_alive(port, timeout=6):
         urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=timeout)
         return True
     except urllib.error.HTTPError:
-        return True        # سرور جواب می‌دهد — هر وضعیتی
+        return True
     except Exception:
         return False
 
 
 def _bore_watch(demo, port, asked_share, log=print):
-    """نخِ پس‌زمینه: اگر لینکِ عمومی گرادیو نیامد (سد شد) یا اجبار شد،
-    تونلِ bore را می‌سازد و لینک را در اپ/کنسول نشان می‌دهد."""
     mode = _bore_mode()
     if mode == "off":
         return
@@ -5617,7 +5592,6 @@ def _bore_watch(demo, port, asked_share, log=print):
     def work():
         try:
             if mode != "on":
-                # آیا گرادیو واقعاً بالا آمد؟
                 alive = False
                 deadline = time.time() + 90
                 while time.time() < deadline:
@@ -5626,11 +5600,10 @@ def _bore_watch(demo, port, asked_share, log=print):
                         break
                     time.sleep(2)
                 if not alive:
-                    return          # خودِ گرادیو پایین است — تونل بی‌فایده است
+                    return
                 if not asked_share:
-                    return          # اپِ محلیِ ساده — نیازی به ورودِ بیرونی نیست
-                # اگر لینکِ share آمد، تونلی لازم نیست؛ وگرنه bore
-                for _ in range(9):  # ~۴۵ ثانیه
+                    return
+                for _ in range(9):
                     try:
                         su = getattr(demo, "share_url", None)
                     except Exception:
@@ -5651,7 +5624,6 @@ def _bore_watch(demo, port, asked_share, log=print):
 
 
 def _bore_banner_value():
-    """بنرِ نارنجیِ لینکِ تونل — خالی وقتی تونلی در کار نیست."""
     with _BORE_LOCK:
         url, status = _BORE["url"], _BORE["status"]
     if not url and status != "starting":
@@ -9537,7 +9509,6 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
 """
         )
 
-        # بنرِ لینکِ تونلِ bore (وقتی میزبان، گرادیو را بالا نمی‌آورد)
         bore_banner = gr.HTML(_bore_banner_value(), elem_id="mt_bore_banner")
 
         with gr.Group(elem_classes=["stepcard"]):
@@ -13762,7 +13733,7 @@ try { window.__mangaUpdateProg('', ''); } catch (e) {}
 () => {
   const T = __QTIP_JSON__;
   const hideAll = () => {
-    document.querySelectorAll('div.k3tip').forEach((el) => {
+    document.querySelectorAll('div.qtip').forEach((el) => {
       if (el.__t) clearTimeout(el.__t);
       el.remove();
     });
@@ -13770,7 +13741,7 @@ try { window.__mangaUpdateProg('', ''); } catch (e) {}
   const show = (btn, text) => {
     hideAll();
     const tip = document.createElement('div');
-    tip.className = 'k3tip';
+    tip.className = 'qtip';
     tip.textContent = text;
     document.body.appendChild(tip);
     const r = btn.getBoundingClientRect();
@@ -13787,20 +13758,20 @@ try { window.__mangaUpdateProg('', ''); } catch (e) {}
   const attach = () => {
     for (const id in T) {
       const root = document.getElementById(id);
-      if (!root || root.querySelector('button.k3q')) continue;
+      if (!root || root.querySelector('button.qbtn')) continue;
       const lab = root.querySelector('label')
         || root.querySelector('div.container > span')
         || root.querySelector('span.label-wrap')
         || root;
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'k3q';
+      btn.className = 'qbtn';
       btn.textContent = '؟';
       btn.title = '?';
       btn.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        const cur = document.querySelector('div.k3tip');
+        const cur = document.querySelector('div.qtip');
         if (cur && cur.__src === btn) {
           if (cur.__t) clearTimeout(cur.__t);
           cur.remove();
@@ -13819,7 +13790,7 @@ try { window.__mangaUpdateProg('', ''); } catch (e) {}
   document.addEventListener('click', (e) => {
     try {
       if (!e.target || !e.target.closest) return;
-      if (e.target.closest('button.k3q')) return;
+      if (e.target.closest('button.qbtn')) return;
       hideAll();
     } catch (err) {}
   }, true);
@@ -13971,7 +13942,6 @@ try { window.__mangaUpdateProg('', ''); } catch (e) {}
                 demo.load(js=_support_js)
             except Exception:
                 pass
-        # بنرِ تونلِ bore — با هر بار بازشدنِ صفحه تازه می‌شود
         try:
             demo.load(_bore_banner_value, None, [bore_banner])
         except Exception:
@@ -13979,7 +13949,6 @@ try { window.__mangaUpdateProg('', ''); } catch (e) {}
                 demo.load(fn=_bore_banner_value, outputs=[bore_banner])
             except Exception:
                 pass
-        # و هر ۱۰ ثانیه خودش تازه می‌شود (فقط گرادیوهایی که Timer دارند)
         try:
             if hasattr(gr, "Timer"):
                 _bore_timer = gr.Timer(10)
@@ -14015,7 +13984,6 @@ try { window.__mangaUpdateProg('', ''); } catch (e) {}
         blocked_paths=_blocked_paths,
     )
     _launch_kw.update(launch_kw)
-    # فال‌بکِ ورود: اگر لینکِ عمومی گرادیو سد شد، تونلِ bore می‌سازد
     _bore_watch(demo, int(_launch_kw.get("server_port") or 7860),
                 bool(_launch_kw.get("share")))
     try:

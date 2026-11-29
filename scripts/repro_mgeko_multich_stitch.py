@@ -1,13 +1,4 @@
 # -*- coding: utf-8 -*-
-"""Repro: برش امن (چسباندن ۸۰۰۰) برای ورودیِ چندفصلی — v1.14.354
-
-فاز A: سه فصلِ تازه (102>104) → باید مثلِ تک‌لینک در یک جریان چسبیده
-        و با برشِ امن قطع شود (نه «صفحات مستقل»).
-فاز B: تک‌فصل 102 → نوار + ذخیره در انبارِ فصلها.
-فاز C: 102>104 با انبارِ پر از B → فصلِ 102 از انبار (نوارِ ذخیرهشده)
-        + فصلهای 103/104 چسبیده/برشخورده.
-فاز D: 102>104 با --stitch-max-height 0 → رفتارِ قدیمی (صفحات مستقل).
-"""
 import http.server
 import io
 import json
@@ -37,7 +28,6 @@ RESULTS = []
 
 
 def _dark_x(ch: int) -> int:
-    # مرکزِ مربعِ سیاهِ بزرگِ مخصوصِ هر فصل (پایدار در برابرِ رندر)
     _map = {102: 15, 103: 250, 104: 505}
     _base = _map.get(ch)
     if _base is None:
@@ -67,7 +57,6 @@ def _make_page_png(ch: int, pg: int) -> bytes:
                         outline=(20, 20, 20), width=4,
                         fill=(255, 255, 255))
     d.text((170, 660), f"LOOK OUT {pg}", fill=(10, 10, 10), font=f_big)
-    # نشانگرِ فصل: مربعِ سیاهِ بزرگِ بلند
     d.rectangle([_dark_x(ch), 30, _dark_x(ch) + 110, 250], fill=(15, 15, 15))
     buf = io.BytesIO()
     try:
@@ -159,8 +148,6 @@ def run_engine(inp: str, out_pdf: str, log_path: str,
     with open(log_path, "w") as lf:
         p = subprocess.run(cmd, cwd=HERE, env=env, stdout=lf,
                            stderr=subprocess.STDOUT, timeout=1500)
-    # کرشِ teardown خودِ onnxruntime در خروج (بدونِ از دست‌رفتنِ خروجی)
-    # خطا حساب نمیشود؛ ملاک، پیامِ موفقیتِ ذخیرهٔ PDF است.
     if p.returncode != 0:
         try:
             with open(log_path, encoding="utf-8", errors="replace") as f:
@@ -194,12 +181,10 @@ def pdf_pages(pdf_path: str):
 
 
 def dark_col_x(arr, y_frac0: float, y_frac1: float):
-    """جای تیره‌ترین ستونِ ناحیهٔ عمودیِ داده‌شده (نشانگرِ فصل)."""
     import numpy as np
     h = arr.shape[0]
     seg = arr[int(h * y_frac0):int(h * y_frac1)]
     g = seg.mean(axis=2).mean(axis=0)
-    # نرمال‌سازی به عرضِ صفحهٔ اصلی (۶۴۰px)
     return int(round(float(g.argmin()) * PAGE_W / arr.shape[1]))
 
 
@@ -318,8 +303,6 @@ def phase_c():
         _REQUESTS["html"].clear()
         _REQUESTS["img"].clear()
     st_b = store_chapters()
-    # فقط فصلِ اول در انبار بماند — بقیه باید تازه دانلود/چسبیده شوند
-    # (دایرکتوریهای انبار هشِ URL هستند، نه شمارهٔ فصل)
     import shutil as _sh
     if os.path.isdir(STORE):
         for _dn in os.listdir(STORE):

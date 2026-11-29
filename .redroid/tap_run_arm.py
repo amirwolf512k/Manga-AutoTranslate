@@ -3,10 +3,6 @@ import subprocess
 import sys
 import time
 
-# v1.14.523 — مثلِ .ci_scripts/tap_run.py ولی برایِ APK واقعیِ release
-# (غیرِ دیباگ‌پذیر) رویِ redroid با شلِ root:
-# run-as کار نمیکند → manga.log از مسیرِ کامل با root خوانده میشود.
-
 RUN_TXT = "شروع ترجمه"
 
 LOG_PATH = ("/data/user/0/com.amirwolf.mangatranslator/"
@@ -41,7 +37,6 @@ def screen_size():
 
 
 def dump():
-    # روش ۱: فایل رویِ sdcard
     sh("adb", "shell", "rm", "-f", "/sdcard/ui.xml")
     for _ in range(3):
         r = sh("adb", "shell", "uiautomator", "dump", "/sdcard/ui.xml")
@@ -53,7 +48,6 @@ def dump():
         elif out.strip():
             print(f"[dump-raw] {out.strip()[:150]}")
         time.sleep(3)
-    # روش ۲ (v2): /dev/tty — خروجیِ مستقیم، بدونِ فایل
     for _ in range(2):
         r = sh("adb", "exec-out", "uiautomator", "dump", "/dev/tty")
         s = (r.stdout or "")
@@ -69,8 +63,6 @@ def dump():
 
 
 def blind_bottom_tap():
-    """فال‌بکِ بدونِ uiautomator (v2): اسکرول تا تهِ فرم +
-    پیداکردنِ دکمهٔ قرمزِ بزرگِ پایین با OpenCV → تپ."""
     w, h = screen_size()
     for _ in range(7):
         sh("adb", "shell", "input", "swipe", str(w // 2),
@@ -87,7 +79,6 @@ def blind_bottom_tap():
             print("[blind] screenshot خوانده نشد")
             return False
         hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
-        # قرمزِ تمِ اپ (#ff4a3d): دو بازهٔ hue
         m1 = cv2.inRange(hsv, (0, 110, 120), (8, 255, 255))
         m2 = cv2.inRange(hsv, (172, 110, 120), (180, 255, 255))
         mask = cv2.morphologyEx(m1 | m2, cv2.MORPH_CLOSE,
