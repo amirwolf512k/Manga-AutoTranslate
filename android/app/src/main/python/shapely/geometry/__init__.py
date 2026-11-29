@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+# amirwolf512k
 import math
 
 
