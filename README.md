@@ -3,6 +3,7 @@
 # 📖 مترجم خودکار مانگا / مانهوا
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/amirwolf5122/Manga-AutoTranslate/blob/main/Manga_Translator_Colab.ipynb)
+[![Speed Bench](https://img.shields.io/badge/Colab-%D8%A8%D9%86%DA%86%20%D8%B3%D8%B1%D8%B9%F0%9F%93%8A-orange?logo=googlecolab&logoColor=white)](https://colab.research.google.com/github/amirwolf5122/Manga-AutoTranslate/blob/main/Speed_Bench_Colab.ipynb)
 [![Open In marimo](https://marimo.io/shield.svg)](https://molab.marimo.io/github/amirwolf5122/Manga-AutoTranslate/blob/main/Manga-AutoTranslate.py/server)
 [![Hugging Face](https://img.shields.io/badge/Hugging%20Face-Space-FFD21E?logo=huggingface&logoColor=black)](https://amirwolf512-manga-autotranslate.hf.space/)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)

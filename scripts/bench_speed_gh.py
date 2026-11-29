@@ -49,10 +49,13 @@ builtins.print = _spy_print  # type: ignore
 
 
 def _mk_tr(method="lama-manga"):
+    # v1.14.524 — SPEED_GPU=1 → همان بنچ با مسیرِ GPU (onnxruntime-gpu
+    # auto-install/CUDA EP). فقط اسکریپتِ CI؛ منطقِ موتور دست‌نخورده.
+    _gpu = str(os.environ.get("SPEED_GPU", "")).strip() == "1"
     return MangaTranslator(
         api_key=["dummy"], provider="gemini", ocr_langs=["en"],
         font_path=os.path.join(ROOT, "fonts", "Vazirmatn-Bold.ttf"),
-        reading_order="rtl", gpu=False, clean_method=method,
+        reading_order="rtl", gpu=_gpu, clean_method=method,
         det_confidence=0.16, min_confidence=0.12,
         two_pass_ocr=False, img_format="jpg", clean_only=True,
     )
