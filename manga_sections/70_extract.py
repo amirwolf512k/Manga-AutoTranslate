@@ -435,6 +435,452 @@ class _MangaTranslatorBody_70:
                   f"(conf={cf:.2f}, {bx2 - bx1 + 1}x{by2 - by1 + 1}px)")
         return (txt, [_p.astype(np.int32)], [0.0], [txt], [-1])
 
+    _SWEEP_STATS = {"pages": 0, "hit": 0, "bubbles": 0, "ms": 0.0,
+                    "bands": 0, "skipped": 0}
+
+    @staticmethod
+    def _sweep_env_float(name: str, default: float) -> float:
+        try:
+            _v = float(str(os.environ.get(name, "") or "").strip())
+            if _v > 0.0:
+                return _v
+        except Exception:
+            pass
+        return float(default)
+
+    @staticmethod
+    def _sweep_bubble_ink(image, rect):
+        """هستهٔ حباب + ماسکِ مرکب (بدونِ حاشیهٔ ۶٪) و ارتفاعِ خطوط.
+
+        خروجی: (origin=(ox,oy), ink=bool[][]، line_h=[…]px) یا None.
+        """
+        try:
+            rx1, ry1, rx2, ry2 = rect
+            rh, rw = int(ry2 - ry1), int(rx2 - rx1)
+            _inset = int(min(rh, rw) * 0.06)
+            if min(rh, rw) >= 160 and rw > 2 * _inset + 20 \
+                    and rh > 2 * _inset + 20:
+                ox, oy = rx1 + _inset, ry1 + _inset
+                core = image[oy:ry2 - _inset, ox:rx2 - _inset]
+            else:
+                ox, oy = rx1, ry1
+                core = image[ry1:ry2, rx1:rx2]
+            if core is None or core.size == 0:
+                return None
+            g = cv2.cvtColor(core, cv2.COLOR_BGR2GRAY)
+            med = float(np.median(g))
+            if med >= 120.0:
+                ink = (g < max(60.0, med - 45.0))
+            elif med <= 108.0:
+                ink = (g > min(200.0, med + 45.0))
+            else:
+                return None
+            rows = ink.mean(axis=1)
+            border = rows > 0.60
+            on = (rows > 0.02) & ~border
+            bands = []
+            _s = None
+            _gap = 0
+            for _i, _v in enumerate(on):
+                if _v:
+                    if _s is None:
+                        _s = _i
+                    _gap = 0
+                elif _s is not None:
+                    _gap += 1
+                    if _gap >= 3:
+                        bands.append((_s, _i - _gap))
+                        _s = None
+            if _s is not None:
+                bands.append((_s, len(on) - 1))
+            line_h = [float(b - a + 1) for a, b in bands if b - a >= 5]
+            return ((int(ox), int(oy)), ink, border, line_h)
+        except Exception:
+            return None
+
+    @staticmethod
+    def _sweep_ink_coverage(ink, border, line_polys, origin) -> float:
+        """پوششِ پیکسل‌وزنی: چنددرصد از مرکبِ متن (بیرون از ردیفهایِ
+        لبه/حاشیه) داخلِ بازهٔ عمودیِ خطوطِ OCR است؟"""
+        try:
+            if ink is None:
+                return -1.0
+            rows = ink.mean(axis=1)
+            on = np.flatnonzero((rows > 0.02) & ~border)
+            if on.size < 2:
+                return -1.0
+            valid = ink & ~border[:, None]
+            tot = int(valid.sum())
+            if tot < 40:
+                return -1.0
+            ox, oy = float(origin[0]), float(origin[1])
+            covered = np.zeros(rows.shape[0], dtype=bool)
+            for poly in (line_polys or []):
+                try:
+                    p = np.asarray(poly, dtype=np.float32).reshape(-1, 2)
+                    y1 = int(np.floor(float(p[:, 1].min()) - oy - 3.0))
+                    y2 = int(np.ceil(float(p[:, 1].max()) - oy + 3.0))
+                    if y2 < 0 or y1 >= rows.shape[0]:
+                        continue
+                    covered[max(0, y1):min(rows.shape[0], y2 + 1)] = True
+                except Exception:
+                    continue
+            if not covered.any():
+                return 0.0
+            _hit = int(valid[on][covered[on]].sum())
+            if _hit <= 0:
+                return 0.0
+            return float(_hit) / float(tot)
+        except Exception:
+            return -1.0
+
+    def _page_sweep_ocr(self, image: np.ndarray,
+                        rects: List[Tuple[int, int, int, int]],
+                        force: bool = False) -> dict:
+        """جاروی صفحه (ایدهٔ اپ‌های موبایلِ C#؛ v1.14.527)
+
+        یک پاسِ det+rec روی کلِ صفحه (به‌جای det جدا برای هر حباب)؛
+        حبابهایی که با خطوطِ مطمئنِ همین پاس کامل پوشیده شدند مستقیم
+        قبول میشوند و دیگر نردبانِ چند-واریانتی (raw/CLAHE/OTSU/inv و
+        چرخش/نیمه/لبه) نمی‌روند. حبابِ ناپوشیده مثلِ قبل نردبان
+        می‌رود تا کیفیت دست نخورد — همان «سریع-اول، فال‌بکِ Paddle».
+        حالتِ auto (پیش‌فرض) فقط روی صفحه‌هایی فعال میشود که
+        اندازه‌گیری سود داده: وب‌تونِ بلندِ متنِ درشت یا صفحهٔ فشردهٔ
+        کم‌حباب؛ بقیه بدونِ هزینه برمیگردند.
+        خروجی: {k: (متن، پلی‌ها، زاویه‌ها، متن‌خط‌ها، بلاک‌ها)} یا {} .
+        """
+        try:
+            if getattr(self, "ocr", None) is None:
+                return {}
+            _n = int(len(rects or []))
+            if _n < 2:
+                return {}
+            h, w = image.shape[:2]
+            _min_conf = self._sweep_env_float(
+                "MANGA_PAGE_SWEEP_MIN_CONF", 0.65)
+            _min_cov = self._sweep_env_float(
+                "MANGA_PAGE_SWEEP_MIN_COV", 0.68)
+            _t0 = time.time()
+
+            _hs = sorted(max(2, int(rects[k][3] - rects[k][1]))
+                         for k in range(_n))
+            _mh = float(np.median(_hs))
+
+            def _clean(r):
+                return (max(0, int(r[0])), max(0, int(r[1])),
+                        min(w, int(r[2])), min(h, int(r[3])))
+
+            rects = [_clean(r) for r in rects]
+
+            if not force:
+                _gate_pool: List[float] = []
+                for k in range(0, _n, max(1, _n // 3)):
+                    if len(_gate_pool) >= 12:
+                        break
+                    try:
+                        _st = MangaTranslator._sweep_bubble_ink(
+                            image, rects[k])
+                    except Exception:
+                        _st = None
+                    if _st is not None:
+                        _gate_pool.extend(_st[3])
+                _glh = float(np.median(_gate_pool)) \
+                    if _gate_pool else 0.0
+                _webtoon = (h >= 4000.0 and _glh >= 40.0)
+                _compact = (h <= 1600.0 and _n <= 6)
+                if not (_webtoon or _compact):
+                    MangaTranslator._SWEEP_STATS["skipped"] += 1
+                    return {}
+
+            _ink_stats: dict = {}
+            _lh_pool: List[float] = []
+            for k in range(_n):
+                try:
+                    _st = MangaTranslator._sweep_bubble_ink(
+                        image, rects[k])
+                except Exception:
+                    _st = None
+                if _st is None:
+                    continue
+                _ink_stats[k] = _st
+                _lh_pool.extend(_st[3])
+            if len(_ink_stats) * 2 < _n:
+                MangaTranslator._SWEEP_STATS["skipped"] += 1
+                return {}
+            _lh = float(np.median(_lh_pool)) if _lh_pool else 0.0
+            if _lh <= 0.0:
+                MangaTranslator._SWEEP_STATS["skipped"] += 1
+                return {}
+
+            order = sorted(range(_n), key=lambda k: (
+                rects[k][1] + rects[k][3]) * 0.5)
+            clusters: List[list] = []
+            for k in order:
+                r = rects[k]
+                if clusters:
+                    c = clusters[-1]
+                    _gap = float(r[1] - c[3])
+                    if _gap <= max(500.0, 1.6 * _mh):
+                        c[0] = min(c[0], r[0])
+                        c[1] = min(c[1], r[1])
+                        c[2] = max(c[2], r[2])
+                        c[3] = max(c[3], r[3])
+                        c[4].append(k)
+                        continue
+                clusters.append([r[0], r[1], r[2], r[3], [k]])
+
+            _OV = 160
+            _chunk = 1500
+            _MIN_EFF = self._sweep_env_float(
+                "MANGA_PAGE_SWEEP_MIN_EFF", 26.0)
+            if _lh * min(1.0, 960.0 / _chunk) < _MIN_EFF:
+                _chunk = int(960.0 * _lh / _MIN_EFF)
+                _chunk = max(720, min(1500, _chunk))
+            _max_bands = max(4, int(np.ceil(_n * 1.2)))
+            _est = sum(max(1, int(np.ceil(
+                (max(0, c[3] - c[1]) + 80 + _OV) / _chunk)))
+                for c in clusters)
+            if _est > _max_bands:
+                if self.debug:
+                    print(f"    [🧹جارو] متنِ ریز/پراکنده (خطِ ~{_lh:.0f}px، "
+                          f"~{_est} بندِ لازم > {_max_bands}) → نردبان")
+                MangaTranslator._SWEEP_STATS["skipped"] += 1
+                return {}
+
+            bands: List[Tuple[int, int, int, int]] = []
+            for c in clusters:
+                _bx1 = max(0, c[0] - 40)
+                _bx2 = min(w, c[2] + 40)
+                _by1 = max(0, c[1] - 40)
+                _by2 = min(h, c[3] + 40)
+                _ch = _by2 - _by1
+                if _ch <= _chunk:
+                    bands.append((_bx1, _by1, _bx2, _by2))
+                    continue
+                _k = max(1, int(np.ceil((_ch + _OV) / _chunk)))
+                _yy = _by1
+                while True:
+                    _fy1 = max(0, _yy - (_OV if _yy > _by1 else 0))
+                    _fy2 = min(h, _yy + _chunk)
+                    if _fy2 - _fy1 < 260 and bands and bands[-1][0] == _bx1:
+                        _px1, _py1, _px2, _py2 = bands[-1]
+                        bands[-1] = (_px1, _py1, _px2, max(_py2, _fy2))
+                        break
+                    bands.append((_bx1, _fy1, _bx2, _fy2))
+                    if _fy2 >= _by2:
+                        break
+                    _yy = _fy2 - _OV
+            if not bands:
+                return {}
+
+            all_lines: List[Tuple[np.ndarray, str, float]] = []
+
+            def _poly_bb(p):
+                _p = np.asarray(p, dtype=np.float32).reshape(-1, 2)
+                return (float(_p[:, 0].min()), float(_p[:, 1].min()),
+                        float(_p[:, 0].max()), float(_p[:, 1].max()))
+
+            for (_bx1, _by1, _bx2, _by2) in bands:
+                if _by2 - _by1 < 24 or _bx2 - _bx1 < 24:
+                    continue
+                crop = image[_by1:_by2, _bx1:_bx2]
+                if crop is None or crop.size == 0:
+                    continue
+                try:
+                    res = self.ocr.ocr(crop)
+                except Exception:
+                    continue
+                for _pg in (res or []):
+                    for _ln in (_pg or []):
+                        try:
+                            if not (isinstance(_ln, (list, tuple))
+                                    and len(_ln) >= 2):
+                                continue
+                            _pair = _ln[1]
+                            if isinstance(_pair, (list, tuple)) \
+                                    and len(_pair) >= 2:
+                                _txt = str(_pair[0]).strip()
+                                _cf = float(_pair[1])
+                            else:
+                                _txt, _cf = str(_pair).strip(), 1.0
+                            if not _txt:
+                                continue
+                            _poly = np.asarray(
+                                _ln[0], dtype=np.float32).reshape(-1, 2)
+                            if _poly.shape[0] < 4:
+                                continue
+                            _poly[:, 0] += _bx1
+                            _poly[:, 1] += _by1
+                            all_lines.append((_poly, _txt, _cf))
+                        except Exception:
+                            continue
+            if not all_lines:
+                return {}
+
+            _ded: List[Tuple[np.ndarray, str, float]] = []
+            for _poly, _txt, _cf in all_lines:
+                _bb = _poly_bb(_poly)
+                _dup = False
+                for _poly2, _txt2, _cf2 in _ded:
+                    if _txt2 != _txt or abs(_cf2 - _cf) > 0.02:
+                        continue
+                    _b2 = _poly_bb(_poly2)
+                    _ix = max(0.0, min(_bb[2], _b2[2]) - max(_bb[0], _b2[0]))
+                    _iy = max(0.0, min(_bb[3], _b2[3]) - max(_bb[1], _b2[1]))
+                    _inter = _ix * _iy
+                    if _inter <= 0:
+                        continue
+                    _a1 = max(1e-6, (_bb[2] - _bb[0]) * (_bb[3] - _bb[1]))
+                    _a2 = max(1e-6, (_b2[2] - _b2[0]) * (_b2[3] - _b2[1]))
+                    if _inter / min(_a1, _a2) >= 0.50:
+                        _dup = True
+                        break
+                if not _dup:
+                    _ded.append((_poly, _txt, _cf))
+            all_lines = _ded
+
+            _rhas = None
+            try:
+                _rhas = source_has_letters(
+                    " ".join(_t for _p, _t, _c in all_lines))
+            except Exception:
+                _rhas = None
+
+            hits: dict = {}
+            for k in range(_n):
+                rx1, ry1, rx2, ry2 = rects[k]
+                rw, rh = rx2 - rx1, ry2 - ry1
+                if rw < 8 or rh < 8:
+                    continue
+                assigned: List[Tuple[np.ndarray, str, float]] = []
+                for _poly, _txt, _cf in all_lines:
+                    _bb = _poly_bb(_poly)
+                    _ix = max(0.0, min(_bb[2], float(rx2)) - max(_bb[0], float(rx1)))
+                    _iy = max(0.0, min(_bb[3], float(ry2)) - max(_bb[1], float(ry1)))
+                    _own = (_ix * _iy) / max(
+                        1e-6, (_bb[2] - _bb[0]) * (_bb[3] - _bb[1]))
+                    if _own < 0.60:
+                        continue
+                    _cx = (_bb[0] + _bb[2]) * 0.5
+                    _cy = (_bb[1] + _bb[3]) * 0.5
+                    if not (rx1 - 2 <= _cx <= rx2 + 2
+                            and ry1 - 2 <= _cy <= ry2 + 2):
+                        continue
+                    _foreign = False
+                    for j in range(_n):
+                        if j == k:
+                            continue
+                        qx1, qy1, qx2, qy2 = rects[j]
+                        _jx = max(0.0, min(_bb[2], float(qx2)) - max(_bb[0], float(qx1)))
+                        _jy = max(0.0, min(_bb[3], float(qy2)) - max(_bb[1], float(qy1)))
+                        _jown = (_jx * _jy) / max(
+                            1e-6, (_bb[2] - _bb[0]) * (_bb[3] - _bb[1]))
+                        if _jown > _own + 0.04 and (
+                                qx1 <= _cx <= qx2 and qy1 <= _cy <= qy2):
+                            _foreign = True
+                            break
+                    if _foreign:
+                        continue
+                    assigned.append((_poly, _txt, _cf))
+                if not assigned:
+                    continue
+
+                ok_lines: List[Tuple[np.ndarray, str, float]] = []
+                for _poly, _txt, _cf in assigned:
+                    if _cf < _min_conf:
+                        continue
+                    try:
+                        _j = _latin_junk_line(_txt, _rhas) \
+                            if _latin_lang(self) else False
+                    except Exception:
+                        _j = False
+                    if _j:
+                        continue
+                    try:
+                        if abs(MangaTranslator._poly_long_side_angle(
+                                _poly)) > 12.0:
+                            continue
+                    except Exception:
+                        continue
+                    ok_lines.append((_poly, _txt, _cf))
+                if not ok_lines:
+                    continue
+
+                _st = _ink_stats.get(k)
+                if _st is None:
+                    continue
+                _origin, _ink, _border, _lhs = _st
+                if len(ok_lines) + 1 < len(_lhs):
+                    if self.debug:
+                        try:
+                            print(f"    [🧹جارو] حبابِ {k}: {len(ok_lines)} خطِ "
+                                  f"OCR < ~{len(_lhs)} خطِ مرکب → نردبان")
+                        except Exception:
+                            pass
+                    continue
+                try:
+                    _cov = MangaTranslator._sweep_ink_coverage(
+                        _ink, _border,
+                        [_p for _p, _t, _c in ok_lines], _origin)
+                except Exception:
+                    _cov = -1.0
+                if _cov < _min_cov:
+                    if self.debug:
+                        try:
+                            print(f"    [🧹جارو] حبابِ {k} پوششِ "
+                                  f"{max(0.0, _cov):.0%} < "
+                                  f"{_min_cov:.0%} → نردبان")
+                        except Exception:
+                            pass
+                    continue
+
+                _texts = [str(_t) for _p, _t, _c in ok_lines]
+                _polys = [np.rint(_p).astype(np.int32)
+                          for _p, _t, _c in ok_lines]
+                _angs = [MangaTranslator._poly_long_side_angle(_p)
+                         for _p, _t, _c in ok_lines]
+                _joined = " ".join(_texts).strip()
+                if not _joined or not source_has_letters(_joined):
+                    continue
+                if self._is_non_english_script(_joined):
+                    continue
+                hits[k] = (_joined, _polys, _angs, _texts,
+                           [-1] * len(_texts))
+                if self.debug:
+                    try:
+                        print(f"    [🧹جارو] حبابِ {k} پذیرفته شد "
+                              f"({len(_texts)} خط، پوششِ "
+                              f"{max(0.0, _cov):.0%}) «{_joined[:48]}»")
+                    except Exception:
+                        pass
+
+            _ms = (time.time() - _t0) * 1000.0
+            try:
+                _SW = MangaTranslator._SWEEP_STATS
+                _SW["pages"] += 1
+                _SW["hit"] += len(hits)
+                _SW["bubbles"] += _n
+                _SW["ms"] += _ms
+                _SW["bands"] += len(bands)
+                if _SW["pages"] % 6 == 0:
+                    print(f"[⚡] جاروی صفحه: {_SW['hit']}/"
+                          f"{_SW['bubbles']} حباب درِ {_SW['pages']} صفحه "
+                          f"({_SW['bands']} پاس) | میانگینِ "
+                          f"{_SW['ms'] / max(1, _SW['pages']):.0f}ms")
+            except Exception:
+                pass
+            if hits:
+                print(f"[⚡] جاروی صفحه: {len(hits)}/{_n} حباب باِ "
+                      f"{len(bands)} پاسِ OCR پوشیده شد "
+                      f"({_ms:.0f}ms) — بقیه → نردبان")
+            return hits
+        except Exception as _se:
+            try:
+                print(f"[!] جاروی صفحه: {str(_se)[:120]} → نردبان")
+            except Exception:
+                pass
+            return {}
+
     def _ocr_crop_run(self, image_bgr: np.ndarray, rect,
                       block_rects: Optional[List[Tuple[int, int, int, int]]] = None) \
             -> Tuple[str, List[np.ndarray]]:
@@ -2497,10 +2943,30 @@ class _MangaTranslatorBody_70:
                 pass
         ocr_results: List[Tuple[str, List[np.ndarray], List[float]]] = [
             ("", [], [], [], [])] * len(cand)
+        # جاروی صفحه (v1.14.527) — سه حالت:
+        #   MANGA_PAGE_SWEEP=1  → همیشه روشن
+        #   MANGA_PAGE_SWEEP=0  → همیشه خاموش
+        #   پیش‌فرض (auto)      → فقط صفحه‌هایی که اندازه‌گیری سود داده:
+        #   وب‌تونِ بلندِ متن‌درشت (h≥4000 و خطِ ≥۴۰px — مثل img2: ۱.۲x)
+        #   یا صفحهٔ فشردهٔ کم‌حباب (h≤1600 و ≤۶ حباب — مثل up0904: ۱.۵x).
+        #   بقیهٔ صفحه‌ها دست‌نخورده میمانند (اندازه‌گیری: کند میشد).
+        _sweep_hits: dict = {}
+        _sw_mode = str(os.environ.get("MANGA_PAGE_SWEEP", "") or
+                       "").strip().lower()
+        if cand and _sw_mode not in ("0", "off", "false", "no"):
+            try:
+                _sweep_hits = self._page_sweep_ocr(
+                    image, [(t[2], t[3], t[4], t[5]) for t in cand],
+                    force=_sw_mode in ("1", "on", "true", "yes")) or {}
+            except Exception:
+                _sweep_hits = {}
         if cand:
             _all_rects = [(t[2], t[3], t[4], t[5]) for t in cand]
 
             def _ocr_one(k: int):
+                _sw = _sweep_hits.get(k)
+                if _sw is not None:
+                    return _sw
                 _t = cand[k]
                 _blk = [_all_rects[j]
                           for j in range(len(_all_rects)) if j != k]

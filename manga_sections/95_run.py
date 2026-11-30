@@ -2264,15 +2264,22 @@ class _MangaTranslatorBody_95:
         except Exception:
             _ocr_helper = None
         _n_pend = len(pending)
+        # v1.14.527 — تعدادِ کارگرهای استخراج با MANGA_EXT_WORKERS قابلِ
+        # تنظیم است (پیش‌فرض ۳ = الگوی k3). ۱ = تک‌عکسه (تکی).
+        try:
+            _ext_n = int(os.environ.get("MANGA_EXT_WORKERS", "0") or 0)
+        except Exception:
+            _ext_n = 0
+        _ext_n = max(1, min(9, _ext_n)) if _ext_n > 0 else 3
         _main_eng = self.__dict__.get("_ocr_main")
         _dev_pref = str(getattr(self, "device_pref", "auto") or "auto").strip().lower()
         _gpu_mode = self._ocr_gpu_active() and _dev_pref != "cpu"
         if _gpu_mode:
-            self._ocr_img_parallel = _n_pend >= 2
-            _dev_spec = ["g"] * min(3, max(1, _n_pend)) if _n_pend >= 1 else []
-        elif _n_pend >= 2:
+            self._ocr_img_parallel = _n_pend >= 2 and _ext_n >= 2
+            _dev_spec = ["g"] * min(_ext_n, max(1, _n_pend)) if _n_pend >= 1 else []
+        elif _n_pend >= 2 and _ext_n >= 2:
             self._ocr_img_parallel = True
-            _dev_spec = ["c"] * min(3, _n_pend)
+            _dev_spec = ["c"] * min(_ext_n, _n_pend)
         else:
             self._ocr_img_parallel = False
             _dev_spec = []
@@ -2288,21 +2295,21 @@ class _MangaTranslatorBody_95:
                     _g2 = None
                 if _g2 is not None:
                     _g_pool.append(_g2)
-            if len(_g_pool) >= 2 and _n_pend >= 3:
+            if len(_g_pool) >= 2 and _n_pend >= 3 and _ext_n >= 3:
                 try:
                     _g3 = self._ensure_ocr_gpu3()
                 except Exception:
                     _g3 = None
                 if _g3 is not None:
                     _g_pool.append(_g3)
-        elif _n_pend >= 2:
+        elif _n_pend >= 2 and _ext_n >= 2:
             try:
                 _c2 = self._ensure_ocr_cpu2()
             except Exception:
                 _c2 = None
             if _c2 is not None:
                 _c_pool.append(_c2)
-            if len(_c_pool) >= 2 and _n_pend >= 3:
+            if len(_c_pool) >= 2 and _n_pend >= 3 and _ext_n >= 3:
                 try:
                     _c3 = self._ensure_ocr_cpu3()
                 except Exception:
@@ -2310,7 +2317,7 @@ class _MangaTranslatorBody_95:
                 if _c3 is not None:
                     _c_pool.append(_c3)
         _specs: list = []
-        if _n_pend == 1:
+        if _n_pend == 1 or not _dev_spec:
             _specs = [None]
         else:
             _gi = _ci = 0
