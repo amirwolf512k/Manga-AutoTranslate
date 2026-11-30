@@ -2510,6 +2510,11 @@ def _clamp_lines_to_det(res, box, block_rects=None, tol: float = 6.0):
                 _ocov = (iox * ioy) / max(1e-6, _qa)
                 if _ocov <= 0.45:
                     continue
+                # v1.14.528 — باکسِ مسدودِ خیلی بزرگتر از خودِ ناحیه که خطِ
+                # تقریباً کامل نمی‌پوشاند، مالکِ خط نیست (قبلاً خطوطِ حبابِ
+                # کوچکِ لایِ باکسِ بزرگ را «مقروض» می‌شد و ناحیه بی‌متن می‌ماند).
+                if oa > own_area * 1.5 and _ocov < 0.90:
+                    continue
                 if _ocov > _own_cov + 0.15:
                     _stolen = True
                     break

@@ -2962,14 +2962,28 @@ class _MangaTranslatorBody_70:
                 _sweep_hits = {}
         if cand:
             _all_rects = [(t[2], t[3], t[4], t[5]) for t in cand]
+            # v1.14.528 — بلوکِ OCR بهسبکِ مقداری: مستطیلِ خودِ ناحیه هرگز
+            # مسدود نمیشود (قبلاً با ایندکس حذف می‌شد؛ اگر دو کاندید رکتِ یکسان
+            # داشتند، متنِ خودش هم مسدود می‌شد و ناحیه بی‌متن می‌ماند → نجاتِ
+            # خط جامانده متنِ حبابِ مجاور را می‌چسباند). ضمناً باکسهایِ خامِ
+            # detector هم به بلوک اضافه شدند (پس از حذفِ تودرتوها).
+            _block_all = list(_all_rects)
+            try:
+                for _b0 in boxes:
+                    _br = [int(v) for v in _b0["rect"][:4]]
+                    _brt = (_br[0], _br[1], _br[2], _br[3])
+                    if _brt not in _block_all:
+                        _block_all.append(_brt)
+            except Exception:
+                _block_all = list(_all_rects)
 
             def _ocr_one(k: int):
                 _sw = _sweep_hits.get(k)
                 if _sw is not None:
                     return _sw
                 _t = cand[k]
-                _blk = [_all_rects[j]
-                          for j in range(len(_all_rects)) if j != k]
+                _own = (_t[2], _t[3], _t[4], _t[5])
+                _blk = [_r for _r in _block_all if _r != _own]
                 return self._ocr_crop(
                     image, [_t[2], _t[3], _t[4], _t[5]],
                     block_rects=_blk, page_cache=page_cache)
@@ -3089,7 +3103,8 @@ class _MangaTranslatorBody_70:
             _t = cand[_k]
             ocr_results[_k] = _clamp_lines_to_det(
                 ocr_results[_k], (_t[2], _t[3], _t[4], _t[5]),
-                _all_rects)
+                [r for r in _block_all
+                 if r != (_t[2], _t[3], _t[4], _t[5])])
 
         if split_groups:
             for idxs, full_rect in split_groups:
