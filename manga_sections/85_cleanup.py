@@ -729,16 +729,128 @@ class _MangaTranslatorBody_85:
                 cv2.bitwise_not(cv2.dilate(m, cv2.getStructuringElement(
                     cv2.MORPH_ELLIPSE, (5, 5)))))
             ok = (ring > 0) & (gray[Y1:Y2, X1:X2] >= paper_min)
-            if int(ok.sum()) < 60:
+            if int(ok.sum()) >= 60:
+                g = gray[Y1:Y2, X1:X2]
+                if float(g[ring > 0].astype(np.float32).std()) <= max_std:
+                    med = np.median(
+                        crop[Y1:Y2, X1:X2][ring > 0].reshape(-1, 3),
+                        axis=0)
+                    out = crop.copy()
+                    sel = m > 0
+                    out[Y1:Y2, X1:X2][sel] = np.rint(med).astype(np.uint8)
+                    return out
+            # پس‌زمینهٔ صاف نیست (گرادیان) → برازشِ صفحهٔ رنگی؛
+            # اگر جور نشد None تا مسیر LaMa مثلِ قبل ادامه یابد.
+            # (این متد static است؛ پس با نامِ کلاس صدا می‌شود.)
+            return MangaTranslator._cc_plane_fill(crop, erase, box)
+        except Exception:
+            return None
+
+    @staticmethod
+    def _cc_plane_fill(crop: np.ndarray, erase: np.ndarray,
+                       box: tuple) -> Optional[np.ndarray]:
+        """پرکردنِ گرادیانی: وقتی پس‌زمینهٔ دورِ ماسک گرادیانِ
+        هموار است (نه کاغذِ صاف)، برای هر خطِ متن (هر مؤلفهٔ ماسک)
+        یک صفحهٔ رنگی a*x+b*y+c برای هر کانال روی نمونه‌های تمیزِ
+        حاشیهٔ چپ/راستِ همان خط برازش می‌شود و ماسک با آن رنگ
+        می‌شود. نمونه‌گیری به‌ازای هر خط است تا ناحیه‌های چندخطیِ
+        پهن (حاشیه‌شان بیرونِ پنل می‌افتد) هم درست برازش شوند. اگر
+        برازشِ حتی یک خط خوب نباشد None برمی‌گردد تا LaMa مثلِ قبل
+        اجرا شود."""
+        try:
+            h, w = crop.shape[:2]
+            gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+            n, lab = cv2.connectedComponents(
+                (erase > 0).astype(np.uint8), connectivity=8)
+            if n <= 1:
                 return None
-            g = gray[Y1:Y2, X1:X2]
-            if float(g[ring > 0].astype(np.float32).std()) > max_std:
-                return None
-            med = np.median(crop[Y1:Y2, X1:X2][ring > 0].reshape(-1, 3),
-                            axis=0)
+            yy, xx = np.mgrid[0:h, 0:w]
             out = crop.copy()
-            sel = m > 0
-            out[Y1:Y2, X1:X2][sel] = np.rint(med).astype(np.uint8)
+            big_coef = None
+            for i in range(1, n):
+                ys_c, xs_c = np.where(lab == i)
+                if len(xs_c) < 50:
+                    continue
+                x0, x1 = int(xs_c.min()), int(xs_c.max())
+                y0, y1 = int(ys_c.min()), int(ys_c.max())
+                if x1 - x0 < 12 or y1 - y0 < 12:
+                    return None
+                side = (((xx < x0 - 6) | (xx > x1 + 6))
+                        & (yy >= y0) & (yy < y1)
+                        & (gray < 200))
+                ys, xs = np.where(side)
+                if len(xs) < 200:
+                    return None
+                if int((xs < x0 - 6).sum()) < 60 \
+                        or int((xs > x1 + 6).sum()) < 60:
+                    return None
+                A = np.stack([xs, ys, np.ones_like(xs)],
+                             axis=1).astype(np.float32)
+                coefs = []
+                keep = np.ones(len(xs), dtype=bool)
+                for c in range(3):
+                    k = np.ones(len(xs), dtype=bool)
+                    coef = None
+                    for _ in range(3):
+                        coef, *_ = np.linalg.lstsq(
+                            A[k], crop[ys[k], xs[k], c].astype(np.float32),
+                            rcond=None)
+                        r = crop[ys, xs, c].astype(np.float32) \
+                            - A @ coef
+                        s = float(np.std(r[k])) + 1e-6
+                        k = np.abs(r) < max(8.0, 3.0 * s)
+                    coefs.append(coef)
+                    keep &= k
+                if int(keep.sum()) < 200:
+                    return None
+                for c in range(3):
+                    r = crop[ys[keep], xs[keep], c].astype(np.float32) \
+                        - A[keep] @ coefs[c]
+                    if float(np.std(r)) > 6.0:
+                        return None
+                my, mx = np.mgrid[y0:y1 + 1, x0:x1 + 1]
+                for c in range(3):
+                    pred = coefs[c][0] * mx + coefs[c][1] * my \
+                        + coefs[c][2]
+                    if float(pred.min()) < -10 \
+                            or float(pred.max()) > 265:
+                        return None
+                left = (xs < x0 - 6)
+                right = (xs > x1 + 6)
+                for c in range(3):
+                    for lo, hi in ((0.0, 0.34), (0.34, 0.67),
+                                   (0.67, 1.01)):
+                        yn = (ys - y0) / max(1, y1 - y0)
+                        mL = left & (yn >= lo) & (yn < hi)
+                        mR = right & (yn >= lo) & (yn < hi)
+                        if int(mL.sum()) < 20 or int(mR.sum()) < 20:
+                            continue
+                        d = abs(float(np.median(crop[ys[mL], xs[mL], c]))
+                                - float(np.median(
+                                    crop[ys[mR], xs[mR], c])))
+                        if d > 25.0:
+                            return None
+                if big_coef is None \
+                        or len(xs_c) > int(big_coef[0]):
+                    big_coef = (len(xs_c), coefs)
+                sel = (lab == i) & (erase > 0)
+                ys_e, xs_e = np.where(sel)
+                for c in range(3):
+                    out[ys_e, xs_e, c] = np.clip(np.rint(
+                        coefs[c][0] * xs_e + coefs[c][1] * ys_e
+                        + coefs[c][2]), 0, 255).astype(np.uint8)
+            if big_coef is None:
+                return None
+            for i in range(1, n):
+                ys_c, xs_c = np.where(lab == i)
+                if 0 < len(xs_c) < 50:
+                    sel = (lab == i) & (erase > 0)
+                    ys_e, xs_e = np.where(sel)
+                    coefs = big_coef[1]
+                    for c in range(3):
+                        out[ys_e, xs_e, c] = np.clip(np.rint(
+                            coefs[c][0] * xs_e + coefs[c][1] * ys_e
+                            + coefs[c][2]), 0, 255).astype(np.uint8)
             return out
         except Exception:
             return None
