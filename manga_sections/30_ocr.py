@@ -1441,7 +1441,23 @@ class RapidOCRBackend:
             elif _on_android():
                 _intra = _android_perf_threads()
             else:
-                _intra = 2
+                # رفعِ کندی روی PC چند-هسته‌ای: قبلاً همیشهِ 2 بود در حالی که
+                # rapidocr پیش‌فرضِ خودش (-1 = همهٔ هسته‌ها) می‌داد؛ روی CPUِ
+                # ۸+ هسته‌ای این یعنی چند برابر کندتر. حالا مثل نسخهٔ قدیمی
+                # تا ۸ هسته می‌گیریم (MANGA_OCR_THREADS باز هم override می‌کند).
+                try:
+                    import platform as _pfl
+                    _mx86 = (_pfl.machine() or "").lower() in (
+                        "x86_64", "amd64", "x64")
+                    _ncpu = os.cpu_count() or 2
+                    if _mx86 and _ncpu >= 8:
+                        _intra = 8
+                    elif _ncpu >= 4:
+                        _intra = 4
+                    else:
+                        _intra = 2
+                except Exception:
+                    _intra = 2
             _threads = {
                 "EngineConfig.onnxruntime.intra_op_num_threads": int(_intra),
                 "EngineConfig.onnxruntime.inter_op_num_threads": 1,
