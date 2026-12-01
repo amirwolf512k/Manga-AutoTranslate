@@ -89,12 +89,12 @@ jobs:
           Write-Host "========================================"
           Write-Host " Manga AutoTranslate - PC Mode"
           Write-Host " Duration: $minutes minutes"
-          Write-Host " Command: python manga_app.py --desktop"
+          Write-Host " Command: python manga_app.py"
           Write-Host "========================================"
 
           $process = Start-Process `
             -FilePath "python" `
-            -ArgumentList @("-u", "manga_app.py", "--desktop") `
+            -ArgumentList @("-u", "manga_app.py") `
             -PassThru `
             -NoNewWindow
 
