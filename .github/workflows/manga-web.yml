@@ -41,79 +41,112 @@ jobs:
           ls -la fonts/
 
 
-      - name: Start Gradio web (auto shutdown)
+
+      - name: Start Manga Web (auto shutdown)
+        shell: powershell
         env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: "utf-8"
+          MANGA_SHARE: "1"
           MANGA_APP_PORT: "7860"
         run: |
-          set -e
-          MINS=$(echo "${{ inputs.web_minutes }}" | tr -cd '0-9')
-          if [ -z "$MINS" ] || [ "$MINS" -lt 5 ]; then MINS=30; fi
-          if [ "$MINS" -gt 300 ]; then MINS=300; fi
-          SECS=$((MINS * 60))
+          $ErrorActionPreference = "Stop"
 
-          APP="manga_app.py"
-          if [ -f manga_app_fixed.py ]; then APP="manga_app_fixed.py"; fi
-          if [ ! -f "$APP" ]; then
-            echo "فایل $APP در ریشه ریپو پیدا نشد."
-            ls -la
-            exit 1
-          fi
-          if [ ! -f manga.py ]; then
-            echo "فایل manga.py در ریشه ریپو پیدا نشد."
-            exit 1
-          fi
+          $minutes = 60
 
-          {
-            echo "============================================================"
-            echo "  حالت WEB — موقت روی GitHub Actions"
-            echo "============================================================"
-            echo "  • لینک public (*.gradio.live) چند ثانیه بعد در همین لاگ می‌آید."
-            echo "  • حداکثر باز بودن: ${MINS} دقیقه"
-            echo "  • بعد از اتمام زمان / Cancel کردن workflow"
-            echo "    سرور حتماً خاموش می‌شود و لینک از کار می‌افتد."
-            echo "  • خروجی را قبل از خاموش شدن از UI دانلود کنید."
-            echo "============================================================"
-          } | tee web_run.log
+          try {
+            $inputMinutes = [int]("${{ inputs.pc_minutes }}")
+            if ($inputMinutes -ge 5) {
+              $minutes = $inputMinutes
+            }
+          }
+          catch {
+            $minutes = 60
+          }
 
-          set +e
-          timeout --signal=TERM --kill-after=45s "${SECS}s" \
-            python -u "$APP" --web >> web_run.log 2>&1 &
-          PID=$!
+          if ($minutes -gt 300) {
+            $minutes = 300
+          }
 
-          for i in $(seq 1 90); do
-            if grep -qoE 'https://[a-zA-Z0-9.-]+\.(gradio\.live|hf\.space)' web_run.log 2>/dev/null; then
-              echo ""
-              echo ">>> لینک وب:"
-              grep -oE 'https://[a-zA-Z0-9.-]+\.(gradio\.live|hf\.space)' web_run.log | tail -n 1
-              echo ""
+          $seconds = $minutes * 60
+
+          if (-not (Test-Path "manga_app.py")) {
+            throw "manga_app.py not found"
+          }
+
+          if (-not (Test-Path "manga.py")) {
+            throw "manga.py not found"
+          }
+
+          Write-Host "========================================"
+          Write-Host " Manga AutoTranslate - Windows Web"
+          Write-Host " Duration: $minutes minutes"
+          Write-Host " Gradio Share: ENABLED"
+          Write-Host "========================================"
+
+          Remove-Item web_run.log, web_error.log -Force -ErrorAction SilentlyContinue
+
+          $process = Start-Process `
+            -FilePath "python" `
+            -ArgumentList '-X utf8 -u manga_app.py --web' `
+            -PassThru `
+            -NoNewWindow `
+            -RedirectStandardOutput "web_run.log" `
+            -RedirectStandardError "web_error.log"
+
+          Write-Host "Application PID: $($process.Id)"
+          Write-Host "Waiting for Gradio public link..."
+
+          $linkFound = $false
+          $start = Get-Date
+
+          while (-not $process.HasExited) {
+
+            $log = ""
+            if (Test-Path "web_run.log") {
+              $log = Get-Content web_run.log -Raw -ErrorAction SilentlyContinue
+            }
+
+            if (-not $linkFound) {
+              $match = [regex]::Match(
+                $log,
+                'https://[a-zA-Z0-9.-]+\.gradio\.live'
+              )
+
+              if ($match.Success) {
+                Write-Host ""
+                Write-Host "========================================"
+                Write-Host " PUBLIC GRADIO LINK:"
+                Write-Host $match.Value
+                Write-Host "========================================"
+                $linkFound = $true
+              }
+            }
+
+            if (((Get-Date) - $start).TotalSeconds -ge $seconds) {
+              Write-Host "Time limit reached. Stopping server..."
+              Stop-Process -Id $process.Id -Force
               break
-            fi
-            if ! kill -0 "$PID" 2>/dev/null; then
-              break
-            fi
-            sleep 2
-          done
+            }
 
-          wait "$PID"
-          EXIT=$?
-          set -e
+            Start-Sleep -Seconds 2
+            $process.Refresh()
+          }
 
-          {
-            echo ""
-            echo "============================================================"
-            if [ "$EXIT" -eq 124 ] || [ "$EXIT" -eq 137 ]; then
-              echo "  ⏱ زمان وب تمام شد — سرور خاموش شد (اجباری)."
-            elif [ "$EXIT" -eq 0 ]; then
-              echo "  ✓ وب بسته شد."
-            else
-              echo "  وب با کد $EXIT تمام شد — سرور خاموش است."
-              echo "  --- انتهای لاگ ---"
-              tail -n 80 web_run.log || true
-            fi
-            echo "  لینک دیگر کار نمی‌کند."
-            echo "============================================================"
-          } | tee -a web_run.log
+          Write-Host ""
+          Write-Host "========== SERVER LOG =========="
 
-          if [ "$EXIT" -ne 0 ] && [ "$EXIT" -ne 124 ] && [ "$EXIT" -ne 137 ]; then
-            exit "$EXIT"
-          fi
+          if (Test-Path "web_run.log") {
+            Get-Content web_run.log -Tail 60
+          }
+
+          if (Test-Path "web_error.log") {
+            Get-Content web_error.log -Tail 40
+          }
+
+          if (-not $linkFound) {
+            throw "Gradio public link was not created. Check logs."
+          }
+
+          Write-Host "Manga Web stopped."
+
