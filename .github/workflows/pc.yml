@@ -94,7 +94,7 @@ jobs:
 
           $process = Start-Process `
             -FilePath "python" `
-            -ArgumentList @("-u", "manga_app.py") `
+            -ArgumentList @("-X", "utf8", "-u", "manga_app.py")
             -PassThru `
             -NoNewWindow
 
