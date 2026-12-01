@@ -754,9 +754,11 @@ class _MangaTranslatorBody_85:
         یک صفحهٔ رنگی a*x+b*y+c برای هر کانال روی نمونه‌های تمیزِ
         حاشیهٔ چپ/راستِ همان خط برازش می‌شود و ماسک با آن رنگ
         می‌شود. نمونه‌گیری به‌ازای هر خط است تا ناحیه‌های چندخطیِ
-        پهن (حاشیه‌شان بیرونِ پنل می‌افتد) هم درست برازش شوند. اگر
-        برازشِ حتی یک خط خوب نباشد None برمی‌گردد تا LaMa مثلِ قبل
-        اجرا شود."""
+        پهن (حاشیه‌شان بیرونِ پنل می‌افتد) هم درست برازش شوند. دو
+        گیتِ بافت جلوِ پرکردنِ اشتباه را می‌گیرد: لکه‌های روشنِ
+        کوچک در حاشیه‌ها (ستاره) و بافتِ میانِ حروف داخلِ خط
+        (مثلِ سنگِ مرمر). اگر برازشِ حتی یک خط خوب نباشد None
+        برمی‌گردد تا LaMa مثلِ قبل اجرا شود."""
         try:
             h, w = crop.shape[:2]
             gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
@@ -765,6 +767,21 @@ class _MangaTranslatorBody_85:
             if n <= 1:
                 return None
             yy, xx = np.mgrid[0:h, 0:w]
+            # نقشهٔ بافت: اختلافِ تصویر با نسخهٔ تارشده (ستاره،
+            # نقطه و بافتِ سنگی HP بالا دارند؛ گرادیانِ هموار نه).
+            hp = cv2.absdiff(
+                gray, cv2.GaussianBlur(gray, (0, 0), 3))
+            # میانهٔ خاکستریِ حلقهٔ دورِ ماسک = رنگِ پس‌زمینه،
+            # برای تشخیصِ حروف از پس‌زمینه داخلِ مستطیلِ خط.
+            _er = (erase > 0).astype(np.uint8)
+            _ring = cv2.bitwise_and(
+                cv2.dilate(_er, cv2.getStructuringElement(
+                    cv2.MORPH_ELLIPSE, (17, 17))),
+                cv2.bitwise_not(cv2.dilate(_er, cv2.getStructuringElement(
+                    cv2.MORPH_ELLIPSE, (5, 5)))))
+            _rp = _ring > 0
+            bg_med = float(np.median(gray[_rp])) \
+                if int(_rp.sum()) >= 60 else float(np.median(gray))
             out = crop.copy()
             big_coef = None
             for i in range(1, n):
@@ -775,6 +792,45 @@ class _MangaTranslatorBody_85:
                 y0, y1 = int(ys_c.min()), int(ys_c.max())
                 if x1 - x0 < 12 or y1 - y0 < 12:
                     return None
+                # گیتِ بافت ۱ — ستاره/لکهٔ روشن در حاشیه‌های خط:
+                # لکه‌های کوچکِ (≤۹ پیکسل) با HP بیش از ۸۰ یعنی
+                # پس‌زمینه بافت‌دار است، نه گرادیانِ هموار. (قاب و
+                # تزئیناتِ پنل HP پایین‌تری دارند و شمرده نمی‌شوند.)
+                side_raw = (((xx < x0 - 6) | (xx > x1 + 6))
+                            & (yy >= y0) & (yy < y1))
+                _hot = ((hp > 40) & side_raw).astype(np.uint8)
+                _nh, _lh = cv2.connectedComponents(_hot, connectivity=8)
+                _specks = 0
+                for _j in range(1, _nh):
+                    _sel = _lh == _j
+                    if int(_sel.sum()) <= 9 \
+                            and float(hp[_sel].max()) > 80:
+                        _specks += 1
+                if _specks >= 2:
+                    return None
+                # گیتِ بافت ۲ — بافتِ داخلِ مستطیلِ خط (بینِ حروف):
+                # ماسک ۴ پیکسل فرسایش داده می‌شود تا به مستطیلِ
+                # خامِ خط برگردیم؛ وگرنه هالهٔ نورِ دورِ حروف که
+                # بیرونِ مستطیل می‌افتد، بافت شمرده می‌شود. حروف
+                # را با ۹ پیکسل حاشیه کنار می‌گذاریم تا هالهٔ لبهٔ
+                # حروف در HP شمرده نشود؛ اگر میانگینِ HPِ
+                # پس‌زمینهٔ باقی‌مانده بالا باشد، بافت دارد.
+                _bx0, _bx1 = max(0, x0), min(w, x1 + 1)
+                _by0, _by1 = max(0, y0), min(h, y1 + 1)
+                _sub_g = gray[_by0:_by1, _bx0:_bx1].astype(np.float32)
+                _eroded = cv2.erode(
+                    (lab == i).astype(np.uint8),
+                    cv2.getStructuringElement(
+                        cv2.MORPH_ELLIPSE, (3, 3)), iterations=4)
+                _sub_m = _eroded[_by0:_by1, _bx0:_bx1] > 0
+                _sub_hp = hp[_by0:_by1, _bx0:_bx1]
+                _textish = (np.abs(_sub_g - bg_med) > 60).astype(np.uint8)
+                _textish = cv2.dilate(_textish, cv2.getStructuringElement(
+                    cv2.MORPH_ELLIPSE, (19, 19)))
+                _interior = _sub_m & (_textish == 0)
+                if int(_interior.sum()) >= 100:
+                    if float(_sub_hp[_interior].mean()) > 1.0:
+                        return None
                 side = (((xx < x0 - 6) | (xx > x1 + 6))
                         & (yy >= y0) & (yy < y1)
                         & (gray < 200))
