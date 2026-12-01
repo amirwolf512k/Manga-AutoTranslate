@@ -41,7 +41,7 @@ jobs:
           $fonts = @{
             "Vazirmatn-Bold.ttf" = "https://raw.githubusercontent.com/rastikerdar/vazirmatn/master/fonts/ttf/Vazirmatn-Bold.ttf"
             "Vazirmatn-Regular.ttf" = "https://raw.githubusercontent.com/rastikerdar/vazirmatn/master/fonts/ttf/Vazirmatn-Regular.ttf"
-            "Lalezar-Regular.ttf" = "https://raw.githubusercontent.com/rastikerdar/lalezar-font/master/dist/Lalezar-Regular.ttf"
+            "Lalezar-Regular.ttf" = "https://raw.githubusercontent.com/google/fonts/main/ofl/lalezar/Lalezar-Regular.ttf"
             "Gandom.ttf" = "https://raw.githubusercontent.com/rastikerdar/gandom-font/master/dist/Gandom.ttf"
             "Nahid.ttf" = "https://raw.githubusercontent.com/rastikerdar/nahid-font/master/dist/Nahid.ttf"
             "Sahel.ttf" = "https://raw.githubusercontent.com/rastikerdar/sahel-font/master/dist/Sahel.ttf"
