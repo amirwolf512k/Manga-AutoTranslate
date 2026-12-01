@@ -233,7 +233,7 @@ class _MangaTranslatorBody_80:
         for r in regions:
             if (getattr(r, "translated_text", "") or "").strip():
                 continue
-            k = self._mt_norm(getattr(r, "source_text", "") or "")
+            k = self._mt_region_key(r)
             if not k:
                 continue
             key = (rk, k)
@@ -260,7 +260,7 @@ class _MangaTranslatorBody_80:
             fa = (getattr(r, "translated_text", "") or "").strip()
             if not fa:
                 continue
-            k = self._mt_norm(getattr(r, "source_text", "") or "")
+            k = self._mt_region_key(r)
             if not k:
                 continue
             key = (rk, k)
@@ -274,6 +274,17 @@ class _MangaTranslatorBody_80:
                     memo[key] = item
 
     @classmethod
+    def _mt_region_key(cls, r) -> str:
+        k = getattr(r, "_mt_dk", None)
+        if k is None:
+            k = cls._mt_norm(getattr(r, "source_text", "") or "")
+            try:
+                r._mt_dk = k
+            except Exception:
+                pass
+        return k or ""
+
+    @classmethod
     def _fanout_duplicate_translations(cls, regions) -> int:
         if not regions:
             return 0
@@ -282,7 +293,7 @@ class _MangaTranslatorBody_80:
             fa = (getattr(r, "translated_text", "") or "").strip()
             if not fa:
                 continue
-            k = cls._mt_norm(getattr(r, "source_text", "") or "")
+            k = cls._mt_region_key(r)
             if not k or k in donors:
                 continue
             donors[k] = r
@@ -292,7 +303,7 @@ class _MangaTranslatorBody_80:
         for r in regions:
             if (getattr(r, "translated_text", "") or "").strip():
                 continue
-            k = cls._mt_norm(getattr(r, "source_text", "") or "")
+            k = cls._mt_region_key(r)
             src = donors.get(k) if k else None
             if src is None or src is r:
                 continue
@@ -1571,7 +1582,7 @@ class _MangaTranslatorBody_80:
                             self._apply_api_key(keys[(bi - 1) % len(keys)])
                         print(f"    [*] بسته {bi}/{len(batches)}: {len(batch)} دیالوگ (موازی)")
                         try:
-                            self._translate_regions_batch(batch)
+                            self._translate_regions_batch(batch, scope=regions)
                         except Exception as e:
                             print(f"    [!] بسته {bi} ناموفق: {str(e)[:80]}")
                         finally:
@@ -1586,7 +1597,7 @@ class _MangaTranslatorBody_80:
                 for bi, batch in enumerate(batches, 1):
                     if len(batches) > 1:
                         print(f"    [*] بسته {bi}/{len(batches)}: {len(batch)} دیالوگ")
-                    self._translate_regions_batch(batch)
+                    self._translate_regions_batch(batch, scope=regions)
                     try:
                         self._mt_dupes_record(regions)
                         MangaTranslator._fanout_duplicate_translations(regions)
@@ -1646,9 +1657,12 @@ class _MangaTranslatorBody_80:
         except Exception:
             pass
 
-    def _translate_regions_batch(self, regions: List[TextRegion]) -> None:
+    def _translate_regions_batch(self, regions: List[TextRegion],
+                                 scope: Optional[List[TextRegion]] = None
+                                 ) -> None:
         if not regions:
             return
+        _scope = scope if scope is not None else regions
 
         system_instruction = self._get_system_instruction()
         source_text = "\n".join(r.source_text or "" for r in regions)
@@ -1733,6 +1747,18 @@ class _MangaTranslatorBody_80:
                                     if (r.translated_text or "").strip())
                         print(f"    ← استریم: {_done}/{len(work_regions)} "
                               f"دیالوگ…", flush=True)
+                        try:
+                            self._mt_dupes_record(_scope)
+                        except Exception:
+                            pass
+                        try:
+                            _n_tw = MangaTranslator.\
+                                _fanout_duplicate_translations(_scope)
+                            if _n_tw:
+                                print(f"    [✓] استریم: {_n_tw} دوقلوی "
+                                      f"هم‌متن همان‌لحظه پر شد", flush=True)
+                        except Exception:
+                            pass
                     _on_item = _on_pages
 
                 _chars = sum(len(r.source_text or "") for r in work_regions)
@@ -1761,11 +1787,11 @@ class _MangaTranslatorBody_80:
                 self._parse_translation_response(
                     text, work_regions, _pctx.get("region_page"))
                 try:
-                    self._mt_dupes_record(regions)
+                    self._mt_dupes_record(_scope)
                 except Exception:
                     pass
                 try:
-                    MangaTranslator._fanout_duplicate_translations(regions)
+                    MangaTranslator._fanout_duplicate_translations(_scope)
                 except Exception:
                     pass
                 try:
