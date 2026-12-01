@@ -1222,7 +1222,9 @@ class MangaTranslator:
                         _nc = int(self._cpu_core_count())
                     except Exception:
                         _nc = os.cpu_count() or 4
-                    _thr = max(1, min(4, _nc // 2))
+                    # رفع کندی: قبلاً نصفِ هسته‌ها (سقف ۴) بود؛ نسخهٔ قدیمی
+                    # تا ۸ هسته می‌داد و LaMa ~۲-۴× سریع‌تر بود.
+                    _thr = max(1, min(8, _nc))
                     self._lama = LamaMangaONNX(
                         prefer_gpu=self.use_gpu,
                         threads=_thr,

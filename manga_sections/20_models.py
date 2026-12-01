@@ -1099,9 +1099,14 @@ def _cpu_thread_fallback(session, model_path: str, use_threads: int,
         provs = list(session.get_providers())
         _cap = 4 if _on_android() else 8
         cpu_n = max(1, min(_cap, os.cpu_count() or 4))
-        if (allow_bump and "CUDAExecutionProvider" not in provs
+        # فقط وقتی سشن واقعاً CPU-only است تردها را بالا می‌بریم؛
+        # سشنهای GPU/CUDA/DML/CoreML دست‌نخورده می‌مانند.
+        _accel = [p for p in provs
+                  if not str(p).lower().startswith("cpu")]
+        if (allow_bump and not _accel
                 and use_threads < cpu_n):
-            print(f"    [*] اینپینت روی CPU است → threads: {use_threads} → {cpu_n}")
+            print(f"    [*] اینپینت روی CPU است → threads: {use_threads} → {cpu_n} "
+                  f"(مثل نسخهٔ قدیمی، سرعتِ هر فراخوانی LaMa)")
             return _make_ort_session(model_path, prefer_gpu=False, threads=cpu_n), cpu_n
     except Exception:
         pass
@@ -1126,8 +1131,8 @@ class LamaONNX:
             except Exception:
                 use_threads = 0
             if use_threads <= 0:
-                use_threads = 2
-            use_threads = max(1, min(use_threads, os.cpu_count() or 4))
+                # مثل نسخهٔ قدیمی: روی CPU تا ۸ هسته (نه ۲) → LaMa حدوداً ۲-۴× سریع‌تر
+                use_threads = max(1, min(8, os.cpu_count() or 4))
         else:
             use_threads = max(1, int(threads))
         self.session = _make_ort_session(model_path, prefer_gpu=prefer_gpu,
@@ -1135,7 +1140,7 @@ class LamaONNX:
                                          ep=_resolve_lama_ep(),
                                          ep_ab=_is_auto_ep())
         self.session, use_threads = _cpu_thread_fallback(
-            self.session, model_path, use_threads, allow_bump=False)
+            self.session, model_path, use_threads, allow_bump=True)
         print(
             f"[+] LaMa ONNX آماده | providers={self.session.get_providers()} | "
             f"threads={use_threads} | max_size={self.size}"
@@ -1325,8 +1330,10 @@ class LamaMangaONNX:
         self.session = _make_ort_session(model_path, prefer_gpu=prefer_gpu,
                                          threads=use_threads, ep=self.ep_used,
                                          ep_ab=_is_auto_ep())
+        # allow_bump=True: روی سشنِ CPU-only تردها به min(8, cores) می‌رسند
+        # (رفع کندی پاکسازی نسبت به نسخهٔ قدیمی)؛ سشنهای GPU/DML مصون‌اند.
         self.session, use_threads = _cpu_thread_fallback(
-            self.session, model_path, use_threads, allow_bump=False)
+            self.session, model_path, use_threads, allow_bump=True)
         try:
             _aps = [str(p) for p in self.session.get_providers()]
             if _aps and all(p.lower().startswith("cpu") for p in _aps):
