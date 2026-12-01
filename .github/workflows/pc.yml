@@ -50,7 +50,10 @@ jobs:
           }
 
           foreach ($font in $fonts.GetEnumerator()) {
+            Write-Host "Downloading $($font.Key)"
+
             curl.exe -fL $font.Value -o "fonts/$($font.Key)"
+
             if ($LASTEXITCODE -ne 0) {
               throw "Download failed: $($font.Key)"
             }
@@ -60,15 +63,23 @@ jobs:
 
       - name: Start Manga PC (auto shutdown)
         shell: powershell
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: "utf-8"
         run: |
+          $ErrorActionPreference = "Stop"
+
+          # Duration
           $minutes = 60
 
           try {
             $inputMinutes = [int]("${{ inputs.pc_minutes }}")
+
             if ($inputMinutes -ge 5) {
               $minutes = $inputMinutes
             }
-          } catch {
+          }
+          catch {
             $minutes = 60
           }
 
@@ -78,6 +89,7 @@ jobs:
 
           $seconds = $minutes * 60
 
+          # Check files
           if (-not (Test-Path "manga_app.py")) {
             throw "manga_app.py not found"
           }
@@ -89,27 +101,38 @@ jobs:
           Write-Host "========================================"
           Write-Host " Manga AutoTranslate - PC Mode"
           Write-Host " Duration: $minutes minutes"
-          Write-Host " Command: python manga_app.py"
+          Write-Host " Command: python manga_app.py --desktop"
           Write-Host "========================================"
 
-          $process = Start-Process `
-            -FilePath "python" `
-            -ArgumentList @("-X", "utf8", "-u", "manga_app.py")
-            -PassThru `
-            -NoNewWindow
+          # Start application
+          $process = Start-Process -FilePath "python" -ArgumentList @("-X", "utf8", "-u", "manga_app.py", "--desktop") -PassThru -NoNewWindow
 
           Write-Host "Application PID: $($process.Id)"
           Write-Host "Waiting for application..."
 
+          # Wait and shutdown
           try {
-            Wait-Process -Id $process.Id -Timeout $seconds
-            Write-Host "Application closed normally."
-          } catch {
-            Write-Host "Time limit reached. Closing application..."
+            Wait-Process -Id $process.Id -Timeout $seconds -ErrorAction Stop
 
-            if (-not $process.HasExited) {
-              Stop-Process -Id $process.Id -Force
+            Write-Host "Application closed."
+
+            if ($process.ExitCode -ne 0) {
+              throw "Application exited with code $($process.ExitCode)"
             }
-
-            Write-Host "Application stopped."
           }
+          catch {
+            if (-not $process.HasExited) {
+              Write-Host "Time limit reached. Closing application..."
+
+              Stop-Process -Id $process.Id -Force
+
+              Write-Host "Application stopped."
+            }
+            else {
+              throw
+            }
+          }
+
+          Write-Host "========================================"
+          Write-Host " Manga PC workflow finished."
+          Write-Host "========================================"
