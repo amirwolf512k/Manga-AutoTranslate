@@ -1,0 +1,115 @@
+
+name: Manga PC (Temporary)
+
+on:
+  workflow_dispatch:
+    inputs:
+      pc_minutes:
+        description: "مدت اجرای برنامه PC (دقیقه)"
+        required: false
+        default: "60"
+        type: string
+
+jobs:
+  pc:
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        shell: powershell
+        run: |
+          python -m pip install --upgrade pip
+
+          if (Test-Path "requirements.txt") {
+            python -m pip install -r requirements.txt
+          }
+
+      - name: Download fonts
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force -Path fonts | Out-Null
+
+          $fonts = @{
+            "Vazirmatn-Bold.ttf" = "https://raw.githubusercontent.com/rastikerdar/vazirmatn/master/fonts/ttf/Vazirmatn-Bold.ttf"
+            "Vazirmatn-Regular.ttf" = "https://raw.githubusercontent.com/rastikerdar/vazirmatn/master/fonts/ttf/Vazirmatn-Regular.ttf"
+            "Lalezar-Regular.ttf" = "https://raw.githubusercontent.com/rastikerdar/lalezar-font/master/dist/Lalezar-Regular.ttf"
+            "Gandom.ttf" = "https://raw.githubusercontent.com/rastikerdar/gandom-font/master/dist/Gandom.ttf"
+            "Nahid.ttf" = "https://raw.githubusercontent.com/rastikerdar/nahid-font/master/dist/Nahid.ttf"
+            "Sahel.ttf" = "https://raw.githubusercontent.com/rastikerdar/sahel-font/master/dist/Sahel.ttf"
+            "Samim-Bold.ttf" = "https://raw.githubusercontent.com/rastikerdar/samim-font/master/dist/Samim-Bold.ttf"
+            "Shabnam-Bold.ttf" = "https://raw.githubusercontent.com/rastikerdar/shabnam-font/master/dist/Shabnam-Bold.ttf"
+          }
+
+          foreach ($font in $fonts.GetEnumerator()) {
+            curl.exe -fL $font.Value -o "fonts/$($font.Key)"
+            if ($LASTEXITCODE -ne 0) {
+              throw "Download failed: $($font.Key)"
+            }
+          }
+
+          Get-ChildItem fonts
+
+      - name: Start Manga PC (auto shutdown)
+        shell: powershell
+        run: |
+          $minutes = 60
+
+          try {
+            $inputMinutes = [int]("${{ inputs.pc_minutes }}")
+            if ($inputMinutes -ge 5) {
+              $minutes = $inputMinutes
+            }
+          } catch {
+            $minutes = 60
+          }
+
+          if ($minutes -gt 300) {
+            $minutes = 300
+          }
+
+          $seconds = $minutes * 60
+
+          if (-not (Test-Path "manga_app.py")) {
+            throw "manga_app.py not found"
+          }
+
+          if (-not (Test-Path "manga.py")) {
+            throw "manga.py not found"
+          }
+
+          Write-Host "========================================"
+          Write-Host " Manga AutoTranslate - PC Mode"
+          Write-Host " Duration: $minutes minutes"
+          Write-Host " Command: python manga_app.py --desktop"
+          Write-Host "========================================"
+
+          $process = Start-Process `
+            -FilePath "python" `
+            -ArgumentList @("-u", "manga_app.py", "--desktop") `
+            -PassThru `
+            -NoNewWindow
+
+          Write-Host "Application PID: $($process.Id)"
+          Write-Host "Waiting for application..."
+
+          try {
+            Wait-Process -Id $process.Id -Timeout $seconds
+            Write-Host "Application closed normally."
+          } catch {
+            Write-Host "Time limit reached. Closing application..."
+
+            if (-not $process.HasExited) {
+              Stop-Process -Id $process.Id -Force
+            }
+
+            Write-Host "Application stopped."
+          }
