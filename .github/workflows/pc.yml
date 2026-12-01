@@ -55,19 +55,29 @@ jobs:
             curl.exe -fL $font.Value -o "fonts/$($font.Key)"
 
             if ($LASTEXITCODE -ne 0) {
-              throw "Download failed: $($font.Key)"
+              Write-Warning "Font download failed: $($font.Key)"
             }
           }
 
           Get-ChildItem fonts
 
-      - name: Start Manga PC (auto shutdown)
+      - name: Start Manga PC (public link + auto shutdown)
         shell: powershell
         env:
           PYTHONUTF8: "1"
           PYTHONIOENCODING: "utf-8"
+          MANGA_SHARE: "1"
+          MANGA_BORE: "on"
+          MANGA_APP_PORT: "7860"
         run: |
           $ErrorActionPreference = "Stop"
+
+          # Force environment (share + bore tunnel -> public link)
+          $env:MANGA_SHARE = "1"
+          $env:MANGA_BORE = "on"
+          $env:MANGA_APP_PORT = "7860"
+          $env:PYTHONUTF8 = "1"
+          $env:PYTHONIOENCODING = "utf-8"
 
           # Duration
           $minutes = 60
@@ -101,38 +111,160 @@ jobs:
           Write-Host "========================================"
           Write-Host " Manga AutoTranslate - PC Mode"
           Write-Host " Duration: $minutes minutes"
-          Write-Host " Command: python manga_app.py --web"
+          Write-Host " Gradio Share: ENABLED"
+          Write-Host " Bore Tunnel: ENABLED"
+          Write-Host " Port: 7860"
           Write-Host "========================================"
+
+          Remove-Item pc_run.log, pc_error.log -Force -ErrorAction SilentlyContinue
 
           # Start application
-          $process = Start-Process -FilePath "python" -ArgumentList @("-X", "utf8", "-u", "manga_app.py","--web") -PassThru -NoNewWindow
+          $process = Start-Process `
+            -FilePath "python" `
+            -ArgumentList @("-X", "utf8", "-u", "manga_app.py", "--web") `
+            -PassThru `
+            -NoNewWindow `
+            -RedirectStandardOutput "pc_run.log" `
+            -RedirectStandardError "pc_error.log"
 
           Write-Host "Application PID: $($process.Id)"
-          Write-Host "Waiting for application..."
+          Write-Host "Waiting for public link..."
 
-          # Wait and shutdown
-          try {
-            Wait-Process -Id $process.Id -Timeout $seconds -ErrorAction Stop
+          $start = Get-Date
+          $linkFound = $false
+          $publicLink = ""
+          $linkLabel = ""
+          $nextStatus = $start.AddSeconds(60)
+          $nextWarn = $start.AddSeconds(180)
 
-            Write-Host "Application closed."
+          # Print link everywhere: console banner + annotation + step summary
+          function Publish-Link([string]$label, [string]$url) {
+            Write-Host ""
+            Write-Host "========================================"
+            Write-Host " PUBLIC ${label} LINK:"
+            Write-Host " $url"
+            Write-Host "========================================"
+            Write-Host ""
 
-            if ($process.ExitCode -ne 0) {
-              throw "Application exited with code $($process.ExitCode)"
+            # Orange notice banner on the Actions run page
+            Write-Output "::notice::Manga PC public link: $url"
+
+            # Step summary (Summary tab of the run)
+            try {
+              if ($env:GITHUB_STEP_SUMMARY) {
+                Add-Content -Path $env:GITHUB_STEP_SUMMARY -Encoding UTF8 -Value "`n### ${label} Public Link`n`n**[$url]($url)**`n`n> لینک تا پایان اجرا فعال است (حداکثر $minutes دقیقه).`n"
+              }
             }
+            catch { }
           }
-          catch {
-            if (-not $process.HasExited) {
-              Write-Host "Time limit reached. Closing application..."
 
-              Stop-Process -Id $process.Id -Force
+          # Monitor logs
+          while (-not $process.HasExited) {
 
-              Write-Host "Application stopped."
+            $log = ""
+
+            if (Test-Path "pc_run.log") {
+              $log += Get-Content pc_run.log -Raw -ErrorAction SilentlyContinue
             }
-            else {
-              throw
+
+            if (Test-Path "pc_error.log") {
+              $log += Get-Content pc_error.log -Raw -ErrorAction SilentlyContinue
             }
+
+            if ($log -and -not $linkFound) {
+
+              $gradio = [regex]::Match(
+                $log,
+                'https://[a-zA-Z0-9.-]+\.gradio\.live'
+              )
+
+              if ($gradio.Success) {
+                $publicLink = $gradio.Value
+                $linkLabel = "GRADIO"
+                $linkFound = $true
+                Publish-Link "GRADIO" $gradio.Value
+              }
+
+              if (-not $linkFound) {
+                # matches http://bore.pub:PORT and https://sub.bore.pub:PORT
+                $bore = [regex]::Match(
+                  $log,
+                  'https?://(?:[a-zA-Z0-9-]+\.)*bore\.pub(?::[0-9]+)?'
+                )
+
+                if ($bore.Success) {
+                  $publicLink = $bore.Value
+                  $linkLabel = "BORE"
+                  $linkFound = $true
+                  Publish-Link "BORE" $bore.Value
+                }
+              }
+            }
+
+            # Periodic status so the job doesn't look stuck
+            if ((Get-Date) -ge $nextStatus) {
+              $elapsed = [int]((Get-Date) - $start).TotalSeconds
+              $left = $seconds - $elapsed
+
+              if ($left -gt 0) {
+                $leftMin = [int][Math]::Ceiling($left / 60)
+                $shown = if ($linkFound) { $publicLink } else { "waiting..." }
+                Write-Host "[status] running for $elapsed s - $leftMin min left - link: $shown"
+              }
+
+              $nextStatus = (Get-Date).AddSeconds(60)
+            }
+
+            # No link after 3 minutes -> warn + show log tail
+            if (-not $linkFound -and (Get-Date) -ge $nextWarn) {
+              Write-Warning "No public link after 180 s. Application log tail:"
+
+              if (Test-Path "pc_run.log") {
+                Get-Content pc_run.log -Tail 30
+              }
+
+              $nextWarn = (Get-Date).AddSeconds(180)
+            }
+
+            # Time limit
+            if ((Get-Date) - $start -ge [TimeSpan]::FromSeconds($seconds)) {
+              Write-Host "Time limit reached."
+              break
+            }
+
+            Start-Sleep -Seconds 2
+            $process.Refresh()
           }
 
+          # Shutdown
+          Write-Host ""
+          Write-Host "Stopping Manga server..."
+
+          if (-not $process.HasExited) {
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+          }
+
+          # Final logs
+          Write-Host ""
+          Write-Host "========== APPLICATION LOG =========="
+
+          if (Test-Path "pc_run.log") {
+            Get-Content pc_run.log -Tail 100
+          }
+
+          Write-Host ""
+          Write-Host "========== ERROR LOG =========="
+
+          if (Test-Path "pc_error.log") {
+            Get-Content pc_error.log -Tail 60
+          }
+
+          Write-Host ""
           Write-Host "========================================"
-          Write-Host " Manga PC workflow finished."
+          Write-Host " Manga PC stopped."
           Write-Host "========================================"
+
+          if (-not $linkFound) {
+            Write-Warning "No public URL detected. Check application logs."
+            exit 1
+          }
