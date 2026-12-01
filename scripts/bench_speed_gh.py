@@ -127,17 +127,25 @@ def _crop(kind: str, h=520, w=520):
     return base
 
 
+try:
+    # پیش‌بارگذاریِ مدلِ LaMa — تا زمانِ دانلود/بارگذاری از اندازه‌گیری حذف شود
+    tr._get_lama()
+except Exception as _le:
+    _orig_print(f"[!] پیش‌بارگذاری LaMa نشد: {_le}")
+
 for kind in ("noise", "art"):
     crop = _crop(kind)
-    msk = np.zeros(crop.shape[:2], np.uint8)
-    msk[210:290, 50:480] = 255
-    zone = cv2.dilate(msk, cv2.getStructuringElement(
-        cv2.MORPH_ELLIPSE, (15, 15)))
-    job = {"x1": 0, "y1": 0, "x2": crop.shape[1], "y2": crop.shape[0],
-           "rx1": 0, "ry1": 0, "rx2": crop.shape[1], "ry2": crop.shape[0],
-           "polys": [], "rid": -1}
+    h, w = crop.shape[:2]
+    # معادلِ ماسکِ قدیمی: پلیِ مستطیلِ متن (50..480) × (210..290)
+    poly = np.array([[50, 210], [480, 210], [480, 290], [50, 290]],
+                    dtype=np.float32)
+    job = {"x1": 0, "y1": 0, "x2": int(w), "y2": int(h),
+           "rx1": 0, "ry1": 0, "rx2": int(w), "ry2": int(h),
+           "polys": [poly], "rid": -1}
+    out = crop.copy()
+    tr.__dict__.pop("_cc_page_image", None)
     t0 = time.time()
-    _out, tag = tr._cc_clean_crop(crop, msk, zone, job=job)
+    tag = tr._cc_clean_job(out, job)
     dt = time.time() - t0
     report["clean"][kind] = {"tag": tag, "s": round(dt, 2)}
     _orig_print(f"[SPEED] clean-path {kind}: {tag} {dt:.2f}s", flush=True)
