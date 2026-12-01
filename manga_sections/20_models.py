@@ -1267,6 +1267,36 @@ class LamaMangaONNX:
             return False
         return True
 
+    @staticmethod
+    def _lama_cpu_side() -> int:
+        """حالتِ CPU → پچِ 256 (مثل نسخهٔ قدیمی، ۲-۴ برابر سریع‌تر).
+
+        فقط وقتی سشنِ LaMa واقعاً CPU-only است فعال می‌شود؛
+        GPU همیشه 512 می‌ماند. با MANGA_LAMA_PATCH_SIDE می‌توان overrun کرد.
+        """
+        _env = str(os.environ.get("MANGA_LAMA_CPU_SIDE", "") or "").strip()
+        if _env:
+            try:
+                _v = int(_env)
+                if _v > 0:
+                    return min(_v, 512)
+            except Exception:
+                pass
+            if _env.lower() in ("0", "off", "no", "false"):
+                return 0
+        _env_dis = str(os.environ.get("MANGA_LAMA_CPU_FAST", "") or "").strip()
+        if _env_dis.lower() in ("0", "off", "no", "false"):
+            return 0
+        return 256
+
+    def _lama_session_is_cpu(self) -> bool:
+        try:
+            _pv = [str(p).lower()
+                   for p in (self.session.get_providers() or [])]
+            return bool(_pv) and all(p.startswith("cpu") for p in _pv)
+        except Exception:
+            return False
+
     def __init__(self, model_path: Optional[str] = None, prefer_gpu: bool = True,
                  threads: int = 4, cache_dir: Optional[str] = None):
         self.prefer_gpu = bool(prefer_gpu)
@@ -1326,6 +1356,14 @@ class LamaMangaONNX:
             _env_ps = 0
         if _env_ps > 0:
             self._input_cap = _env_ps
+        elif (self._lama_session_is_cpu()
+                and self._lama_cpu_side() > 0):
+            self._input_cap = self._lama_cpu_side()
+            try:
+                print(f"[*] LaMa روی CPU → پچِ 256 (حالتِ سریعِ "
+                      f"نسخهٔ قدیمی؛ GPU می‌ماند 512)", flush=True)
+            except Exception:
+                pass
         self._fixed_size = False
         self._dyn_size = 512
         try:
