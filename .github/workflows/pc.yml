@@ -101,11 +101,11 @@ jobs:
           Write-Host "========================================"
           Write-Host " Manga AutoTranslate - PC Mode"
           Write-Host " Duration: $minutes minutes"
-          Write-Host " Command: python manga_app.py"
+          Write-Host " Command: python manga_app.py --web"
           Write-Host "========================================"
 
           # Start application
-          $process = Start-Process -FilePath "python" -ArgumentList @("-X", "utf8", "-u", "manga_app.py") -PassThru -NoNewWindow
+          $process = Start-Process -FilePath "python" -ArgumentList @("-X", "utf8", "-u", "manga_app.py","--web") -PassThru -NoNewWindow
 
           Write-Host "Application PID: $($process.Id)"
           Write-Host "Waiting for application..."
