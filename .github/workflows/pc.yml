@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       pc_minutes:
-        description: "مدت اجرای برنامه PC (دقیقه)"
+        description: "Manga PC run duration (minutes)"
         required: false
         default: "60"
         type: string
@@ -25,7 +25,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install Python dependencies
-        shell: powershell
+        shell: pwsh
         run: |
           python -m pip install --upgrade pip
 
@@ -34,7 +34,7 @@ jobs:
           }
 
       - name: Download fonts
-        shell: powershell
+        shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path fonts | Out-Null
 
@@ -62,7 +62,7 @@ jobs:
           Get-ChildItem fonts
 
       - name: Start Manga PC (public link + auto shutdown)
-        shell: powershell
+        shell: pwsh
         env:
           PYTHONUTF8: "1"
           PYTHONIOENCODING: "utf-8"
@@ -114,7 +114,7 @@ jobs:
           Write-Host " Tunnels: Cloudflare + Gradio Share + Bore"
           Write-Host " Links are health-checked (HTTP 200)"
           Write-Host "========================================"
-          Write-Host " فقط لینک‌های verified را در مرورگر باز کنید"
+          Write-Host " Only open VERIFIED links (shown below)"
           Write-Host ""
 
           Remove-Item pc_run.log, pc_error.log, cf_out.log, cf_err.log, cloudflared.exe -Force -ErrorAction SilentlyContinue
@@ -225,19 +225,20 @@ jobs:
 
                 if ($code -match '^[23][0-9][0-9]$') {
                   $links[$url].ok = $true
+                  $lbl = $links[$url].label
 
                   Write-Host ""
                   Write-Host "========================================"
-                  Write-Host " PUBLIC $($links[$url].label) LINK (verified $code):"
+                  Write-Host " PUBLIC $lbl LINK (verified $code):"
                   Write-Host " $url"
                   Write-Host "========================================"
                   Write-Host ""
 
-                  Write-Output "::notice::Manga PC public link ($($links[$url].label), verified $code): $url"
+                  Write-Output "::notice::Manga PC public link - $lbl - verified $code - $url"
 
                   try {
                     if ($env:GITHUB_STEP_SUMMARY) {
-                      Add-Content -Path $env:GITHUB_STEP_SUMMARY -Encoding UTF8 -Value "`n### $($links[$url].label) Public Link (verified $code)`n`n**[$url]($url)**`n`n> لینک تا پایان اجرا فعال است (حداکثر $minutes دقیقه).`n"
+                      Add-Content -Path $env:GITHUB_STEP_SUMMARY -Encoding UTF8 -Value "`n### $lbl Public Link (verified $code)`n`n**[$url]($url)**`n`n> Active until the run ends (max $minutes minutes).`n"
                     }
                   }
                   catch { }
@@ -277,13 +278,11 @@ jobs:
               $elapsed = [int]($now - $start).TotalSeconds
               $leftMin = [int][Math]::Ceiling(($seconds - $elapsed) / 60)
 
-              $app.Refresh()
               $appState = "up"
               if ($app.HasExited) { $appState = "down" }
 
               $cfState = "off"
               if ($cf) {
-                $cf.Refresh()
                 if (-not $cf.HasExited) { $cfState = "running" } else { $cfState = "down" }
               }
 
@@ -295,7 +294,7 @@ jobs:
                 $localCode = ""
               }
 
-              Write-Host "[status] running for $elapsed s - $leftMin min left - app: $appState (local: $localCode) - cloudflared: $cfState - links: $($links.Count)"
+              Write-Host "[status] running $elapsed s - $leftMin min left - app: $appState (local: $localCode) - cloudflared: $cfState - links: $($links.Count)"
 
               foreach ($url in @($links.Keys)) {
                 $st = "PENDING"
