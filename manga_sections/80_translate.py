@@ -1574,12 +1574,24 @@ class _MangaTranslatorBody_80:
                             self._translate_regions_batch(batch)
                         except Exception as e:
                             print(f"    [!] بسته {bi} ناموفق: {str(e)[:80]}")
+                        finally:
+                            try:
+                                self._mt_dupes_record(regions)
+                                MangaTranslator._fanout_duplicate_translations(
+                                    regions)
+                            except Exception:
+                                pass
                     list(ex.map(_run, jobs))
             else:
                 for bi, batch in enumerate(batches, 1):
                     if len(batches) > 1:
                         print(f"    [*] بسته {bi}/{len(batches)}: {len(batch)} دیالوگ")
                     self._translate_regions_batch(batch)
+                    try:
+                        self._mt_dupes_record(regions)
+                        MangaTranslator._fanout_duplicate_translations(regions)
+                    except Exception:
+                        pass
                     if bi < len(batches):
                         time.sleep(1.0)
 

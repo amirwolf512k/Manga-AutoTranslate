@@ -6907,12 +6907,12 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
   });
 
   function pollDbgTotal(){
-    if (!haveDbg || dbgTotal > 0) return;
+    if (!haveDbg) return;
     fetch(P + DBG + 'total.txt', { cache: 'no-store' })
       .then(function(r){ return r.ok ? r.text() : ''; })
       .then(function(t){
         var v = parseInt((t || '').trim(), 10);
-        if (v > 0) { dbgTotal = v; if (dbgMode) render(); }
+        if (v > 0 && v > dbgTotal) { dbgTotal = v; if (dbgMode) render(); }
       })
       .catch(function(){});
   }
@@ -7164,12 +7164,11 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
     if (haveDbg) pollMtimesDir(mtD, DBG, true);
   }
   function pollTotal(){
-    if (total > 0) return;
     fetch(P + D + 'total.txt', { cache: 'no-store' })
       .then(function(r){ return r.ok ? r.text() : ''; })
       .then(function(t){
         var v = parseInt((t || '').trim(), 10);
-        if (v > 0) { total = v; render(); }
+        if (v > 0 && v > total) { total = v; render(); }
       })
       .catch(function(){});
   }
@@ -7177,6 +7176,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
     pollTotal();
     pollMtimes();
     probe();
+    render();
   }, 1800);
 
   var zv = document.getElementById('zv'), pf = document.getElementById('pf');
@@ -9854,6 +9854,9 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
             cm_restore_box = gr.Textbox(
                 value="", visible=True, elem_id="manga_cm_restore",
                 elem_classes=["manga-hide-channel"], container=False)
+            cm_prov_want = gr.Textbox(
+                value="", visible=True, elem_id="manga_cm_prov_want",
+                elem_classes=["manga-hide-channel"], container=False)
             cm_add_box = gr.Textbox(
                 value="", visible=True, elem_id="manga_cm_add_box",
                 elem_classes=["manga-hide-channel"], container=False)
@@ -11097,6 +11100,15 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
       }}
 
       try {{
+        let _fp = null;
+        try {{ _fp = JSON.parse(localStorage.getItem(KEY) || "null"); }} catch (e2) {{ _fp = null; }}
+        const _wp = (_fp && _fp.prov) ? String(_fp.prov) : "";
+        if (_wp) {{
+          const pw = byId("manga_cm_prov_want");
+          if (pw && (pw.value || "") !== _wp) setVal(pw, _wp);
+        }}
+      }} catch (e) {{}}
+      try {{
         const cmRaw = (localStorage.getItem("manga_custom_models") || "").trim();
         if (cmRaw && cmRaw.charAt(0) === "[") {{
           const cmEl = byId("manga_cm_restore");
@@ -11450,7 +11462,11 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                 prov_s, api_base_v, api_keys_v, model_v = _ap, _ab, _ak, _am
                 provider_v = prov_s
             elif prov_s and prov_s not in ("gemini", "custom"):
-                prov_s, provider_v = "gemini", "gemini"
+                return _pack(
+                    "🚀  شروع ترجمه",
+                    f"❌ مدلِ «{prov_s}» در «لیست مدل‌ها» پیدا نشد — بعد از رفرش، "
+                    f"مدلهایِ ذخیرهشده دوباره بار می‌شوند؛ "
+                    f"انتخابش کن و دوباره شروع بزن (به Gemini برنمی‌گردیم).")
             if prov_s == "custom":
                 _ab = normalize_api_base(str(api_base_v or ""))
                 if not _ab:
@@ -11882,8 +11898,10 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
             info = _cm_info_html(models, v) if mine else ""
             row_vis = not on_auto and not mine
             if v == "gemini":
+                _keep_m = _model_str(cur_model)
                 mdl_upd = gr.update(visible=True,
-                                    value=(nm or _gemini_default_models_str()),
+                                    value=(nm or _keep_m
+                                           or _gemini_default_models_str()),
                                     label="مدل (ها)")
             else:
                 mdl_upd = gr.update(visible=row_vis, value=nm,
@@ -12204,7 +12222,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
             models.append(entry)
             _link = entry["api_base"] or "Gemini رسمی (بدونِ دامنهٔ سفارشی)"
             _mdl = f" — مدلِ هوش: {entry['model']}" if entry["model"] else ""
-            return (*_cm_pack(models, prov_cur),
+            return (*_cm_pack(models, name),
                     gr.update(value=(f"✅ مدلِ «{name}» ذخیره شد — لینک: {_link}"
                                      f"{_mdl}"
                                      + (" (روی دیسک)" if not _web_host()
@@ -12218,12 +12236,15 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                 else list(models or [])
             return _cm_pack(models, None)
 
-        def _cm_restore(raw, models, prov_cur):
+        def _cm_restore(raw, models, prov_cur, prov_want=""):
             try:
                 data = json.loads(raw) if raw else []
             except Exception:
                 data = []
             if not isinstance(data, list) or not data:
+                want0 = str(prov_want or "").strip()
+                if want0 and want0 in _cm_names(models):
+                    return _cm_pack(models, want0)
                 return _cm_pack(models, prov_cur)
             merged = list(models or [])
             for it in data:
@@ -12237,6 +12258,9 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                                "api_base": str(it.get("api_base") or ""),
                                "api_key": str(it.get("api_key") or ""),
                                "model": _model_str(it.get("model"))})
+            want0 = str(prov_want or "").strip()
+            if want0 and want0 in _cm_names(merged):
+                return _cm_pack(merged, want0)
             return _cm_pack(merged, prov_cur)
 
         _cm_add_js = """
@@ -12373,7 +12397,8 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
 }""")
             cm_restore_box.change(
                 _cm_restore,
-                inputs=[cm_restore_box, custom_models_state, provider],
+                inputs=[cm_restore_box, custom_models_state, provider,
+                        cm_prov_want],
                 outputs=[custom_models_state, cm_json_box, provider,
                          cm_del_btn],
                 api_name="cm_restore")
@@ -12627,6 +12652,20 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                 }, 60000);
             }
             """
+        _unhide_test_js = """
+            () => {
+                try {
+                    const el = document.getElementById('manga_test_key_out');
+                    if (el) el.style.display = '';
+                } catch (e) {}
+                return [];
+            }
+            """
+        try:
+            test_key_btn.click(fn=None, inputs=None, outputs=None,
+                               js=_unhide_test_js)
+        except Exception:
+            pass
         try:
             _test_evt = test_key_btn.click(
                 _do_test_key,
@@ -12731,7 +12770,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
             except Exception:
                 pass
 
-        def _apply_browser_restore(raw_json):
+        def _apply_browser_restore(raw_json, models_now=None):
             data = {}
             if raw_json:
                 try:
@@ -12749,7 +12788,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                 _ks = str(data.get("keys") or "").strip()
                 if _ks:
                     _outs = [gr.update()] * 35
-                    _outs[12] = gr.update(value=_ks)
+                    _outs[11] = gr.update(value=_ks)
                     return tuple(_outs)
                 return (gr.update(),) * 35
             job = _get_job(sid)
@@ -12796,7 +12835,8 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                                 "اگر ترجمه تمام شده از خروجی استفاده کنید؛ وگرنه دوباره Start بزنید."
                             )
                 log = job.get("log") or client_log or default_log
-                vis = bool(job.get("result_visible"))
+                vis = bool(job.get("result_visible")
+                           or job.get("download_path"))
                 dl = job.get("download_path")
                 html = job.get("html_state") or ""
             
@@ -12818,6 +12858,21 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                 if s.lower() in ("null", "undefined"):
                     return gr.update()
                 return gr.update(value=s)
+
+            def u_prov(models_now):
+                v = str(data.get("prov") or "").strip()
+                if not v or v.lower() in ("null", "undefined"):
+                    return gr.update()
+                try:
+                    _ch = _ai_choices([m for m in (models_now or [])
+                                       if isinstance(m, dict)
+                                       and str(m.get("name") or "").strip()]
+                                      )
+                except Exception:
+                    _ch = ["auto", "gemini", "custom"]
+                if v not in _ch:
+                    return gr.update()
+                return gr.update(value=v)
 
             def u_num(key):
                 if key not in data:
@@ -12889,9 +12944,9 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                 gr.update(visible=False),
                 html if vis else gr.update(),
                 u_str("inp"),
-                u_str("prov"),
-                gr.update(),
-                gr.update(),
+                u_prov(models_now),
+                u_str("keys"),
+                u_str("model"),
                 u_str("fmt"),
                 u_num("qual"),
                 u_num("workers"),
@@ -12938,7 +12993,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
         try:
             hidden_restore_tb.change(
                 _apply_browser_restore,
-                inputs=[hidden_restore_tb],
+                inputs=[hidden_restore_tb, custom_models_state],
                 outputs=_restore_outputs,
             )
         except Exception:
@@ -12983,7 +13038,8 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                         job["reader_debug_path"] = meta.get("reader_debug_path")
                     still_running = _job_running(job)
                     log = job.get("log") or ""
-                    vis = bool(job.get("result_visible"))
+                    vis = bool(job.get("result_visible")
+                               or job.get("download_path"))
                     dl = job.get("download_path")
                     dl_dbg = job.get("download_debug")
                     has_dbg = bool(dl_dbg or job.get("reader_debug_path") or meta.get("has_debug"))
@@ -13069,7 +13125,8 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                     log != _last_pushed or _force_log or _stale_client)
                 if log_changed:
                     job["_last_poll_log"] = log
-                vis = bool(job.get("result_visible"))
+                vis = bool(job.get("result_visible")
+                           or job.get("download_path"))
                 live_cnt = 0
                 try:
                     _ld = job.get("live_dir")
