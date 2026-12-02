@@ -16,6 +16,9 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           set -e
+          echo "=== token check (whoami) ==="
+          curl -s -H "Authorization: Bearer ${HF_TOKEN}" "https://huggingface.co/api/whoami-v2" | head -c 400 || true
+          echo
           git config --global user.name "amirwolf512"
           git config --global user.email "amirwolf512@users.noreply.github.com"
           git clone "https://amirwolf512:${HF_TOKEN}@huggingface.co/spaces/amirwolf512/Manga-AutoTranslate" space
@@ -34,7 +37,13 @@ jobs:
             commit -m "app.py only"
           echo "=== files after reset ==="
           git show --stat --name-only HEAD | head -10
-          git push -f origin fresh-main:main
+          echo "=== push (try user:token, then token-only) ==="
+          git remote set-url origin "https://amirwolf512:${HF_TOKEN}@huggingface.co/spaces/amirwolf512/Manga-AutoTranslate"
+          if ! git push -f origin fresh-main:main; then
+            echo "--- retry with token as username ---"
+            git remote set-url origin "https://${HF_TOKEN}@huggingface.co/spaces/amirwolf512/Manga-AutoTranslate"
+            git push -f origin fresh-main:main
+          fi
           echo "=== history after reset ==="
           git log --oneline | head -5
           echo "SPACE RESET DONE"
