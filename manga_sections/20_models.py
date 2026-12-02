@@ -651,6 +651,14 @@ def _ep_ab_time(sess) -> float:
         if not feed:
             return float("inf")
         outs = [o.name for o in sess.get_outputs()][:1]
+        try:
+            sess.run(outs, feed)
+        except Exception:
+            _f2 = _ep_ab_feed(sess, side=640)
+            if not _f2:
+                return float("inf")
+            feed = _f2
+            sess.run(outs, feed)
         best = float("inf")
         for i in range(3):
             t0 = time.time()
@@ -742,7 +750,25 @@ def _ort_probe_ok(sess, threads: int, model_path=None,
                     print(f"    [!] پروبِ run هم با None: {str(_pe2)[:110]}")
                 except Exception:
                     pass
-                return False
+                _rec_feed = None
+                for _rs in (640, 320):
+                    try:
+                        _f2 = _ep_ab_feed(sess, side=_rs)
+                        if not _f2:
+                            continue
+                        _dml_run_outs(sess, outs, _f2)
+                        _rec_feed = _f2
+                        try:
+                            print(f"    [*] پروب با ورودیِ {_rs}×{_rs} جواب داد"
+                                  " (ورودیِ ریز برایِ این مدل معتبر نبود)")
+                        except Exception:
+                            pass
+                        break
+                    except Exception:
+                        continue
+                if _rec_feed is None:
+                    return False
+                feed = _rec_feed
         if threads <= 0:
             _lama_probeok_store(model_path, ep_name)
             return True
