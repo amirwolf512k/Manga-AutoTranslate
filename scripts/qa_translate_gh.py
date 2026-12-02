@@ -37,9 +37,11 @@ LANGS = [x for x in re.split(r"[\s,]+", os.environ.get("QA_LANGS", "en")) if x]
 OUT_DIR = os.environ.get("QA_OUT_DIR", "/tmp/qa_out")
 OUT = os.environ.get("QA_OUT", "/tmp/qa.json")
 try:
-    PAGES = int(os.environ.get("QA_PAGES", "4") or 0)
+    PAGES = int(os.environ.get("QA_PAGES", "0") or 0)
 except Exception:
-    PAGES = 4
+    PAGES = 0
+
+_IMG_COUNT = {"n": 0}
 
 
 def _parse_entry(e: str):
@@ -67,14 +69,16 @@ report = {
     "urls": [],
 }
 
-if PAGES > 0 and hasattr(MangaTranslator, "_download_images_from_url"):
+if PAGES >= 0 and hasattr(MangaTranslator, "_download_images_from_url"):
     _orig_dl = MangaTranslator._download_images_from_url
 
     def _capped_dl(url, dest_dir, *a, **kw):
         paths = _orig_dl(url, dest_dir, *a, **kw)
-        if isinstance(paths, list) and len(paths) > PAGES:
-            print(f"    [*] QA cap: {len(paths)} pages -> first {PAGES}.")
-            return paths[:PAGES]
+        if isinstance(paths, list):
+            _IMG_COUNT["n"] = len(paths)
+            if PAGES > 0 and len(paths) > PAGES:
+                print(f"    [*] QA cap: {len(paths)} pages -> first {PAGES}.")
+                return paths[:PAGES]
         return paths
 
     MangaTranslator._download_images_from_url = staticmethod(_capped_dl)
@@ -113,6 +117,20 @@ def _qa_print(*a, **kw):
             _SAMPLES.append({"id": m.group(1),
                              "style": (m.group(2) or "").strip(),
                              "fa": m.group(3).strip()[:120]})
+            return _orig_print(*a, **kw)
+        m2 = re.match(r"\s*↺ دوبله\[(\d+)\](?:\s*\(([^)]*)\))?\s*:\s*(.*)$", s)
+        if m2 and m2.group(3).strip():
+            _rid = m2.group(1)
+            for _smp in _SAMPLES:
+                if _smp.get("id") == _rid:
+                    _smp["fa"] = m2.group(3).strip()[:120]
+                    _smp["rewritten"] = True
+                    break
+            else:
+                _SAMPLES.append({"id": _rid,
+                                 "style": (m2.group(2) or "").strip(),
+                                 "fa": m2.group(3).strip()[:120],
+                                 "rewritten": True})
         return _orig_print(*a, **kw)
     except Exception:
         return _orig_print(*a, **kw)
@@ -123,12 +141,13 @@ builtins.print = _qa_print
 for i, (url, per_langs) in enumerate(URLS, 1):
     langs = per_langs or LANGS
     u_rec = {"url": url, "langs": langs, "ok": False, "error": "",
-             "n_dialogues": 0, "n_translated": 0, "samples": [],
-             "out_files": 0}
+             "n_images": 0, "n_dialogues": 0, "n_translated": 0,
+             "samples": [], "out_files": 0}
     report["urls"].append(u_rec)
     out_path = os.path.join(OUT_DIR, f"u{i}")
     os.makedirs(out_path, exist_ok=True)
     _SAMPLES.clear()
+    _IMG_COUNT["n"] = 0
     print(f"\n=== QA URL {i}/{len(URLS)}: {url} | langs={langs} ===")
     try:
         tr = MangaTranslator(
@@ -170,9 +189,24 @@ for i, (url, per_langs) in enumerate(URLS, 1):
     except Exception as e:
         if not u_rec["error"]:
             u_rec["error"] = f"trans.json: {e}"[:200]
+    u_rec["n_images"] = _IMG_COUNT["n"]
     try:
-        u_rec["out_files"] = len(glob.glob(os.path.join(out_path, "**", "*.*"),
-                                           recursive=True))
+        u_rec["out_files"] = len(glob.glob(os.path.join(
+            out_path + ".cache", "out*", "**", "*.*"), recursive=True))
+    except Exception:
+        pass
+    try:
+        _prev_dir = os.path.join(OUT_DIR, f"u{i}_preview")
+        os.makedirs(_prev_dir, exist_ok=True)
+        _imgs = sorted(glob.glob(os.path.join(
+            out_path + ".cache", "out*", "**", "*.*"), recursive=True))
+        for _im in _imgs[:3]:
+            try:
+                import shutil as _sh
+                _sh.copy(_im, os.path.join(
+                    _prev_dir, os.path.basename(_im)))
+            except Exception:
+                pass
     except Exception:
         pass
     u_rec["ok"] = (u_rec["n_translated"] > 0) and (u_rec["n_dialogues"] > 0)

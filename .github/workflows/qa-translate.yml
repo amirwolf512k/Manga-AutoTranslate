@@ -8,14 +8,16 @@ on:
         required: false
         default: >-
           https://m.comic.naver.com/webtoon/detail?titleId=845456&no=51|korean
+          https://asurascans.com/comics/sichuan-tang-abduction-ce13e3a9/chapter/3|en
+          https://asurascans.com/comics/sichuan-tang-abduction-ce13e3a9/chapter/4|en
           https://www.mgeko.cc/reader/en/6lgt-blue-lock-chapter-327-eng-li/|en
           https://mangaraw.xyz/raw/zhuan-sheng-shitaan-sha-zhe-hajian-shu-notian-cai/1|japan
           https://www.dongmanmanhua.cn/LOVE/guixiabadagongdaren/%E7%AC%AC9%E8%AF%9D/viewer?title_no=2834&episode_no=9|chinese
         type: string
       pages:
-        description: "Max pages per URL (default 4)"
+        description: "Max pages per URL (0 = ALL images, full chapter)"
         required: false
-        default: "4"
+        default: "0"
         type: string
 
 permissions:
@@ -24,7 +26,7 @@ permissions:
 jobs:
   gemini:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 180
     env:
       QA_PROVIDER: gemini
       QA_KEY: ${{ secrets.QA_GEMINI_KEYS }}
@@ -61,11 +63,13 @@ jobs:
           path: |
             qa_gemini.log
             /tmp/qa.json
+            /tmp/qa_out
           if-no-files-found: warn
+          retention-days: 7
 
   luna:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 180
     env:
       QA_PROVIDER: custom
       QA_KEY: ${{ secrets.QA_LUNA_KEY }}
@@ -102,4 +106,6 @@ jobs:
           path: |
             qa_luna.log
             /tmp/qa.json
+            /tmp/qa_out
           if-no-files-found: warn
+          retention-days: 7

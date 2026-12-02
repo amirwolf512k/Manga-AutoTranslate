@@ -2553,6 +2553,35 @@ class _MangaTranslatorBody_95:
             for _p in _refilled_pages:
                 _rerender_page_after_empty(int(_p))
 
+        if (not getattr(self, "clean_only", False)
+                and not getattr(self, "fake_translate", False)):
+            _rv_regions: List[TextRegion] = []
+            for _p in sorted(extracted_map.keys()):
+                _entry = extracted_map.get(_p)
+                if _entry is None:
+                    continue
+                _rv_regions.extend(_entry[3] or [])
+            _rv_ids: set = set()
+            try:
+                _rv_ids = self._dub_review_pass(_rv_regions)
+            except (GeminiQuotaExhausted, JobCancelled):
+                raise
+            except Exception as _e:
+                print(f"[!] بازبینیِ دوبله ناموفق: {str(_e)[:90]}")
+            if _rv_ids:
+                _rv_pages = sorted({
+                    page_of_region.get(_rid, -1)
+                    for _rid in _rv_ids
+                    if page_of_region.get(_rid, -1) >= 0})
+                _rv_changed = [r for r in _rv_regions
+                               if getattr(r, "id", None) in _rv_ids]
+                try:
+                    _trans_store_save(_rv_changed)
+                except Exception:
+                    pass
+                for _p in _rv_pages:
+                    _rerender_page_after_empty(int(_p))
+
         _finish_ready_pages()
         for page_i in sorted(list(extracted_map.keys())):
             _finish_page_now(page_i)

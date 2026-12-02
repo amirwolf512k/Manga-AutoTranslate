@@ -1287,6 +1287,140 @@ class _MangaTranslatorBody_80:
               f"دوباره با لنگرِ محاوره‌ای پرسیده میشوند.")
         return True
 
+    _DUB_REVIEW_SYSTEM = (
+        "تو کارگردانِ دوبلاژِ فارسیِ این فصل هستی. خطوط نهاییِ فارسیِ "
+        "دیالوگها را می‌بینی (id + src=متن مبدأ + fa=ترجمهٔ نهایی). برای "
+        "هر خط خودت قضاوت کن با یک آزمونِ ذهنی: «این جمله را می‌شود با "
+        "دهان، در همین صحنه، در یک قسمتِ دوبله‌شده گفت؟» خطی که قبول "
+        "شد را دست نمی‌زنی. خطی که مردود شد — قلمی/کتابی/خشکِ "
+        "مترجم‌گونه/ریتمِ غیرگفتاری — را خودت بازنویسی می‌کنی: همان "
+        "معنا، همان شدتِ احساسی، تقریباً همان طول، اسامی خاص و "
+        "اصطلاحات داستان دقیقاً همان؛ ولی با گفتارِ زندهٔ فارسیِ دوبله. "
+        "معنا و محتوا را تغییر نده؛ فقط لحن و ساختار را. "
+        "خروجی: فقط یک آرایهٔ JSON خام از خطوطی که بازنویسی کردی: "
+        '[{"id": <همان id>, "fa": "<فارسی جدید>"}]. اگر همهٔ خطوط '
+        "قبول شدند [] بده. هرگز رد نکن، توضیح یا متن اضافه ننویس.")
+
+    @staticmethod
+    def _dub_review_enabled() -> bool:
+        _v = str(os.environ.get("MANGA_DUB_REVIEW", "1") or "1").strip().lower()
+        return _v not in ("0", "off", "false", "no", "never")
+
+    def _dub_review_parse(self, text: str) -> list:
+        t = str(text or "").strip()
+        if not t:
+            return []
+        t = re.sub(r"```(?:json)?", "", t).replace("```", "").strip()
+        _a, _b = t.find("["), t.rfind("]")
+        if _a < 0 or _b <= _a:
+            return []
+        try:
+            data = json.loads(t[_a:_b + 1])
+        except Exception:
+            return []
+        out = []
+        for it in (data if isinstance(data, list) else []):
+            try:
+                if not isinstance(it, dict):
+                    continue
+                _i = it.get("id")
+                _f = str(it.get("fa") or "").strip()
+                if _i is None or not _f:
+                    continue
+                out.append((int(_i), _f))
+            except Exception:
+                continue
+        return out
+
+    def _dub_review_pass(self, regions) -> set:
+        rewritten: set = set()
+        if not self._dub_review_enabled():
+            return rewritten
+        done = [r for r in (regions or [])
+                if str(getattr(r, "translated_text", "") or "").strip()]
+        if len(done) < 6:
+            return rewritten
+        _CH = 150
+        chunks = [done[i:i + _CH] for i in range(0, len(done), _CH)]
+        by_id = {}
+        for r in regions or []:
+            try:
+                by_id[int(getattr(r, "id", -1))] = r
+            except Exception:
+                pass
+        print(f"[*] بازبینیِ دوبلهٔ مدل: {len(done)} خط در "
+              f"{len(chunks)} درخواست — مدل خودش خطوطِ غیرقابلِ گفتن را "
+              f"بازنویسی میکند…")
+        for ci, chunk in enumerate(chunks, 1):
+            items = []
+            for r in chunk:
+                try:
+                    items.append({
+                        "id": int(getattr(r, "id", -1)),
+                        "src": str(getattr(r, "source_text", "") or "")[:160],
+                        "fa": str(getattr(r, "translated_text", "") or "")[:220],
+                    })
+                except Exception:
+                    continue
+            if not items:
+                continue
+            user_prompt = (
+                "LINES (JSON — id, src=source text, fa=final Persian):\r\n"
+                + json.dumps(items, ensure_ascii=False) + "\r\n")
+            _chars = sum(len(str(it.get("src", "")) + str(it.get("fa", "")))
+                         for it in items)
+            _tout = min(900.0, max(float(getattr(self, "api_timeout", 45.0)
+                                         or 45.0),
+                                   40.0 + 1.2 * len(items) + _chars / 50.0))
+            try:
+                with self._api_lock:
+                    text = self._translate_via_provider(
+                        user_prompt, self._DUB_REVIEW_SYSTEM,
+                        structured=False, timeout=_tout)
+            except Exception as _e:
+                print(f"    [!] بازبینیِ دوبله (بستهٔ {ci}): {str(_e)[:90]}")
+                continue
+            n_ok = 0
+            for _rid, _fa in self._dub_review_parse(text):
+                r = by_id.get(_rid)
+                if r is None:
+                    continue
+                _old = str(getattr(r, "translated_text", "") or "").strip()
+                if not _old or _fa == _old:
+                    continue
+                if len(_fa) < 2 or len(_fa) > 400:
+                    continue
+                if self._is_censored_translation(_fa):
+                    continue
+                try:
+                    r.translated_text = _fa
+                    rewritten.add(_rid)
+                    n_ok += 1
+                    st = (getattr(r, "bubble_style", None) or "").strip()
+                    extra = f" ({st})" if st else ""
+                    print(f"    ↺ دوبله[{r.id}]{extra}: {_fa}")
+                except Exception:
+                    continue
+            if len(chunks) > 1:
+                print(f"    [*] بازبینیِ دوبله: بستهٔ {ci}/{len(chunks)} — "
+                      f"{n_ok} خط بازنویسی شد")
+        if rewritten:
+            try:
+                _scope = regions
+                self._mt_dupes_record(_scope)
+                _n_fo = MangaTranslator._fanout_duplicate_translations(_scope)
+                if _n_fo:
+                    print(f"    [✓] {_n_fo} دوقلوی هم‌متن با ترجمهٔ "
+                          f"بازبینی‌شده پر شد")
+            except Exception:
+                pass
+            print(f"[✓] بازبینیِ دوبله: {len(rewritten)}/{len(done)} خط "
+                  f"طبیعی‌تر شد")
+        else:
+            print("[✓] بازبینیِ دوبله: همهٔ خطوط قابلِ گفتن بود — "
+                  "بدون تغییر")
+        return rewritten
+
     def _load_glossary_file(self, path: str) -> None:
         try:
             with open(path, encoding="utf-8-sig") as f:
