@@ -2276,16 +2276,26 @@ class _MangaTranslatorBody_95:
         except Exception:
             _ocr_helper = None
         _n_pend = len(pending)
+        _main_eng = self.__dict__.get("_ocr_main")
+        _dev_pref = str(getattr(self, "device_pref", "auto") or "auto").strip().lower()
+        _gpu_mode = self._ocr_gpu_active() and _dev_pref != "cpu"
         # v1.14.527 — تعدادِ کارگرهای استخراج با MANGA_EXT_WORKERS قابلِ
         # تنظیم است (پیش‌فرض ۳ = الگوی k3). ۱ = تک‌عکسه (تکی).
+        # v1.14.529 — رویِ GPU با VRAM≥۸GB و ≥۴ صفحه، پیش‌فرض ۶ کارگر
+        # (GPU در پروب‌ها ~۴٪ مشغول بود؛ موازی‌سازیِ نوارها سود دارد).
         try:
             _ext_n = int(os.environ.get("MANGA_EXT_WORKERS", "0") or 0)
         except Exception:
             _ext_n = 0
-        _ext_n = max(1, min(9, _ext_n)) if _ext_n > 0 else 3
-        _main_eng = self.__dict__.get("_ocr_main")
-        _dev_pref = str(getattr(self, "device_pref", "auto") or "auto").strip().lower()
-        _gpu_mode = self._ocr_gpu_active() and _dev_pref != "cpu"
+        if _ext_n <= 0:
+            _ext_n = 3
+            if _gpu_mode and _n_pend >= 4:
+                try:
+                    if self._cuda_vram_gb() >= 8.0:
+                        _ext_n = 6
+                except Exception:
+                    pass
+        _ext_n = max(1, min(9, _ext_n))
         if _gpu_mode:
             self._ocr_img_parallel = _n_pend >= 2 and _ext_n >= 2
             _dev_spec = ["g"] * min(_ext_n, max(1, _n_pend)) if _n_pend >= 1 else []
@@ -2314,6 +2324,16 @@ class _MangaTranslatorBody_95:
                     _g3 = None
                 if _g3 is not None:
                     _g_pool.append(_g3)
+            for _gk in range(4, _ext_n + 1):
+                if _n_pend <= len(_g_pool):
+                    break
+                try:
+                    _gk_fn = getattr(self, f"_ensure_ocr_gpu{_gk}", None)
+                    _gk_eng = _gk_fn() if callable(_gk_fn) else None
+                except Exception:
+                    _gk_eng = None
+                if _gk_eng is not None:
+                    _g_pool.append(_gk_eng)
         elif _n_pend >= 2 and _ext_n >= 2:
             try:
                 _c2 = self._ensure_ocr_cpu2()
@@ -2348,10 +2368,10 @@ class _MangaTranslatorBody_95:
                     print(f"[*] استخراج: ۱ عکس — چند سشنِ GPU روی "
                           f"حباب‌های همان عکس همزمان.")
                 else:
-                    print(f"[*] استخراجِ {min(3, len(_g_pool))}کارگهٔ GPU: "
+                    print(f"[*] استخراجِ {len(_g_pool)}کارگهٔ GPU: "
                           f"{_n_pend} عکس — هر کارگر که زودتر تمام شود "
                           f"عکسِ بعدی را برمی‌دارد "
-                          f"({min(3, len(_g_pool))} سشنِ GPU موازی).")
+                          f"({len(_g_pool)} سشنِ GPU موازی).")
             elif _n_pend >= 2:
                 print(f"[*] استخراجِ {min(3, len(_c_pool))}کارگهٔ CPU: "
                       f"{_n_pend} عکس — هر کارگر که زودتر تمام شود "

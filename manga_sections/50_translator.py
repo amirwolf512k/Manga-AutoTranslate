@@ -185,6 +185,59 @@ class MangaTranslator:
             self.__dict__["_ocr_gpu3_failed"] = True
             return None
 
+    def _ensure_ocr_gpu4(self):
+        return self._ensure_ocr_gpu_extra(4)
+
+    def _ensure_ocr_gpu5(self):
+        return self._ensure_ocr_gpu_extra(5)
+
+    def _ensure_ocr_gpu6(self):
+        return self._ensure_ocr_gpu_extra(6)
+
+    def _ensure_ocr_gpu_extra(self, idx: int):
+        _key = f"_ocr_gpu{idx}"
+        _fail = f"_ocr_gpu{idx}_failed"
+        try:
+            _e = self.__dict__.get(_key)
+            if _e is not None:
+                return _e
+            if self.__dict__.get(_fail):
+                return None
+            _main = self.__dict__.get("_ocr_main")
+            if not isinstance(_main, RapidOCRBackend):
+                self.__dict__[_fail] = True
+                return None
+            if not self._ocr_gpu_active():
+                self.__dict__[_fail] = True
+                return None
+            try:
+                _vram = self._cuda_vram_gb()
+            except Exception:
+                _vram = 0.0
+            if _vram < 8.0:
+                self.__dict__[_fail] = True
+                return None
+            try:
+                _av = self._available_ram_gb()
+            except Exception:
+                _av = None
+            if _av is not None and _av < 3.0:
+                self.__dict__[_fail] = True
+                return None
+            _e = RapidOCRBackend(
+                lang=str(getattr(_main, "lang", "en") or "en"),
+                prefer_gpu=True)
+            if _e is None \
+                    or str(getattr(_e, "_ocr_ep_active", "") or "") \
+                    .lower().startswith("cpu"):
+                self.__dict__[_fail] = True
+                return None
+            self.__dict__[_key] = _e
+            return _e
+        except Exception:
+            self.__dict__[_fail] = True
+            return None
+
     def _ensure_ocr_cpu3(self):
         try:
             _e = self.__dict__.get("_ocr_cpu3")

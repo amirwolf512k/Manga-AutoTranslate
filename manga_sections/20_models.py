@@ -509,6 +509,22 @@ def _cuda_ep_ready() -> bool:
         except Exception:
             return False
         try:
+            import ctypes as _ct
+            try:
+                _ct.CDLL("libcuda.so.1")
+                return True
+            except OSError:
+                pass
+            for _p in ("/usr/lib64-nvidia/libcuda.so.1",
+                       "/usr/lib/x86_64-linux-gnu/libcuda.so.1"):
+                try:
+                    _ct.CDLL(_p, mode=_ct.RTLD_GLOBAL)
+                    return True
+                except OSError:
+                    continue
+        except Exception:
+            pass
+        try:
             import torch as _t
             return bool(_t.cuda.is_available())
         except Exception:
