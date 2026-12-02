@@ -532,6 +532,49 @@ def _cuda_ep_ready() -> bool:
     except Exception:
         return False
 
+_CUDA_VRAM_CT = {"v": None}
+
+def _cuda_vram_gb_ctypes() -> float:
+    try:
+        if _CUDA_VRAM_CT["v"] is not None:
+            return float(_CUDA_VRAM_CT["v"])
+        import ctypes as _ct
+        _cu = None
+        try:
+            _cu = _ct.CDLL("libcuda.so.1")
+        except OSError:
+            for _p in ("/usr/lib64-nvidia/libcuda.so.1",
+                       "/usr/lib/x86_64-linux-gnu/libcuda.so.1"):
+                try:
+                    _cu = _ct.CDLL(_p)
+                    break
+                except OSError:
+                    continue
+        if _cu is None:
+            _CUDA_VRAM_CT["v"] = 0.0
+            return 0.0
+        _zero = 0
+        if _cu.cuInit(_zero) != 0:
+            _CUDA_VRAM_CT["v"] = 0.0
+            return 0.0
+        _n = _ct.c_int(0)
+        if _cu.cuDeviceGetCount(_ct.byref(_n)) != 0 or _n.value < 1:
+            _CUDA_VRAM_CT["v"] = 0.0
+            return 0.0
+        _d = _ct.c_int(0)
+        if _cu.cuDeviceGet(_ct.byref(_d), 0) != 0:
+            _CUDA_VRAM_CT["v"] = 0.0
+            return 0.0
+        _m = _ct.c_size_t(0)
+        if _cu.cuDeviceTotalMem_v2(_ct.byref(_m), _d) != 0:
+            _CUDA_VRAM_CT["v"] = 0.0
+            return 0.0
+        _gb = float(_m.value) / (1024 ** 3)
+        _CUDA_VRAM_CT["v"] = _gb
+        return _gb
+    except Exception:
+        return 0.0
+
 def _resolve_lama_ep():
     try:
         v = (os.environ.get("MANGA_ORT_EP", "auto") or "auto").strip().lower()

@@ -313,12 +313,16 @@ class MangaTranslator:
     def _cuda_vram_gb() -> float:
         try:
             import torch
-            if not torch.cuda.is_available():
-                return 0.0
-            props = torch.cuda.get_device_properties(0)
-            return float(props.total_memory) / (1024 ** 3)
+            if torch.cuda.is_available():
+                props = torch.cuda.get_device_properties(0)
+                return float(props.total_memory) / (1024 ** 3)
+        except Exception:
+            pass
+        try:
+            return float(_cuda_vram_gb_ctypes())
         except Exception:
             return 0.0
+        return 0.0
 
     @staticmethod
     def _cuda_device_name() -> str:
