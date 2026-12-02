@@ -2289,7 +2289,8 @@ class _MangaTranslatorBody_95:
             _ext_n = 0
         if _ext_n <= 0:
             _ext_n = 3
-            if _gpu_mode and _n_pend >= 4:
+            if _gpu_mode and _n_pend >= 4 \
+                    and (os.cpu_count() or 2) >= 4:
                 try:
                     if self._cuda_vram_gb() >= 8.0:
                         _ext_n = 6
