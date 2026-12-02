@@ -1963,20 +1963,14 @@ class _MangaTranslatorBody_95:
         _clean_active = {"n": 0}
 
         def _wait_clean_slot() -> None:
-            # زمان‌بندیِ پاکسازی نسبت به استخراج:
-            #   پیش‌فرض       → در حینِ استخراج فقط ۱ صفحه پاک میشود
-            #                  (هم‌پوشانیِ کنترل‌شده؛ بعد از پایانِ استخراج
-            #                  تا MANGA_CLEAN_PAGES صفحه موازی میشود)
-            #   defer         → پاکسازی فقط بعد از پایانِ کلِ استخراج
-            #                  (فازهای پشت‌سرهم؛ روی CPU کم‌هسته گزینهٔ
-            #                  بنچمارک‌شده است)
-            _defer = "defer" in str(
+            _sched = str(
                 os.environ.get("MANGA_CLEAN_SCHEDULE", "") or
                 "").strip().lower()
+            _overlap = "overlap" in _sched
             while True:
                 with _clean_cond:
                     if _extract_phase_active():
-                        _lim = 0 if _defer else 1
+                        _lim = 1 if _overlap else 0
                     else:
                         _lim = max(1, _CLEAN_PAGES)
                     if _lim > 0 and _clean_active["n"] < _lim:
