@@ -4,9 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       urls:
-        description: "Chapter URLs (space separated)"
+        description: "Chapter URLs (space separated, 'URL|lang' for per-URL OCR lang)"
         required: false
-        default: ""
+        default: >-
+          https://m.comic.naver.com/webtoon/detail?titleId=845456&no=51|korean
+          https://www.mgeko.cc/reader/en/6lgt-blue-lock-chapter-327-eng-li/|en
+          https://mangaraw.xyz/raw/zhuan-sheng-shitaan-sha-zhe-hajian-shu-notian-cai/1|japan
+          https://www.dongmanmanhua.cn/LOVE/guixiabadagongdaren/%E7%AC%AC9%E8%AF%9D/viewer?title_no=2834&episode_no=9|chinese
         type: string
       pages:
         description: "Max pages per URL (default 4)"

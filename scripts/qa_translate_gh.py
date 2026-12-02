@@ -5,8 +5,11 @@ Env:
   QA_KEY        API key(s), comma separated
   QA_BASE       custom api base (custom only)
   QA_MODEL      model id (custom: gpt-6-luna:free)
-  QA_URLS       comma/space separated chapter URLs
-  QA_LANGS      ocr langs (default en)
+  QA_URLS       chapter URLs; each entry may carry per-URL OCR langs
+                as "URL|lang1+lang2" (e.g. .../ch1|japan). Entries are
+                split by comma/space/newline.
+  QA_LANGS      fallback ocr langs when entry has no |lang suffix
+  QA_PAGES      max pages per URL (default 4; 0 = all)
   QA_OUT_DIR    output dir (default /tmp/qa_out)
   QA_OUT        report json (default /tmp/qa.json)
 """
@@ -30,10 +33,29 @@ PROVIDER = os.environ.get("QA_PROVIDER", "gemini")
 KEYS = os.environ.get("QA_KEY", "")
 BASE = os.environ.get("QA_BASE", "")
 MODEL = os.environ.get("QA_MODEL", "")
-URLS = [u for u in re.split(r"[\s,]+", os.environ.get("QA_URLS", "")) if u]
 LANGS = [x for x in re.split(r"[\s,]+", os.environ.get("QA_LANGS", "en")) if x]
 OUT_DIR = os.environ.get("QA_OUT_DIR", "/tmp/qa_out")
 OUT = os.environ.get("QA_OUT", "/tmp/qa.json")
+try:
+    PAGES = int(os.environ.get("QA_PAGES", "4") or 0)
+except Exception:
+    PAGES = 4
+
+
+def _parse_entry(e: str):
+    e = e.strip().strip('"').strip("'")
+    if "|" in e:
+        u, _, langs = e.rpartition("|")
+        ll = [x for x in re.split(r"[+]+", langs.strip()) if x]
+        if u and ll:
+            return u, ll
+        return e, None
+    return e, None
+
+
+ENTRIES = [_parse_entry(u) for u in re.split(
+    r"[\s,]+", os.environ.get("QA_URLS", "")) if u.strip()]
+URLS = [(u, ll) for u, ll in ENTRIES if u]
 
 FONT = os.path.join(ROOT, "fonts", "Vazirmatn-Bold.ttf")
 
@@ -41,8 +63,42 @@ report = {
     "provider": PROVIDER,
     "model": MODEL or "(default)",
     "base": BASE or "(official)",
+    "pages_cap": PAGES,
     "urls": [],
 }
+
+if PAGES > 0 and hasattr(MangaTranslator, "_download_images_from_url"):
+    _orig_dl = MangaTranslator._download_images_from_url
+
+    def _capped_dl(url, dest_dir, *a, **kw):
+        paths = _orig_dl(url, dest_dir, *a, **kw)
+        if isinstance(paths, list) and len(paths) > PAGES:
+            print(f"    [*] QA cap: {len(paths)} pages -> first {PAGES}.")
+            return paths[:PAGES]
+        return paths
+
+    MangaTranslator._download_images_from_url = staticmethod(_capped_dl)
+
+_orig_qrd = getattr(MangaTranslator, "_quota_retry_delay", None)
+
+
+def _qrd_patched(err):
+    try:
+        m = re.search(r"retry\s+in\s+(\d+)\s*s", str(err), re.I)
+        if m:
+            return float(m.group(1)) + 3.0
+    except Exception:
+        pass
+    if _orig_qrd is not None:
+        try:
+            return _orig_qrd(err)
+        except Exception:
+            return 0.0
+    return 0.0
+
+
+if _orig_qrd is not None:
+    MangaTranslator._quota_retry_delay = staticmethod(_qrd_patched)
 
 t_start = time.time()
 ok_any = False
@@ -63,18 +119,22 @@ def _qa_print(*a, **kw):
 
 print = _qa_print
 builtins.print = _qa_print
-for i, url in enumerate(URLS, 1):
-    u_rec = {"url": url, "ok": False, "error": "", "n_dialogues": 0,
-             "n_translated": 0, "samples": [], "out_files": 0}
+
+for i, (url, per_langs) in enumerate(URLS, 1):
+    langs = per_langs or LANGS
+    u_rec = {"url": url, "langs": langs, "ok": False, "error": "",
+             "n_dialogues": 0, "n_translated": 0, "samples": [],
+             "out_files": 0}
     report["urls"].append(u_rec)
     out_path = os.path.join(OUT_DIR, f"u{i}")
     os.makedirs(out_path, exist_ok=True)
     _SAMPLES.clear()
+    print(f"\n=== QA URL {i}/{len(URLS)}: {url} | langs={langs} ===")
     try:
         tr = MangaTranslator(
             api_key=KEYS,
             provider=PROVIDER,
-            ocr_langs=LANGS,
+            ocr_langs=langs,
             api_base=BASE or None,
             model_name=MODEL or None,
             font_path=FONT,
@@ -119,6 +179,7 @@ for i, url in enumerate(URLS, 1):
 
 report["total_minutes"] = round((time.time() - t_start) / 60.0, 2)
 report["ok_any"] = ok_any
+report["n_ok"] = sum(1 for u in report["urls"] if u.get("ok"))
 
 with open(OUT, "w", encoding="utf-8") as f:
     json.dump(report, f, ensure_ascii=False, indent=1)
