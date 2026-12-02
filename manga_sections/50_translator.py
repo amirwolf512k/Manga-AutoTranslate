@@ -731,8 +731,14 @@ class MangaTranslator:
         self.ocr_langs = ocr_langs or ["en"]
         lang_map = {
             "en": "en", "fa": "fa", "ko": "korean", "ja": "japan", "zh": "ch",
+            "korean": "korean", "hangul": "korean",
+            "japan": "japan", "japanese": "japan", "jp": "japan",
+            "ch": "ch", "chinese": "ch", "chin": "ch", "cn": "ch",
             "fr": "french", "de": "german", "es": "spanish", "it": "italian",
             "pt": "portuguese", "ru": "russian", "ar": "arabic",
+            "french": "french", "german": "german", "spanish": "spanish",
+            "italian": "italian", "portuguese": "portuguese",
+            "russian": "russian", "arabic": "arabic",
         }
         _langs_n = [str(x).lower().strip() for x in self.ocr_langs if str(x).strip()]
         _prio = [x for x in _langs_n if x not in ("en", "latin", "english")] \
