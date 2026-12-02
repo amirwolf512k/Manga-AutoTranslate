@@ -182,6 +182,25 @@ def _preload_pip_cuda_libs() -> None:
         except Exception:
             pass
         _n = 0
+        _sys_cuda = [
+            "/usr/lib64-nvidia/libcuda.so.1",
+            "/usr/lib/x86_64-linux-gnu/libcuda.so.1",
+        ]
+        try:
+            for _g in sorted(set(_glob.glob("/usr/lib*/nvidia*/libcuda.so.1"))):
+                if _g not in _sys_cuda:
+                    _sys_cuda.append(_g)
+        except Exception:
+            pass
+        _sys_ok = False
+        for _f in _sys_cuda:
+            if _sys_ok:
+                break
+            try:
+                ctypes.CDLL(_f, mode=ctypes.RTLD_GLOBAL)
+                _sys_ok = True
+            except OSError:
+                continue
         for _pat in _pats:
             for _root in _roots2:
                 for _f in sorted(_glob.glob(os.path.join(_root, _pat))):
@@ -190,8 +209,11 @@ def _preload_pip_cuda_libs() -> None:
                         _n += 1
                     except OSError:
                         continue
+        if _sys_ok:
+            _n += 1
         if _n:
-            print(f"[*] {_n} کتابخانهٔ CUDA از pip پیش‌بارگذاری شد.")
+            print(f"[*] {_n} کتابخانهٔ CUDA پیش‌بارگذاری شد"
+                  f"{' (شاملِ libcuda سیستم)' if _sys_ok else ''}.")
     except Exception:
         pass
 

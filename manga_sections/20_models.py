@@ -498,6 +498,24 @@ def _is_auto_ep() -> bool:
         return True
     return v in ("", "auto")
 
+def _cuda_ep_ready() -> bool:
+    try:
+        if _on_android():
+            return False
+        try:
+            if "CUDAExecutionProvider" not in list(
+                    ort.get_available_providers()):
+                return False
+        except Exception:
+            return False
+        try:
+            import torch as _t
+            return bool(_t.cuda.is_available())
+        except Exception:
+            return True
+    except Exception:
+        return False
+
 def _resolve_lama_ep():
     try:
         v = (os.environ.get("MANGA_ORT_EP", "auto") or "auto").strip().lower()
@@ -537,8 +555,10 @@ def _lama_ep_cached(model_path: str):
         if os.path.isfile(p):
             with open(p, "r", encoding="utf-8") as f:
                 v = (f.read() or "").strip().lower()
-            if v in ("cpu", "xnnpack", "nnapi", "webgpu", "cuda", "dml"):
-                return v
+            if v.startswith("v2:"):
+                v = v[3:].strip()
+                if v in ("cpu", "xnnpack", "nnapi", "webgpu", "cuda", "dml"):
+                    return v
     except Exception:
         pass
     return None
@@ -551,7 +571,7 @@ def _lama_ep_store(model_path: str, v: str):
         if v == "directml":
             v = "dml"
         with open(_lama_ep_cache_path(model_path), "w", encoding="utf-8") as f:
-            f.write(v)
+            f.write("v2:" + v)
     except Exception:
         pass
 
@@ -2051,6 +2071,17 @@ class RTDetrV2ONNXDetector:
             if _forced:
                 _fb = os.path.basename(_forced)
                 files = [_fb] + [f for f in files if f != _fb]
+            else:
+                try:
+                    if prefer_gpu and not _dml_skip and _cuda_ep_ready():
+                        files = [f for f in ("detector.onnx",)
+                                 if f in self.DET_FILES] + \
+                                [f for f in files if f != "detector.onnx"]
+                        print("[*] CUDA در دسترس است → دیتکتورِ fp32 "
+                              "(رویِ GPU چند برابرِ int8 سریع‌تر است — "
+                              "تشخیصِ خودکار؛ رویِ CPU همان int8 میماند)")
+                except Exception:
+                    pass
 
             self.session = None
             for fname in files:
