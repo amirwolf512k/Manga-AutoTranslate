@@ -1674,6 +1674,8 @@ class _MangaTranslatorBody_80:
 
         _pctx: dict = {}
         _attempt_cell = [0]
+        _CHUNK_STEP = max(40, int(os.environ.get("MANGA_MEGA_SPLIT", "60") or 60))
+        _chapter_mega = bool(getattr(self, "chapter_one_request", False))
 
         def _make_prompt():
             _pm = resolve_prompt_mode(
@@ -1784,8 +1786,47 @@ class _MangaTranslatorBody_80:
                 except Exception:
                     pass
 
-                self._parse_translation_response(
-                    text, work_regions, _pctx.get("region_page"))
+                try:
+                    self._parse_translation_response(
+                        text, work_regions, _pctx.get("region_page"))
+                except json.JSONDecodeError as _jerr:
+                    _pos = int(getattr(_jerr, "pos", 0) or 0)
+                    _txt_len = len(text or "")
+                    _looks_cut = (_txt_len > 4000) and (
+                        _pos >= max(0, _txt_len - 400)
+                        or "unterminated" in str(_jerr.msg or "").lower())
+                    if _looks_cut and _chapter_mega \
+                            and len(work_regions) > _CHUNK_STEP:
+                        _half = max(1, len(work_regions) // 2)
+                        print(f"    [!] پاسخ در انتهای JSON بریده شد "
+                              f"(pos={_pos}/{_txt_len}) — درخواستِ بزرگ سببش شد؛ "
+                              f"از این‌جا به بعد دسته‌های کوچکتر می‌روند.")
+                        _saved_mega = getattr(self, "chapter_one_request", None)
+                        try:
+                            self.chapter_one_request = False
+                            self.bubbles_per_request = max(
+                                8, min(int(getattr(self, "bubbles_per_request", 15)
+                                           or 15), _half))
+                            self.translate_regions(work_regions)
+                        finally:
+                            if _saved_mega is not None:
+                                self.chapter_one_request = _saved_mega
+                        _missing2 = [r for r in work_regions
+                                     if not (r.translated_text or "").strip()]
+                        if not _missing2:
+                            self._daily_fail_streak = 0
+                            self._last_good_model = self._thread_model()
+                            self._note_model_ok()
+                            print(f"[فاز ۳ - ترجمه با "
+                                  f"{self.provider}/{self._thread_model()}] "
+                                  f"همهٔ {len(work_regions)} دیالوگ پس از "
+                                  f"شکستنِ دسته پر شد.")
+                            return
+                        work_regions = _missing2
+                        if attempt < self.max_retries:
+                            time.sleep(0.3)
+                            continue
+                    raise
                 try:
                     self._mt_dupes_record(_scope)
                 except Exception:
@@ -1866,6 +1907,39 @@ class _MangaTranslatorBody_80:
                           f"ادامه می‌یابد (صبر {_ws:.0f}ثانیه)")
                     time.sleep(_ws)
                     continue
+
+                if isinstance(e, json.JSONDecodeError) \
+                        and _chapter_mega and len(work_regions) > _CHUNK_STEP:
+                    _half = max(1, len(work_regions) // 2)
+                    print(f"    [!] پاسخِ JSON درست parse نشد و هیچِ دیالوگی پر "
+                          f"نشده — درخواستِ بزرگ ({len(work_regions)} دیالوگ) "
+                          f"به دو نیمهٔ {'' if _half * 2 == len(work_regions) else ''}"
+                          f"{_half}+{len(work_regions) - _half} شکسته می‌شود؛ "
+                          f"همین‌طور دیگر درخواستِ غول فرستاده نمی‌شود.")
+                    _saved_mega = getattr(self, "chapter_one_request", None)
+                    try:
+                        self.chapter_one_request = False
+                        self.bubbles_per_request = max(
+                            8, min(int(getattr(self, "bubbles_per_request", 15)
+                                       or 15), _half))
+                        self.translate_regions(work_regions)
+                    finally:
+                        if _saved_mega is not None:
+                            self.chapter_one_request = _saved_mega
+                    _missing3 = [r for r in work_regions
+                                 if not (r.translated_text or "").strip()]
+                    if not _missing3:
+                        self._daily_fail_streak = 0
+                        self._last_good_model = self._thread_model()
+                        self._note_model_ok()
+                        print(f"[فاز ۳ - ترجمه با {self.provider}/"
+                              f"{self._thread_model()}] همهٔ "
+                              f"{len(work_regions)} دیالوگ پس از شکستنِ دسته پر شد.")
+                        return
+                    work_regions = _missing3
+                    if attempt < self.max_retries:
+                        time.sleep(0.3)
+                        continue
 
                 _fr = str(getattr(self, "_last_finish_reason", "") or "").strip()
                 if _fr in ("MAX_TOKENS", "LENGTH"):

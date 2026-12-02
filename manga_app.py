@@ -10983,8 +10983,18 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
           if (t.closest("#manga_model")) window.__mangaModelDirty = true;
         }} catch (err) {{}}
       }};
-      document.addEventListener("input", markDirty, true);
-      document.addEventListener("paste", markDirty, true);
+      const onRealInput = (e) => {{
+        try {{
+          const t = e.target;
+          if (!(t && t.closest)) return;
+          if (!t.closest("#manga_api_keys")) return;
+          if (window.__mangaProgrammaticKey) return;
+          window.__mangaKeysDirty = true;
+          window.__mangaKeysDirtyTs = Date.now();
+        }} catch (err) {{}}
+      }};
+      document.addEventListener("input", onRealInput, true);
+      document.addEventListener("paste", onRealInput, true);
     }} catch (e) {{}}
   }}
 
@@ -11001,6 +11011,24 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
     }} catch (e) {{ el.value = s; }}
     el.dispatchEvent(new Event("input", {{ bubbles: true }}));
     el.dispatchEvent(new Event("change", {{ bubbles: true }}));
+  }};
+
+  const setValQuiet = (el, val) => {{
+    if (!el || val === undefined || val === null) return;
+    const s = String(val);
+    window.__mangaProgrammaticKey = true;
+    try {{
+      const proto = el.tagName === "TEXTAREA"
+        ? (window.HTMLTextAreaElement && window.HTMLTextAreaElement.prototype)
+        : (window.HTMLInputElement && window.HTMLInputElement.prototype);
+      const desc = proto && Object.getOwnPropertyDescriptor(proto, "value");
+      if (desc && desc.set) desc.set.call(el, s);
+      else el.value = s;
+      el.dispatchEvent(new Event("input", {{ bubbles: true }}));
+      el.dispatchEvent(new Event("change", {{ bubbles: true }}));
+    }} finally {{
+      try {{ window.__mangaProgrammaticKey = false; }} catch (e) {{}}
+    }}
   }};
 
   const findLogEl = () => {{
@@ -11070,9 +11098,16 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
           const sameProv = !d.prov || !curProv
             || String(d.prov).trim() === curProv;
           if (sameProv) {{
-            if (d.keys && !window.__mangaKeysDirty) {{
-              const k = byId("manga_api_keys") || document.querySelector('input[type="password"]');
-              if (k) setVal(k, d.keys);
+            const kEl = byId("manga_api_keys") || document.querySelector('input[type="password"]');
+            const curKeys = (kEl && kEl.value || "").trim();
+            if (d.keys) {{
+              const kk = String(d.keys);
+              if (!curKeys) {{
+                if (kEl) setValQuiet(kEl, kk);
+                window.__mangaKeysDirty = false;
+              }} else if (!window.__mangaKeysDirty) {{
+                if (kEl && curKeys !== kk) setValQuiet(kEl, kk);
+              }}
             }}
             if (d.model && !window.__mangaModelDirty) {{
               const mRaw = String(d.model || "");
@@ -11090,10 +11125,16 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
         }} else {{
           try {{
             const pk2 = JSON.parse(localStorage.getItem("manga_keys_v1") || "null");
-            if (pk2 && pk2.k && !window.__mangaKeysDirty) {{
-              const k = byId("manga_api_keys")
+            if (pk2 && pk2.k) {{
+              const kEl = byId("manga_api_keys")
                 || document.querySelector('input[type="password"]');
-              if (k) setVal(k, pk2.k);
+              const curKeys = (kEl && kEl.value || "").trim();
+              if (!curKeys) {{
+                if (kEl) setValQuiet(kEl, pk2.k);
+                window.__mangaKeysDirty = false;
+              }} else if (!window.__mangaKeysDirty) {{
+                if (kEl && curKeys !== String(pk2.k)) setValQuiet(kEl, pk2.k);
+              }}
             }}
           }} catch (e) {{}}
         }}
