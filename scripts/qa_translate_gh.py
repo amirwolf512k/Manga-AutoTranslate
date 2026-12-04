@@ -426,7 +426,7 @@ for i, (url, per_langs) in enumerate(URLS, 1):
               f"judge_book={_sc.get('judge_book', '?')}")
         u_rec.pop("all_lines", None)
 
-report["total_minutes"] = round((time.time() - t_start) / 60.0, 2)
+report["total_minutes"] = round((time.time() - _T0) / 60.0, 2)
 report["ok_any"] = ok_any
 report["n_ok"] = sum(1 for u in report["urls"] if u.get("ok"))
 
