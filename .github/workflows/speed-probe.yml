@@ -96,9 +96,18 @@ jobs:
           SAVE_STATS = {"n": 0, "ms": 0.0, "bytes": 0}
           _orig_write = MangaTranslator._write_image
 
-          def _timed_write(self, image, path, final=False):
+          import inspect as _insp
+          try:
+              _ow_has_final = "final" in _insp.signature(_orig_write).parameters
+          except Exception:
+              _ow_has_final = True
+          def _timed_write(self, image, path, *a, **kw):
               t0 = time.perf_counter()
-              _orig_write(self, image, path, final=final)
+              if _ow_has_final:
+                  _orig_write(self, image, path, *a, **kw)
+              else:
+                  kw.pop("final", None)
+                  _orig_write(self, image, path, *a, **kw)
               dt = (time.perf_counter() - t0) * 1000.0
               try:
                   SAVE_STATS["n"] += 1
@@ -214,9 +223,11 @@ jobs:
         run: |
           mkdir -p /tmp/probe_local
           cd /tmp/probe_local
-          # صفحات واقعی مانگا از ریپو (examples) + تکرار برای فصلِ چندصفحه‌ای
-          for i in 1 2 3; do
-            curl -fsSL "https://raw.githubusercontent.com/${REPO}/${REF}/examples/01.jpg" -o "page_$(printf %02d $i).jpg" || break
+          # صفحات واقعی مانگا از ریپو (examples) — هر دو نسخه همین سه صفحه را میگیرند
+          i=1
+          for ex in 01.jpg app.jpg before.jpg; do
+            curl -fsSL "https://raw.githubusercontent.com/${REPO}/${REF}/examples/$ex" -o "page_$(printf %02d $i).jpg" || true
+            i=$((i+1))
           done
           ls -la
           echo "PROBE_LOCAL_DIR=/tmp/probe_local" >> "$GITHUB_ENV"
