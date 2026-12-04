@@ -465,6 +465,25 @@ def _web_host() -> bool:
             or os.environ.get("HF_SPACE_ID", "").strip() != "")
 
 
+_REMOTE_BROWSER_SEEN = False
+_REMOTE_FLAG_LOCK = threading.Lock()
+
+
+def _remote_browser_seen() -> bool:
+    with _REMOTE_FLAG_LOCK:
+        return bool(_REMOTE_BROWSER_SEEN)
+
+
+def _mark_remote_browser() -> None:
+    global _REMOTE_BROWSER_SEEN
+    with _REMOTE_FLAG_LOCK:
+        _REMOTE_BROWSER_SEEN = True
+
+
+def _keys_disk_allowed() -> bool:
+    return (not _web_host()) and (not _remote_browser_seen())
+
+
 def _on_colab() -> bool:
     try:
         if os.environ.get("COLAB_RELEASE_TAG", "").strip():
@@ -561,7 +580,7 @@ def _web_last_seen_of(sid12: str) -> float:
         return float(_WEB_LAST_SEEN.get(str(sid12 or "")) or 0)
 
 def load_custom_models() -> list:
-    if _web_host():
+    if _web_host() or _remote_browser_seen():
         return []
     try:
         with open(CUSTOM_MODELS_PATH, encoding="utf-8") as f:
@@ -586,7 +605,7 @@ def load_custom_models() -> list:
     return []
 
 def save_custom_models(models: list) -> bool:
-    if _web_host():
+    if not _keys_disk_allowed():
         return False
     try:
         with open(CUSTOM_MODELS_PATH, "w", encoding="utf-8") as f:
@@ -596,20 +615,30 @@ def save_custom_models(models: list) -> bool:
         return False
 
 def purge_web_secrets(log=print) -> None:
-    if not _web_host():
+    if not _web_host() and not _remote_browser_seen():
         return
     import glob as _glob
-    victims = [CUSTOM_MODELS_PATH, CFG_PATH, HIST_PATH]
+    victims = [CUSTOM_MODELS_PATH, HIST_PATH]
     victims += _glob.glob(os.path.join(WORK_DIR, "manga_backup_*.json"))
+    if _web_host():
+        victims.insert(0, CFG_PATH)
     for p in victims:
         try:
             if os.path.isfile(p):
                 os.remove(p)
                 try:
-                    log(f"[🛡] وبِ عمومی — فایلِ حساس از دیسک پاک شد: "
+                    log(f"[🛡] فایلِ حساس از دیسک پاک شد: "
                         f"{os.path.basename(p)}")
                 except Exception:
                     pass
+        except Exception:
+            pass
+    if not _web_host():
+        try:
+            _c = load_config()
+            if str(_c.get("gemini_keys") or "").strip():
+                _c["gemini_keys"] = ""
+                save_config(_c)
         except Exception:
             pass
 
@@ -8693,7 +8722,49 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
       } catch (err2) {}
     }
   };
+  const _fsOn = () => !!(document.fullscreenElement || document.webkitFullscreenElement
+                       || document.mozFullScreenElement || document.msFullscreenElement);
+  const _fsEngage = () => {
+    try {
+      const el = document.documentElement;
+      const req = el.requestFullscreen || el.webkitRequestFullscreen
+               || el.mozRequestFullScreen || el.msRequestFullscreen;
+      if (req) {
+        const _pr = req.call(el);
+        if (_pr && _pr.catch) _pr.catch(() => { try { req.call(root); } catch (e2) {} });
+        return true;
+      }
+    } catch (err) {
+      try {
+        const req2 = root.requestFullscreen || root.webkitRequestFullscreen;
+        if (req2) req2.call(root);
+      } catch (err2) {}
+    }
+    return false;
+  };
+  const _fsFirstGesture = () => {
+    try {
+      if (_fsOn()) { _fsStopListen(); return; }
+      _fsEngage();
+      setTimeout(_fsStopListen, 0);
+    } catch (e) { _fsStopListen(); }
+  };
+  const _fsStopListen = () => {
+    try {
+      document.removeEventListener('pointerdown', _fsFirstGesture);
+      document.removeEventListener('touchstart', _fsFirstGesture);
+      document.removeEventListener('keydown', _fsFirstGesture);
+    } catch (e) {}
+  };
   try { toggleFs(); } catch (e) {}
+  try {
+    if (!_fsOn()) {
+      document.addEventListener('pointerdown', _fsFirstGesture, { passive: true });
+      document.addEventListener('touchstart', _fsFirstGesture, { passive: true });
+      document.addEventListener('keydown', _fsFirstGesture, { passive: true });
+      setTimeout(_fsStopListen, 60000);
+    }
+  } catch (e) {}
   const fab = document.getElementById('fab');
   let fanState = 0;
   const fanDefs = [
@@ -9894,6 +9965,9 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                 elem_classes=["manga-hide-channel"], container=False)
             cm_add_box = gr.Textbox(
                 value="", visible=True, elem_id="manga_cm_add_box",
+                elem_classes=["manga-hide-channel"], container=False)
+            cm_remote_flag = gr.Textbox(
+                value="", visible=True, elem_id="manga_remote_flag",
                 elem_classes=["manga-hide-channel"], container=False)
             ocr_lang = gr.CheckboxGroup(
                 choices=[
@@ -11250,6 +11324,15 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
         }}
       }} catch (e) {{}}
       try {{
+        const _rh = String(location.hostname || "").toLowerCase();
+        const _rLocal = (!_rh || _rh === "localhost" || _rh === "127.0.0.1"
+                         || _rh === "::1" || _rh.endsWith(".local"));
+        if (!_rLocal) {{
+          const _rf = byId("manga_remote_flag");
+          if (_rf && (_rf.value || "") !== "1") setVal(_rf, "1");
+        }}
+      }} catch (e) {{}}
+      try {{
         const cmRaw = (localStorage.getItem("manga_custom_models") || "").trim();
         if (cmRaw && cmRaw.charAt(0) === "[") {{
           const cmEl = byId("manga_cm_restore");
@@ -11474,15 +11557,18 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
             _t_prep = time.time()
             _cfg_keys = ""
             try:
-                _cfg_keys = str(load_config().get("gemini_keys") or "").strip()
+                if _keys_disk_allowed():
+                    _cfg_keys = str(load_config().get("gemini_keys")
+                                    or "").strip()
             except Exception:
                 _cfg_keys = ""
             if not str(api_keys_v or "").strip():
-                api_keys_v = (_cfg_keys
+                api_keys_v = ((_cfg_keys
+                               if _keys_disk_allowed() else "")
                               or os.environ.get("GEMINI_API_KEY", "").strip())
             elif str(api_keys_v or "").strip() != _cfg_keys:
                 try:
-                    if not _web_host():
+                    if _keys_disk_allowed():
                         _c = load_config()
                         _c["gemini_keys"] = str(api_keys_v or "").strip()
                         save_config(_c)
@@ -12566,6 +12652,28 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                 outputs=[custom_models_state, cm_json_box, provider,
                          cm_del_btn],
                 api_name="cm_restore")
+        except Exception:
+            pass
+
+        def _cm_remote_flag(v):
+            try:
+                if str(v or "").strip() == "1" and not _remote_browser_seen():
+                    _mark_remote_browser()
+                    print("[🛡] مرورگرِ بیرونی شناسایی شد — کلیدها فقط در "
+                          "مرورگرِ خودِ تو (localStorage) میمانند و رویِ "
+                          "سرور ذخیره نمیشوند.")
+                    try:
+                        purge_web_secrets(log=print)
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+            return gr.update()
+
+        try:
+            cm_remote_flag.change(
+                _cm_remote_flag, inputs=[cm_remote_flag],
+                outputs=[cm_remote_flag], api_name="remote_flag")
         except Exception:
             pass
 
@@ -13898,14 +14006,61 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
   x.addEventListener('click', window.__mangaCloseReader);
   setTimeout(() => { if (!injected) { try { ov.appendChild(x); } catch (e) {} } }, 2500);
   document.body.appendChild(ov);
+  const _ovFsOn = () => {
+    try {
+      return !!(document.fullscreenElement || document.webkitFullscreenElement
+                || document.mozFullScreenElement || document.msFullscreenElement);
+    } catch (e) { return false; }
+  };
+  const _ovFsTry = () => {
+    try {
+      if (_ovFsOn()) return true;
+      const _req = ov.requestFullscreen || ov.webkitRequestFullscreen
+        || ov.mozRequestFullScreen || ov.msRequestFullscreen;
+      if (_req) {
+        const _pr = _req.call(ov);
+        if (_pr && _pr.catch) { _pr.catch(() => {}); }
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  };
+  const _ovFsGesture = () => {
+    try {
+      if (_ovFsOn()) { _ovFsStop(); return; }
+      _ovFsTry();
+      setTimeout(_ovFsStop, 0);
+    } catch (e) { _ovFsStop(); }
+  };
+  const _ovFsStop = () => {
+    try {
+      document.removeEventListener('pointerdown', _ovFsGesture);
+      document.removeEventListener('touchstart', _ovFsGesture);
+      document.removeEventListener('keydown', _ovFsGesture);
+    } catch (e) {}
+  };
+  const _ovFsKick = () => {
+    try {
+      if (_ovFsOn()) return;
+      _ovFsTry();
+      if (!_ovFsOn()) {
+        document.addEventListener('pointerdown', _ovFsGesture, { passive: true });
+        document.addEventListener('touchstart', _ovFsGesture, { passive: true });
+        document.addEventListener('keydown', _ovFsGesture, { passive: true });
+        setTimeout(_ovFsStop, 60000);
+      }
+    } catch (e) {}
+  };
   try {
     const _req = ov.requestFullscreen || ov.webkitRequestFullscreen
       || ov.mozRequestFullScreen || ov.msRequestFullscreen;
     if (_req) {
       const _pr = _req.call(ov);
-      if (_pr && _pr.catch) { _pr.catch(() => {}); }
+      if (_pr && _pr.catch) {
+        _pr.catch(() => { setTimeout(_ovFsKick, 0); });
+      }
     }
-  } catch (e) {}
+  } catch (e) { setTimeout(_ovFsKick, 0); }
   return [];
 }
 """

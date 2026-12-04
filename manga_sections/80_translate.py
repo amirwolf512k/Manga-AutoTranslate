@@ -819,6 +819,35 @@ class _MangaTranslatorBody_80:
             _do, label=f"Gemini/{model}", timeout=timeout
         )
 
+    _OAI_PARAM_STRIP = (
+        (),
+        ("reasoning_effort",),
+        ("response_format",),
+        ("temperature", "top_p"),
+        ("max_tokens", "max_completion_tokens"),
+    )
+
+    @staticmethod
+    def _oai_param_reject(err) -> bool:
+        _et = str(err or "").lower()
+        if not _et:
+            return False
+        _sc = getattr(err, "status_code", None)
+        try:
+            _sc = int(_sc or 0)
+        except Exception:
+            _sc = 0
+        if _sc and _sc not in (400, 422):
+            return False
+        return ("did not accept this request" in _et
+                or "check the request parameters" in _et
+                or "unsupported parameter" in _et
+                or ("unrecognized" in _et and "argument" in _et)
+                or "unknown parameter" in _et
+                or "unknown argument" in _et
+                or "is not supported" in _et
+                or "are not supported" in _et)
+
     def _translate_with_openai(self, user_prompt: str, system_instruction: str,
                                *, structured: bool = True,
                                timeout: float = None,
@@ -887,7 +916,8 @@ class _MangaTranslatorBody_80:
                     },
                 }
 
-        if re.search(r"(?:^|/)(?:o[134](?:-|$)|gpt-5(?:-|$))", mlow):
+        if re.search(r"(?:^|/)(?:o[134](?:-|$)|gpt-[56](?:[.\d]+)?(?:-|$))",
+                     mlow):
             kwargs.pop("temperature", None)
             kwargs.pop("top_p", None)
             if "max_tokens" in kwargs:
@@ -901,8 +931,11 @@ class _MangaTranslatorBody_80:
                 print("    [!] سرورِ reasoning_effort را نمی‌شناسد — "
                       "بدونِ آن ادامه میدهم.")
                 return kw
-            if ("response_format" in _et or "json_schema" in _et
-                    or "json schema" in _et) and "response_format" in kw:
+            if (("response_format" in _et or "json_schema" in _et
+                 or "json schema" in _et)
+                    and "response_format" in kw
+                    and ("unsupported" in _et or "not supported" in _et
+                         or "unknown" in _et or "invalid" in _et)):
                 self._schema_unsupported = True
                 kw = {k: v for k, v in kw.items() if k != "response_format"}
                 print("    [!] سرورِ json_schema را قبول نکرد — بدونِ آن.")
@@ -910,20 +943,50 @@ class _MangaTranslatorBody_80:
             if "max_completion_tokens" in _et and "max_tokens" in kw:
                 kw["max_completion_tokens"] = kw.pop("max_tokens")
                 return kw
-            if ("max_tokens" in _et) and "max_tokens" in kw:
+            if ("max_tokens" in _et and "max_tokens" in kw
+                    and ("unsupported" in _et or "not supported" in _et
+                         or "unknown" in _et or "invalid" in _et)):
                 kw.pop("max_tokens")
                 print("    [!] سرورِ max_tokens را قبول نکرد — بدونِ آن.")
                 return kw
             return None
 
         def _create(kw):
-            try:
-                return client.chat.completions.create(**kw)
-            except Exception as _e:
-                _k2 = _strip_unsupported(kw, str(_e))
-                if _k2 is not None:
-                    return client.chat.completions.create(**_k2)
-                raise
+            _lv_store = getattr(self, "_oai_param_level", None)
+            if not isinstance(_lv_store, dict):
+                _lv_store = {}
+                try:
+                    self._oai_param_level = _lv_store
+                except Exception:
+                    pass
+            _lv_key = (str(getattr(self, "api_base", "") or "").rstrip("/"),
+                       str(model or ""))
+            _lvl = int(_lv_store.get(_lv_key, 0) or 0)
+            for _k in self._OAI_PARAM_STRIP[_lvl]:
+                kw.pop(_k, None)
+            for _try in range(8):
+                try:
+                    resp = client.chat.completions.create(**kw)
+                    if _lvl > 0:
+                        _lv_store[_lv_key] = _lvl
+                    return resp
+                except Exception as _e:
+                    _k2 = _strip_unsupported(kw, str(_e))
+                    if _k2 is not None:
+                        kw = _k2
+                        continue
+                    if self._oai_param_reject(_e) \
+                            and _lvl < len(self._OAI_PARAM_STRIP) - 1:
+                        _lvl += 1
+                        for _k in self._OAI_PARAM_STRIP[_lvl]:
+                            kw.pop(_k, None)
+                        _lv_store[_lv_key] = _lvl
+                        print("    [!] سرور پارامترهای درخواست را نپذیرفت — "
+                              f"حذفِ پارامترهای اضافه (سطحِ {_lvl}) و تلاشِ دوباره.")
+                        continue
+                    raise
+            raise RuntimeError(
+                f"سرورِ {self.provider} هیچ ترکیبی از پارامترها را نپذیرفت.")
 
         def _do():
             resp = _create(kwargs)

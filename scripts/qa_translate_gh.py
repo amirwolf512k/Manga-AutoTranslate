@@ -124,6 +124,46 @@ def _qa_print(*a, **kw):
 print = _qa_print
 builtins.print = _qa_print
 
+try:
+    _BOOKISH_M = list(manga._GEMINI_BOOKISH_MARKERS)
+    _CASUAL_M = list(manga._GEMINI_CASUAL_MARKERS)
+except Exception:
+    _BOOKISH_M = []
+    _CASUAL_M = []
+
+def _fa_style_verdict(text: str) -> str:
+    try:
+        t = str(text or "").replace("\u200c", "").replace("\u200f", "")
+        _b = sum(1 for m in _BOOKISH_M
+                 if str(m).replace("\u200c", "") in t)
+        _c = sum(1 for m in _CASUAL_M
+                 if str(m).replace("\u200c", "") in t)
+        if _b >= 2 or (_b and not _c):
+            return "bookish"
+        if _c:
+            return "casual"
+        return "neutral"
+    except Exception:
+        return "?"
+
+def _annotate_style(samples: list) -> None:
+    n_b = 0
+    n_c = 0
+    for s in (samples or []):
+        v = _fa_style_verdict(s.get("fa"))
+        s["style_verdict"] = v
+        if v == "bookish":
+            n_b += 1
+        elif v == "casual":
+            n_c += 1
+    if samples:
+        try:
+            samples[0]["_style_counts"] = {
+                "bookish": n_b, "casual": n_c,
+                "total": len(samples)}
+        except Exception:
+            pass
+
 for i, (url, per_langs) in enumerate(URLS, 1):
     langs = per_langs or LANGS
     u_rec = {"url": url, "langs": langs, "ok": False, "error": "",
@@ -160,6 +200,7 @@ for i, (url, per_langs) in enumerate(URLS, 1):
         u_rec["error"] = f"{e}"[:300]
         traceback.print_exc()
     u_rec["samples"] = _SAMPLES[:12]
+    _annotate_style(_SAMPLES[:12])
     cache = out_path + ".cache"
     trans_path = os.path.join(cache, "trans.json")
     try:
