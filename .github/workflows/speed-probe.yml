@@ -96,15 +96,15 @@ jobs:
           SAVE_STATS = {"n": 0, "ms": 0.0, "bytes": 0}
           _orig_write = MangaTranslator._write_image
 
-          def _timed_write(self, image, path):
+          def _timed_write(self, image, path, final=False):
               t0 = time.perf_counter()
-              _orig_write(self, image, path)
+              _orig_write(self, image, path, final=final)
               dt = (time.perf_counter() - t0) * 1000.0
               try:
                   SAVE_STATS["n"] += 1
                   SAVE_STATS["ms"] += dt
                   SAVE_STATS["bytes"] += os.path.getsize(path)
-                  print(f"PROBE write: {os.path.basename(path)} {dt:.0f} ms ({os.path.getsize(path)//1024} KB)", flush=True)
+                  print(f"PROBE write{'(final)' if final else ''}: {os.path.basename(path)} {dt:.0f} ms ({os.path.getsize(path)//1024} KB)", flush=True)
               except Exception:
                   pass
 
@@ -132,13 +132,13 @@ jobs:
           MangaTranslator.finish_page_phase = _timed_fin
 
           # شمارش رِ-انکود گاردِ حجم (>1.25MB یا >1.5MB بسته به نسخه)
-          from PIL import Image as _PIL
-          _orig_save = _PIL.Image.Image.save
+          from PIL import Image as _PILImg
+          _orig_save = _PILImg.Image.save
           _save_calls = {"n": 0}
           def _counting_save(self, *a, **kw):
               _save_calls["n"] += 1
               return _orig_save(self, *a, **kw)
-          _PIL.Image.Image.save = _counting_save
+          _PILImg.Image.save = _counting_save
 
           if PAGES > 0 and URL:
               _orig_dl = MangaTranslator._download_images_from_url
