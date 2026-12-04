@@ -96,26 +96,39 @@ _REQ_PATTERNS = (
 
 
 def _patch_request_counting():
+    """شمارشِ دقیقِ درخواست‌های HTTP — هم urllib و هم httpx (SDK گوگل)."""
     import urllib.request as _ur
     _orig_open = _ur.urlopen
 
-    def _counting_open(req, *a, **kw):
-        url = ""
+    def _note(url: str):
         try:
-            url = str(getattr(req, "full_url", "") or req)
+            if str(url).startswith("http"):
+                _REQ["n"] += 1
+                _REQ["log"].append({"i": _REQ["n"],
+                                    "url": str(url)[:120],
+                                    "t": round(time.time() - _T0, 1)})
         except Exception:
             pass
-        if url.startswith("http"):
-            _REQ["n"] += 1
-            _REQ["log"].append({"i": _REQ["n"],
-                                "url": url[:120],
-                                "t": round(time.time() - _T0, 1)})
+
+    def _counting_open(req, *a, **kw):
+        try:
+            _note(str(getattr(req, "full_url", "") or req))
+        except Exception:
+            pass
         return _orig_open(req, *a, **kw)
 
     _ur.urlopen = _counting_open
+
+    # SDK گوگل (google-genai) با httpx می‌رود — send را میپوشانیم
     try:
-        import google.genai  # noqa: F401
-        _ur.urlopen = _counting_open
+        import httpx as _hx
+        _orig_send = _hx.Client.send
+
+        def _counting_send(self, request, *a, **kw):
+            _note(str(getattr(request, "url", "")))
+            return _orig_send(self, request, *a, **kw)
+
+        _hx.Client.send = _counting_send
     except Exception:
         pass
 
@@ -302,15 +315,24 @@ def _audit_all_lines(u_rec: dict) -> None:
     u_rec["style_counts"] = {
         "total": len(lines), "bookish": n_b, "casual": n_c,
         "neutral": len(lines) - n_b - n_c}
-    # داورِ مدل: «همهٔ» خطوط را در بسته‌های ۳۰تایی قضاوت می‌کند
+    # داورِ مدل: فقط «جمله‌های واقعی» — تک‌واژه‌ها/افکت صوتی/امضاها
+    # (نویسنده، طراحی، رمان اصلی...) حکمِ کتابی ندارند و حذف میشوند
     if _JUDGE is None:
         _JUDGE = _Judge()
-    if _JUDGE.ok:
-        print(f"    [*] داورِ مدل: {len(lines)} خط در بسته‌های "
+    _SIGN_RE = re.compile(
+        r"^(رمان|اقتباس|طراحی|illustrat|adaptat|original|story|art)"
+        r"|[:/|]", re.I)
+    _real = [ln for ln in lines
+             if len(str(ln.get("fa") or "").split()) >= 3
+             and not _SIGN_RE.search(str(ln.get("fa") or ""))]
+    u_rec["style_counts"]["judge_skipped"] = len(lines) - len(_real)
+    if _JUDGE.ok and _real:
+        print(f"    [*] داورِ مدل: {len(_real)} جملهٔ واقعی در بسته‌های "
               f"{_JUDGE.BATCH}تایی قضاوت میشود…")
         _j_book = 0
-        for off in range(0, len(lines), _JUDGE.BATCH):
-            chunk = lines[off:off + _JUDGE.BATCH]
+        _line_by_id = {ln.get("id"): ln for ln in lines}
+        for off in range(0, len(_real), _JUDGE.BATCH):
+            chunk = _real[off:off + _JUDGE.BATCH]
             verdicts = _JUDGE.ask_batch(chunk)
             for ln in chunk:
                 j = verdicts.get(ln.get("id"), "")
