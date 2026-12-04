@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import builtins
 import json
 import os
@@ -128,7 +127,6 @@ def _crop(kind: str, h=520, w=520):
 
 
 try:
-    # پیش‌بارگذاریِ مدلِ LaMa — تا زمانِ دانلود/بارگذاری از اندازه‌گیری حذف شود
     tr._get_lama()
 except Exception as _le:
     _orig_print(f"[!] پیش‌بارگذاری LaMa نشد: {_le}")
@@ -136,7 +134,6 @@ except Exception as _le:
 for kind in ("noise", "art"):
     crop = _crop(kind)
     h, w = crop.shape[:2]
-    # معادلِ ماسکِ قدیمی: پلیِ مستطیلِ متن (50..480) × (210..290)
     poly = np.array([[50, 210], [480, 210], [480, 290], [50, 290]],
                     dtype=np.float32)
     job = {"x1": 0, "y1": 0, "x2": int(w), "y2": int(h),

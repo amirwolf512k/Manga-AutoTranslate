@@ -56,7 +56,6 @@ jobs:
             ls -la /dev/binderfs || true
           fi
           ls -la /dev/binder /dev/hwbinder /dev/vndbinder /dev/binderfs 2>/dev/null || true
-          # اگر هیچ binder ای نبود، ادامه ندارد — لاگِ روشن:
           ls /dev/binder /dev/hwbinder /dev/vndbinder >/dev/null 2>&1 \
             || ls /dev/binderfs/binder-control >/dev/null 2>&1 \
             || { echo "::error::NO BINDER DEVICES — redroid cannot run"; exit 1; }
@@ -102,7 +101,6 @@ jobs:
             exit 1
           fi
           adb devices
-          # باید فقط یک دستگاه باشد — دو تا = «more than one device» در اسکریپتها
           N=$(adb devices | grep -cw device || true)
           if [ "$N" != "1" ]; then
             echo "::error::expected exactly 1 adb device, got $N:"; adb devices; exit 1
@@ -127,15 +125,12 @@ jobs:
 
       - name: Disable animations (uiautomator idle-state fix)
         run: |
-          # redroid: انیمیشنهای فعال → «could not get idle state» →
-          # uiautomator dump هرگز جواب نمیدهد. خاموشیِ سراسری:
           adb -s localhost:6555 shell settings put global window_animation_scale 0.0
           adb -s localhost:6555 shell settings put global transition_animation_scale 0.0
           adb -s localhost:6555 shell settings put global animator_duration_scale 0.0
           adb -s localhost:6555 shell svc power stayon true || true
           echo "== animation scales:"
           adb -s localhost:6555 shell settings get global animator_duration_scale || true
-          # آزمونِ سلامتِ uiautomator رویِ لانچر (قبل از اپ):
           adb -s localhost:6555 shell input keyevent 82 || true
           sleep 2
           adb -s localhost:6555 shell uiautomator dump /sdcard/probe.xml || true
@@ -190,7 +185,6 @@ jobs:
           $A shell "cp /data/local/tmp/rec_ocr.onnx  $D/files/rapidocr_models/PP-OCRv6_medium_rec_onnx.onnx"
           $A shell "cp /data/local/tmp/chars.txt     $D/files/rapidocr_models/ppocrv6_chars.txt"
           $A shell "cp /data/local/tmp/cls.onnx      $D/files/rapidocr_models/ch_ppocr_mobile_v2.0_cls_mobile.onnx"
-          # همان prefs هارنسِ امولاتور: clean_only + lama-manga + fake_test
           $A shell "echo PD94bWwgdmVyc2lvbj0nMS4wJyBlbmNvZGluZz0ndXRmLTgnIHN0YW5kYWxvbmU9J3llcycgPz4KPG1hcD4KICAgIDxzdHJpbmcgbmFtZT0iaW5wX3VwbG9hZF9wYXRoIj4vZGF0YS91c2VyLzAvY29tLmFtaXJ3b2xmLm1hbmdhdHJhbnNsYXRvci9maWxlcy90ZXN0LndlYnA8L3N0cmluZz4KICAgIDxzdHJpbmcgbmFtZT0iZmFrZV90ZXN0Ij50cnVlPC9zdHJpbmc+CiAgICA8c3RyaW5nIG5hbWU9ImNsZWFuX29ubHkiPnRydWU8L3N0cmluZz4KICAgIDxzdHJpbmcgbmFtZT0id2ViX2RlYnVnIj50cnVlPC9zdHJpbmc+CiAgICA8c3RyaW5nIG5hbWU9ImNsZWFuX21ldGhvZCI+bGFtYS1tYW5nYTwvc3RyaW5nPgogICAgPHN0cmluZyBuYW1lPSJvdXRfZm10Ij5QREY8L3N0cmluZz4KICAgIDxzdHJpbmcgbmFtZT0icmVhZGVyIj5ydGw8L3N0cmluZz4KICAgIDxib29sZWFuIG5hbWU9ImJhdHRlcnlfYXNrZWQiIHZhbHVlPSJ0cnVlIiAvPgogICAgPGJvb2xlYW4gbmFtZT0idmlld2VyX2hpbnRfdjMiIHZhbHVlPSJ0cnVlIiAvPgo8L21hcD4K | base64 -d > $D/shared_prefs/manga_settings.xml"
           echo "== injected files:"
           $A shell "ls -la $D/files/.cache/manga_translator_models $D/files/rapidocr_models $D/shared_prefs"

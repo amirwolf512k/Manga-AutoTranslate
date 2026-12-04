@@ -4085,10 +4085,6 @@ def _browser_extract_js() -> str:
             return;
           }
           if (__WEB_HOST__ && !neutr) return;
-          // v1.14.503 — درخواستِ سازنده: مرورگرِ داخلی فقط در «اپِ واقعی»
-          // (اجرایِ لوکال: پی‌سی/لینوکس → localhost) و کلود (neutralino /
-          // Colab) مجاز است — نسخهٔ وبِ از راه دور (VPS/هاست بدونِ
-          // متغیرِ محیطی) دیگر FAB نمیگیرد.
           try {
             const colab = !!__MT_COLAB__;
             const lh = String(location.hostname || "");

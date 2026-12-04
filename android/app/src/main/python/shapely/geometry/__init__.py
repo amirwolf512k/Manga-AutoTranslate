@@ -1,4 +1,3 @@
-# amirwolf512k
 import math
 
 

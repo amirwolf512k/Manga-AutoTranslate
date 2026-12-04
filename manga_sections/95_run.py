@@ -2273,10 +2273,6 @@ class _MangaTranslatorBody_95:
         _main_eng = self.__dict__.get("_ocr_main")
         _dev_pref = str(getattr(self, "device_pref", "auto") or "auto").strip().lower()
         _gpu_mode = self._ocr_gpu_active() and _dev_pref != "cpu"
-        # v1.14.527 — تعدادِ کارگرهای استخراج با MANGA_EXT_WORKERS قابلِ
-        # تنظیم است (پیش‌فرض ۳ = الگوی k3). ۱ = تک‌عکسه (تکی).
-        # v1.14.529 — رویِ GPU با VRAM≥۸GB و ≥۴ صفحه، پیش‌فرض ۶ کارگر
-        # (GPU در پروب‌ها ~۴٪ مشغول بود؛ موازی‌سازیِ نوارها سود دارد).
         try:
             _ext_n = int(os.environ.get("MANGA_EXT_WORKERS", "0") or 0)
         except Exception:

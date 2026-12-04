@@ -1204,8 +1204,6 @@ def _cpu_thread_fallback(session, model_path: str, use_threads: int,
         provs = list(session.get_providers())
         _cap = 4 if _on_android() else 8
         cpu_n = max(1, min(_cap, os.cpu_count() or 4))
-        # فقط وقتی سشن واقعاً CPU-only است تردها را بالا می‌بریم؛
-        # سشنهای GPU/CUDA/DML/CoreML دست‌نخورده می‌مانند.
         _accel = [p for p in provs
                   if not str(p).lower().startswith("cpu")]
         if (allow_bump and not _accel
@@ -1236,7 +1234,6 @@ class LamaONNX:
             except Exception:
                 use_threads = 0
             if use_threads <= 0:
-                # مثل نسخهٔ قدیمی: روی CPU تا ۸ هسته (نه ۲) → LaMa حدوداً ۲-۴× سریع‌تر
                 use_threads = max(1, min(8, os.cpu_count() or 4))
         else:
             use_threads = max(1, int(threads))
@@ -1379,11 +1376,7 @@ class LamaMangaONNX:
 
     @staticmethod
     def _lama_cpu_side() -> int:
-        """حالتِ CPU → پچِ 256 (مثل نسخهٔ قدیمی، ۲-۴ برابر سریع‌تر).
-
-        فقط وقتی سشنِ LaMa واقعاً CPU-only است فعال می‌شود؛
-        GPU همیشه 512 می‌ماند. با MANGA_LAMA_PATCH_SIDE می‌توان overrun کرد.
-        """
+        
         _env = str(os.environ.get("MANGA_LAMA_CPU_SIDE", "") or "").strip()
         if _env:
             try:
@@ -1435,8 +1428,6 @@ class LamaMangaONNX:
         self.session = _make_ort_session(model_path, prefer_gpu=prefer_gpu,
                                          threads=use_threads, ep=self.ep_used,
                                          ep_ab=_is_auto_ep())
-        # allow_bump=True: روی سشنِ CPU-only تردها به min(8, cores) می‌رسند
-        # (رفع کندی پاکسازی نسبت به نسخهٔ قدیمی)؛ سشنهای GPU/DML مصون‌اند.
         self.session, use_threads = _cpu_thread_fallback(
             self.session, model_path, use_threads, allow_bump=True)
         try:
@@ -2671,9 +2662,6 @@ def _clamp_lines_to_det(res, box, block_rects=None, tol: float = 6.0):
                 _ocov = (iox * ioy) / max(1e-6, _qa)
                 if _ocov <= 0.45:
                     continue
-                # v1.14.528 — باکسِ مسدودِ خیلی بزرگتر از خودِ ناحیه که خطِ
-                # تقریباً کامل نمی‌پوشاند، مالکِ خط نیست (قبلاً خطوطِ حبابِ
-                # کوچکِ لایِ باکسِ بزرگ را «مقروض» می‌شد و ناحیه بی‌متن می‌ماند).
                 if oa > own_area * 1.5 and _ocov < 0.90:
                     continue
                 if _ocov > _own_cov + 0.15:

@@ -189,8 +189,6 @@ jobs:
           adb push /tmp/models/detector-v4-s_int8.onnx /data/local/tmp/det.onnx
           adb push /tmp/models/lama-manga-dyn.onnx /data/local/tmp/lama.onnx
           adb shell "run-as com.amirwolf.mangatranslator sh -c 'mkdir -p /data/user/0/com.amirwolf.mangatranslator/files/.cache/manga_translator_models && cp /data/local/tmp/det.onnx /data/user/0/com.amirwolf.mangatranslator/files/.cache/manga_translator_models/detector-v4-s_int8.onnx && cp /data/local/tmp/lama.onnx /data/user/0/com.amirwolf.mangatranslator/files/.cache/manga_translator_models/lama-manga-dyn.onnx'"
-          # v1.14.504 — یکسان‌سازی: OCRِ گوشی = همان RapidOCRِ PC → مدلهای
-          # rapidocr را از پیش در filesDir میگذاریم (بدونِ دانلودِ داخل اپ)
           A=android/app/src/main/assets/models
           adb push $A/det/inference.onnx /data/local/tmp/ocr_det.onnx
           adb push $A/rec/inference.onnx /data/local/tmp/ocr_rec.onnx
@@ -216,8 +214,6 @@ jobs:
           adb shell rm -f /data/local/tmp/test.webp /data/local/tmp/det.onnx /data/local/tmp/lama.onnx || true
           test -s /tmp/emulout/test_out.pdf
           python3 .ci_scripts/check_red.py /tmp/emulout/test_out.pdf /tmp/mt/imgs/img5.webp
-          # v1.14.504 — گیتِ نمایشگر: دکمهٔ «نمایش» باید صفحهٔ ترجمه را
-          # واقعاً رندر کند (نه جعبهٔ سیاه). لاگِ JSِ نمایشگر هم جمع میشود.
           python3 .ci_scripts/tap_view.py || { adb shell screencap -p /sdcard/viewer_fail.png || true; adb pull /sdcard/viewer_fail.png /tmp/emulout/viewer_fail.png || true; adb logcat -d -t 2000 > /tmp/emulout/logcat_view_fail.txt || true; cp /tmp/emulout/* emul-artifacts/ || true; exit 1; }
           python3 .ci_scripts/check_viewer.py /tmp/emulout/viewer.png || { adb shell screencap -p /sdcard/viewer_fail2.png || true; adb pull /sdcard/viewer_fail2.png /tmp/emulout/viewer_fail2.png || true; adb logcat -d -t 2000 > /tmp/emulout/logcat_view_fail2.txt || true; adb logcat -d -s MangaViewJS:V MangaView:V chromium:V > /tmp/emulout/logcat_view_js.txt || true; cp /tmp/emulout/* emul-artifacts/ || true; exit 1; }
           adb shell input keyevent 4 || true
@@ -317,12 +313,8 @@ jobs:
           adb shell "run-as com.amirwolf.mangatranslator sh -c 'ls -la files/work/out/live 2>/dev/null'" | tee /tmp/emulout/live_ls_tall.txt || true
           adb exec-out run-as com.amirwolf.mangatranslator cat files/work/out/tall.pdf > /tmp/emulout/tall_out.pdf || true
           test -s /tmp/emulout/tall_out.pdf
-          # گیتِ نمایشگر: دکمهٔ نمایش رویِ خروجیِ بلند → برشها باید رندر
-          # شوند (نه صفحهٔ سیاه) — همانِ معیارِ check_viewer
           MT_VIEW_TRIES=8 python3 .ci_scripts/tap_view.py || { adb shell screencap -p /sdcard/viewer_tall_fail.png || true; adb pull /sdcard/viewer_tall_fail.png /tmp/emulout/viewer_tall_fail.png || true; adb logcat -d -t 2000 > /tmp/emulout/logcat_view_tall_fail.txt || true; adb logcat -d -s MangaViewJS:V MangaView:V chromium:V > /tmp/emulout/logcat_view_tall_js.txt || true; cp /tmp/emulout/* emul-artifacts/ || true; exit 1; }
           python3 .ci_scripts/check_viewer.py /tmp/emulout/viewer.png || { adb shell screencap -p /sdcard/viewer_tall_fail2.png || true; adb pull /sdcard/viewer_tall_fail2.png /tmp/emulout/viewer_tall_fail2.png || true; adb logcat -d -t 2000 > /tmp/emulout/logcat_view_tall_fail2.txt || true; adb logcat -d -s MangaViewJS:V MangaView:V chromium:V > /tmp/emulout/logcat_view_tall_js.txt || true; cp /tmp/emulout/* emul-artifacts/ || true; exit 1; }
-          # اثباتِ اجرایِ مسیرِ برشِ جدید: کشِ vslices باید فایلهایِ sNN
-          # داشته باشد (viewerSliceImage → BitmapRegionDecoder)
           adb shell "run-as com.amirwolf.mangatranslator sh -c 'ls cache/vslices/*/ 2>/dev/null'" | tee /tmp/emulout/vslices_ls.txt || true
           SLN=$(grep -c 's[0-9][0-9]\.' /tmp/emulout/vslices_ls.txt || true)
           echo "vslices files: $SLN"

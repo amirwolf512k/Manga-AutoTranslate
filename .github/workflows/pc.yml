@@ -72,14 +72,12 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
 
-          # Force environment
           $env:MANGA_SHARE = "1"
           $env:MANGA_BORE = "on"
           $env:MANGA_APP_PORT = "7860"
           $env:PYTHONUTF8 = "1"
           $env:PYTHONIOENCODING = "utf-8"
 
-          # Duration
           $minutes = 60
 
           try {
@@ -99,7 +97,6 @@ jobs:
 
           $seconds = $minutes * 60
 
-          # Check files
           if (-not (Test-Path "manga_app.py")) {
             throw "manga_app.py not found"
           }
@@ -119,7 +116,6 @@ jobs:
 
           Remove-Item pc_run.log, pc_error.log, cf_out.log, cf_err.log, cloudflared.exe -Force -ErrorAction SilentlyContinue
 
-          # Start application
           $app = Start-Process `
             -FilePath "python" `
             -ArgumentList @("-X", "utf8", "-u", "manga_app.py", "--web") `
@@ -130,7 +126,6 @@ jobs:
 
           Write-Host "Application PID: $($app.Id)"
 
-          # Download cloudflared (quick tunnel - no account needed, reliable)
           $cf = $null
 
           try {
@@ -164,7 +159,6 @@ jobs:
             return ""
           }
 
-          # url -> @{ label; ok; code }
           $links = @{}
 
           $start = Get-Date
@@ -184,7 +178,6 @@ jobs:
               break
             }
 
-            # --- collect logs and find links ---
             $appLog = (Read-Log "pc_run.log") + (Read-Log "pc_error.log")
             $cfLog = (Read-Log "cf_out.log") + (Read-Log "cf_err.log")
 
@@ -206,7 +199,6 @@ jobs:
               Write-Host "[link] found CLOUDFLARE: $($c.Value)"
             }
 
-            # --- verify new links (need HTTP 200) ---
             if ($now -ge $nextVerify -and $links.Count -gt 0) {
               foreach ($url in @($links.Keys)) {
                 if ($links[$url].ok) {
@@ -248,7 +240,6 @@ jobs:
               $nextVerify = (Get-Date).AddSeconds(20)
             }
 
-            # --- recheck published links ---
             if ($now -ge $nextRecheck) {
               foreach ($url in @($links.Keys)) {
                 if (-not $links[$url].ok) {
@@ -273,7 +264,6 @@ jobs:
               $nextRecheck = (Get-Date).AddSeconds(90)
             }
 
-            # --- status line ---
             if ($now -ge $nextStatus) {
               $elapsed = [int]($now - $start).TotalSeconds
               $leftMin = [int][Math]::Ceiling(($seconds - $elapsed) / 60)
@@ -305,7 +295,6 @@ jobs:
               $nextStatus = (Get-Date).AddSeconds(60)
             }
 
-            # --- debug tails if no link at all ---
             if ($links.Count -eq 0 -and $now -ge $nextDebug) {
               Write-Warning "No public link yet. Log tails:"
 
@@ -328,7 +317,6 @@ jobs:
             $app.Refresh()
           }
 
-          # --- shutdown ---
           Write-Host ""
           Write-Host "Stopping Manga server..."
 
@@ -344,7 +332,6 @@ jobs:
             }
           }
 
-          # --- final logs ---
           Write-Host ""
           Write-Host "========== APPLICATION LOG =========="
 
@@ -370,7 +357,6 @@ jobs:
           Write-Host " Manga PC stopped."
           Write-Host "========================================"
 
-          # --- final verdict ---
           $verified = 0
           foreach ($url in @($links.Keys)) {
             if ($links[$url].ok) { $verified++ }

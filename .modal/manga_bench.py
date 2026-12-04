@@ -7,7 +7,7 @@ import subprocess
 
 import modal
 
-REPO = "https://github.com/amirwolf512k/Manga-AutoTranslate"
+REPO = "https://github.com/amirwolf5122/Manga-AutoTranslate"
 GPU_TYPE = os.environ.get("MODAL_GPU", "T4")
 
 app = modal.App("manga-gpu-bench")

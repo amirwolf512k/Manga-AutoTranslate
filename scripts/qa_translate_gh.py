@@ -1,19 +1,5 @@
-# -*- coding: utf-8 -*-
-"""Real translation QA on GH runner (uses MangaTranslator.run()).
-Env:
-  QA_PROVIDER   gemini | custom
-  QA_KEY        API key(s), comma separated
-  QA_BASE       custom api base (custom only)
-  QA_MODEL      model id (custom: gpt-6-luna:free)
-  QA_URLS       chapter URLs; each entry may carry per-URL OCR langs
-                as "URL|lang1+lang2" (e.g. .../ch1|japan). Entries are
-                split by comma/space/newline.
-  QA_LANGS      fallback ocr langs when entry has no |lang suffix
-  QA_PAGES      max pages per URL (default 4; 0 = all)
-  QA_OUT_DIR    output dir (default /tmp/qa_out)
-  QA_OUT        report json (default /tmp/qa.json)
-"""
-import builtins  # noqa: E402
+
+import builtins
 import glob
 import json
 import os
@@ -26,8 +12,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 os.environ.setdefault("MANGA_FILES_DIR", ROOT)
 
-import manga  # noqa: E402
-from manga import MangaTranslator  # noqa: E402
+import manga
+from manga import MangaTranslator
 
 PROVIDER = os.environ.get("QA_PROVIDER", "gemini")
 KEYS = os.environ.get("QA_KEY", "")

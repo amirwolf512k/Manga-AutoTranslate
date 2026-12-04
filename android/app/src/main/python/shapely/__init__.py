@@ -1,4 +1,3 @@
-# amirwolf5122
 __version__ = "2.0.manga-shim"
 
 from .geometry import MultiPolygon, Polygon

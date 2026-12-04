@@ -184,7 +184,6 @@ jobs:
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           adb install -r -t dist/MangaTranslator-x86_64.apk
-          # مدلهای موتور: RT-DETR + LaMa + rapidocr (همان چیدمانِ emulator.yml)
           adb push /tmp/models/detector-v4-s_int8.onnx /data/local/tmp/det.onnx
           adb push /tmp/models/lama-manga-dyn.onnx /data/local/tmp/lama.onnx
           adb shell "run-as com.amirwolf.mangatranslator sh -c 'mkdir -p /data/user/0/com.amirwolf.mangatranslator/files/.cache/manga_translator_models && cp /data/local/tmp/det.onnx /data/user/0/com.amirwolf.mangatranslator/files/.cache/manga_translator_models/detector-v4-s_int8.onnx && cp /data/local/tmp/lama.onnx /data/user/0/com.amirwolf.mangatranslator/files/.cache/manga_translator_models/lama-manga-dyn.onnx'"

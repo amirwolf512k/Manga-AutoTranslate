@@ -450,10 +450,7 @@ class _MangaTranslatorBody_70:
 
     @staticmethod
     def _sweep_bubble_ink(image, rect):
-        """هستهٔ حباب + ماسکِ مرکب (بدونِ حاشیهٔ ۶٪) و ارتفاعِ خطوط.
-
-        خروجی: (origin=(ox,oy), ink=bool[][]، line_h=[…]px) یا None.
-        """
+        
         try:
             rx1, ry1, rx2, ry2 = rect
             rh, rw = int(ry2 - ry1), int(rx2 - rx1)
@@ -500,8 +497,7 @@ class _MangaTranslatorBody_70:
 
     @staticmethod
     def _sweep_ink_coverage(ink, border, line_polys, origin) -> float:
-        """پوششِ پیکسل‌وزنی: چنددرصد از مرکبِ متن (بیرون از ردیفهایِ
-        لبه/حاشیه) داخلِ بازهٔ عمودیِ خطوطِ OCR است؟"""
+        
         try:
             if ink is None:
                 return -1.0
@@ -537,18 +533,7 @@ class _MangaTranslatorBody_70:
     def _page_sweep_ocr(self, image: np.ndarray,
                         rects: List[Tuple[int, int, int, int]],
                         force: bool = False) -> dict:
-        """جاروی صفحه (ایدهٔ اپ‌های موبایلِ C#؛ v1.14.527)
-
-        یک پاسِ det+rec روی کلِ صفحه (به‌جای det جدا برای هر حباب)؛
-        حبابهایی که با خطوطِ مطمئنِ همین پاس کامل پوشیده شدند مستقیم
-        قبول میشوند و دیگر نردبانِ چند-واریانتی (raw/CLAHE/OTSU/inv و
-        چرخش/نیمه/لبه) نمی‌روند. حبابِ ناپوشیده مثلِ قبل نردبان
-        می‌رود تا کیفیت دست نخورد — همان «سریع-اول، فال‌بکِ Paddle».
-        حالتِ auto (پیش‌فرض) فقط روی صفحه‌هایی فعال میشود که
-        اندازه‌گیری سود داده: وب‌تونِ بلندِ متنِ درشت یا صفحهٔ فشردهٔ
-        کم‌حباب؛ بقیه بدونِ هزینه برمیگردند.
-        خروجی: {k: (متن، پلی‌ها، زاویه‌ها، متن‌خط‌ها، بلاک‌ها)} یا {} .
-        """
+        
         try:
             if getattr(self, "ocr", None) is None:
                 return {}
@@ -2943,13 +2928,6 @@ class _MangaTranslatorBody_70:
                 pass
         ocr_results: List[Tuple[str, List[np.ndarray], List[float]]] = [
             ("", [], [], [], [])] * len(cand)
-        # جاروی صفحه (v1.14.527) — سه حالت:
-        #   MANGA_PAGE_SWEEP=1  → همیشه روشن
-        #   MANGA_PAGE_SWEEP=0  → همیشه خاموش
-        #   پیش‌فرض (auto)      → فقط صفحه‌هایی که اندازه‌گیری سود داده:
-        #   وب‌تونِ بلندِ متن‌درشت (h≥4000 و خطِ ≥۴۰px — مثل img2: ۱.۲x)
-        #   یا صفحهٔ فشردهٔ کم‌حباب (h≤1600 و ≤۶ حباب — مثل up0904: ۱.۵x).
-        #   بقیهٔ صفحه‌ها دست‌نخورده میمانند (اندازه‌گیری: کند میشد).
         _sweep_hits: dict = {}
         _sw_mode = str(os.environ.get("MANGA_PAGE_SWEEP", "") or
                        "").strip().lower()
@@ -2962,11 +2940,6 @@ class _MangaTranslatorBody_70:
                 _sweep_hits = {}
         if cand:
             _all_rects = [(t[2], t[3], t[4], t[5]) for t in cand]
-            # v1.14.528 — بلوکِ OCR بهسبکِ مقداری: مستطیلِ خودِ ناحیه هرگز
-            # مسدود نمیشود (قبلاً با ایندکس حذف می‌شد؛ اگر دو کاندید رکتِ یکسان
-            # داشتند، متنِ خودش هم مسدود می‌شد و ناحیه بی‌متن می‌ماند → نجاتِ
-            # خط جامانده متنِ حبابِ مجاور را می‌چسباند). ضمناً باکسهایِ خامِ
-            # detector هم به بلوک اضافه شدند (پس از حذفِ تودرتوها).
             _block_all = list(_all_rects)
             try:
                 for _b0 in boxes:

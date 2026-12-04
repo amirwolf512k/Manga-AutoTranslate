@@ -1,4 +1,3 @@
-# amirwolf512k
 import cv2
 import numpy as np
 

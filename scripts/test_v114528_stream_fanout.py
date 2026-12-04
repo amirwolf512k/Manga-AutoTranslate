@@ -1,6 +1,5 @@
 import sys, types, threading, time, json
 
-# ---- stub missing deps ----
 ar = types.ModuleType("arabic_reshaper")
 ar.reshape = lambda s: s
 sys.modules["arabic_reshaper"] = ar
@@ -12,7 +11,6 @@ sys.modules["bidi.algorithm"] = bidi_alg
 req_stub = types.ModuleType("requests")
 sys.modules.setdefault("requests", req_stub)
 
-# ---- load combined sections like manga.py's loader ----
 import os
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SEC = os.path.join(HERE, "manga_sections")
@@ -43,7 +41,6 @@ exec(compile(src, "combined", "exec"), ns)
 MangaTranslator = ns["MangaTranslator"]
 print("[1] combined module exec'd OK; MangaTranslator:", MangaTranslator)
 
-# ---- build instance without heavy __init__ ----
 inst = object.__new__(MangaTranslator)
 inst.provider_type = "gemini"
 inst.provider = "gemini"
@@ -67,7 +64,6 @@ inst._cascade_full_cycles = 0
 inst._same_model_timeout_retries = 0
 inst._last_good_model = ""
 
-# light patches for heavy helpers
 inst._get_system_instruction = lambda: "SYS"
 inst._style_ref_samples = lambda: []
 inst._glossary_prompt_block = lambda: ""
@@ -82,7 +78,6 @@ inst._glossary_note_names = lambda *a, **k: None
 inst._is_censored_translation = lambda fa: False
 inst._cleanup_translation = lambda t: t
 
-# regions: representative a (p1) + twins b (p2) + c (p3)
 class R:
     id = 0
     kind = "dialogue"
@@ -97,7 +92,7 @@ a = R("I agree.", 0)
 b = R("I agree.", 1)
 c = R("I agree.", 2)
 scope = [a, b, c]
-batch = [a]          # deduped representative only — like translate_regions does
+batch = [a]
 full_text = json.dumps([
     {"filename": "p1", "translations": [
         {"id": 1, "en_text": "I agree.", "fa_text": "من هم موافقqm."}]},
@@ -110,8 +105,6 @@ def fake_translate(user_prompt, system_instruction, *, timeout=None, on_item=Non
         {"id": 1, "en_text": "I agree.", "fa_text": "من هم موافقqm."}]}
     if on_item is not None:
         on_item([page1])
-        # THE core assertion: right after the streamed page was applied,
-        # the twins must already be filled (fan-out inside the callback):
         if (b.translated_text or "").strip() and (c.translated_text or "").strip():
             results["twin_filled_during_stream"] = True
     time.sleep(0.1)

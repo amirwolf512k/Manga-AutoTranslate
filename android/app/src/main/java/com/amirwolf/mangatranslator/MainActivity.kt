@@ -1276,7 +1276,7 @@ class MainActivity : AppCompatActivity() {
             })
             return wrap
         }
-        row.addView(pill("سازنده", R.drawable.ic_telegram, "https://t.me/amir_wolf512"),
+        row.addView(pill("سازنده", R.drawable.ic_telegram, "https:
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), 0, dp(4), 0) })
         row.addView(pill("سورس", R.drawable.ic_github,
