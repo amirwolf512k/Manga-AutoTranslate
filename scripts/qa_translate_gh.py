@@ -203,19 +203,23 @@ def _fa_style_verdict(text: str) -> str:
         return "?"
 
 
-# ---------- داورِ مدل: هر خطِ فصل را جدا قضاوت می‌کند ----------
+# ---------- داورِ مدل: خطوطِ فصل را «بسته‌ای» قضاوت می‌کند ----------
 _JUDGE_SYSTEM = (
-    "تو داورِ دوبلهٔ فارسی هستی. یک خطِ دیالوگِ فارسی به تو داده "
-    "می‌شود. فقط با یک کلمه جواب بده: SPOKEN یعنی این جمله را می‌شود "
-    "با دهان، در یک صحنهٔ دوبلهٔ واقعی گفت؛ BOOK یعنی ساختار یا "
-    "واژگانش نوشتاری/کتابی است و هیچ ایرانیِ واقعی همین‌طور حرف "
-    "نمی‌زند. هیچ چیز دیگری ننویس.")
+    "تو داورِ دوبلهٔ فارسی هستی. شماره‌دار خطوطِ دیالوگِ فارسی به تو "
+    "داده می‌شود. برای هر خط فقط با یک کلمه حکم کن: SPOKEN یعنی این "
+    "جمله را می‌شود با دهان، در یک صحنهٔ دوبلهٔ واقعی گفت؛ BOOK یعنی "
+    "ساختار یا واژگانش نوشتاری/کتابی است و هیچ ایرانیِ واقعی همین‌طور "
+    "حرف نمی‌زند. پاسخ فقط JSON: [{\"i\": شماره, \"v\": \"SPOKEN\"|\"BOOK\"}] "
+    "برای همهٔ خطوط، هیچ خطی جا نینداز. هیچ چیز دیگری ننویس.")
 
 
 class _Judge:
+    BATCH = 30  # ۳۰ خط در همان یک درخواستِ داوری
+
     def __init__(self):
         self.ok = False
-        self.n = 0
+        self.n_req = 0
+        self.n_line = 0
         if not JUDGE_ENABLED:
             return
         try:
@@ -238,34 +242,50 @@ class _Judge:
             print(f"[!] داورِ مدل آماده نشد ({str(_e)[:90]}) — "
                   "فقط نشانه‌های برنامه‌ای.")
 
-    def ask(self, fa: str) -> str:
-        if not self.ok or not str(fa or "").strip():
-            return ""
-        self.n += 1
-        # داور درخواستِ اضافه می‌فرستد ولی «شمارشِ» ترجمه را خراب نکند
+    def ask_batch(self, lines: list) -> dict:
+        """یک درخواست برای تا ۳۰ خط؛ خروجی {id: 'spoken'|'book'}"""
+        out: dict = {}
+        if not self.ok or not lines:
+            return out
+        payload = "\n".join(
+            f"{k}. {str(ln.get('fa') or '')[:200]}"
+            for k, ln in enumerate(lines, 1))
         try:
             _before = _REQ["n"]
             text = self.tr._translate_via_provider(
-                "LINE:\n" + str(fa)[:300] + "\nVERDICT:",
-                _JUDGE_SYSTEM, structured=False, timeout=60.0)
-            verdict = str(text or "").strip().upper()[:20]
-            if "SPOKEN" in verdict:
-                return "spoken"
-            if "BOOK" in verdict:
-                return "book"
-            return ""
+                "LINES:\n" + payload + "\nVERDICTS (JSON):",
+                _JUDGE_SYSTEM, structured=False, timeout=120.0)
+            self.n_req += 1
+            self.n_line += len(lines)
+            _REQ["n"] = _before  # درخواستِ داور در شمارِ ترجمه حساب نمیشود
         except Exception:
-            return ""
-        finally:
-            # درخواست‌های داور جدا حساب میشوند
             _REQ["n"] = _before
+            return out
+        m = re.search(r"\[[\s\S]*\]", str(text or ""))
+        if not m:
+            return out
+        try:
+            items = json.loads(m.group(0))
+        except Exception:
+            return out
+        for it in (items if isinstance(items, list) else []):
+            try:
+                i = int(it.get("i"))
+                v = str(it.get("v") or "").strip().upper()
+                if 1 <= i <= len(lines):
+                    out[lines[i - 1].get("id")] = (
+                        "book" if "BOOK" in v else
+                        "spoken" if "SPOKEN" in v else "")
+            except Exception:
+                continue
+        return out
 
 
 _JUDGE = None
 
 
 def _audit_all_lines(u_rec: dict) -> None:
-    """ممیزیِ تک‌تکِ جمله‌های کلِ فصل — برنامه‌ای + داورِ مدل."""
+    """ممیزیِ تک‌تکِ جمله‌های کلِ فصل — برنامه‌ای + داورِ بسته‌ایِ مدل."""
     global _JUDGE
     lines = u_rec.get("all_lines") or []
     n_b = 0
@@ -282,23 +302,27 @@ def _audit_all_lines(u_rec: dict) -> None:
     u_rec["style_counts"] = {
         "total": len(lines), "bookish": n_b, "casual": n_c,
         "neutral": len(lines) - n_b - n_c}
-    # خطوطِ «نوترال» یا «کتابی» به داورِ مدل سپرده میشوند — تک‌تک
+    # داورِ مدل: «همهٔ» خطوط را در بسته‌های ۳۰تایی قضاوت می‌کند
     if _JUDGE is None:
         _JUDGE = _Judge()
     if _JUDGE.ok:
-        _need_judge = [ln for ln in lines
-                       if ln.get("style_verdict") in ("bookish", "neutral", "?")]
-        print(f"    [*] داورِ مدل: {len(_need_judge)} خط قضاوت میشود…")
+        print(f"    [*] داورِ مدل: {len(lines)} خط در بسته‌های "
+              f"{_JUDGE.BATCH}تایی قضاوت میشود…")
         _j_book = 0
-        for ln in _need_judge:
-            j = _JUDGE.ask(ln.get("fa"))
-            ln["judge"] = j
-            if j == "book":
-                _j_book += 1
-                if ln.get("style_verdict") != "bookish":
-                    flagged.append(ln)
+        for off in range(0, len(lines), _JUDGE.BATCH):
+            chunk = lines[off:off + _JUDGE.BATCH]
+            verdicts = _JUDGE.ask_batch(chunk)
+            for ln in chunk:
+                j = verdicts.get(ln.get("id"), "")
+                if j:
+                    ln["judge"] = j
+                    if j == "book":
+                        _j_book += 1
+                        if ln.get("style_verdict") != "bookish":
+                            flagged.append(ln)
         u_rec["style_counts"]["judge_book"] = _j_book
-        u_rec["style_counts"]["judge_asked"] = len(_need_judge)
+        u_rec["style_counts"]["judge_asked"] = _JUDGE.n_line
+        u_rec["style_counts"]["judge_requests"] = _JUDGE.n_req
     # خلاصهٔ نهاییِ خطوطِ مشکل‌دار — همه، بدون سقف
     u_rec["flagged_lines"] = [
         {"id": ln.get("id"), "fa": str(ln.get("fa"))[:160],
