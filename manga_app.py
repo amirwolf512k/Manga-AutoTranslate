@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.530"
+APP_VER = "1.14.532"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 _APP_HTTP_BACKEND = "none"
@@ -8759,10 +8759,12 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
   try { toggleFs(); } catch (e) {}
   try {
     if (!_fsOn()) {
+      // پنجرهٔ popup از خودش اجازهٔ فول‌اسکرین بدون ژست ندارد؛
+      // اولین لمس/کلیک/کلید کاربر همان لحظه فول‌اسکرین میکند (تا ۲ دقیقه).
       document.addEventListener('pointerdown', _fsFirstGesture, { passive: true });
       document.addEventListener('touchstart', _fsFirstGesture, { passive: true });
       document.addEventListener('keydown', _fsFirstGesture, { passive: true });
-      setTimeout(_fsStopListen, 60000);
+      setTimeout(_fsStopListen, 120000);
     }
   } catch (e) {}
   const fab = document.getElementById('fab');
@@ -9712,6 +9714,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
             '      <span class="zlv">100%</span>\n'
             '      <button type="button" class="rdr-btn" data-act="zoom-in" title="نزدیک">+</button>\n'
             '      <button type="button" class="rdr-btn" data-act="zoom-fit" title="پهنای صفحه">پهنا</button>\n'
+            '      <button type="button" class="rdr-btn" data-act="fs" title="تمام‌صفحه">⛶ تمام‌صفحه</button>\n'
             "    </div>\n"
             f'    <div class="rdrC">{imgs}</div>\n'
             "  </div>\n"
@@ -14047,7 +14050,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
         document.addEventListener('pointerdown', _ovFsGesture, { passive: true });
         document.addEventListener('touchstart', _ovFsGesture, { passive: true });
         document.addEventListener('keydown', _ovFsGesture, { passive: true });
-        setTimeout(_ovFsStop, 60000);
+        setTimeout(_ovFsStop, 120000);
       }
     } catch (e) {}
   };

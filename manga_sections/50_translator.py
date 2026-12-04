@@ -503,6 +503,7 @@ class MangaTranslator:
         self.story_brief_enabled = bool(story_brief)
         self._chapter_brief: str = ""
         self._brief_corpus: List[str] = []
+        self._mega_cut_depth: int = 0
         if glossary_path and os.path.isfile(glossary_path):
             self._load_glossary_file(glossary_path)
         _dev_pref = str(device_pref or "auto").strip().lower()
@@ -1020,6 +1021,20 @@ class MangaTranslator:
             pass
         return 0.0
 
+    def _lama_model_class(self):
+        try:
+            _backend = (os.environ.get("MANGA_LAMA_BACKEND", "auto")
+                        or "auto").strip().lower()
+            if _backend == "auto":
+                _backend = {"lama-manga": "onnx", "lama-big": "torch"}.get(
+                    getattr(self, "clean_method", "") or "", "auto")
+            if _backend == "torch" or (_backend == "auto"
+                                       and _torch_available()):
+                return None
+            return LamaMangaONNX
+        except Exception:
+            return None
+
     def preload_lama_async(self):
         if getattr(self, "_lama_preload_started", False) or not self.use_lama:
             return
@@ -1039,6 +1054,25 @@ class MangaTranslator:
             except Exception:
                 pass
 
+        def _download_only():
+            try:
+                _t0 = time.time()
+                _cls = self._lama_model_class()
+                if _cls is None:
+                    return
+                _path = _cls._download_model()
+                if _path:
+                    print(f"[*] مدلِ پاکسازی از قبل دانلود شد "
+                          f"({time.time() - _t0:.0f}s) — فازِ ۲ بدونِ "
+                          f"انتظارِ اینترنت")
+            except Exception:
+                pass
+
+        try:
+            threading.Thread(target=_download_only, daemon=True,
+                             name="lama-dl-during-extract").start()
+        except Exception:
+            pass
         try:
             threading.Thread(target=_warm, daemon=True,
                              name="lama-preload").start()

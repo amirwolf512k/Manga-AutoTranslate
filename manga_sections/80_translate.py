@@ -2091,20 +2091,65 @@ class _MangaTranslatorBody_80:
                         or "unterminated" in str(_jerr.msg or "").lower())
                     if _looks_cut and _chapter_mega \
                             and len(work_regions) > _CHUNK_STEP:
-                        _half = max(1, len(work_regions) // 2)
-                        print(f"    [!] پاسخ در انتهای JSON بریده شد "
-                              f"(pos={_pos}/{_txt_len}) — درخواستِ بزرگ سببش شد؛ "
-                              f"از این‌جا به بعد دسته‌های کوچکتر می‌روند.")
-                        _saved_mega = getattr(self, "chapter_one_request", None)
-                        try:
-                            self.chapter_one_request = False
-                            self.bubbles_per_request = max(
-                                8, min(int(getattr(self, "bubbles_per_request", 15)
-                                           or 15), _half))
-                            self.translate_regions(work_regions)
-                        finally:
-                            if _saved_mega is not None:
-                                self.chapter_one_request = _saved_mega
+                        _missing_now = [r for r in work_regions
+                                        if not (r.translated_text or "").strip()]
+                        _stream_saved = len(work_regions) - len(_missing_now)
+                        if _stream_saved:
+                            print(f"    [✓] استریمِ همان درخواست "
+                                  f"{_stream_saved} دیالوگ را همان‌جا پر "
+                                  f"کرده بود — دوباره فرستاده نمیشوند.")
+                        if not _missing_now:
+                            self._daily_fail_streak = 0
+                            self._last_good_model = self._thread_model()
+                            self._note_model_ok()
+                            print(f"[فاز ۳ - ترجمه با "
+                                  f"{self.provider}/{self._thread_model()}] "
+                                  f"همهٔ {len(work_regions)} دیالوگ با "
+                                  f"نجاتِ استریم پر شد.")
+                            return
+                        _depth = int(getattr(self, "_mega_cut_depth", 0) or 0)
+                        if _depth < 2 and len(_missing_now) > _CHUNK_STEP:
+                            _half = max(1, len(_missing_now) // 2)
+                            print(f"    [!] پاسخ در انتهای JSON بریده شد "
+                                  f"(pos={_pos}/{_txt_len}) — "
+                                  f"{len(_missing_now)} دیالوگِ مانده به "
+                                  f"دو نیمهٔ «تک‌درخواست» "
+                                  f"({_half}+{len(_missing_now) - _half}) "
+                                  f"میرود؛ بافتِ فصل حفظ میشود.")
+                            self._mega_cut_depth = _depth + 1
+                            try:
+                                self.translate_regions(_missing_now[:_half])
+                                self.translate_regions(_missing_now[_half:])
+                            finally:
+                                self._mega_cut_depth = _depth
+                        elif _depth < 2:
+                            print(f"    [!] پاسخ در انتهای JSON بریده شد "
+                                  f"(pos={_pos}/{_txt_len}) — "
+                                  f"{len(_missing_now)} دیالوگِ مانده در "
+                                  f"«همان یک درخواست» ادامه می‌یابد "
+                                  f"(بافتِ فصل حفظ میشود).")
+                            self._mega_cut_depth = _depth + 1
+                            try:
+                                self.translate_regions(_missing_now)
+                            finally:
+                                self._mega_cut_depth = _depth
+                        else:
+                            _half = max(1, len(_missing_now) // 2)
+                            print(f"    [!] پاسخ دوباره بریده شد — "
+                                  f"{len(_missing_now)} دیالوگِ مانده به "
+                                  f"بسته‌های کوچکتر ({_half}تایی) میرود.")
+                            _saved_mega = getattr(
+                                self, "chapter_one_request", None)
+                            try:
+                                self.chapter_one_request = False
+                                self.bubbles_per_request = max(
+                                    8, min(int(getattr(
+                                        self, "bubbles_per_request", 15) or 15),
+                                        _half))
+                                self.translate_regions(_missing_now)
+                            finally:
+                                if _saved_mega is not None:
+                                    self.chapter_one_request = _saved_mega
                         _missing2 = [r for r in work_regions
                                      if not (r.translated_text or "").strip()]
                         if not _missing2:
@@ -2114,7 +2159,7 @@ class _MangaTranslatorBody_80:
                             print(f"[فاز ۳ - ترجمه با "
                                   f"{self.provider}/{self._thread_model()}] "
                                   f"همهٔ {len(work_regions)} دیالوگ پس از "
-                                  f"شکستنِ دسته پر شد.")
+                                  f"ادامهٔ نقطهٔ بریدگی پر شد.")
                             return
                         work_regions = _missing2
                         if attempt < self.max_retries:
@@ -2205,21 +2250,35 @@ class _MangaTranslatorBody_80:
                 if isinstance(e, json.JSONDecodeError) \
                         and _chapter_mega and len(work_regions) > _CHUNK_STEP:
                     _half = max(1, len(work_regions) // 2)
-                    print(f"    [!] پاسخِ JSON درست parse نشد و هیچِ دیالوگی پر "
-                          f"نشده — درخواستِ بزرگ ({len(work_regions)} دیالوگ) "
-                          f"به دو نیمهٔ {'' if _half * 2 == len(work_regions) else ''}"
-                          f"{_half}+{len(work_regions) - _half} شکسته می‌شود؛ "
-                          f"همین‌طور دیگر درخواستِ غول فرستاده نمی‌شود.")
-                    _saved_mega = getattr(self, "chapter_one_request", None)
-                    try:
-                        self.chapter_one_request = False
-                        self.bubbles_per_request = max(
-                            8, min(int(getattr(self, "bubbles_per_request", 15)
-                                       or 15), _half))
-                        self.translate_regions(work_regions)
-                    finally:
-                        if _saved_mega is not None:
-                            self.chapter_one_request = _saved_mega
+                    _depth = int(getattr(self, "_mega_cut_depth", 0) or 0)
+                    if _depth < 2:
+                        print(f"    [!] پاسخِ JSON درست parse نشد و هیچِ دیالوگی "
+                              f"پر نشده — درخواستِ بزرگ ({len(work_regions)} "
+                              f"دیالوگ) به دو نیمهٔ «تک‌درخواست» "
+                              f"{_half}+{len(work_regions) - _half} میرود؛ "
+                              f"بافتِ فصل حفظ میشود.")
+                        self._mega_cut_depth = _depth + 1
+                        try:
+                            self.translate_regions(work_regions[:_half])
+                            self.translate_regions(work_regions[_half:])
+                        finally:
+                            self._mega_cut_depth = _depth
+                    else:
+                        print(f"    [!] پاسخِ JSON دوباره parse نشد — "
+                              f"{len(work_regions)} دیالوگ به بسته‌های "
+                              f"کوچکتر ({_half}تایی) میرود.")
+                        _saved_mega = getattr(
+                            self, "chapter_one_request", None)
+                        try:
+                            self.chapter_one_request = False
+                            self.bubbles_per_request = max(
+                                8, min(int(getattr(
+                                    self, "bubbles_per_request", 15) or 15),
+                                    _half))
+                            self.translate_regions(work_regions)
+                        finally:
+                            if _saved_mega is not None:
+                                self.chapter_one_request = _saved_mega
                     _missing3 = [r for r in work_regions
                                  if not (r.translated_text or "").strip()]
                     if not _missing3:
