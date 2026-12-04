@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.525"
+APP_VER = "1.14.530"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 _APP_HTTP_BACKEND = "none"
@@ -748,8 +748,8 @@ def resolve_ai_auto(models: list, api_keys: str = "", model_id: str = "",
             lines.append(f"⚠ موتور برایِ تستِ دسترسی بارگذاری نشد "
                          f"({str(e)[:120]}) — «gemini» انتخاب شد.")
             return ("gemini", "", str(api_keys or ""),
-                    str(model_id or ""), lines)
-    for prov, label, base, key, mdl in cands:
+                    str(model_id or ""), lines, [])
+    for _ci, (prov, label, base, key, mdl) in enumerate(cands):
         try:
             res = probe(key, prov, base, model=mdl)
             ok = any(isinstance(r, dict) and r.get("ok") for r in (res or []))
@@ -759,11 +759,14 @@ def resolve_ai_auto(models: list, api_keys: str = "", model_id: str = "",
             ok, err = False, str(e)[:160]
         if ok:
             lines.append(f"🤖 auto: «{label}» در دسترس است → انتخاب شد.")
-            return (prov, base, key, mdl, lines)
+            if prov == "gemini" and not str(mdl or "").strip():
+                mdl = _gemini_default_models_str()
+            rest = cands[_ci + 1:]
+            return (prov, base, key, mdl, lines, rest)
         lines.append(f"🤖 auto: «{label}» در دسترس نیست"
                      + (f" ({err})" if err else "") + " → بعدی…")
     lines.append("❌ auto: هیچ‌کدام از مدلها در دسترس نبودند.")
-    return ("", "", "", "", lines)
+    return ("", "", "", "", lines, [])
 
 def _server_has_gpu() -> bool:
     _cache = globals().get("_SERVER_GPU_CACHE")
@@ -840,13 +843,36 @@ def _download(url: str, dst: str) -> bool:
         return False
 
 def download_fonts(log=print) -> int:
-    
     os.makedirs(FONT_DIR, exist_ok=True)
-    n = 0
+    todo = []
     for slot, fname, desc, urls in FONT_BUNDLES:
         dst = os.path.join(FONT_DIR, fname)
         if os.path.isfile(dst) and os.path.getsize(dst) > 20_000:
             continue
+        todo.append((fname, desc, urls, dst))
+    if not todo:
+        return 0
+    n = 0
+    if len(todo) > 2:
+        import concurrent.futures as _cf
+        def _one(item):
+            fname, desc, urls, dst = item
+            log(f"  ⬇ {fname} ({desc}) ...")
+            ok = False
+            for url in urls:
+                if _download(url, dst):
+                    ok = True
+                    break
+            return fname, ok
+        with _cf.ThreadPoolExecutor(max_workers=min(8, len(todo))) as ex:
+            for fname, ok in ex.map(_one, todo):
+                if ok:
+                    n += 1
+                    log(f"  ✔ {fname}")
+                else:
+                    log(f"  ✖ {fname} ناموفق — بعداً خودتان در fonts/ بگذارید")
+        return n
+    for fname, desc, urls, dst in todo:
         log(f"  ⬇ {fname} ({desc}) ...")
         ok = False
         for url in urls:
@@ -8543,23 +8569,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
     if (act === 'zoom-in') zoomBy(1.25);
     else if (act === 'zoom-out') zoomBy(0.8);
     else if (act === 'zoom-fit') setZoom(1);
-    else if (act === 'fs') {
-      const isFs = document.fullscreenElement || document.webkitFullscreenElement
-                || document.mozFullScreenElement || document.msFullscreenElement;
-      if (isFs) {
-        (document.exitFullscreen || document.webkitExitFullscreen
-         || document.mozCancelFullScreen || document.msExitFullscreen).call(document);
-      } else {
-        const el = document.documentElement;
-        const req = el.requestFullscreen || el.webkitRequestFullscreen
-                 || el.mozRequestFullScreen || el.msRequestFullscreen;
-        if (req) {
-          try { req.call(el); } catch (err) {
-            try { req.call(root); } catch (err2) {}
-          }
-        }
-      }
-    }
+    else if (act === 'fs') { toggleFs(); }
   });
   window.addEventListener('wheel', (e) => {
     if (!e.ctrlKey && !e.metaKey) return;
@@ -8659,10 +8669,35 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
     else if (e.key === '-' || e.key === '_') zoomBy(0.87);
     else if (e.key === '0') setZoom(1);
     else if (e.key === 'f' || e.key === 'F') {
-      const btn = root.querySelector('[data-act="fs"]');
-      if (btn) btn.click();
+      toggleFs();
     }
   });
+  const toggleFs = () => {
+    try {
+      const isFs = document.fullscreenElement || document.webkitFullscreenElement
+                || document.mozFullScreenElement || document.msFullscreenElement;
+      if (isFs) {
+        (document.exitFullscreen || document.webkitExitFullscreen
+         || document.mozCancelFullScreen || document.msExitFullscreen).call(document);
+        return;
+      }
+    } catch (err) {}
+    try {
+      const el = document.documentElement;
+      const req = el.requestFullscreen || el.webkitRequestFullscreen
+               || el.mozRequestFullScreen || el.msRequestFullscreen;
+      if (req) {
+        const _pr = req.call(el);
+        if (_pr && _pr.catch) _pr.catch(() => { try { req.call(root); } catch (e2) {} });
+      }
+    } catch (err) {
+      try {
+        const req2 = root.requestFullscreen || root.webkitRequestFullscreen;
+        if (req2) req2.call(root);
+      } catch (err2) {}
+    }
+  };
+  try { toggleFs(); } catch (e) {}
   const fab = document.getElementById('fab');
   let fanState = 0;
   const fanDefs = [
@@ -8686,8 +8721,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
       else if (k === 'zout') zoomBy(0.8);
       else if (k === 'zfit') setZoom(1);
       else if (k === 'fs') {
-        const b = root.querySelector('[data-act="fs"]');
-        if (b) b.click();
+        toggleFs();
       }
       else if (k === 'seek') {
         fanState = (fanState === 2) ? 1 : 2;
@@ -9611,7 +9645,6 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
             '      <span class="zlv">100%</span>\n'
             '      <button type="button" class="rdr-btn" data-act="zoom-in" title="نزدیک">+</button>\n'
             '      <button type="button" class="rdr-btn" data-act="zoom-fit" title="پهنای صفحه">پهنا</button>\n'
-            '      <button type="button" class="rdr-btn fs" data-act="fs" title="فول‌اسکرین">⛶</button>\n'
             "    </div>\n"
             f'    <div class="rdrC">{imgs}</div>\n'
             "  </div>\n"
@@ -9800,11 +9833,17 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                     scale=0, elem_id="manga_token_btn")
             cm_info_md = gr.Markdown("", visible=False,
                                      elem_id="manga_cm_info")
+            _saved_gk = ""
+            try:
+                if not _web_host():
+                    _saved_gk = str(cfg.get("gemini_keys") or "").strip()
+            except Exception:
+                _saved_gk = ""
             fields_bank = gr.State({
                 "_last": _init_prov,
                 "custom": {"base": str(cfg.get("api_base", "") or ""),
                            "key": "", "model": ""},
-                "gemini": {"base": "", "key": "", "model": ""},
+                "gemini": {"base": "", "key": _saved_gk, "model": ""},
             })
             api_base = gr.Textbox(label=TX("app.api_base", "دامنهٔ API سفارشی (فقط برای provider «custom»)"),
                                   value=str(cfg.get("api_base", "") or ""),
@@ -9814,7 +9853,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                                   scale=3)
             with gr.Row(visible=(_init_prov != "auto")) as api_row:
                 api_keys = gr.Textbox(label=TX("app.api_keys", "کلیدهای API شما (با کاما = چرخش خودکار)"),
-                                      value="",
+                                      value=_saved_gk,
                                       type="password", scale=3,
                                       elem_id="manga_api_keys")
 
@@ -10185,7 +10224,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                     meta = {
                         "sid": sid,
                         "running": _job_running(job),
-                        "log": (job.get("log") or "")[-24000:],
+                        "log": (job.get("log") or "")[-8000:],
                         "ts": job.get("ts") or time.time(),
                         "download_path": job.get("download_path"),
                         "download_debug": job.get("download_debug"),
@@ -10525,10 +10564,13 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                 n = 0
                 partial = b""
                 log_fh = None
+                _file_pending = []
+                _file_t = time.time()
+                _meta_t = time.time()
                 try:
                     os.makedirs(SESS_DIR, exist_ok=True)
                     log_fh = open(os.path.join(SESS_DIR, f"{sid}.log"), "a",
-                                  encoding="utf-8")
+                                  encoding="utf-8", buffering=8192)
                 except Exception:
                     log_fh = None
                 try:
@@ -10566,11 +10608,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                                 text = line.decode("utf-8", "replace").rstrip("\r")
                                 buf.append(text)
                                 if log_fh is not None:
-                                    try:
-                                        log_fh.write(text + "\n")
-                                        log_fh.flush()
-                                    except Exception:
-                                        log_fh = None
+                                    _file_pending.append(text)
                                 if len(buf) > 400:
                                     del buf[:-300]
                                 with job["lock"]:
@@ -10578,9 +10616,23 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                                     job["log"] = _fmt(buf)
                                     job["ts"] = time.time()
                                 n += 1
-                                
-                                if n % 2 == 0:
+                            _now = time.time()
+                            if log_fh is not None and (_file_pending
+                                    and (_now - _file_t >= 2.0
+                                         or len(_file_pending) >= 64)):
+                                try:
+                                    log_fh.write("\n".join(_file_pending) + "\n")
+                                    log_fh.flush()
+                                except Exception:
+                                    log_fh = None
+                                _file_pending = []
+                                _file_t = _now
+                            if _now - _meta_t >= 3.0:
+                                _meta_t = _now
+                                try:
                                     _persist_job_meta(sid)
+                                except Exception:
+                                    pass
                         elif ended:
                             break
                         else:
@@ -10589,11 +10641,14 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                         _tail_txt = partial.decode("utf-8", "replace").rstrip("\r")
                         buf.append(_tail_txt)
                         if log_fh is not None:
-                            try:
-                                log_fh.write(_tail_txt + "\n")
-                                log_fh.flush()
-                            except Exception:
-                                log_fh = None
+                            _file_pending.append(_tail_txt)
+                    if log_fh is not None and _file_pending:
+                        try:
+                            log_fh.write("\n".join(_file_pending) + "\n")
+                            log_fh.flush()
+                        except Exception:
+                            pass
+                        _file_pending = []
                     try:
                         proc.wait(timeout=5)
                     except Exception:
@@ -10614,6 +10669,31 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                         rc = proc.poll()
                     except Exception:
                         pass
+                    _user_stop = True
+                    try:
+                        with job["lock"]:
+                            _user_stop = (job.get("proc") is None
+                                          or not job.get("running"))
+                    except Exception:
+                        _user_stop = True
+                    if not _user_stop and rc not in (None, 0, -15, -9, 15, 9):
+                        _fo_cmd = None
+                        _fo_cands = []
+                        _fo_env = None
+                        try:
+                            with job["lock"]:
+                                _fo_cmd = job.pop("failover_cmd", None)
+                                _fo_cands = job.pop("failover_cands", None) or []
+                                _fo_env = job.pop("failover_env", None)
+                        except Exception:
+                            _fo_cmd = None
+                        if _fo_cmd and _fo_cands:
+                            try:
+                                if _auto_failover(sid, _fo_cmd, _fo_cands,
+                                                  _fo_env):
+                                    return
+                            except Exception as _fe:
+                                print(f"[!] auto-failover: {_fe}")
                     with job["lock"]:
                         if job.get("proc") is proc:
                             job["proc"] = None
@@ -10637,6 +10717,74 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                     _persist_job_meta(sid)
 
             threading.Thread(target=_reader, daemon=True, name=f"manga-job-{sid[:8]}").start()
+
+            def _auto_failover(sid: str, cmd: list, cands: list,
+                               env=None) -> bool:
+                if not cmd or not cands:
+                    return False
+                job = _get_job(sid)
+                prov, label, base, key, mdl = list(cands[0])[:5]
+                rest = list(cands[1:])
+
+                def _patch(flag, value, keep=False):
+                    for i, a in enumerate(cmd):
+                        if a == flag and i + 1 < len(cmd):
+                            if value or keep:
+                                cmd[i + 1] = str(value)
+                                return True
+                            del cmd[i:i + 2]
+                            return True
+                    if value:
+                        cmd.extend([flag, str(value)])
+                        return True
+                    return False
+
+                _patch("--provider", prov, keep=True)
+                if not _patch("--api-key", key) and key:
+                    cmd.extend(["--api-key", str(key)])
+                if prov == "custom" and base:
+                    _patch("--api-base", base, keep=True)
+                elif prov == "gemini":
+                    for i, a in enumerate(cmd):
+                        if a == "--api-base":
+                            del cmd[i:i + 2]
+                            break
+                if mdl:
+                    _patch("--model", mdl, keep=True)
+                _banner = (f"\n🤖 auto: مدلِ قبلی نشست (کد خروج غیرصفر) — "
+                           f"تلاش با مدلِ بعدی «{label}»…")
+                _env = dict(env) if env else os.environ.copy()
+                _env.setdefault("PYTHONUNBUFFERED", "1")
+                _env.setdefault("PYTHONIOENCODING", "utf-8")
+                try:
+                    proc2 = subprocess.Popen(
+                        cmd, cwd=HERE, stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
+                        env=_env, bufsize=0, start_new_session=True)
+                except Exception as e:
+                    with job["lock"]:
+                        job["log"] = (job.get("log") or "") + \
+                            f"\n❌ auto-failover اجرا نشد: {e}"
+                    _append_job_logfile(sid, f"❌ auto-failover اجرا نشد: {e}")
+                    _persist_job_meta(sid)
+                    return False
+                with job["lock"]:
+                    _prev_buf = list(job.get("buf") or [])
+                    _prev_buf.append(_banner.strip())
+                    job["buf"] = _prev_buf[-400:]
+                    job["log"] = _fmt(job["buf"])
+                    job["proc"] = proc2
+                    job["running"] = True
+                    job["returncode"] = None
+                    job["done_event"] = False
+                    job["ts"] = time.time()
+                    job["failover_cmd"] = list(cmd)
+                    job["failover_cands"] = [list(c) for c in rest]
+                    job["failover_env"] = dict(_env)
+                _append_job_logfile(sid, _banner.strip())
+                _persist_job_meta(sid)
+                _start_job_reader(sid, proc2, time.time())
+                return True
 
             def _heartbeat():
                 while True:
@@ -10806,61 +10954,17 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
     let prev = {{}};
     try {{ prev = JSON.parse(localStorage.getItem(JOB) || "{{}}"); }} catch (e) {{ prev = {{}}; }}
     const realSid = (sid || sidBox || "").toString().trim();
-    const log = (logText || "").toString();
     const btn = (btnLabel || "").toString();
+    const log = (logText || "").toString();
     const running = btn.indexOf("متوقف") >= 0 || btn.indexOf("⏹") >= 0;
-    const prevSid = (prev.sid || "").trim();
-    const prevLog = (prev.log || "").toString();
-    const prevRunning = !!prev.running;
-
-    if (prevRunning && prevSid && realSid && realSid !== prevSid) {{
-      return [];
-    }}
-    if ((!log || log.indexOf("— لاگ بعد") === 0) && prevLog && prevLog.indexOf("— لاگ بعد") !== 0) {{
-      return [];
-    }}
-    const done = (log || prevLog || "").indexOf("تمام شد") >= 0
-      || (log || prevLog || "").indexOf("✅") >= 0
-      || (log || prevLog || "").indexOf("موفق") >= 0;
-    if (prevRunning && !running && !done && prevLog && log && prevLog.length >= log.length) {{
-      if (log.length > prevLog.length + 10 && (!realSid || realSid === prevSid)) {{
-        prev.log = log;
-        prev.ts = Date.now();
-        localStorage.setItem(JOB, JSON.stringify(prev));
-      }} else {{
-        prev.running = false;
-        prev.btn = btn || prev.btn;
-        prev.ts = Date.now();
-        localStorage.setItem(JOB, JSON.stringify(prev));
-      }}
-      return [];
-    }}
-
-    let keepLog = log;
-    if (prevLog && log && prevLog.length > log.length + 40) {{
-      keepLog = prevLog;
-    }}
-    if (prevLog && (!log || log.indexOf("— لاگ بعد") === 0)) {{
-      keepLog = prevLog;
-    }}
-
+    const done = log.indexOf("تمام شد") >= 0 || log.indexOf("✅") >= 0
+      || log.indexOf("موفق") >= 0;
     const job = {{
-      sid: realSid || prevSid || "",
-      log: keepLog || prevLog || "",
-      btn: (running || prevRunning) ? (running ? btn : (prev.btn || btn)) : (btn || prev.btn || ""),
-      running: running || (prevRunning && (!realSid || realSid === prevSid) && !btn),
+      sid: realSid || (prev.sid || ""),
+      btn: btn || (prev.btn || ""),
+      running: running && !done,
       ts: Date.now()
     }};
-    const done2 = (keepLog || "").indexOf("تمام شد") >= 0
-      || (keepLog || "").indexOf("✅") >= 0;
-    if (done2) {{
-      job.running = false;
-      job.btn = "🚀  شروع ترجمه";
-    }} else if (!running && btn.indexOf("شروع") >= 0 && prevRunning && keepLog === prevLog) {{
-      job.running = true;
-      job.btn = prev.btn || "⏹  متوقف ترجمه";
-      job.sid = prevSid || job.sid;
-    }}
     localStorage.setItem(JOB, JSON.stringify(job));
     if (job.sid) localStorage.setItem("manga_sid", job.sid);
   }} catch (e) {{}}
@@ -11372,8 +11476,22 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                             glossary_text_v, story_brief_v,
                             *tone_args):
             _t_prep = time.time()
+            _cfg_keys = ""
+            try:
+                _cfg_keys = str(load_config().get("gemini_keys") or "").strip()
+            except Exception:
+                _cfg_keys = ""
             if not str(api_keys_v or "").strip():
-                api_keys_v = os.environ.get("GEMINI_API_KEY", "").strip()
+                api_keys_v = (_cfg_keys
+                              or os.environ.get("GEMINI_API_KEY", "").strip())
+            elif str(api_keys_v or "").strip() != _cfg_keys:
+                try:
+                    if not _web_host():
+                        _c = load_config()
+                        _c["gemini_keys"] = str(api_keys_v or "").strip()
+                        save_config(_c)
+                except Exception:
+                    pass
             ocr_lang_v = _ocr_lang_norm(ocr_lang_v)
             sid = (sid or sid_box_v or "").strip()
             sid = _find_active_sid(sid) or sid
@@ -11482,6 +11600,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                            if isinstance(m, dict)
                            and str(m.get("name") or "").strip()]
             _auto_log_lines = []
+            _auto_rest = []
             _named = resolve_ai_named(_models_now, prov_s,
                                       str(api_keys_v or ""), _model_str(model_v))
             if _named is not None:
@@ -11491,7 +11610,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                     f"🎯 مدلِ انتخابیِ شما از «لیست مدل‌ها» استفاده میشود "
                     f"(provider={prov_s}، model={str(model_v or '')[:40]}) — فقط همین.")
             elif prov_s == "auto":
-                _ap, _ab, _ak, _am, _auto_log_lines = resolve_ai_auto(
+                _ap, _ab, _ak, _am, _auto_log_lines, _auto_rest = resolve_ai_auto(
                     _models_now, str(api_keys_v or ""), _model_str(model_v))
                 if not _ap:
                     return _pack(
@@ -11902,6 +12021,10 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                 job["log"] = _old_log + (("\n".join(_auto_log_lines) + "\n")
                               if _auto_log_lines else "") \
                     + "▶ شروع شد — لاگ زنده به‌زودی…\n(اگر صفحه را رفرش کنید لاگ از همین جلسه برمی‌گردد)"
+                job["failover_cmd"] = list(cmd)
+                job["failover_cands"] = [list(c) for c in (_auto_rest or [])]
+                job["failover_env"] = dict(_env)
+                job["_meta_restored"] = True
             _persist_job_meta(sid)
             _start_job_reader(sid, proc, t0)
 
@@ -11935,7 +12058,11 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
             if not is_custom:
                 nb = ""
             if on_auto or mine:
-                nk, nm = "", ""
+                _gb = bank.get("gemini")
+                _gb = _gb if isinstance(_gb, dict) else {}
+                _gk = str(_gb.get("key") or "").strip()
+                nk = str(cur_key or "").strip() or _gk
+                nm = ""
             info = _cm_info_html(models, v) if mine else ""
             row_vis = not on_auto and not mine
             if v == "gemini":
@@ -12834,7 +12961,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                 return (gr.update(),) * 35
             job = _get_job(sid)
             meta = _load_job_meta(sid) if sid else {}
-            
+
             client_log = (data.get("_jobLog") or "").strip()
             client_running = bool(data.get("_jobRunning"))
 
@@ -12842,18 +12969,18 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                 mem_log = job.get("log") or ""
                 meta_log = meta.get("log") or ""
                 default_log = "— لاگ بعد از شروع ترجمه اینجا می‌آید —"
+                still_running = _job_running(job) or client_running
 
-                candidates = []
-                if mem_log and mem_log != default_log and not mem_log.startswith("—"):
-                    candidates.append(mem_log)
-                if meta_log and meta_log != default_log:
-                    candidates.append(meta_log)
-                if client_log and client_log != default_log and not client_log.startswith("—"):
-                    candidates.append(client_log)
-
-                if candidates:
-                    
-                    job["log"] = max(candidates, key=len)
+                if still_running:
+                    if (not mem_log or mem_log.startswith("—")) and meta_log:
+                        job["log"] = meta_log
+                else:
+                    if not (job.get("result_visible")
+                            or job.get("download_path")
+                            or meta.get("result_visible")
+                            or meta.get("download_path")):
+                        job["log"] = ""
+                        job["buf"] = []
 
                 if meta.get("download_path") and not job.get("download_path"):
                     job["download_path"] = meta.get("download_path")
@@ -12865,17 +12992,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                     job["reader_path"] = meta.get("reader_path")
                 if meta.get("out_v") and not job.get("out_v"):
                     job["out_v"] = meta.get("out_v")
-                still_running = _job_running(job)
-                if not still_running and (meta.get("running") or client_running):
-                    
-                    if still_running is False and meta.get("running"):
-                        cur = job.get("log") or ""
-                        if "اتصال به جلسه قطع شد" not in cur:
-                            job["log"] = (cur or client_log or meta_log or "") + (
-                                "\n\n⚠ اتصال به پروسه روی سرور قطع است. "
-                                "اگر ترجمه تمام شده از خروجی استفاده کنید؛ وگرنه دوباره Start بزنید."
-                            )
-                log = job.get("log") or client_log or default_log
+                log = job.get("log") or default_log
                 vis = bool(job.get("result_visible")
                            or job.get("download_path"))
                 dl = job.get("download_path")
@@ -13061,15 +13178,21 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                 job = _get_job(sid)
                 meta = _load_job_meta(sid)
                 with job["lock"]:
+                    still_running = _job_running(job)
                     mem_log = job.get("log") or ""
                     meta_log = meta.get("log") or ""
-                    if (not mem_log or mem_log.startswith("—")) and meta_log:
-                        job["log"] = meta_log
-                    elif meta_log and len(meta_log) > len(mem_log):
-                        job["log"] = meta_log
-                    if meta.get("download_path"):
+                    if still_running:
+                        if (not mem_log or mem_log.startswith("—")) and meta_log:
+                            job["log"] = meta_log
+                    elif not (job.get("result_visible")
+                              or job.get("download_path")
+                              or meta.get("result_visible")
+                              or meta.get("download_path")):
+                        job["log"] = ""
+                        job["buf"] = []
+                    if still_running and meta.get("download_path"):
                         job["download_path"] = meta.get("download_path")
-                    if meta.get("download_debug"):
+                    if still_running and meta.get("download_debug"):
                         job["download_debug"] = meta.get("download_debug")
                     if meta.get("result_visible"):
                         job["result_visible"] = True
@@ -13077,7 +13200,6 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                         job["reader_path"] = meta.get("reader_path")
                     if meta.get("reader_debug_path"):
                         job["reader_debug_path"] = meta.get("reader_debug_path")
-                    still_running = _job_running(job)
                     log = job.get("log") or ""
                     vis = bool(job.get("result_visible")
                                or job.get("download_path"))
@@ -13134,13 +13256,21 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
             except Exception:
                 pass
             job = _get_job(sid)
-            meta = _load_job_meta(sid)
+            meta = {}
+            try:
+                with job["lock"]:
+                    _need_meta = ((not _job_running(job))
+                                  and not job.get("_meta_restored"))
+                if _need_meta:
+                    meta = _load_job_meta(sid)
+                    with job["lock"]:
+                        job["_meta_restored"] = True
+            except Exception:
+                meta = {}
             with job["lock"]:
                 mem_log = job.get("log") or ""
                 meta_log = meta.get("log") or ""
-                if meta_log and (
-                        len(meta_log) > len(mem_log) or not mem_log
-                        or mem_log.startswith("—")):
+                if meta_log and not mem_log:
                     job["log"] = meta_log
                 if meta.get("result_visible") and not job.get("result_visible"):
                     job["result_visible"] = True
@@ -13686,13 +13816,40 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
       const ov = document.getElementById('mangaReaderOverlay');
       if (ov && ov.parentNode) ov.parentNode.removeChild(ov);
     } catch (e) {}
+    try {
+      const _fsEl = document.fullscreenElement || document.webkitFullscreenElement
+        || document.mozFullScreenElement || document.msFullscreenElement;
+      if (_fsEl) {
+        const _ex = document.exitFullscreen || document.webkitExitFullscreen
+          || document.mozCancelFullScreen || document.msExitFullscreen;
+        if (_ex) { try { _ex.call(document); } catch (e) {} }
+      }
+    } catch (e) {}
+    try {
+      document.removeEventListener('fullscreenchange', window.__mangaFsChange);
+      document.removeEventListener('webkitfullscreenchange', window.__mangaFsChange);
+    } catch (e) {}
   };
   try { window.__mangaCloseReader(); } catch (e) {}
   const ov = document.createElement('div');
   ov.id = 'mangaReaderOverlay';
   ov.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;'
     + 'width:100vw;height:100vh;margin:0;padding:0;z-index:2147483630;'
-    + 'background:#000;';;
+    + 'background:#000;';
+  try {
+    const _fsc = () => {
+      window.__mangaFsChange = () => {
+        try {
+          const _on = document.fullscreenElement || document.webkitFullscreenElement
+            || document.mozFullScreenElement || document.msFullscreenElement;
+          if (!_on) { window.__mangaCloseReader(); }
+        } catch (e) {}
+      };
+      document.addEventListener('fullscreenchange', window.__mangaFsChange);
+      document.addEventListener('webkitfullscreenchange', window.__mangaFsChange);
+    };
+    _fsc();
+  } catch (e) {}
   const fr = document.createElement('iframe');
   fr.title = 'نمایش';
   fr.allow = 'fullscreen';
@@ -13745,6 +13902,14 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
   x.addEventListener('click', window.__mangaCloseReader);
   setTimeout(() => { if (!injected) { try { ov.appendChild(x); } catch (e) {} } }, 2500);
   document.body.appendChild(ov);
+  try {
+    const _req = ov.requestFullscreen || ov.webkitRequestFullscreen
+      || ov.mozRequestFullScreen || ov.msRequestFullscreen;
+    if (_req) {
+      const _pr = _req.call(ov);
+      if (_pr && _pr.catch) { _pr.catch(() => {}); }
+    }
+  } catch (e) {}
   return [];
 }
 """
@@ -13901,11 +14066,13 @@ window.__mangaUpdateProg = function(logText, btnLabel) {
     const tail = log.split('\\n').slice(-400);
     const marks = {};
     let extDoneIdx = null, readyIdx = null, readyPage = 0, termIdx = -1, termPhase = '';
+    let extTot = 0;
     tail.forEach((ln, idx) => {
       for (const [rx, kind, unit] of RES) {
         const m = rx.exec(ln);
         if (m) marks[kind] = [idx, parseInt(m[1], 10), parseInt(m[2], 10), unit];
       }
+      if (marks['استخراج متن'] && marks['استخراج متن'][2]) extTot = marks['استخراج متن'][2];
       if (extDoneIdx === null && ln.indexOf('صفحه کامل شد') >= 0) extDoneIdx = idx;
       const rm = /(\\d{1,4})\\s+آماده شد/.exec(ln);
       if (rm) { readyIdx = idx; readyPage = parseInt(rm[1], 10); }
@@ -13914,14 +14081,21 @@ window.__mangaUpdateProg = function(logText, btnLabel) {
           termIdx = idx; termPhase = v;
         }
       }
+      if (ln.indexOf('❌ خطا') >= 0 || ln.indexOf('خطا —') >= 0) {
+        termIdx = idx; termPhase = 'خطا';
+      }
     });
+    if (extTot > 0 && marks['استخراج متن']) extTot = Math.max(extTot, marks['استخراج متن'][2] || 0);
     let events = [];
     for (const kind in marks) {
       const [idx, cur, tot, unit] = marks[kind];
       if (kind === 'استخراج متن' && extDoneIdx !== null && idx < extDoneIdx) continue;
       events.push([idx, kind, cur, tot, unit]);
     }
-    if (readyIdx !== null) events.push([readyIdx, 'رندر و ذخیره', readyPage + 1, 0, 'صفحهٔ']);
+    if (readyIdx !== null) {
+      if (extTot > 0) events.push([readyIdx, 'ترجمه', readyPage, extTot, 'صفحهٔ']);
+      else events.push([readyIdx, 'رندر و ذخیره', readyPage + 1, 0, 'صفحهٔ']);
+    }
     if (termIdx >= 0) events.push([termIdx, termPhase, readyPage, 0, '']);
     let ph = '', cur = 0, tot = 0, unit = '';
     if (events.length) {
@@ -13939,16 +14113,26 @@ window.__mangaUpdateProg = function(logText, btnLabel) {
       cur = readyPage;
     }
     const done = !running && (log.indexOf('✅') >= 0 || log.indexOf('تمام شد') >= 0);
-    if (!running && !done && !ph) {
+    if (!running && !done && !ph && !events.length) {
       if (host.__mp) { host.innerHTML = ''; host.__mp = ''; }
       return;
     }
     let cls = '', pct = 0, now = 0;
     if (done) { cls = ' done'; pct = 100; now = tot; }
-    else if (!running && ph === 'خطا') {
+    else if (!running && !done) {
       cls = ' err';
-      pct = tot > 0 ? Math.min(100, Math.floor(cur * 100 / tot)) : 0;
-      now = cur;
+      let ev = null;
+      for (let i = events.length - 1; i >= 0; i--) {
+        if (events[i][3] > 0) { ev = events[i]; break; }
+      }
+      if (ev) {
+        now = Math.min(ev[2], ev[3]);
+        tot = ev[3]; cur = now; unit = ev[4];
+        pct = Math.floor(now * 100 / tot);
+      } else {
+        now = cur;
+        pct = cur > 0 ? 100 : 0;
+      }
     } else {
       now = tot > 0 ? Math.min(cur, tot) : cur;
       pct = tot > 0 ? Math.floor(now * 100 / tot) : 0;
@@ -13957,8 +14141,13 @@ window.__mangaUpdateProg = function(logText, btnLabel) {
     if (done) {
       txt = '✅ تمام شد — ' + (tot > 0 ? tot : cur) + ' صفحه'
         + (tot > 0 ? ' (' + tot + '/' + tot + ')' : '');
-    } else if (!running && ph === 'خطا') {
-      txt = '❌ خطا — آخرین صفحهٔ آماده: ' + cur + (tot > 0 ? ' از ' + tot : '');
+    } else if (!running && !done) {
+      if (tot > 0) {
+        txt = '❌ خطا — تا لحظهٔ خطا: ' + now + ' از ' + tot
+          + (unit ? ' ' + unit : '') + ' (' + pct + '٪)';
+      } else {
+        txt = '❌ خطا — آخرین صفحهٔ آماده: ' + cur;
+      }
     } else if (ph) {
       if (tot > 0) {
         if (unit === 'صفحهٔ') txt = '📊 ' + ph + ' — صفحهٔ ' + now + ' از ' + tot + ' (' + pct + '٪)';

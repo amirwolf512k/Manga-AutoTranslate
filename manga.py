@@ -7,7 +7,7 @@ import re as _re
 import sys as _sys
 import time as _time
 
-APP_VER = "1.14.529"
+APP_VER = "1.14.530"
 
 _HERE = _os.path.dirname(_os.path.abspath(__file__))
 _SECTIONS_DIR = _os.path.join(_HERE, "manga_sections")
@@ -18,10 +18,8 @@ _CACHE_MAGIC = b"MGLDR\x01"
 
 _UPDATE_MIRRORS = (
     "https://raw.githubusercontent.com/"
-    "amirwolf512k/Manga-AutoTranslate/main/",
+    "amirwolf5122/Manga-AutoTranslate/main/",
     "https://gh-proxy.com/raw.githubusercontent.com/"
-    "amirwolf512k/Manga-AutoTranslate/main/",
-    "https://raw.githubusercontent.com/"
     "amirwolf5122/Manga-AutoTranslate/main/",
     "https://cdn.jsdelivr.net/gh/"
     "amirwolf5122/Manga-AutoTranslate@main/",

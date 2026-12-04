@@ -417,12 +417,14 @@ class _MangaTranslatorBody_80:
                 self._glossary_note_names(pg)
                 for it in trans:
                     self._glossary_note_names(it)
-            page_regions = [r for r in regions
-                            if id(r) not in done
-                            and (not region_page
-                                 or region_page.get(id(r)) == fname)]
-            if not page_regions and region_page:
-                page_regions = [r for r in regions if id(r) not in done]
+            if region_page:
+                full_page = [r for r in regions
+                             if region_page.get(id(r)) == fname]
+                if not full_page:
+                    full_page = [r for r in regions]
+            else:
+                full_page = [r for r in regions]
+            page_regions = [r for r in full_page if id(r) not in done]
             used_items: set = set()
             for i, it in enumerate(trans):
                 en = str(it.get("en_text") or "")
@@ -446,13 +448,13 @@ class _MangaTranslatorBody_80:
                                         if id(r) not in done
                                         and self._mt_norm(r.source_text) == _ne),
                                        None)
-                if reg is None and it.get("id") is not None and region_page:
+                if reg is None and it.get("id") is not None:
                     try:
                         _idx = int(it.get("id")) - 1
                     except Exception:
                         _idx = -2
-                    if 0 <= _idx < len(page_regions):
-                        _cand = page_regions[_idx]
+                    if 0 <= _idx < len(full_page):
+                        _cand = full_page[_idx]
                         if id(_cand) not in done:
                             reg = _cand
                 if reg is not None:
@@ -460,7 +462,7 @@ class _MangaTranslatorBody_80:
                     done.add(id(reg))
                     used_items.add(i)
                     applied += 1
-            left_regs = [r for r in page_regions if id(r) not in done]
+            left_regs = [r for r in full_page if id(r) not in done]
             left_items = [i for i in range(len(trans)) if i not in used_items]
             for r, i in zip(left_regs, left_items):
                 fa = trans[i].get("fa_text") or trans[i].get("fa")
@@ -484,13 +486,18 @@ class _MangaTranslatorBody_80:
         re.S,
     )
 
+    _MT_PARTIAL_ITEM_RE = re.compile(
+        r'\{\s*"id"\s*:\s*(\d{1,5})\s*,\s*"fa"\s*:\s*("(?:[^"\\]|\\.)*")\s*\}')
+    _MT_PARTIAL_FN_RE = re.compile(
+        r'"filename"\s*:\s*"([^"]+)"')
+    _MT_PARTIAL_TR_RE = re.compile(
+        r'"translations"\s*:\s*\[')
+
     @classmethod
     def _salvage_stream_pages(cls, text: str, on_pages) -> None:
         if not text or on_pages is None:
             return
         blocks = cls._MT_PAGE_BLOCK_RE.findall(text)
-        if not blocks:
-            return
         pages = []
         for b in blocks:
             try:
@@ -501,11 +508,50 @@ class _MangaTranslatorBody_80:
                         cls._JSON_BRACE_REPAIR.sub(r"}\1", b)))
                 except Exception:
                     continue
+        try:
+            tail = text
+            if blocks:
+                _last = blocks[-1]
+                _at = text.rfind(_last)
+                if _at >= 0:
+                    tail = text[_at + len(_last):]
+            else:
+                tail = text
+            if tail and '"' in tail:
+                _fn = cls._MT_PARTIAL_FN_RE.search(tail)
+                _tr = cls._MT_PARTIAL_TR_RE.search(tail)
+                if _fn and _tr:
+                    items = []
+                    for _id, _fa in cls._MT_PARTIAL_ITEM_RE.findall(tail):
+                        try:
+                            items.append({"id": int(_id),
+                                          "fa": json.loads(_fa)})
+                        except Exception:
+                            continue
+                    if items:
+                        pages.append({"filename": _fn.group(1),
+                                      "translations": items})
+        except Exception:
+            pass
         if pages:
             try:
                 on_pages(pages)
             except Exception:
                 pass
+
+    def _auto_out_tokens(self, user_prompt: str) -> int:
+        try:
+            n = len(user_prompt or "")
+        except Exception:
+            n = 0
+        est = int(n * 0.5) + 1024
+        est = ((est + 511) // 512) * 512
+        try:
+            lo = int(os.environ.get("MANGA_AUTO_TOK_MIN", "2048") or 2048)
+            hi = int(os.environ.get("MANGA_AUTO_TOK_MAX", "32768") or 32768)
+        except Exception:
+            lo, hi = 2048, 32768
+        return max(lo, min(hi, est))
 
     _JSON_BRACE_REPAIR = re.compile(r'(?<=")\s*\](\s*,\s*\{)')
 
@@ -646,6 +692,15 @@ class _MangaTranslatorBody_80:
         )
         if structured:
             config_args["top_p"] = _g_top_p
+            _mtok = getattr(self, "max_output_tokens", None)
+            try:
+                _mtok = int(_mtok) if _mtok else None
+            except Exception:
+                _mtok = None
+            if _mtok is None:
+                _mtok = self._auto_out_tokens(user_prompt)
+            if _mtok and _mtok >= 1024:
+                config_args["max_output_tokens"] = _mtok
             if getattr(self, "safety_settings", False) \
                     and getattr(self, "_sbn_ok", True):
                 try:
@@ -683,56 +738,82 @@ class _MangaTranslatorBody_80:
             config_args.pop("response_schema", None)
             self._g_schema_off = True
             config = genai_types.GenerateContentConfig(**config_args)
+        _nc_args = {k: v for k, v in config_args.items()
+                    if k != "max_output_tokens"}
+        try:
+            config_nc = genai_types.GenerateContentConfig(**_nc_args)
+        except Exception:
+            config_nc = None
         client = self._thread_client()
         model = self._thread_model()
         self._pace_before_gemini_call()
 
+        def _cap_reject(err) -> bool:
+            _s = str(err or "").lower()
+            return ("max_output_tokens" in _s
+                    or ("maximum" in _s and "token" in _s)
+                    or "exceeds the maximum" in _s
+                    or "output token limit" in _s)
+
         def _do():
-            if on_item is not None:
-                _parts: list = []
+            _cfg = config
+            while True:
                 try:
-                    for _chunk in client.models.generate_content_stream(
-                            model=model, contents=user_prompt, config=config):
-                        self._note_gemini_finish(_chunk)
-                        _t = None
+                    if on_item is not None:
+                        _parts: list = []
                         try:
-                            _t = _chunk.text
+                            for _chunk in client.models.generate_content_stream(
+                                    model=model, contents=user_prompt,
+                                    config=_cfg):
+                                self._note_gemini_finish(_chunk)
+                                _t = None
+                                try:
+                                    _t = _chunk.text
+                                except Exception:
+                                    _t = None
+                                if not _t:
+                                    continue
+                                _parts.append(_t)
+                                try:
+                                    self._salvage_stream_pages(
+                                        "".join(_parts), on_item)
+                                except Exception:
+                                    pass
                         except Exception:
-                            _t = None
-                        if not _t:
-                            continue
-                        _parts.append(_t)
-                        try:
-                            self._salvage_stream_pages(
-                                "".join(_parts), on_item)
-                        except Exception:
-                            pass
-                except Exception:
-                    if not _parts:
+                            if not _parts:
+                                response = client.models.generate_content(
+                                    model=model, contents=user_prompt,
+                                    config=_cfg,
+                                )
+                                self._note_gemini_finish(response)
+                                _t = getattr(response, "text", None)
+                                if _t:
+                                    _parts.append(_t)
+                            else:
+                                raise
+                        text = "".join(_parts)
+                    else:
                         response = client.models.generate_content(
-                            model=model, contents=user_prompt, config=config,
+                            model=model, contents=user_prompt, config=_cfg,
                         )
                         self._note_gemini_finish(response)
-                        _t = getattr(response, "text", None)
-                        if _t:
-                            _parts.append(_t)
-                    else:
+                        text = response.text
+                    if not text or not text.strip():
+                        _fr = str(getattr(self, "_last_finish_reason", "")
+                                  or "")
+                        if _fr:
+                            raise RuntimeError(
+                                "پاسخ خالی از Gemini دریافت شد "
+                                f"(دلیلِ پایان: {_fr}).")
+                        raise RuntimeError("پاسخ خالی از Gemini دریافت شد.")
+                    return text
+                except Exception as _ge:
+                    if _cfg is not config or config_nc is None \
+                            or not _cap_reject(_ge):
                         raise
-                text = "".join(_parts)
-            else:
-                response = client.models.generate_content(
-                    model=model, contents=user_prompt, config=config,
-                )
-                self._note_gemini_finish(response)
-                text = response.text
-            if not text or not text.strip():
-                _fr = str(getattr(self, "_last_finish_reason", "") or "")
-                if _fr:
-                    raise RuntimeError(
-                        "پاسخ خالی از Gemini دریافت شد "
-                        f"(دلیلِ پایان: {_fr}).")
-                raise RuntimeError("پاسخ خالی از Gemini دریافت شد.")
-            return text
+                    print("    [!] سقفِ توکنِ خروجی سرویس پذیرفت — "
+                          "بدونِ آن ادامه میدهم.")
+                    _cfg = config_nc
 
         return self._call_ai_with_timeout(
             _do, label=f"Gemini/{model}", timeout=timeout
@@ -772,6 +853,8 @@ class _MangaTranslatorBody_80:
                 _mtok = int(_mtok) if _mtok else None
             except Exception:
                 _mtok = None
+            if _mtok is None:
+                _mtok = self._auto_out_tokens(user_prompt)
             if _mtok and _mtok >= 1024:
                 kwargs["max_tokens"] = _mtok
             if not getattr(self, "_schema_unsupported", False):
@@ -981,6 +1064,8 @@ class _MangaTranslatorBody_80:
             _mtok = int(_mtok) if _mtok else None
         except Exception:
             _mtok = None
+        if _mtok is None:
+            _mtok = self._auto_out_tokens(user_prompt)
         if _mtok and _mtok >= 1024:
             payload["max_output_tokens"] = _mtok
         data = self._raw_api_post_text(url, {}, payload,
@@ -1020,9 +1105,11 @@ class _MangaTranslatorBody_80:
             _mtok = int(_mtok) if _mtok else None
         except Exception:
             _mtok = None
+        if _mtok is None:
+            _mtok = self._auto_out_tokens(user_prompt)
         payload = {
             "model": model,
-            "max_tokens": (max(1024, _mtok) if _mtok else 4096),
+            "max_tokens": max(1024, int(_mtok or 4096)),
             "system": system_instruction,
             "messages": [{"role": "user", "content": user_prompt}],
             "temperature": self.translation_temperature if structured else 0.2,
@@ -1863,16 +1950,26 @@ class _MangaTranslatorBody_80:
                     break
 
                 _on_item = None
-                _applied_pages: set = set()
+                _applied_pages: dict = {}
                 _want_stream = self.provider_type in ("gemini", "openai")
                 if _want_stream:
                     def _on_pages(pages) -> None:
-                        _new = [p for p in pages
-                                if str(p.get("filename")) not in _applied_pages]
+                        _new = []
+                        for p in (pages or []):
+                            if not isinstance(p, dict):
+                                continue
+                            _fn = str(p.get("filename") or "")
+                            _cnt = 0
+                            for _it in (p.get("translations") or []):
+                                if isinstance(_it, dict) and str(
+                                        _it.get("fa")
+                                        or _it.get("fa_text") or "").strip():
+                                    _cnt += 1
+                            if _cnt > _applied_pages.get(_fn, -1):
+                                _new.append(p)
+                                _applied_pages[_fn] = _cnt
                         if not _new:
                             return
-                        for p in _new:
-                            _applied_pages.add(str(p.get("filename")))
                         self._apply_mt_pages(
                             _new, work_regions, _pctx.get("region_page"))
                         try:

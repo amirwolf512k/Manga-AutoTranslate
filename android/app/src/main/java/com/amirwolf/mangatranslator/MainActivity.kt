@@ -667,8 +667,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val UPD_MIRRORS = listOf(
-        "https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/",
-        "https://gh-proxy.com/raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/",
         "https://raw.githubusercontent.com/amirwolf5122/Manga-AutoTranslate/main/",
         "https://gh-proxy.com/raw.githubusercontent.com/amirwolf5122/Manga-AutoTranslate/main/"
     )

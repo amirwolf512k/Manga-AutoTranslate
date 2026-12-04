@@ -11,8 +11,6 @@ _GITHUB_RAW = ("https://raw.githubusercontent.com/"
 _UPDATE_FILES = ("manga.py", "manga_app.py")
 
 _UPDATE_MIRRORS = (
-    "https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/",
-    "https://gh-proxy.com/raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/",
     "https://raw.githubusercontent.com/amirwolf5122/Manga-AutoTranslate/main/",
     "https://cdn.jsdelivr.net/gh/amirwolf5122/Manga-AutoTranslate@main/",
     "https://gh-proxy.com/raw.githubusercontent.com/amirwolf5122/Manga-AutoTranslate/main/",

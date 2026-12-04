@@ -913,7 +913,7 @@ class _MangaTranslatorBody_90:
             raise ValueError("هیچ تصویری برای ساخت PDF وجود نداره.")
         os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
 
-        q = max(92, int(np.clip(int(getattr(self, "img_quality", 90) or 90), 40, 100)))
+        q = int(np.clip(int(getattr(self, "img_quality", 90) or 90), 40, 88))
         images[0].save(
             out_path,
             save_all=True,
@@ -927,7 +927,7 @@ class _MangaTranslatorBody_90:
     def _save_as_zip(folder: str, out_path: str) -> None:
         os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
 
-        with zipfile.ZipFile(out_path, "w", zipfile.ZIP_STORED) as zf:
+        with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
             for name in sorted(os.listdir(folder), key=MangaTranslator._natural_sort_key):
                 zf.write(os.path.join(folder, name), arcname=name)
 
@@ -1107,8 +1107,8 @@ class _MangaTranslatorBody_90:
 
         if ext in (".webp", ".jpg", ".jpeg"):
             try:
-                if os.path.getsize(path) > 1572864:
-                    q2 = max(72, q - 7)
+                if os.path.getsize(path) > 1310720:
+                    q2 = max(72, q - 8)
                     tmp = path + ".tmp"
                     if ext == ".webp":
                         pil.save(tmp, format="WEBP", quality=q2,
