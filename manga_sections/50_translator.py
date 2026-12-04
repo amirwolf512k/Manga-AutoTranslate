@@ -504,6 +504,7 @@ class MangaTranslator:
         self._chapter_brief: str = ""
         self._brief_corpus: List[str] = []
         self._mega_cut_depth: int = 0
+        self._out_tok_boost: int = 0
         if glossary_path and os.path.isfile(glossary_path):
             self._load_glossary_file(glossary_path)
         _dev_pref = str(device_pref or "auto").strip().lower()

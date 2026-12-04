@@ -9714,7 +9714,6 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
             '      <span class="zlv">100%</span>\n'
             '      <button type="button" class="rdr-btn" data-act="zoom-in" title="نزدیک">+</button>\n'
             '      <button type="button" class="rdr-btn" data-act="zoom-fit" title="پهنای صفحه">پهنا</button>\n'
-            '      <button type="button" class="rdr-btn" data-act="fs" title="تمام‌صفحه">⛶ تمام‌صفحه</button>\n'
             "    </div>\n"
             f'    <div class="rdrC">{imgs}</div>\n'
             "  </div>\n"
@@ -13990,6 +13989,19 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
           try { parent.__mangaCloseReader(); } catch (e) {}
         }
       }, true);
+      // فول‌اسکرین خودکار در کلود: اولین لمس/کلیک داخل iframe
+      // همان لحظه overlay را تمام‌صفحه میکند (کلید API ژست لازم دارد).
+      try {
+        const _iframeFs = () => {
+          try { d.removeEventListener('pointerdown', _iframeFs);
+                d.removeEventListener('touchstart', _iframeFs);
+                d.removeEventListener('keydown', _iframeFs); } catch (e2) {}
+          try { parent.__mangaOvFsGesture && parent.__mangaOvFsGesture(); } catch (e2) {}
+        };
+        d.addEventListener('pointerdown', _iframeFs, { passive: true, capture: true });
+        d.addEventListener('touchstart', _iframeFs, { passive: true, capture: true });
+        d.addEventListener('keydown', _iframeFs, { passive: true, capture: true });
+      } catch (e) {}
       injected = true;
     } catch (e) { injected = false; }
   });
@@ -14041,12 +14053,18 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
       document.removeEventListener('touchstart', _ovFsGesture);
       document.removeEventListener('keydown', _ovFsGesture);
     } catch (e) {}
+    try {
+      window.__mangaOvFsGesture = null;
+    } catch (e) {}
   };
   const _ovFsKick = () => {
     try {
       if (_ovFsOn()) return;
       _ovFsTry();
       if (!_ovFsOn()) {
+        // کلود: کلیکها همه داخل iframe میروند و به documentِ والد نمی‌رسند؛
+        // پس ژستِ فول‌اسکرین را داخل خودِ iframe هم تزریق میکنیم.
+        window.__mangaOvFsGesture = _ovFsGesture;
         document.addEventListener('pointerdown', _ovFsGesture, { passive: true });
         document.addEventListener('touchstart', _ovFsGesture, { passive: true });
         document.addEventListener('keydown', _ovFsGesture, { passive: true });

@@ -540,17 +540,40 @@ class _MangaTranslatorBody_80:
                 pass
 
     def _auto_out_tokens(self, user_prompt: str) -> int:
+        # برآوردِ خروجی بر اساسِ تعدادِ واقعیِ دیالوگها (نه فقط طولِ پرامپت):
+        # هر دیالوگ در JSON خروجی ~۶۰ نویسهٔ فارسی + پوششِ فکرِ مدل میگیرد.
+        n = 0
         try:
             n = len(user_prompt or "")
         except Exception:
             n = 0
-        est = int(n * 0.5) + 1024
+        try:
+            _m = re.search(
+                r'"dialogues":\s*\[\[(\d+),', user_prompt or "")
+            _n_dlg = user_prompt.count('"dialogues":')
+            if _n_dlg:
+                _count = len(re.findall(r'\[\d+,', user_prompt))
+                if _count:
+                    est = int(_count * 75) + 2048
+                    est = max(est, int(n * 0.5) + 1024)
+                else:
+                    est = int(n * 0.5) + 1024
+            else:
+                est = int(n * 0.5) + 1024
+        except Exception:
+            est = int(n * 0.5) + 1024
         est = ((est + 511) // 512) * 512
         try:
-            lo = int(os.environ.get("MANGA_AUTO_TOK_MIN", "2048") or 2048)
-            hi = int(os.environ.get("MANGA_AUTO_TOK_MAX", "32768") or 32768)
+            lo = int(os.environ.get("MANGA_AUTO_TOK_MIN", "4096") or 4096)
+            hi = int(os.environ.get("MANGA_AUTO_TOK_MAX", "65536") or 65536)
         except Exception:
-            lo, hi = 2048, 32768
+            lo, hi = 4096, 65536
+        # اگر قبلاً پاسخ بریده شده، این‌بار سقف را بالاتر میبریم.
+        try:
+            _boost = int(getattr(self, "_out_tok_boost", 0) or 0)
+        except Exception:
+            _boost = 0
+        est = int(est * (1.5 ** min(_boost, 3)))
         return max(lo, min(hi, est))
 
     _JSON_BRACE_REPAIR = re.compile(r'(?<=")\s*\](\s*,\s*\{)')
@@ -874,9 +897,14 @@ class _MangaTranslatorBody_80:
         )
         if structured:
             kwargs["top_p"] = self.translation_top_p
+            # در درخواستِ بزرگِ کلِ فصل، reasoningِ سنگین بودجهٔ خروجی را
+            # میبلعد و JSON بریده میشود؛ سبکِ کافی برای ترجمه است.
+            _mega_req = bool(getattr(self, "chapter_one_request", False)) \
+                and len(user_prompt or "") > 6000
+            _effort = "low" if _mega_req else "high"
             if getattr(self, "deep_thinking", True) \
                     and not getattr(self, "_reasoning_unsupported", False):
-                kwargs["reasoning_effort"] = "high"
+                kwargs["reasoning_effort"] = _effort
             _mtok = getattr(self, "max_output_tokens", None)
             try:
                 _mtok = int(_mtok) if _mtok else None
@@ -2108,29 +2136,31 @@ class _MangaTranslatorBody_80:
                                   f"نجاتِ استریم پر شد.")
                             return
                         _depth = int(getattr(self, "_mega_cut_depth", 0) or 0)
-                        if _depth < 2 and len(_missing_now) > _CHUNK_STEP:
-                            _half = max(1, len(_missing_now) // 2)
+                        _boost = int(getattr(self, "_out_tok_boost", 0) or 0)
+                        if _depth == 0 and _boost < 3:
+                            # راهِ اول: همهٔ ماندهها در همان «یک» درخواست،
+                            # این‌بار با سقفِ توکنِ بالاتر (سرور بریده بود).
                             print(f"    [!] پاسخ در انتهای JSON بریده شد "
                                   f"(pos={_pos}/{_txt_len}) — "
-                                  f"{len(_missing_now)} دیالوگِ مانده به "
-                                  f"دو نیمهٔ «تک‌درخواست» "
+                                  f"{len(_missing_now)} دیالوگِ مانده در "
+                                  f"«همان یک درخواست» با سقفِ توکنِ "
+                                  f"بالاتر ادامه می‌یابد "
+                                  f"(×1.5، دورِ {_boost + 1}).")
+                            self._out_tok_boost = _boost + 1
+                            try:
+                                self.translate_regions(_missing_now)
+                            finally:
+                                self._out_tok_boost = _boost
+                        elif _depth < 2:
+                            _half = max(1, len(_missing_now) // 2)
+                            print(f"    [!] باز هم بریده — {len(_missing_now)} "
+                                  f"دیالوگِ مانده به دو نیمهٔ «تک‌درخواست» "
                                   f"({_half}+{len(_missing_now) - _half}) "
                                   f"میرود؛ بافتِ فصل حفظ میشود.")
                             self._mega_cut_depth = _depth + 1
                             try:
                                 self.translate_regions(_missing_now[:_half])
                                 self.translate_regions(_missing_now[_half:])
-                            finally:
-                                self._mega_cut_depth = _depth
-                        elif _depth < 2:
-                            print(f"    [!] پاسخ در انتهای JSON بریده شد "
-                                  f"(pos={_pos}/{_txt_len}) — "
-                                  f"{len(_missing_now)} دیالوگِ مانده در "
-                                  f"«همان یک درخواست» ادامه می‌یابد "
-                                  f"(بافتِ فصل حفظ میشود).")
-                            self._mega_cut_depth = _depth + 1
-                            try:
-                                self.translate_regions(_missing_now)
                             finally:
                                 self._mega_cut_depth = _depth
                         else:
@@ -2251,12 +2281,23 @@ class _MangaTranslatorBody_80:
                         and _chapter_mega and len(work_regions) > _CHUNK_STEP:
                     _half = max(1, len(work_regions) // 2)
                     _depth = int(getattr(self, "_mega_cut_depth", 0) or 0)
-                    if _depth < 2:
+                    _boost = int(getattr(self, "_out_tok_boost", 0) or 0)
+                    if _depth == 0 and _boost < 3:
+                        # راهِ اول: همان «یک» درخواست، این‌بار با سقفِ توکنِ بالاتر
                         print(f"    [!] پاسخِ JSON درست parse نشد و هیچِ دیالوگی "
-                              f"پر نشده — درخواستِ بزرگ ({len(work_regions)} "
-                              f"دیالوگ) به دو نیمهٔ «تک‌درخواست» "
-                              f"{_half}+{len(work_regions) - _half} میرود؛ "
-                              f"بافتِ فصل حفظ میشود.")
+                              f"پر نشده — همان یک درخواست ({len(work_regions)} "
+                              f"دیالوگ) با سقفِ توکنِ بالاتر دوباره میرود "
+                              f"(×1.5، دورِ {_boost + 1}).")
+                        self._out_tok_boost = _boost + 1
+                        try:
+                            self.translate_regions(work_regions)
+                        finally:
+                            self._out_tok_boost = _boost
+                    elif _depth < 2:
+                        print(f"    [!] باز هم parse نشد — درخواستِ بزرگ "
+                              f"({len(work_regions)} دیالوگ) به دو نیمهٔ "
+                              f"«تک‌درخواست» {_half}+{len(work_regions) - _half} "
+                              f"میرود؛ بافتِ فصل حفظ میشود.")
                         self._mega_cut_depth = _depth + 1
                         try:
                             self.translate_regions(work_regions[:_half])
