@@ -329,6 +329,12 @@ class _MangaTranslatorBody_95:
         if not resume:
             shutil.rmtree(cache_dir, ignore_errors=True)
 
+        try:
+            self.set_glossary_output_dir(
+                os.path.dirname(os.path.abspath(output_path)) or ".")
+        except Exception:
+            pass
+
         src_dir = os.path.join(cache_dir, "src")
 
         try:
@@ -2757,6 +2763,14 @@ class _MangaTranslatorBody_95:
                 return
 
         out_ext = os.path.splitext(output_path)[1].lower()
+        try:
+            _pgs = [p for p in processed_files
+                    if os.path.splitext(p)[1].lower()
+                    in (".webp", ".jpg", ".jpeg")]
+            if _pgs:
+                self._finalize_output_images(_pgs)
+        except Exception as _e:
+            print(f"    [!] فشرده‌سازی نهایی ناموفق: {_e}")
         if out_ext == ".pdf":
             self._save_as_pdf(processed_files, output_path)
             print(f"[✓] PDF نهایی ذخیره شد در: {output_path}")
@@ -2801,7 +2815,7 @@ class _MangaTranslatorBody_95:
                     print(f"  [!] ساخت PSD دیباگ ناموفق: {e}")
         elif len(processed_files) == 1 and out_ext in IMAGE_EXTS:
             img = cv2.imread(processed_files[0])
-            self._write_image(img, output_path)
+            self._write_image(img, output_path, final=True)
             print(f"[✓] ذخیره شد در: {output_path}")
         else:
             if out_ext != ".pdf":

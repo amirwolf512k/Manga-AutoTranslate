@@ -923,6 +923,26 @@ class _MangaTranslatorBody_90:
             optimize=True,
         )
 
+    def _finalize_output_images(self, files: List[str]) -> int:
+        _t0 = time.time()
+        n = 0
+        for p in files:
+            try:
+                if not os.path.isfile(p):
+                    continue
+                img = MangaTranslator._imread_any(p)
+                if img is None:
+                    continue
+                self._write_image(img, p, final=True)
+                n += 1
+            except Exception:
+                pass
+        if n:
+            print(f"[*] فشرده‌سازی نهاییِ {n} صفحه "
+                  f"({time.time() - _t0:.1f}s) — خروجی‌ها سبک شدند",
+                  flush=True)
+        return n
+
     @staticmethod
     def _save_as_zip(folder: str, out_path: str) -> None:
         os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
@@ -1040,7 +1060,8 @@ class _MangaTranslatorBody_90:
         print(f"  - PSD ذخیره شد ({size_mb:.1f} MB): {out_path}")
         print("  - پیش‌نمایش ترکیبی = صفحه ۱ (برای IrfanView/ویندوز)")
 
-    def _write_image(self, image: np.ndarray, path: str) -> None:
+    def _write_image(self, image: np.ndarray, path: str,
+                     final: bool = False) -> None:
         ext = os.path.splitext(path)[1].lower()
 
         out_image = image
@@ -1088,8 +1109,9 @@ class _MangaTranslatorBody_90:
 
         if ext == ".webp":
 
+            _m = 6 if final else 1
             pil.save(
-                path, format="WEBP", quality=q, method=6,
+                path, format="WEBP", quality=q, method=_m,
                 exact=False,
             )
         elif ext in (".jpg", ".jpeg"):
@@ -1105,7 +1127,7 @@ class _MangaTranslatorBody_90:
         else:
             cv2.imwrite(path, out_image)
 
-        if ext in (".webp", ".jpg", ".jpeg"):
+        if final and ext in (".webp", ".jpg", ".jpeg"):
             try:
                 if os.path.getsize(path) > 1310720:
                     q2 = max(72, q - 8)

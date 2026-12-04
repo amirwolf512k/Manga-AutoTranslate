@@ -1631,6 +1631,52 @@ class _MangaTranslatorBody_80:
                     print(f"[*] glossary.json قبلی بارگذاری شد: {len(d)} مورد")
             except Exception:
                 pass
+        self._load_dupe_memo_file()
+
+    def _dupe_memo_path(self) -> str:
+        return os.path.join(self._glossary_out_dir or os.getcwd(),
+                            "translation_cache.json")
+
+    def _load_dupe_memo_file(self) -> None:
+        try:
+            _p = self._dupe_memo_path()
+            if not os.path.isfile(_p):
+                return
+            with open(_p, encoding="utf-8") as f:
+                d = json.load(f)
+            rk = self._mt_dupes_rules()
+            n = 0
+            for k, v in (d or {}).items():
+                try:
+                    fa, st = str(v.get("fa") or ""), str(v.get("st") or "")
+                except Exception:
+                    continue
+                if k and fa.strip():
+                    self._mt_dupe_memo.setdefault((rk, k), (fa, st))
+                    n += 1
+            if n:
+                print(f"[*] حافظهٔ ترجمه بارگذاری شد: {n} جملهٔ تکراری "
+                      f"(بدون ارسال به مدل)")
+        except Exception:
+            pass
+
+    def save_dupe_memo_file(self) -> None:
+        try:
+            memo = getattr(self, "_mt_dupe_memo", None)
+            if not memo:
+                return
+            out = {}
+            for (rk, k), (fa, st) in memo.items():
+                if k and (fa or "").strip():
+                    out[k] = {"fa": fa, "st": st or "normal"}
+            if not out:
+                return
+            _p = self._dupe_memo_path()
+            os.makedirs(os.path.dirname(_p) or ".", exist_ok=True)
+            with open(_p, "w", encoding="utf-8") as f:
+                json.dump(out, f, ensure_ascii=False, indent=1)
+        except Exception:
+            pass
 
     def save_glossary(self) -> None:
         if not self._glossary_dirty or not self._name_glossary:
@@ -1855,7 +1901,8 @@ class _MangaTranslatorBody_80:
             return batches
 
         self._note_style_samples(regions)
-        pending = list(regions)
+        pending = [r for r in regions
+                   if not (getattr(r, "translated_text", "") or "").strip()]
         import concurrent.futures as _cf
         for round_i in range(1, 4):
             if not pending:
@@ -1964,6 +2011,10 @@ class _MangaTranslatorBody_80:
             print(f"    [!] در نهایت {still} دیالوگ بدون ترجمه ماند.")
         try:
             self.save_glossary()
+        except Exception:
+            pass
+        try:
+            self.save_dupe_memo_file()
         except Exception:
             pass
 
