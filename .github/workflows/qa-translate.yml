@@ -7,7 +7,17 @@ on:
         description: "Chapter URLs (space separated, 'URL|lang' for per-URL OCR lang)"
         required: false
         default: >-
+          https://asurascans.com/comics/sichuan-tang-abduction-ce13e3a9/chapter/3|en
+          https://www.mgeko.cc/reader/en/6lgt-blue-lock-chapter-327-eng-li/|en
           https://asurascans.com/comics/unrivaled-spear-demon-ce13e3a9/chapter/1|en
+          https://www.dongmanmanhua.cn/LOVE/guixiabadagongdaren/%E7%AC%AC9%E8%AF%9D/viewer?title_no=2834&episode_no=9|zh
+          https://mangaraw.xyz/raw/zhuan-sheng-shitaan-sha-zhe-hajian-shu-notian-cai/1|ja
+          https://m.comic.naver.com/webtoon/detail?titleId=845456&no=51|ko
+      prompt_modes:
+        description: "Prompt modes to test (professional lite | both)"
+        required: false
+        default: "professional lite"
+        type: string
       pages:
         description: "Max pages per URL (0 = ALL images, full chapter)"
         required: false
@@ -28,6 +38,7 @@ jobs:
       QA_BASE: ""
       QA_URLS: ${{ inputs.urls }}
       QA_PAGES: ${{ inputs.pages }}
+      QA_PROMPT_MODES: ${{ inputs.prompt_modes }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -71,6 +82,7 @@ jobs:
       QA_MODEL: ${{ secrets.QA_FREEMODEL_MODEL }}
       QA_URLS: ${{ inputs.urls }}
       QA_PAGES: ${{ inputs.pages }}
+      QA_PROMPT_MODES: ${{ inputs.prompt_modes }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -114,6 +126,7 @@ jobs:
       QA_MODEL: ${{ secrets.QA_COARENA_MODEL }}
       QA_URLS: ${{ inputs.urls }}
       QA_PAGES: ${{ inputs.pages }}
+      QA_PROMPT_MODES: ${{ inputs.prompt_modes }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -157,6 +170,7 @@ jobs:
       QA_MODEL: ${{ secrets.QA_LUNA_MODEL }}
       QA_URLS: ${{ inputs.urls }}
       QA_PAGES: ${{ inputs.pages }}
+      QA_PROMPT_MODES: ${{ inputs.prompt_modes }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6

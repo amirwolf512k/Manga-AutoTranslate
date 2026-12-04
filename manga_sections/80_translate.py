@@ -355,16 +355,17 @@ class _MangaTranslatorBody_80:
                           "your best interpretation of the intended dialogue. "
                           "Placeholders and refusals are strictly forbidden.")
 
-    _STYLE_RETRY_NOTE = ("\r\n\r\nSTYLE RETRY NOTE: A previous attempt for "
-                         "this chapter came back formal/bookish Persian "
-                         "(\u0645\u06cc\u200c\u0628\u0627\u0634\u062f, "
-                         "\u0622\u06cc\u0627, \u0628\u0646\u0627\u0628\u0631\u0627\u06cc\u0646\u061b). "
-                         "That register is WRONG for spoken comic dialogue. "
-                         "Rewrite the blocks below in natural, spoken, "
-                         "colloquial Persian — the way people actually talk "
-                         "(\u0645\u06cc\u200c\u062e\u0648\u0645, \u0645\u06cc\u200c\u062a\u0648\u0646\u0645, "
-                         "\u0628\u0631\u06cc\u0645, \u0646\u0645\u06cc\u200c\u062f\u0648\u0646\u0645). "
-                         "Formal/bookish wording is strictly forbidden.")
+    _STYLE_RETRY_NOTE = ("\r\n\r\nSTYLE RETRY NOTE: The previous attempt "
+                         "for this chapter came back in written/book "
+                         "Persian, which is the wrong register for comic "
+                         "dialogue. The characters are SPEAKING, not "
+                         "writing. Re-render the blocks below as spoken "
+                         "modern Persian: the exact sentences a real "
+                         "Persian speaker would say out loud in this "
+                         "scene, with this emotion. Judge every single "
+                         "line yourself — if a native speaker would never "
+                         "say it out loud, rewrite it from the meaning. "
+                         "Written/book register is strictly forbidden.")
 
     @classmethod
     def _is_censored_translation(cls, fa: str) -> bool:
@@ -541,33 +542,32 @@ class _MangaTranslatorBody_80:
 
     def _auto_out_tokens(self, user_prompt: str) -> int:
         # برآوردِ خروجی بر اساسِ تعدادِ واقعیِ دیالوگها (نه فقط طولِ پرامپت):
-        # هر دیالوگ در JSON خروجی ~۶۰ نویسهٔ فارسی + پوششِ فکرِ مدل میگیرد.
+        # هر دیالوگ در JSON خروجی ~۱۲۰ نویسهٔ فارسی + پوششِ فکرِ مدل
+        # (reasoning=high) میگیرد؛ برای درخواستِ کلِ فصل باید سقفِ جدی
+        # بالا باشد وگرنه JSON بریده میشود.
         n = 0
         try:
             n = len(user_prompt or "")
         except Exception:
             n = 0
         try:
-            _m = re.search(
-                r'"dialogues":\s*\[\[(\d+),', user_prompt or "")
-            _n_dlg = user_prompt.count('"dialogues":')
-            if _n_dlg:
-                _count = len(re.findall(r'\[\d+,', user_prompt))
-                if _count:
-                    est = int(_count * 75) + 2048
-                    est = max(est, int(n * 0.5) + 1024)
-                else:
-                    est = int(n * 0.5) + 1024
+            # JSON فشردهٔ صفحات کلیدِ "dialogues" ندارد (آرایهٔ برهنهٔ
+            # [["p1",[[1,"txt"],...]]])؛ دیالوگ‌ها را مستقیم از الگوی
+            # [N,"..." بشمار.
+            _count = len(re.findall(r'\[\s*\d+\s*,\s*"', user_prompt or ""))
+            if _count:
+                est = int(_count * 120) + 3072
+                est = max(est, int(n * 0.6) + 2048)
             else:
-                est = int(n * 0.5) + 1024
+                est = int(n * 0.6) + 2048
         except Exception:
-            est = int(n * 0.5) + 1024
+            est = int(n * 0.6) + 2048
         est = ((est + 511) // 512) * 512
         try:
-            lo = int(os.environ.get("MANGA_AUTO_TOK_MIN", "4096") or 4096)
-            hi = int(os.environ.get("MANGA_AUTO_TOK_MAX", "65536") or 65536)
+            lo = int(os.environ.get("MANGA_AUTO_TOK_MIN", "8192") or 8192)
+            hi = int(os.environ.get("MANGA_AUTO_TOK_MAX", "98304") or 98304)
         except Exception:
-            lo, hi = 4096, 65536
+            lo, hi = 8192, 98304
         # اگر قبلاً پاسخ بریده شده، این‌بار سقف را بالاتر میبریم.
         try:
             _boost = int(getattr(self, "_out_tok_boost", 0) or 0)
@@ -897,14 +897,9 @@ class _MangaTranslatorBody_80:
         )
         if structured:
             kwargs["top_p"] = self.translation_top_p
-            # در درخواستِ بزرگِ کلِ فصل، reasoningِ سنگین بودجهٔ خروجی را
-            # میبلعد و JSON بریده میشود؛ سبکِ کافی برای ترجمه است.
-            _mega_req = bool(getattr(self, "chapter_one_request", False)) \
-                and len(user_prompt or "") > 6000
-            _effort = "low" if _mega_req else "high"
             if getattr(self, "deep_thinking", True) \
                     and not getattr(self, "_reasoning_unsupported", False):
-                kwargs["reasoning_effort"] = _effort
+                kwargs["reasoning_effort"] = "high"
             _mtok = getattr(self, "max_output_tokens", None)
             try:
                 _mtok = int(_mtok) if _mtok else None
@@ -1481,8 +1476,11 @@ class _MangaTranslatorBody_80:
 
     @staticmethod
     def _dub_review_enabled() -> bool:
-        _v = str(os.environ.get("MANGA_DUB_REVIEW", "1") or "1").strip().lower()
-        return _v not in ("0", "off", "false", "no", "never")
+        # پیش‌فرض خاموش: بازبینیِ دوبله درخواستِ اضافهٔ بعد از ترجمه می‌فرستد
+        # و قانونِ «کل فصل در همان یک درخواست اول» را می‌شکند. فقط با
+        # MANGA_DUB_REVIEW=1 صریح روشن میشود.
+        _v = str(os.environ.get("MANGA_DUB_REVIEW", "0") or "0").strip().lower()
+        return _v in ("1", "on", "true", "yes", "always")
 
     def _dub_review_parse(self, text: str) -> list:
         t = str(text or "").strip()
