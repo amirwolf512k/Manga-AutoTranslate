@@ -1,9 +1,25 @@
+// popup.js — یک دکمه: همهٔ جیمیل‌های لاگینِ مرورگر را تک‌تک پیدا می‌کند،
+// کوکی‌ها را می‌گیرد و خروجی base64 تحویل می‌دهد.
+//
+// کشفِ حساب‌ها سه لایه دارد (اولین لایه‌ای که ایمیل واقعی داد برنده است):
+//   ۱) fetch مستقیم از پاپ‌آپ (کرومِ دسکتاپ معمولاً همین‌جا کوکی ضمیمه می‌کند)
+//   ۲) fetch از سرویس‌ورکر پس‌زمینه
+//   ۳) بازکردن خودِ سایت aistudio.google.com/?authuser=N در تب و خواندن ایمیل از صفحه
+//      (مطمئن‌ترین راه برای کروم کاناریِ اندروید)
+//
+// نکتهٔ کلیدی: صفحهٔ AI Studio وقتی لاگین است، ایمیلِ حسابِ همان authuser را در
+// کلید "oPEP7c" داخل HTML اولیه می‌نویسد؛ برای authuserِ ناموجود همان حسابِ
+// پیش‌فرض (authuser 0) نشان داده می‌شود — پس با تکراری‌شدن ایمیل می‌فهمیم حسابِ
+// بعدی وجود ندارد و می‌ایستیم.
+
 const AI_URL = "https://aistudio.google.com/";
-const NOISE_DOMAINS = [
-  "google.com", "gstatic.com", "googleapis.com", "googleusercontent.com",
-  "google.org", "example.com", "example.org", "example.net",
-  "w3.org", "schema.org", "gmail.google.com"
-];
+const MAX_AUTHUSER = 9;
+
+/* ------------------------------ helpers ------------------------------ */
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
 
 function pickGoogleCookies(all) {
   return (all || [])
@@ -20,76 +36,132 @@ function pickGoogleCookies(all) {
     }));
 }
 
-function jarSignature(cookies) {
-  const get = (n) => (cookies.find((c) => c.name === n) || {}).value || "";
-  return get("SID") + "|" + get("SAPISID") + "|" + get("__Secure-1PSID");
-}
-
 function hasLogin(cookies) {
   const names = cookies.map((c) => c.name);
   return names.includes("SID") && names.includes("SAPISID");
 }
 
-function extractEmails(text) {
-  const found = String(text || "").match(/[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}/g) || [];
-  const seen = {};
-  const out = [];
-  for (const e of found) {
-    const low = e.toLowerCase();
-    const domain = low.split("@")[1];
-    if (NOISE_DOMAINS.includes(domain)) continue;
-    if (seen[low]) continue;
-    seen[low] = 1;
-    out.push(low);
-  }
-  return out;
+function emailFromHtml(html) {
+  const text = String(html || "");
+  const m = text.match(/"oPEP7c":"([^"]+)"/);
+  if (m && m[1] && m[1].indexOf("@") >= 0) return m[1].toLowerCase();
+  const found = text.match(/[a-zA-Z0-9._%+\-]+@(gmail|googlemail|google)\.com/g) || [];
+  for (const e of found) return e.toLowerCase();
+  return null;
 }
 
-function fetchWithTimeout(url, ms) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ms);
-  return fetch(url, { credentials: "include", redirect: "follow", signal: controller.signal })
-    .finally(() => clearTimeout(timer));
+/* --------------------------- probe layers ---------------------------- */
+
+async function fetchProbe(n) {
+  const resp = await fetch(AI_URL + "?authuser=" + n, {
+    credentials: "include",
+    redirect: "follow"
+  });
+  const html = await resp.text();
+  return emailFromHtml(html);
 }
 
-async function listAccountsEmails() {
-  const url = "https://accounts.google.com/ListAccounts?continue="
-    + encodeURIComponent(AI_URL) + "&rtn=" + encodeURIComponent(AI_URL);
+function swProbe(n) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (v) => { if (!settled) { settled = true; resolve(v); } };
+    try {
+      chrome.runtime.sendMessage({ type: "probe", n: n }, (r) => {
+        if (chrome.runtime.lastError) return done(null);
+        done((r && r.email) || null);
+      });
+      setTimeout(() => done(null), 40000);
+    } catch (e) {
+      done(null);
+    }
+  });
+}
+
+async function tabProbe(n, onStatus) {
+  if (!chrome.tabs || !chrome.scripting) return null;
+  let tabId = null;
   try {
-    const resp = await fetchWithTimeout(url, 30000);
-    if (!resp.ok) return [];
-    const text = await resp.text();
-    return extractEmails(text).slice(0, 10);
-  } catch (e) {
-    return [];
-  }
-}
-
-async function probeAistudioAccount(n) {
-  try {
-    const resp = await fetchWithTimeout(AI_URL + "?authuser=" + n, 30000);
-    if (String(resp.url || "").indexOf("accounts.google.com") >= 0) return null;
-    const html = await resp.text();
-    const emails = extractEmails(html);
-    return { authuser: n, email: emails[0] || null };
+    const tab = await chrome.tabs.create({ url: AI_URL + "?authuser=" + n, active: false });
+    tabId = tab && tab.id;
   } catch (e) {
     return null;
   }
+  if (typeof tabId !== "number") return null;
+  const close = async () => { try { await chrome.tabs.remove(tabId); } catch (e) {} };
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    try {
+      const results = await chrome.scripting.executeScript({
+        target: { tabId: tabId },
+        func: () => {
+          const text = Array.from(document.scripts || [])
+            .map((s) => s.textContent || "").join("\n");
+          const m = text.match(/"oPEP7c":"([^"]+)"/);
+          return m ? m[1] : null;
+        }
+      });
+      const email = results && results[0] && results[0].result;
+      if (email && String(email).indexOf("@") >= 0) {
+        await close();
+        return String(email).toLowerCase();
+      }
+    } catch (e) {
+      // صفحه هنوز آماده نیست — دوباره تلاش می‌کنیم
+    }
+    await sleep(800);
+  }
+  await close();
+  return null;
 }
 
-async function discoverAccounts() {
-  const emails = await listAccountsEmails();
-  if (emails.length) {
-    return emails.map((e, i) => ({ authuser: i, email: e }));
+/* --------------------------- account discovery ------------------------ */
+
+async function discoverAccounts(setStatus) {
+  // لایهٔ ۱: fetch از خود پاپ‌آپ
+  let first = null;
+  try { first = await fetchProbe(0); } catch (e) { first = null; }
+  if (first) {
+    const out = [{ authuser: 0, email: first }];
+    for (let n = 1; n <= MAX_AUTHUSER; n++) {
+      setStatus("busy", "در حال چکِ جیمیل " + (n + 1) + " …", "ایمیلِ حساب‌های بعدی از AI Studio خوانده می‌شود.");
+      let e = null;
+      try { e = await fetchProbe(n); } catch (err) { e = null; }
+      if (!e || out.some((a) => a.email === e)) break;
+      out.push({ authuser: n, email: e });
+    }
+    return out;
   }
-  const out = [];
-  for (let n = 0; n < 10; n++) {
-    const r = await probeAistudioAccount(n);
-    if (!r) break;
-    out.push(r);
+
+  // لایهٔ ۲: fetch از سرویس‌ورکر
+  first = await swProbe(0);
+  if (first) {
+    const out = [{ authuser: 0, email: first }];
+    for (let n = 1; n <= MAX_AUTHUSER; n++) {
+      setStatus("busy", "در حال چکِ جیمیل " + (n + 1) + " …", "از پس‌زمینهٔ افزونه ادامه می‌دهیم.");
+      let e = await swProbe(n);
+      if (!e || out.some((a) => a.email === e)) break;
+      out.push({ authuser: n, email: e });
+    }
+    return out;
   }
-  return out;
+
+  // لایهٔ ۳: خودِ سایت در تب باز می‌شود و ایمیل از صفحه خوانده می‌شود
+  setStatus("busy", "بازکردن AI Studio برای جیمیل ۱ …", "کوکی در fetch ضمیمه نشد — سایت در تب باز و از صفحه خوانده می‌شود.");
+  first = await tabProbe(0, setStatus);
+  if (first) {
+    const out = [{ authuser: 0, email: first }];
+    for (let n = 1; n <= MAX_AUTHUSER; n++) {
+      setStatus("busy", "بازکردن AI Studio برای جیمیل " + (n + 1) + " …", "تک‌تکِ حساب‌ها در تب چک می‌شوند.");
+      let e = await tabProbe(n, setStatus);
+      if (!e || out.some((a) => a.email === e)) break;
+      out.push({ authuser: n, email: e });
+    }
+    return out;
+  }
+  return [];
 }
+
+/* ------------------------------ cookies ------------------------------- */
 
 async function getJar(storeId) {
   const query = storeId ? { url: AI_URL, storeId: storeId } : { url: AI_URL };
@@ -100,14 +172,7 @@ async function getJar(storeId) {
   }
 }
 
-async function getStores() {
-  try {
-    if (chrome.cookies && chrome.cookies.getAllCookieStores) {
-      return (await chrome.cookies.getAllCookieStores()) || [];
-    }
-  } catch (e) {}
-  return [];
-}
+/* ------------------------------- UI ----------------------------------- */
 
 function setStatus(kind, title, detail) {
   document.getElementById("statusDot").className = "dot " + kind;
@@ -144,37 +209,22 @@ function toBase64(text) {
   return btoa(bin);
 }
 
-async function grabAll() {
-  const currentJar = await getJar();
-  const accounts = [];
+/* ------------------------------- main --------------------------------- */
 
-  if (currentJar.length && hasLogin(currentJar)) {
-    const found = await discoverAccounts();
-    if (found.length) {
-      for (const a of found) {
-        accounts.push({
-          email: a.email || ("حساب " + (a.authuser + 1)),
-          authuser: a.authuser,
-          cookies: currentJar
-        });
-      }
-    } else {
-      accounts.push({ email: "حساب 1", authuser: 0, cookies: currentJar });
-    }
+async function grabAll(setStatus) {
+  const jar = await getJar();
+  if (!jar.length || !hasLogin(jar)) {
+    return { accounts: [], jar: jar };
   }
-
-  const currentSig = jarSignature(currentJar);
-  const stores = await getStores();
-  let profileNo = 0;
-  for (const s of stores) {
-    const jar = await getJar(s.id);
-    if (!jar.length || !hasLogin(jar)) continue;
-    if (currentSig && jarSignature(jar) === currentSig) continue;
-    profileNo++;
-    accounts.push({ email: "پروفایل " + profileNo, authuser: 0, cookies: jar });
+  const found = await discoverAccounts(setStatus);
+  if (!found.length) {
+    // هیچ لایه‌ای ایمیل نگرفت — ولی کوکیِ لاگین هست؛ یک حسابِ بدون نام ذخیره می‌شود
+    return { accounts: [{ email: "", authuser: 0, cookies: jar }], jar: jar };
   }
-
-  return { accounts: accounts, currentJar: currentJar };
+  return {
+    accounts: found.map((a) => ({ email: a.email, authuser: a.authuser, cookies: jar })),
+    jar: jar
+  };
 }
 
 async function runCapture() {
@@ -182,19 +232,19 @@ async function runCapture() {
   const out = document.getElementById("out");
   button.disabled = true;
   setStatus("busy", "در حال دریافت همهٔ جیمیل‌ها…",
-           "سایت باز می‌شود، حساب‌ها تک‌تکِ تک چک می‌شوند — چند لحظه صبر کن.");
+           "سایت باز می‌شود، حساب‌ها تک‌تک چک می‌شوند — چند لحظه صبر کن.");
   try {
     if (!chrome.cookies) {
       setStatus("bad", "دسترسی به کوکی نیست",
                "این مرورگر به chrome.cookies دسترسی نمی‌دهد — از کرومِ دسکتاپ یا کاناریِ اندروید استفاده کن.");
       return;
     }
-    const r = await grabAll();
+    const r = await grabAll(setStatus);
     const accounts = r.accounts;
     if (!accounts.length) {
       let detail = "هیچ کوکیِ لاگین گوگل در این مرورگر پیدا نشد.";
-      if (r.currentJar.length) {
-        detail = r.currentJar.length + " کوکیِ گوگل پیدا شد اما کوکیِ لاگین (SID/SAPISID) میان آن‌ها نیست.";
+      if (r.jar.length) {
+        detail = r.jar.length + " کوکیِ گوگل پیدا شد اما کوکیِ لاگین (SID/SAPISID) میان آن‌ها نیست.";
       }
       detail += " اول در همین مرورگر وارد aistudio.google.com شو و دوباره بزن.";
       setStatus("bad", "جیمیلی پیدا نشد", detail);
@@ -203,18 +253,19 @@ async function runCapture() {
       return;
     }
     renderAccounts(accounts);
-    const payload = { v: 2, accounts: accounts };
+    const payload = { v: 3, accounts: accounts };
     const b64 = toBase64(JSON.stringify(payload));
     out.value = b64;
-    const names = accounts.map((a) => (a.email || "بدون نام")).join("، ");
+    const names = accounts.map((a) => a.email).filter(Boolean);
     let copied = false;
     try {
       await navigator.clipboard.writeText(b64);
       copied = true;
     } catch (e) {}
-    setStatus("ok",
-              accounts.length + " جیمیل گرفته و " + (copied ? "کپی شد" : "آماده شد"),
-              "حساب‌ها: " + names + " — خروجی در اپ (بخش AI Studio) بچسبان و «ثبت و ذخیرهٔ همهٔ جیمیل‌ها» را بزن.");
+    const label = names.length
+      ? accounts.length + " جیمیل: " + names.join("، ")
+      : "۱ جیمیل (بدون نام — در اپ «حساب ۱» دیده می‌شود)";
+    setStatus("ok", accounts.length + " جیمیل گرفته و " + (copied ? "کپی شد" : "آماده شد"), label);
     toast((copied ? "کپی شد — " : "") + accounts.length + " جیمیل");
   } catch (e) {
     setStatus("bad", "خطا", String((e && e.message) || e));

@@ -11850,11 +11850,41 @@ window.__mangaAis = {
             prov = str(provider_v or "").strip()
             if prov == "aistudio":
                 try:
-                    from manga import aistudio_cookie_status
+                    from manga import (aistudio_cookie_status,
+                                       aistudio_normalize_cookie)
                     _ok, _msg = aistudio_cookie_status(
                         str(aistudio_cookie_v or ""))
-                    return gr.update(value=("✔ " if _ok else "✘ ") + _msg,
-                                     visible=True)
+                    if not _ok:
+                        return gr.update(value="✘ " + _msg, visible=True)
+                    _t0 = time.time()
+                    try:
+                        from manga import aistudio_list_models
+                        _models = aistudio_list_models(
+                            str(aistudio_cookie_v or ""))
+                        _lb = ""
+                        try:
+                            _lb = str(json.loads(
+                                aistudio_normalize_cookie(
+                                    str(aistudio_cookie_v or "")))
+                                .get("label") or "").strip()
+                        except Exception:
+                            pass
+                        return gr.update(
+                            value=("✔ تستِ واقعی موفق — %d مدل از AI Studio "
+                                   "گرفته شد (%.1f ثانیه)%s. کوکی سالم است و "
+                                   "ترجمه کار می‌کند."
+                                   % (len(_models), time.time() - _t0,
+                                      (" برای «" + _lb + "»" if _lb else ""))),
+                            visible=True)
+                    except Exception as _e:
+                        return gr.update(
+                            value=("✘ تستِ واقعی شکست خورد: %s\n"
+                                   "ساختار کوکی درست است ولی اتصال واقعی به "
+                                   "AI Studio برقرار نشد — اگر IP شما در منطقهٔ "
+                                   "پشتیبانی‌نشده است با VPN اجرا کن؛ اگر کوکی "
+                                   "کهنه است با افزونهٔ مرورگر تازه بگیر."
+                                   % str(_e)),
+                            visible=True)
                 except Exception as _e:
                     return gr.update(value=f"خطا در تست: {_e}", visible=True)
             if not str(api_keys_v or "").strip():

@@ -2,12 +2,15 @@
   "manifest_version": 3,
   "name": "AI Studio Cookie (base64)",
   "short_name": "AIStudio Cookie",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "یک دکمه: همهٔ جیمیل‌های لاگین‌شده در مرورگر را تک‌تک از aistudio.google.com می‌گیرد و خروجی base64 می‌دهد",
-  "permissions": ["cookies", "clipboardWrite"],
+  "permissions": ["cookies", "clipboardWrite", "tabs", "scripting"],
   "host_permissions": [
     "*://*.google.com/*"
   ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "action": {
     "default_title": "دریافت کوکی همهٔ جیمیل‌ها",
     "default_popup": "popup.html",
