@@ -50,7 +50,7 @@ except Exception:
 # ۰ = هر دو پرامپت را تست نکن؛ فقط همان یک پرامپت (سریع‌تر)
 
 _IMG_COUNT = {"n": 0}
-_REQ = {"n": 0, "log": []}
+_REQ = {"n": 0, "ok": 0, "log": []}
 
 
 def _parse_entry(e: str):
@@ -95,22 +95,29 @@ if PAGES >= 0 and hasattr(MangaTranslator, "_download_images_from_url"):
 
     MangaTranslator._download_images_from_url = staticmethod(_capped_dl)
 
-# ---- شمارشِ دقیقِ درخواست‌های ترجمه: هر فراخوانِ واقعیِ شبکه شمرده می‌شود ----
-_REQ_PATTERNS = (
-    # openai-compat chat completions / responses / anthropic
-    lambda s: re.match(
-        r"\s*→\s*(?:POST|post)\s+(\S+)\s+.*", s),
+# ---- شمارشِ دقیقِ درخواست‌های ترجمه ----
+# فقط فراخوان‌های واقعیِ ترجمه (Gemini :generateContent/:streamGenerateContent،
+# chat/completions، responses، anthropic messages) شمرده می‌شوند؛ دانلودِ
+# مدل‌ها/فونت‌ها و لینک‌های تصویر در این شمار نیستند.
+_API_URL_MARKERS = (
+    ":generateContent", ":streamGenerateContent",
+    "/chat/completions", "/responses", "/messages",
 )
 
 
+def _is_api_url(u: str) -> bool:
+    u = str(u or "")
+    return any(k in u for k in _API_URL_MARKERS)
+
+
 def _patch_request_counting():
-    """شمارشِ دقیقِ درخواست‌های HTTP — هم urllib و هم httpx (SDK گوگل)."""
+    """شمارشِ درخواست‌های HTTPِ ترجمه — urllib + httpx + httpx2 (SDK گوگل)."""
     import urllib.request as _ur
     _orig_open = _ur.urlopen
 
     def _note(url: str):
         try:
-            if str(url).startswith("http"):
+            if _is_api_url(url):
                 _REQ["n"] += 1
                 _REQ["log"].append({"i": _REQ["n"],
                                     "url": str(url)[:120],
@@ -127,18 +134,37 @@ def _patch_request_counting():
 
     _ur.urlopen = _counting_open
 
-    # SDK گوگل (google-genai) با httpx می‌رود — send را میپوشانیم
-    try:
-        import httpx as _hx
-        _orig_send = _hx.Client.send
+    # SDK گوگل (google-genai) با httpx یا httpx2 می‌رود — send هر دو را
+    # می‌پوشانیم و فقط پاسخِ ۲۰۰ را «درخواستِ موفقِ ترجمه» می‌شماریم.
+    for _mod_name in ("httpx", "httpx2"):
+        try:
+            _mod = __import__(_mod_name)
+        except Exception:
+            continue
+        for _cls_name in ("Client", "AsyncClient"):
+            _cls = getattr(_mod, _cls_name, None)
+            if _cls is None or not hasattr(_cls, "send"):
+                continue
+            try:
+                _orig_send = _cls.send
 
-        def _counting_send(self, request, *a, **kw):
-            _note(str(getattr(request, "url", "")))
-            return _orig_send(self, request, *a, **kw)
+                def _make(_orig_send):
+                    def _counting_send(self, request, *a, **kw):
+                        _u = str(getattr(request, "url", ""))
+                        _note(_u)
+                        _resp = _orig_send(self, request, *a, **kw)
+                        try:
+                            if _is_api_url(_u) and getattr(
+                                    _resp, "status_code", 0) == 200:
+                                _REQ["ok"] = int(_REQ.get("ok", 0)) + 1
+                        except Exception:
+                            pass
+                        return _resp
+                    return _counting_send
 
-        _hx.Client.send = _counting_send
-    except Exception:
-        pass
+                _cls.send = _make(_orig_send)
+            except Exception:
+                pass
 
 
 _T0 = time.time()
@@ -274,14 +300,17 @@ class _Judge:
             for k, ln in enumerate(lines, 1))
         try:
             _before = _REQ["n"]
+            _before_ok = _REQ.get("ok", 0)
             text = self.tr._translate_via_provider(
                 "LINES:\n" + payload + "\nVERDICTS (JSON):",
                 _JUDGE_SYSTEM, structured=False, timeout=120.0)
             self.n_req += 1
             self.n_line += len(lines)
             _REQ["n"] = _before  # درخواستِ داور در شمارِ ترجمه حساب نمیشود
+            _REQ["ok"] = _before_ok
         except Exception:
             _REQ["n"] = _before
+            _REQ["ok"] = _before_ok
             return out
         m = re.search(r"\[[\s\S]*\]", str(text or ""))
         if not m:
@@ -375,6 +404,7 @@ for i, (url, per_langs) in enumerate(URLS, 1):
         _ALL_LINES.clear()
         _IMG_COUNT["n"] = 0
         _REQ["n"] = 0
+        _REQ["ok"] = 0
         _REQ["log"].clear()
         print(f"\n=== QA URL {i}/{len(URLS)} [{pm}]: {url} | "
               f"langs={langs} ===")
@@ -405,6 +435,7 @@ for i, (url, per_langs) in enumerate(URLS, 1):
             u_rec["error"] = f"{e}"[:300]
             traceback.print_exc()
         u_rec["requests"] = _REQ["n"]
+        u_rec["ok_requests"] = _REQ["ok"]
         u_rec["requests_log"] = _REQ["log"][:40]
         u_rec["all_lines"] = list(_ALL_LINES)
         cache = out_path + ".cache"
@@ -444,11 +475,19 @@ for i, (url, per_langs) in enumerate(URLS, 1):
             pass
         u_rec["ok"] = (u_rec["n_translated"] > 0) \
             and (u_rec["n_dialogues"] > 0)
-        # قانونِ «یک درخواست برای کل فصل»: شمارشِ دقیقِ HTTP
-        u_rec["one_request"] = (u_rec["requests"] == EXPECT_REQ)
+        # قانونِ «یک درخواست برای کل فصل»: فقط درخواستِ موفقِ ترجمه
+        # (پاسخِ ۲۰۰) شمرده می‌شود؛ چرخشِ کلید روی 429 درخواستِ اضافهٔ
+        # ترجمه نیست و جدا گزارش می‌شود.
+        u_rec["one_request"] = (u_rec.get("ok_requests", 0) == EXPECT_REQ)
+        u_rec["no_extra_attempts"] = (u_rec["requests"] == EXPECT_REQ)
         if not u_rec["one_request"]:
-            print(f"    [QA][FAIL] requests={u_rec['requests']} "
-                  f"expected={EXPECT_REQ} — درخواستِ اضافه یا استریمِ قطع‌شده.")
+            print(f"    [QA][FAIL] ok_requests={u_rec.get('ok_requests')} "
+                  f"expected={EXPECT_REQ} — ترجمه در «یک» درخواستِ موفق "
+                  f"انجام نشد.")
+        elif not u_rec["no_extra_attempts"]:
+            print(f"    [QA][WARN] attempts={u_rec['requests']} "
+                  f"ok={u_rec['ok_requests']} — چرخشِ کلید/تلاشِ مجدد "
+                  f"بخاطرِ سهمیه، نه شکستنِ فصل.")
         # ممیزیِ کاملِ همهٔ جمله‌ها — بدون سقف
         try:
             _audit_all_lines(u_rec)
@@ -456,7 +495,8 @@ for i, (url, per_langs) in enumerate(URLS, 1):
             print(f"[!] ممیزی سبک ناموفق: {str(_e)[:90]}")
         # حجمِ گزارش را کنترل کنیم: خطوطِ سالم حذف، فقط شمارش میماند
         _sc = u_rec.get("style_counts") or {}
-        print(f"    [QA] requests={u_rec['requests']} "
+        print(f"    [QA] attempts={u_rec['requests']} "
+              f"ok={u_rec.get('ok_requests')} "
               f"(one_request={u_rec['one_request']}) "
               f"dialogues={u_rec['n_dialogues']} "
               f"translated={u_rec['n_translated']} "

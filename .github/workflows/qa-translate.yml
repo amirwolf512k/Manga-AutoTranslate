@@ -66,6 +66,7 @@ jobs:
           IFS=',' read -ra MODELS <<< "${{ inputs.models }}"
           echo "models: ${MODELS[*]}"
           echo "urls: ${{ inputs.urls }}"
+          FAILED=0
           for m in "${MODELS[@]}"; do
             m="$(echo "$m" | xargs)"
             [ -z "$m" ] && continue
@@ -79,10 +80,14 @@ jobs:
             cp -f /tmp/qa.json "qa_${m}.json" 2>/dev/null || true
             echo "[workflow] model=$m rc=$rc"
             if [ "$rc" -ne 0 ]; then
-              echo "::error::QA failed for model $m (rc=$rc)"
-              exit "$rc"
+              echo "::warning::QA failed for model $m (rc=$rc) — continuing with next model"
+              FAILED=1
             fi
           done
+          if [ "$FAILED" -ne 0 ]; then
+            echo "::error::one or more models failed the one-request stream QA"
+            exit 1
+          fi
       - name: Upload report
         if: always()
         uses: actions/upload-artifact@v4
