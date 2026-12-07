@@ -569,11 +569,9 @@ class _MangaTranslatorBody_85:
                 if pts.shape[0] >= 3:
                     boxes.append(pts)
             if not polys and boxes:
-                polys = boxes
-            if not polys:
-                polys = [np.array([[rx, ry], [rx + rw, ry],
-                                   [rx + rw, ry + rh], [rx, ry + rh]],
-                                  dtype=np.float32)]
+                _pa = float(np.abs(getattr(r, "angle", 0.0) or 0.0))
+                if _pa < 3.0:
+                    polys = boxes
             _cut_extra = 0
             if polys:
                 try:
@@ -606,22 +604,17 @@ class _MangaTranslatorBody_85:
                     continue
             if x2 - x1 < 12 or y2 - y1 < 12:
                 continue
-            _dc = str(getattr(r, "det_class", "") or "")
-            _bs = str(getattr(r, "bubble_style", "") or "")
-            _is_bub = (_dc in ("bubble", "text_bubble")) and (_bs != "system")
             jobs.append({"x1": int(x1), "y1": int(y1),
                          "x2": int(x2), "y2": int(y2),
                          "rx1": int(rx), "ry1": int(ry),
                          "rx2": int(rx + rw), "ry2": int(ry + rh),
                          "polys": polys, "rid": int(getattr(r, "id", -1)),
-                         "kind": _kd, "cut_extra": int(_cut_extra),
-                         "is_bubble": bool(_is_bub),
-                         "det_class": _dc, "bubble_style": _bs})
+                         "kind": _kd, "cut_extra": int(_cut_extra)})
         return jobs
 
     @staticmethod
     def _cc_merge_jobs(jobs: List[dict], gap: int = 10,
-                       max_side: int = 420) -> List[dict]:
+                       max_side: int = 180) -> List[dict]:
         if len(jobs) <= 1:
             return jobs
         jobs = sorted(jobs, key=lambda j: (j["y1"], j["x1"]))
@@ -631,61 +624,40 @@ class _MangaTranslatorBody_85:
             if used[i]:
                 continue
             cur = {"x1": j["x1"], "y1": j["y1"], "x2": j["x2"],
-                   "y2": j["y2"],
-                   "rx1": j.get("rx1", j["x1"]), "ry1": j.get("ry1", j["y1"]),
-                   "rx2": j.get("rx2", j["x2"]), "ry2": j.get("ry2", j["y2"]),
-                   "polys": list(j["polys"]),
-                   "rid": j["rid"],
-                   "kind": j.get("kind", "dialogue"),
-                   "is_bubble": bool(j.get("is_bubble", False)),
-                   "cut_extra": int(j.get("cut_extra", 0))}
+                   "y2": j["y2"], "polys": list(j["polys"]),
+                   "rid": j["rid"]}
             used[i] = True
+            if (cur["x2"] - cur["x1"] > max_side
+                    or cur["y2"] - cur["y1"] > max_side):
+                merged.append(cur)
+                continue
             again = True
             while again:
                 again = False
-                cw = cur["x2"] - cur["x1"]
-                ch = cur["y2"] - cur["y1"]
                 for k, j2 in enumerate(jobs):
                     if used[k]:
                         continue
-                    j2w = j2["x2"] - j2["x1"]
-                    j2h = j2["y2"] - j2["y1"]
+                    if (j2["x2"] - j2["x1"] > max_side
+                            or j2["y2"] - j2["y1"] > max_side):
+                        continue
                     nx1 = min(cur["x1"], j2["x1"])
                     ny1 = min(cur["y1"], j2["y1"])
                     nx2 = max(cur["x2"], j2["x2"])
                     ny2 = max(cur["y2"], j2["y2"])
-                    nw, nh = nx2 - nx1, ny2 - ny1
-                    if not (j2["x1"] - gap <= cur["x2"]
+                    if (nx2 - nx1 > max_side or ny2 - ny1 > max_side):
+                        continue
+                    if (j2["x1"] - gap <= cur["x2"]
                             and j2["x2"] + gap >= cur["x1"]
                             and j2["y1"] - gap <= cur["y2"]
                             and j2["y2"] + gap >= cur["y1"]):
-                        continue
-                    ox = min(cur["x2"], j2["x2"]) - max(cur["x1"], j2["x1"])
-                    oy = min(cur["y2"], j2["y2"]) - max(cur["y1"], j2["y1"])
-                    stacked = (
-                        (ox >= 0.25 * min(cw, j2w) and oy >= -12)
-                        or (oy >= 0.25 * min(ch, j2h) and ox >= -12)
-                    )
-                    if stacked:
-                        _lim_max = max(max_side, cw, ch, j2w, j2h, 760)
-                        if max(nw, nh) > _lim_max or min(nw, nh) > 400:
-                            continue
-                    else:
-                        if nw > max_side or nh > max_side:
-                            continue
-                    cur["x1"], cur["y1"] = nx1, ny1
-                    cur["x2"], cur["y2"] = nx2, ny2
-                    cur["rx1"] = min(cur["rx1"], j2.get("rx1", j2["x1"]))
-                    cur["ry1"] = min(cur["ry1"], j2.get("ry1", j2["y1"]))
-                    cur["rx2"] = max(cur["rx2"], j2.get("rx2", j2["x2"]))
-                    cur["ry2"] = max(cur["ry2"], j2.get("ry2", j2["y2"]))
-                    cur["is_bubble"] = bool(
-                        cur["is_bubble"] and j2.get("is_bubble", False))
-                    cur["cut_extra"] = max(
-                        cur["cut_extra"], int(j2.get("cut_extra", 0)))
-                    cur["polys"] = cur["polys"] + list(j2["polys"])
-                    used[k] = True
-                    again = True
+                        cur["x1"], cur["y1"] = nx1, ny1
+                        cur["x2"], cur["y2"] = nx2, ny2
+                        cur["polys"] = cur["polys"] + list(j2["polys"])
+                        used[k] = True
+                        again = True
+                        if (cur["x2"] - cur["x1"] > max_side
+                                or cur["y2"] - cur["y1"] > max_side):
+                            again = False
             merged.append(cur)
         return merged
 
@@ -714,31 +686,26 @@ class _MangaTranslatorBody_85:
         return m
 
     @staticmethod
-    def _cc_barrier(gray: np.ndarray, m_poly0: np.ndarray,
-                    min_area: int = 60) -> np.ndarray:
-        """Protect speech bubble outlines and panel borders from dilated masks."""
+    def _cc_barrier(gray: np.ndarray, text_core: np.ndarray,
+                    min_area: int = 60, grow: int = 2) -> np.ndarray:
         try:
-            ink = (gray < 145).astype(np.uint8)
+            ink = (gray < 110).astype(np.uint8)
             n, lab, st, _ = cv2.connectedComponentsWithStats(
                 ink, connectivity=8)
             if n <= 1:
                 return np.zeros_like(gray, dtype=np.uint8)
-            core_px = np.bincount(lab[m_poly0 > 0],
+            text_px = np.bincount(lab[text_core > 0],
                                   minlength=n).astype(np.float32)
             areas = st[:, cv2.CC_STAT_AREA].astype(np.float32)
-            outside_px = areas - core_px
-            # Structural border: mostly outside raw OCR polys and substantial area
             structure = (areas >= min_area) \
-                & (outside_px >= 25.0) \
-                & ((core_px / np.maximum(areas, 1.0)) < 0.40)
+                & ((text_px / np.maximum(areas, 1.0)) < 0.5)
             structure[0] = False
-            if not np.any(structure):
-                return np.zeros_like(gray, dtype=np.uint8)
-            # Protect the structural wall + 1px AA halo outside raw OCR polys
-            struct_px = (structure[lab] & (m_poly0 == 0)).astype(np.uint8) * 255
-            barrier = cv2.dilate(struct_px, cv2.getStructuringElement(
-                cv2.MORPH_ELLIPSE, (3, 3)))
-            barrier = cv2.bitwise_and(barrier, cv2.bitwise_not(m_poly0))
+            struct_px = structure[lab] & (text_core == 0)
+            barrier = struct_px.astype(np.uint8) * 255
+            if grow > 0:
+                k = 2 * int(grow) + 1
+                barrier = cv2.dilate(barrier, cv2.getStructuringElement(
+                    cv2.MORPH_ELLIPSE, (k, k)))
             return barrier
         except Exception:
             return np.zeros_like(gray, dtype=np.uint8)
@@ -746,7 +713,7 @@ class _MangaTranslatorBody_85:
     @staticmethod
     def _cc_flat_fill(crop: np.ndarray, erase: np.ndarray,
                       box: tuple, margin: int = 14,
-                      paper_min: int = 185, max_std: float = 5.5) -> \
+                      paper_min: int = 200, max_std: float = 6.0) -> \
             Optional[np.ndarray]:
         try:
             h, w = crop.shape[:2]
@@ -756,156 +723,25 @@ class _MangaTranslatorBody_85:
             m = erase[Y1:Y2, X1:X2]
             if not m.any():
                 return None
-            g_sub = gray[Y1:Y2, X1:X2]
-            c_sub = crop[Y1:Y2, X1:X2]
-            for outer_k, inner_k, min_frac in ((17, 5, 0.72), (11, 3, 0.78)):
-                ring = cv2.bitwise_and(
-                    cv2.dilate(m, cv2.getStructuringElement(
-                        cv2.MORPH_ELLIPSE, (outer_k, outer_k))),
-                    cv2.bitwise_not(cv2.dilate(m, cv2.getStructuringElement(
-                        cv2.MORPH_ELLIPSE, (inner_k, inner_k)))))
-                ry, rx_idx = np.where(ring > 0)
-                if len(ry) < 40:
-                    continue
-                rg = g_sub[ry, rx_idx].astype(np.float32)
-                med_g = float(np.median(rg))
-                inliers = np.abs(rg - med_g) <= 14.0
-                inlier_frac = float(inliers.mean())
-                if inlier_frac < min_frac:
-                    continue
-                if float(rg[inliers].std()) > max_std:
-                    continue
-                rbgr = c_sub[ry, rx_idx][inliers].astype(np.float32)
-                max_ch_std = float(np.max(rbgr.std(axis=0)))
-                if not (med_g >= paper_min or med_g <= 45.0):
-                    if max_ch_std > 4.5 or inlier_frac < 0.85:
-                        continue
-                elif max_ch_std > 7.0:
-                    continue
-                # For tight inner ring on small bubbles, only allow near-white / near-black
-                if outer_k < 17 and not (med_g >= 205.0 or med_g <= 40.0):
-                    continue
-                # Reject gradients (e.g. blue system panels) where opposite sides differ
-                if int(inliers.sum()) >= 40:
-                    iy = ry[inliers]
-                    ix = rx_idx[inliers]
-                    ig = rg[inliers]
-                    ymid = float(np.median(iy))
-                    xmid = float(np.median(ix))
-                    if (iy <= ymid).sum() >= 10 and (iy > ymid).sum() >= 10:
-                        if abs(float(np.median(ig[iy <= ymid]))
-                               - float(np.median(ig[iy > ymid]))) > 10.0:
-                            return None
-                    if (ix <= xmid).sum() >= 10 and (ix > xmid).sum() >= 10:
-                        if abs(float(np.median(ig[ix <= xmid]))
-                               - float(np.median(ig[ix > xmid]))) > 10.0:
-                            return None
-                med = np.median(rbgr, axis=0)
-                out = crop.copy()
-                sel = m > 0
-                out[Y1:Y2, X1:X2][sel] = np.rint(med).astype(np.uint8)
-                return out
-            return None
-        except Exception:
-            return None
-
-    @staticmethod
-    def _cc_bubble_missed_ink(gray: np.ndarray, m: np.ndarray,
-                              bx: tuple) -> np.ndarray:
-        """Catch isolated missed glyphs/punctuation inside clean white bubbles."""
-        try:
-            ch, cw = gray.shape[:2]
-            ix1 = max(0, int(bx[0]) + 4)
-            iy1 = max(0, int(bx[1]) + 4)
-            ix2 = min(cw, int(bx[2]) - 4)
-            iy2 = min(ch, int(bx[3]) - 4)
-            if ix2 - ix1 < 12 or iy2 - iy1 < 12:
-                return np.zeros((ch, cw), dtype=np.uint8)
-            sub_g = gray[iy1:iy2, ix1:ix2]
-            if float(np.median(sub_g)) < 195.0:
-                return np.zeros((ch, cw), dtype=np.uint8)
-            ink = (sub_g < 145).astype(np.uint8)
-            n, lab, st, _ = cv2.connectedComponentsWithStats(
-                ink, connectivity=8)
-            if n <= 1:
-                return np.zeros((ch, cw), dtype=np.uint8)
-            sh, sw = sub_g.shape
-            sub_m = m[iy1:iy2, ix1:ix2]
-            add = np.zeros((ch, cw), dtype=np.uint8)
-            any_add = False
-            for idx in range(1, n):
-                area = int(st[idx, cv2.CC_STAT_AREA])
-                if area < 10 or area > 2200:
-                    continue
-                x0 = int(st[idx, cv2.CC_STAT_LEFT])
-                y0 = int(st[idx, cv2.CC_STAT_TOP])
-                bw = int(st[idx, cv2.CC_STAT_WIDTH])
-                bh = int(st[idx, cv2.CC_STAT_HEIGHT])
-                # Skip components touching the crop/rect edge (bubble borders/heads)
-                if x0 <= 1 or y0 <= 1 or x0 + bw >= sw - 1 or y0 + bh >= sh - 1:
-                    continue
-                if bw > 0.65 * sw and bh > 0.65 * sh:
-                    continue
-                comp_mask = (lab == idx)
-                covered = int(np.count_nonzero(comp_mask & (sub_m > 0)))
-                if covered >= 0.6 * area:
-                    continue
-                # Verify clean white halo around this component (not screentone/artwork)
-                hx1, hy1 = max(0, x0 - 6), max(0, y0 - 6)
-                hx2, hy2 = min(sw, x0 + bw + 6), min(sh, y0 + bh + 6)
-                ring_h = sub_g[hy1:hy2, hx1:hx2]
-                cm_h = comp_mask[hy1:hy2, hx1:hx2]
-                bg_px = ring_h[~cm_h]
-                if bg_px.size < 20:
-                    continue
-                if float(np.mean(bg_px >= 195)) < 0.78:
-                    continue
-                add[iy1:iy2, ix1:ix2][comp_mask] = 255
-                any_add = True
-            if any_add:
-                add = cv2.dilate(add, cv2.getStructuringElement(
-                    cv2.MORPH_ELLIPSE, (5, 5)))
-            return add
-        except Exception:
-            return np.zeros_like(gray, dtype=np.uint8)
-
-    @staticmethod
-    def _cc_catch_edge_strokes(gray: np.ndarray, m_poly0: np.ndarray,
-                               m_cur: np.ndarray) -> np.ndarray:
-        """Catch text strokes crossing just outside tight ocr_polys without bloating into nearby art."""
-        try:
             ring = cv2.bitwise_and(
-                cv2.dilate(m_cur, cv2.getStructuringElement(
-                    cv2.MORPH_ELLIPSE, (9, 9))),
-                cv2.bitwise_not(m_cur))
-            if not ring.any():
-                return m_cur
-            bg_med = float(np.median(gray[ring > 0]))
-            if bg_med >= 128.0:
-                fg = (gray < max(60.0, bg_med - 45.0)).astype(np.uint8)
-            else:
-                fg = (gray > min(210.0, bg_med + 45.0)).astype(np.uint8)
-            reach = cv2.dilate(m_cur, cv2.getStructuringElement(
-                cv2.MORPH_ELLIPSE, (5, 5)))
-            fg_near = fg & (reach > 0)
-            n, lab, st, _ = cv2.connectedComponentsWithStats(
-                fg_near, connectivity=8)
-            if n <= 1:
-                return m_cur
-            in_core = np.bincount(lab[m_poly0 > 0], minlength=n)
-            areas = st[:, cv2.CC_STAT_AREA]
-            keep = (in_core >= 4) & (areas <= 600)
-            keep[0] = False
-            if not np.any(keep):
-                return m_cur
-            extra = (keep[lab] & (m_cur == 0)).astype(np.uint8) * 255
-            if cv2.countNonZero(extra) > 0:
-                extra = cv2.dilate(extra, cv2.getStructuringElement(
-                    cv2.MORPH_ELLIPSE, (3, 3)))
-                return cv2.bitwise_or(m_cur, extra)
-            return m_cur
+                cv2.dilate(m, cv2.getStructuringElement(
+                    cv2.MORPH_ELLIPSE, (17, 17))),
+                cv2.bitwise_not(cv2.dilate(m, cv2.getStructuringElement(
+                    cv2.MORPH_ELLIPSE, (5, 5)))))
+            ok = (ring > 0) & (gray[Y1:Y2, X1:X2] >= paper_min)
+            if int(ok.sum()) < 60:
+                return None
+            g = gray[Y1:Y2, X1:X2]
+            if float(g[ring > 0].astype(np.float32).std()) > max_std:
+                return None
+            med = np.median(crop[Y1:Y2, X1:X2][ring > 0].reshape(-1, 3),
+                            axis=0)
+            out = crop.copy()
+            sel = m > 0
+            out[Y1:Y2, X1:X2][sel] = np.rint(med).astype(np.uint8)
+            return out
         except Exception:
-            return m_cur
+            return None
 
     def _cc_lama_call(self, crop: np.ndarray, msk: np.ndarray) -> \
             Optional[np.ndarray]:
@@ -939,8 +775,7 @@ class _MangaTranslatorBody_85:
         except Exception:
             return None
 
-    def _cc_clean_job(self, out: np.ndarray, job: dict,
-                      all_jobs: Optional[List[dict]] = None) -> str:
+    def _cc_clean_job(self, out: np.ndarray, job: dict) -> str:
         try:
             H, W = out.shape[:2]
             rx1, ry1, rx2, ry2 = job["x1"], job["y1"], job["x2"], job["y2"]
@@ -952,41 +787,28 @@ class _MangaTranslatorBody_85:
                 x2 = min(W, x2 + _ctx); y2 = min(H, y2 + _ctx)
             except Exception:
                 pass
-            crop = out[y1:y2, x1:x2]
+            crop = self._cc_page_image[y1:y2, x1:x2] \
+                if self.__dict__.get("_cc_page_image") is not None \
+                else out[y1:y2, x1:x2]
             if crop is None or crop.size == 0:
                 return "skip"
             ch, cw = crop.shape[:2]
             polys = list(job.get("polys") or [])
             if not polys:
                 return "skip"
-            is_bub = bool(job.get("is_bubble", False))
-            m_poly0 = self._cc_polys_mask(ch, cw, polys, x1, y1, grow=0)
-            _orig_rw = int(job.get("rx2", rx2)) - int(job.get("rx1", rx1))
-            _orig_rh = int(job.get("ry2", ry2)) - int(job.get("ry1", ry1))
-            _thin_strip = (not is_bub) and (min(_orig_rw, _orig_rh) <= 26)
-            _grow = 3 if is_bub else (0 if _thin_strip else 2)
-            m = self._cc_polys_mask(ch, cw, polys, x1, y1, grow=_grow)
+            m = self._cc_polys_mask(ch, cw, polys, x1, y1, grow=4)
             if int(cv2.countNonZero(m)) < 12:
                 return "skip"
             gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
-            if not _thin_strip:
-                m = self._cc_catch_edge_strokes(gray, m_poly0, m)
-            bx = (max(0, rx1 - x1 - 4), max(0, ry1 - y1 - 4),
-                  min(cw, rx2 - x1 + 4), min(ch, ry2 - y1 + 4))
-            if is_bub:
-                _ibx = (max(0, int(job.get("rx1", rx1)) - x1),
-                        max(0, int(job.get("ry1", ry1)) - y1),
-                        min(cw, int(job.get("rx2", rx2)) - x1),
-                        min(ch, int(job.get("ry2", ry2)) - y1))
-                _missed = self._cc_bubble_missed_ink(gray, m, _ibx)
-                if cv2.countNonZero(_missed) > 0:
-                    m = cv2.bitwise_or(m, _missed)
-                    m_poly0 = cv2.bitwise_or(m_poly0, _missed)
-            if float(np.median(gray)) < 80.0 or not is_bub:
+            if float(np.median(gray)) < 80.0:
                 barrier = np.zeros_like(gray, dtype=np.uint8)
             else:
-                barrier = self._cc_barrier(gray, m_poly0)
+                barrier = self._cc_barrier(
+                    gray, cv2.dilate(m, cv2.getStructuringElement(
+                        cv2.MORPH_ELLIPSE, (5, 5))))
             erase = cv2.bitwise_and(m, cv2.bitwise_not(barrier))
+            bx = (max(0, rx1 - x1 + 4), max(0, ry1 - y1 + 4),
+                  min(cw, rx2 - x1 + 5), min(ch, ry2 - y1 + 5))
             _limit = np.zeros((ch, cw), np.uint8)
             _limit[bx[1]:bx[3], bx[0]:bx[2]] = 255
             erase = cv2.bitwise_and(erase, _limit)
@@ -997,58 +819,14 @@ class _MangaTranslatorBody_85:
                 sel = erase > 0
                 out[y1:y2, x1:x2][sel] = flat[sel]
                 return "bgfill"
-            inpaint_mask = erase
-            if all_jobs:
-                _other_polys = []
-                for oj in all_jobs:
-                    if oj is job:
-                        continue
-                    if oj["x2"] <= x1 or oj["x1"] >= x2 \
-                            or oj["y2"] <= y1 or oj["y1"] >= y2:
-                        continue
-                    _other_polys.extend(oj.get("polys") or [])
-                if _other_polys:
-                    _om = self._cc_polys_mask(
-                        ch, cw, _other_polys, x1, y1, grow=2)
-                    inpaint_mask = cv2.bitwise_or(erase, _om)
-            cleaned = self._cc_lama_call(crop, inpaint_mask)
+            cleaned = self._cc_lama_call(crop, erase)
             if cleaned is None:
                 return "skip"
             sel = erase > 0
             out[y1:y2, x1:x2][sel] = cleaned[sel]
-            _cm = str(getattr(self, "clean_method", "") or "").strip().lower()
-            return "telea" if _cm == "opencv" else "lama"
+            return "lama"
         except Exception:
             return "skip"
-
-    @staticmethod
-    def _cc_job_waves(jobs: List[dict], img_w: int, img_h: int) -> List[List[dict]]:
-        """Group jobs into waves whose context-padded crops do not overlap."""
-        boxes = []
-        for j in jobs:
-            rx1, ry1, rx2, ry2 = j["x1"], j["y1"], j["x2"], j["y2"]
-            _side = min(rx2 - rx1, ry2 - ry1)
-            _ctx = int(max(16, min(32, _side // 2)))
-            boxes.append((max(0, rx1 - _ctx), max(0, ry1 - _ctx),
-                          min(img_w, rx2 + _ctx), min(img_h, ry2 + _ctx)))
-        waves: List[List[int]] = []
-        for i, bi in enumerate(boxes):
-            placed = False
-            for wv in waves:
-                conflict = False
-                for k in wv:
-                    bk = boxes[k]
-                    if bi[0] < bk[2] and bi[2] > bk[0] \
-                            and bi[1] < bk[3] and bi[3] > bk[1]:
-                        conflict = True
-                        break
-                if not conflict:
-                    wv.append(i)
-                    placed = True
-                    break
-            if not placed:
-                waves.append([i])
-        return [[jobs[i] for i in wv] for wv in waves]
 
     def _clean_image_page(self, image: np.ndarray,
                           regions: List, page_boxes: Optional[List] = None
@@ -1091,7 +869,7 @@ class _MangaTranslatorBody_85:
         _tc = time.time()
         h, w = image.shape[:2]
         jobs = self._cc_build_jobs(image, regions)
-        jobs = self._cc_merge_jobs(jobs, gap=10)
+        jobs = self._cc_merge_jobs(jobs, gap=8)
         if not jobs:
             return image.copy()
         self._cc_page_image = image
@@ -1115,23 +893,16 @@ class _MangaTranslatorBody_85:
         counters = {"bgfill": 0, "lama": 0, "telea": 0, "skip": 0}
         _nw = max(1, min(self._cc_workers(), len(jobs)))
         if _nw > 1:
-            waves = self._cc_job_waves(jobs, w, h)
             _ex = ThreadPoolExecutor(max_workers=_nw)
             try:
-                for wv in waves:
-                    _raise_if_stop()
-                    if len(wv) == 1:
-                        tag = self._cc_clean_job(out, wv[0], all_jobs=jobs)
-                        counters[tag if tag in counters else "skip"] += 1
-                    else:
-                        _futs = [_ex.submit(self._cc_clean_job, out, j, jobs)
-                                 for j in wv]
-                        for _f in _futs:
-                            try:
-                                tag = _f.result(timeout=900)
-                            except Exception:
-                                tag = "skip"
-                            counters[tag if tag in counters else "skip"] += 1
+                _futs = [_ex.submit(self._cc_clean_job, out, j)
+                         for j in jobs]
+                for _f in _futs:
+                    try:
+                        tag = _f.result(timeout=900)
+                    except Exception:
+                        tag = "skip"
+                    counters[tag if tag in counters else "skip"] += 1
             finally:
                 try:
                     _ex.shutdown(wait=True)
@@ -1140,7 +911,7 @@ class _MangaTranslatorBody_85:
         else:
             for j in jobs:
                 _raise_if_stop()
-                tag = self._cc_clean_job(out, j, all_jobs=jobs)
+                tag = self._cc_clean_job(out, j)
                 counters[tag if tag in counters else "skip"] += 1
         _dt = time.time() - _tc
         try:
