@@ -1833,13 +1833,20 @@ class MangaTranslator:
 
         if not self._api_keys:
             return False
-        next_idx = self._key_index + 1
-        if next_idx >= len(self._api_keys):
-            if cycle and len(self._api_keys) > 1:
-                next_idx = 0
-            else:
-                return False
-        self._key_index = next_idx
+        _n = len(self._api_keys)
+        _now = time.monotonic()
+        _cand = -1
+        for _i in range(1, _n + 1):
+            _idx = (self._key_index + _i) % _n
+            if _now >= self._key_cooldown_until.get(
+                    self._api_keys[_idx], 0.0):
+                _cand = _idx
+                break
+        if _cand < 0:
+            # همه در استراحت‌اند: نزدیک‌ترینِ آماده را بردار
+            _cand = min(range(_n), key=lambda i: self._key_cooldown_until.get(
+                self._api_keys[i], 0.0))
+        self._key_index = _cand
         key = self._api_keys[self._key_index]
         self._apply_api_key(key)
 
@@ -1997,15 +2004,20 @@ class MangaTranslator:
     def _mark_key_cooldown(self, err: Exception) -> float:
         try:
             d = self._quota_retry_delay(err)
-            if d >= 15.0:
-                key = getattr(self, "_tls", None) and getattr(self._tls, "api_key", None)
-                if key:
-                    with self._pace_lock:
-                        self._key_cooldown_until[key] = time.monotonic() + min(d + 2.0, 300.0)
-                    print(f"    [*] کلید فعلی تا {d:.0f}s استراحت می‌کند (retryDelay گوگل).")
+            # حتی وقتی retryDelay کوتاه است، کلیدِ ۴۲۹شده را حداقل
+            # ۱۵ ثانیه استراحت بده؛ وگرنه چرخهٔ سریعِ کلیدها دوباره
+            # همان کلید را در پنجرهٔ سهمیه نقب می‌زند و تعدادِ
+            # درخواست‌های تکراری بالا میرود.
+            d = max(15.0, min(float(d or 0.0), 300.0))
+            key = getattr(self, "_tls", None) and getattr(self._tls, "api_key", None)
+            if key:
+                with self._pace_lock:
+                    self._key_cooldown_until[key] = time.monotonic() + d + 2.0
+                print(f"    [*] کلید فعلی تا {d:.0f}s استراحت می‌کند "
+                      f"(سهمیه/نرخ).")
             return d
         except Exception:
-            return 0.0
+            return 15.0
 
     def _pick_random_api_key(self, *, reason: str = "صفحه جدید") -> None:
 
