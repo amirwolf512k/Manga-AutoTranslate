@@ -757,8 +757,15 @@ class _MangaTranslatorBody_80:
                 config_args["response_schema"] = MT_JSON_SCHEMA
             if getattr(self, "deep_thinking", True):
                 try:
+                    # برای فصل‌های بزرگ، فکرِ «high» بخشِ زیادی از
+                    # سقفِ توکنِ خروجی را می‌خورد و JSON قبل از آخرین id
+                    # قطع می‌شود؛ در درخواست‌های بزرگ فکر را low می‌کنیم
+                    # تا سهمِ کاملِ خروجی به خودِ ترجمه برسد.
+                    _n_dlg = len(re.findall(
+                        r'\[\s*\d+\s*,\s*"', user_prompt or ""))
+                    _think = "low" if _n_dlg >= 80 else "high"
                     config_args["thinking_config"] = \
-                        genai_types.ThinkingConfig(thinking_level="high")
+                        genai_types.ThinkingConfig(thinking_level=_think)
                 except Exception:
                     pass
         else:
