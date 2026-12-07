@@ -76,7 +76,7 @@ jobs:
             echo "=== MODEL: $m | max_tokens=${{ inputs.max_tokens }} ==="
             echo "============================================================"
             QA_OUT_DIR="/tmp/qa_out/$m" QA_MODEL="$m" \
-              python -X utf8 -u scripts/qa_translate_gh.py \
+              timeout 20m python -X utf8 -u scripts/qa_translate_gh.py \
               2>&1 | tee "qa_${m}.log"
             rc=${PIPESTATUS[0]}
             cp -f /tmp/qa.json "qa_${m}.json" 2>/dev/null || true
