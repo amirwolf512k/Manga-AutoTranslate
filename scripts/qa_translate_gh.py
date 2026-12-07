@@ -427,6 +427,15 @@ for i, (url, per_langs) in enumerate(URLS, 1):
                 max_tokens_mode=MAX_TOKENS_MODE,
             )
             t0 = time.time()
+            # QA باید ترجمهٔ «تازه» را بسنجد؛ حافظهٔ ترجمهٔ میان‌ماندگار
+            # (translation_cache.json) بینِ فصل/مدل‌ها باعث می‌شود بدونِ
+            # درخواستِ مدل، ترجمهٔ قبلی بازشود. برای QA خاموشش می‌کنیم.
+            try:
+                tr._load_dupe_memo_file = lambda: None
+                tr.save_dupe_memo_file = lambda: None
+                tr._mt_dupe_memo = {}
+            except Exception:
+                pass
             tr.run(url, out_path, resume=False)
             u_rec["minutes"] = round((time.time() - t0) / 60.0, 2)
             ok_any = True
