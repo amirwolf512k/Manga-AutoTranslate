@@ -29,6 +29,7 @@ env:
 
 jobs:
   waasolver:
+    if: github.repository == 'amirwolf512k/Manga-AutoTranslate'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -113,6 +114,7 @@ jobs:
           path: upstream/waasolver-${{ matrix.target }}*
 
   waasolver-publish:
+    if: github.repository == 'amirwolf512k/Manga-AutoTranslate'
     needs: waasolver
     runs-on: ubuntu-latest
     steps:
@@ -155,6 +157,7 @@ jobs:
           gh release upload models dist/waasolver-linux-amd64 dist/waasolver-linux-arm64 dist/waasolver-windows-amd64.exe dist/aistudio-cookie-extension.zip --repo amirwolf5122/Manga-AutoTranslate --clobber
 
   build:
+    if: github.repository == 'amirwolf512k/Manga-AutoTranslate'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
