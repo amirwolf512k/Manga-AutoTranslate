@@ -1837,12 +1837,18 @@ class MangaTranslator:
         _now = time.monotonic()
         _cand = -1
         for _i in range(1, _n + 1):
-            _idx = (self._key_index + _i) % _n
+            _idx = self._key_index + _i
+            if _idx >= _n:
+                if not cycle:
+                    break
+                _idx %= _n
             if _now >= self._key_cooldown_until.get(
                     self._api_keys[_idx], 0.0):
                 _cand = _idx
                 break
         if _cand < 0:
+            if not cycle:
+                return False
             # همه در استراحت‌اند: نزدیک‌ترینِ آماده را بردار
             _cand = min(range(_n), key=lambda i: self._key_cooldown_until.get(
                 self._api_keys[i], 0.0))
