@@ -2827,6 +2827,8 @@ class _MangaTranslatorBody_80:
                     print(f"    [*] نجاتِ دور {_round}: {len(missing)} حبابِ مانده "
                           f"— همه با هم در یک درخواست…")
                 with self._api_lock:
+                    self._mt_rescue_calls = int(getattr(
+                        self, "_mt_rescue_calls", 0)) + 1
                     if self.provider_type == "gemini":
                         t_batch = self._translate_with_gemini(p_batch, sys_inst)
                     else:

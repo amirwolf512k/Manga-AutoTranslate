@@ -448,6 +448,7 @@ for i, (url, per_langs) in enumerate(URLS, 1):
         u_rec["ok_requests"] = _REQ["ok"]
         u_rec["stream_calls"] = int(getattr(tr, "_mt_stream_calls", 0) or 0)
         u_rec["stream_ok"] = int(getattr(tr, "_mt_stream_ok", 0) or 0)
+        u_rec["rescue_calls"] = int(getattr(tr, "_mt_rescue_calls", 0) or 0)
         u_rec["requests_log"] = _REQ["log"][:40]
         u_rec["all_lines"] = list(_ALL_LINES)
         cache = out_path + ".cache"
@@ -490,16 +491,17 @@ for i, (url, per_langs) in enumerate(URLS, 1):
         # قانونِ «یک درخواست برای کل فصل»: فقط استریمِ «کامل»شده شمرده
         # می‌شود؛ چرخشِ کلید روی 429 درخواستِ اضافهٔ ترجمه نیست و جدا
         # گزارش می‌شود.
-        _ok_n = int(u_rec.get("stream_ok", 0) or 0) \
+        _rescue = int(u_rec.get("rescue_calls", 0) or 0)
+        _ok_n = (int(u_rec.get("stream_ok", 0) or 0) + _rescue) \
             or int(u_rec.get("ok_requests", 0) or 0)
-        _all_n = int(u_rec.get("stream_calls", 0) or 0) \
+        _all_n = (int(u_rec.get("stream_calls", 0) or 0) + _rescue) \
             or int(u_rec.get("requests", 0) or 0)
         u_rec["one_request"] = (_ok_n == EXPECT_REQ)
         u_rec["no_extra_attempts"] = (_all_n == EXPECT_REQ)
         if not u_rec["one_request"]:
-            print(f"    [QA][FAIL] stream_ok={_ok_n} "
-                  f"expected={EXPECT_REQ} — ترجمه در «یک» درخواستِ موفق "
-                  f"انجام نشد.")
+            print(f"    [QA][FAIL] stream_ok={u_rec.get('stream_ok')} "
+                  f"rescue={_rescue} expected={EXPECT_REQ} — ترجمه در "
+                  f"«یک» درخواستِ موفق انجام نشد.")
         elif not u_rec["no_extra_attempts"]:
             print(f"    [QA][WARN] attempts={_all_n} "
                   f"ok={_ok_n} — چرخشِ کلید/تلاشِ مجدد بخاطرِ سهمیه، "
@@ -513,6 +515,7 @@ for i, (url, per_langs) in enumerate(URLS, 1):
         _sc = u_rec.get("style_counts") or {}
         print(f"    [QA] stream={u_rec.get('stream_calls')}/"
               f"ok={u_rec.get('stream_ok')} "
+              f"rescue={u_rec.get('rescue_calls')} "
               f"(one_request={u_rec['one_request']}) "
               f"dialogues={u_rec['n_dialogues']} "
               f"translated={u_rec['n_translated']} "
