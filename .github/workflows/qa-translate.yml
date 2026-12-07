@@ -62,6 +62,7 @@ jobs:
           curl -fL "https://raw.githubusercontent.com/rastikerdar/vazirmatn/master/fonts/ttf/Vazirmatn-Bold.ttf" -o fonts/Vazirmatn-Bold.ttf
       - name: Run QA (one streaming request per chapter)
         run: |
+          set +e
           set -o pipefail
           IFS=',' read -ra MODELS <<< "${{ inputs.models }}"
           echo "models: ${MODELS[*]}"
