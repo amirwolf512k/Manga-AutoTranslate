@@ -815,6 +815,8 @@ class _MangaTranslatorBody_80:
                         for _stream_try in range(2):
                             _parts = []
                             try:
+                                self._mt_stream_calls = int(getattr(
+                                    self, "_mt_stream_calls", 0)) + 1
                                 for _chunk in client.models.generate_content_stream(
                                         model=model, contents=user_prompt,
                                         config=_cfg):
@@ -833,6 +835,8 @@ class _MangaTranslatorBody_80:
                                     except Exception:
                                         pass
                                 _stream_err = None
+                                self._mt_stream_ok = int(getattr(
+                                    self, "_mt_stream_ok", 0)) + 1
                                 break
                             except Exception as _se:
                                 _stream_err = _se
@@ -842,9 +846,13 @@ class _MangaTranslatorBody_80:
                             raise _stream_err
                         text = "".join(_parts)
                     else:
+                        self._mt_stream_calls = int(getattr(
+                            self, "_mt_stream_calls", 0)) + 1
                         response = client.models.generate_content(
                             model=model, contents=user_prompt, config=_cfg,
                         )
+                        self._mt_stream_ok = int(getattr(
+                            self, "_mt_stream_ok", 0)) + 1
                         self._note_gemini_finish(response)
                         text = response.text
                     if not text or not text.strip():

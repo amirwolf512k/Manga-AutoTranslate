@@ -408,6 +408,7 @@ for i, (url, per_langs) in enumerate(URLS, 1):
         _REQ["log"].clear()
         print(f"\n=== QA URL {i}/{len(URLS)} [{pm}]: {url} | "
               f"langs={langs} ===")
+        tr = None
         try:
             tr = MangaTranslator(
                 api_key=KEYS,
@@ -436,6 +437,8 @@ for i, (url, per_langs) in enumerate(URLS, 1):
             traceback.print_exc()
         u_rec["requests"] = _REQ["n"]
         u_rec["ok_requests"] = _REQ["ok"]
+        u_rec["stream_calls"] = int(getattr(tr, "_mt_stream_calls", 0) or 0)
+        u_rec["stream_ok"] = int(getattr(tr, "_mt_stream_ok", 0) or 0)
         u_rec["requests_log"] = _REQ["log"][:40]
         u_rec["all_lines"] = list(_ALL_LINES)
         cache = out_path + ".cache"
@@ -475,19 +478,23 @@ for i, (url, per_langs) in enumerate(URLS, 1):
             pass
         u_rec["ok"] = (u_rec["n_translated"] > 0) \
             and (u_rec["n_dialogues"] > 0)
-        # قانونِ «یک درخواست برای کل فصل»: فقط درخواستِ موفقِ ترجمه
-        # (پاسخِ ۲۰۰) شمرده می‌شود؛ چرخشِ کلید روی 429 درخواستِ اضافهٔ
-        # ترجمه نیست و جدا گزارش می‌شود.
-        u_rec["one_request"] = (u_rec.get("ok_requests", 0) == EXPECT_REQ)
-        u_rec["no_extra_attempts"] = (u_rec["requests"] == EXPECT_REQ)
+        # قانونِ «یک درخواست برای کل فصل»: فقط استریمِ «کامل»شده شمرده
+        # می‌شود؛ چرخشِ کلید روی 429 درخواستِ اضافهٔ ترجمه نیست و جدا
+        # گزارش می‌شود.
+        _ok_n = int(u_rec.get("stream_ok", 0) or 0) \
+            or int(u_rec.get("ok_requests", 0) or 0)
+        _all_n = int(u_rec.get("stream_calls", 0) or 0) \
+            or int(u_rec.get("requests", 0) or 0)
+        u_rec["one_request"] = (_ok_n == EXPECT_REQ)
+        u_rec["no_extra_attempts"] = (_all_n == EXPECT_REQ)
         if not u_rec["one_request"]:
-            print(f"    [QA][FAIL] ok_requests={u_rec.get('ok_requests')} "
+            print(f"    [QA][FAIL] stream_ok={_ok_n} "
                   f"expected={EXPECT_REQ} — ترجمه در «یک» درخواستِ موفق "
                   f"انجام نشد.")
         elif not u_rec["no_extra_attempts"]:
-            print(f"    [QA][WARN] attempts={u_rec['requests']} "
-                  f"ok={u_rec['ok_requests']} — چرخشِ کلید/تلاشِ مجدد "
-                  f"بخاطرِ سهمیه، نه شکستنِ فصل.")
+            print(f"    [QA][WARN] attempts={_all_n} "
+                  f"ok={_ok_n} — چرخشِ کلید/تلاشِ مجدد بخاطرِ سهمیه، "
+                  f"نه شکستنِ فصل.")
         # ممیزیِ کاملِ همهٔ جمله‌ها — بدون سقف
         try:
             _audit_all_lines(u_rec)
@@ -495,8 +502,8 @@ for i, (url, per_langs) in enumerate(URLS, 1):
             print(f"[!] ممیزی سبک ناموفق: {str(_e)[:90]}")
         # حجمِ گزارش را کنترل کنیم: خطوطِ سالم حذف، فقط شمارش میماند
         _sc = u_rec.get("style_counts") or {}
-        print(f"    [QA] attempts={u_rec['requests']} "
-              f"ok={u_rec.get('ok_requests')} "
+        print(f"    [QA] stream={u_rec.get('stream_calls')}/"
+              f"ok={u_rec.get('stream_ok')} "
               f"(one_request={u_rec['one_request']}) "
               f"dialogues={u_rec['n_dialogues']} "
               f"translated={u_rec['n_translated']} "

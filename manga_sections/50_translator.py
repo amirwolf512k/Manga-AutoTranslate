@@ -645,6 +645,10 @@ class MangaTranslator:
 
         self.chapter_one_request = True
 
+        # شمارندهٔ درخواست‌های استریمِ ترجمه (برای QA و تشخیصِ «یک درخواست»)
+        self._mt_stream_calls: int = 0
+        self._mt_stream_ok: int = 0
+
         self.erase_bubble_interior = False
         self.api_timeout = float(api_timeout) if api_timeout and api_timeout > 0 else 30.0
         self._daily_fail_streak: int = 0
