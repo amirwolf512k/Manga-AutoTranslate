@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>AI Studio Cookie</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="head">
+    <span class="logo">AI Studio Cookie</span>
+    <span id="statusDot" class="dot"></span>
+  </div>
+  <div class="status">
+    <div id="statusTitle">بررسی لاگین…</div>
+    <div id="statusDetail"></div>
+  </div>
+  <div id="cookieList" class="list hidden">
+    <div class="row"><span>تعداد کوکی</span><b id="cookieCount">0</b></div>
+    <div class="row"><span>کوکی‌های لازم</span><b id="requiredOk">—</b></div>
+    <div id="missingHint" class="missing"></div>
+  </div>
+  <div class="btns">
+    <button id="btnB64" class="primary" disabled>کپی base64 (برای اپ)</button>
+    <button id="btnCopy" disabled>کپی هدر خام</button>
+    <button id="btnDownload" disabled>دانلود cookies.txt</button>
+    <button id="btnOpen">باز کردن AI Studio</button>
+  </div>
+  <div id="toast" class="hidden"></div>
+  <script src="popup.js"></script>
+</body>
+</html>

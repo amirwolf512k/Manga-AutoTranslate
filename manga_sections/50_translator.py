@@ -557,13 +557,26 @@ class MangaTranslator:
         self.provider_cfg = PROVIDER_PRESETS[provider]
         self.provider_type = self.provider_cfg["type"]
 
-        if isinstance(api_key, str):
+        if provider == "aistudio":
+            if isinstance(api_key, str):
+                keys = [str(api_key).strip()]
+            else:
+                keys = [str(k or "").strip() for k in api_key
+                        if str(k or "").strip()]
+            if keys:
+                try:
+                    keys = [aistudio_normalize_cookie(keys[0])]
+                except Exception:
+                    pass
+        elif isinstance(api_key, str):
             keys = [k.strip() for k in api_key.replace(";", ",").split(",") if k.strip()]
         else:
             keys = [k.strip() for k in api_key if k and str(k).strip()]
         random.shuffle(keys)
-        if not keys and self.provider != "ollama":
+        if not keys and self.provider not in ("ollama", "aistudio"):
             raise ValueError(f"حداقل یک کلید API برای {provider} لازم است.")
+        if not keys and provider == "aistudio":
+            raise ValueError("کوکی AI Studio لازم است (حالت aistudio).")
         if not keys:
             keys = ["ollama"]
         self._api_keys: List[str] = keys
@@ -1879,6 +1892,13 @@ class MangaTranslator:
         return True
 
     def _apply_api_key(self, key: str, timeout_s: float = None) -> None:
+        if self.provider_type == "aistudio":
+            tls = getattr(self, "_tls", None)
+            if tls is not None:
+                tls.api_key = key
+            self.client = None
+            self.openai_client = None
+            return
         if timeout_s:
             timeout_s = float(timeout_s)
         else:

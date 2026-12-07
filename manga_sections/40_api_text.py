@@ -6,6 +6,11 @@ PROVIDER_PRESETS = {
         "default_model": "gemini-3.5-flash-lite",
         "env_key": "GEMINI_API_KEY",
     },
+    "aistudio": {
+        "type": "aistudio",
+        "default_model": "gemini-2.5-flash",
+        "env_key": "AISTUDIO_COOKIE",
+    },
     "gemini-openai": {
         "type": "openai",
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",

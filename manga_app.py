@@ -678,10 +678,35 @@ def _cm_info_html(models: list, name: str) -> str:
         parts.append(f"کلید: <code>{esc(key)}</code>")
     return "<div class='hint'>" + " — ".join(parts) + "</div>"
 
+def _aistudio_ok() -> bool:
+    try:
+        import java
+        return False
+    except Exception:
+        pass
+    try:
+        import platform as _plat
+        if sys.maxsize <= 2 ** 32:
+            return False
+        _system = (_plat.system() or "").lower()
+        _machine = (_plat.machine() or "").lower()
+        if _system == "windows":
+            return _machine in ("amd64", "x86_64", "x64")
+        if _system == "linux" or not _system:
+            return _machine in ("x86_64", "amd64", "aarch64", "arm64")
+        return False
+    except Exception:
+        return False
+
+if _aistudio_ok():
+    PROVIDERS.insert(1, "aistudio")
+
 def _ai_choices(models: list) -> list:
     names = [n for n in _cm_names(models)
-             if n not in ("auto", "gemini", "custom")]
+             if n not in ("auto", "gemini", "custom", "aistudio")]
     out = (["auto"] if names else []) + ["gemini"]
+    if _aistudio_ok():
+        out.append("aistudio")
     out.extend(names)
     out.append("custom")
     return out
@@ -1408,10 +1433,18 @@ def run_cli_interactive():
            "5": ".psd"}.get(f, ".pdf")
 
     print("\nارائه‌دهندهٔ AI را انتخاب کنید:")
+    _ais_menu_ok = False
+    try:
+        from manga import aistudio_supported
+        _ais_menu_ok = bool(aistudio_supported())
+    except Exception:
+        _ais_menu_ok = False
     prov_menu = [
         ("gemini", "Google Gemini - رایگان با سهمیه"),
         ("custom", "سرویس دلخواه — ۴ فرمت: OpenAI / Responses / Anthropic / Google (دامنه + توکن + مدل)"),
     ]
+    if _ais_menu_ok:
+        prov_menu.insert(1, ("aistudio", "AI Studio بدون کلید API — با کوکی مرورگر + waasolver خودکار"))
     for i, (pid, desc) in enumerate(prov_menu, 1):
         print(f"  {i}) {pid:12} ({desc})")
     pc = input("انتخاب [پیش‌فرض 1]: ").strip() or "1"
@@ -1419,8 +1452,15 @@ def run_cli_interactive():
         provider = prov_menu[int(pc) - 1][0]
     except (ValueError, IndexError):
         provider = "gemini"
-    keys = input("کلید API (خالی = env/config): ").strip() \
-        or cfg.get("api_keys") or default_keys()
+    if provider == "aistudio":
+        keys = input("کوکی AI Studio (base64 از افزونه، یا هدر خام — خالی = saved): ").strip() \
+            or cfg.get("aistudio_cookie") or ""
+        if not keys:
+            print("❌ کوکی AI Studio لازم است — از افزونهٔ مرورگر خروجی base64 را بگیر.")
+            return
+    else:
+        keys = input("کلید API (خالی = env/config): ").strip() \
+            or cfg.get("api_keys") or default_keys()
     model = input(f"مدل [{cfg.get('model', '') or 'پیش‌فرض'}]: ").strip() \
         or cfg.get("model", "")
     api_base_v = ""
@@ -1478,9 +1518,12 @@ def run_cli_interactive():
            "--top-p", str(float(cfg.get("top_p", 0.9))),
            "--reading-order", str(cfg.get("reading_order", "rtl"))]
     cmd += font_args()
-    klist = [k.strip() for k in (keys or "").replace(";", ",").split(",") if k.strip()]
-    if klist:
-        cmd += ["--api-key", ",".join(klist)]
+    if provider == "aistudio":
+        cmd += ["--api-key", str(keys or "")]
+    else:
+        klist = [k.strip() for k in (keys or "").replace(";", ",").split(",") if k.strip()]
+        if klist:
+            cmd += ["--api-key", ",".join(klist)]
     if model:
         cmd += ["--model", model]
     if provider == "custom" and api_base_v:
@@ -9936,6 +9979,17 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                     TX("app.refresh_models", "↻ مدل‌ها"), variant="secondary", scale=1,
                     elem_id="manga_model_ref",
                     visible=(_init_prov == "gemini"))
+            with gr.Row(visible=(_init_prov == "aistudio"),
+                        elem_id="manga_aistudio_row") as aistudio_row:
+                ai_ext_btn = gr.Button(
+                    TX("app.aistudio_ext", "⬇ دانلود افزونهٔ کوکی (کروم/اج)"),
+                    variant="secondary", scale=1, elem_id="manga_ai_ext_btn")
+                aistudio_cookie = gr.Textbox(
+                    label=TX("app.aistudio_cookie", "کوکی AI Studio (base64 — از افزونه)"),
+                    type="password", scale=3,
+                    placeholder=TX("app.aistudio_cookie_ph",
+                                   "خروجی base64 افزونه را اینجا بچسبان — فقط در مرورگرِ شما (localStorage) می‌ماند"),
+                    elem_id="manga_aistudio_cookie")
             add_model_btn = gr.Button(
                 TX("app.add_model", "+ افزودن به لیست مدل‌ها"), variant="secondary", scale=1,
                 elem_id="manga_cm_add", visible=False)
@@ -11169,8 +11223,18 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
           window.__mangaKeysDirtyTs = Date.now();
         }} catch (err) {{}}
       }};
+      const onAisInput = (e) => {{
+        try {{
+          const t = e.target;
+          if (!(t && t.closest)) return;
+          if (!t.closest("#manga_aistudio_cookie")) return;
+          const s = String(t.value || "").trim();
+          if (s) localStorage.setItem("manga_aistudio_cookie", s);
+        }} catch (err) {{}}
+      }};
       document.addEventListener("input", onRealInput, true);
       document.addEventListener("paste", onRealInput, true);
+      document.addEventListener("input", onAisInput, true);
     }} catch (e) {{}}
   }}
 
@@ -11341,6 +11405,13 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
           if (cmEl && (cmEl.value || "") !== cmRaw) setVal(cmEl, cmRaw);
         }}
       }} catch (e) {{}}
+      try {{
+        const aisRaw = (localStorage.getItem("manga_aistudio_cookie") || "").trim();
+        if (aisRaw) {{
+          const aisEl = byId("manga_aistudio_cookie");
+          if (aisEl && String(aisEl.value || "") !== aisRaw) setValQuiet(aisEl, aisRaw);
+        }}
+      }} catch (e) {{}}
     }} catch (e) {{ console.warn("manga restore", e); }}
   }};
 
@@ -11507,7 +11578,17 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
 """
 
         def _do_test_key(provider_v, api_keys_v, model_v, api_base_v,
-                         models_v=None):
+                         models_v=None, aistudio_cookie_v=None):
+            prov = str(provider_v or "").strip()
+            if prov == "aistudio":
+                try:
+                    from manga import aistudio_cookie_status
+                    _ok, _msg = aistudio_cookie_status(
+                        str(aistudio_cookie_v or ""))
+                    return gr.update(value=("✔ " if _ok else "✘ ") + _msg,
+                                     visible=True)
+                except Exception as _e:
+                    return gr.update(value=f"خطا در تست: {_e}", visible=True)
             if not str(api_keys_v or "").strip():
                 api_keys_v = os.environ.get("GEMINI_API_KEY", "").strip()
             try:
@@ -11552,6 +11633,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                             clean_method_v, device_v, two_pass_v,
                             fake_test_v, clean_only_v, web_debug_v, prompt_mode_v, prompt_body_v,
                             api_base_v,
+                            aistudio_cookie_v,
                             thinking_v, safety_v, max_tokens_v, max_tokens_custom_v,
                             models_v,
                             glossary_text_v, story_brief_v,
@@ -11705,12 +11787,32 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                           "به «لیست مدل‌ها» اضافه کنید.")
                 prov_s, api_base_v, api_keys_v, model_v = _ap, _ab, _ak, _am
                 provider_v = prov_s
-            elif prov_s and prov_s not in ("gemini", "custom"):
+            elif prov_s and prov_s not in ("gemini", "custom", "aistudio"):
                 return _pack(
                     "🚀  شروع ترجمه",
                     f"❌ مدلِ «{prov_s}» در «لیست مدل‌ها» پیدا نشد — بعد از رفرش، "
                     f"مدلهایِ ذخیرهشده دوباره بار می‌شوند؛ "
                     f"انتخابش کن و دوباره شروع بزن (به Gemini برنمی‌گردیم).")
+            if prov_s == "aistudio":
+                _ais_ck = str(aistudio_cookie_v or "").strip()
+                if not _ais_ck:
+                    return _pack(
+                        "🚀  شروع ترجمه",
+                        "❌ حالت aistudio به کوکی نیاز دارد — دکمهٔ «دانلود افزونهٔ کوکی» "
+                        "را بزن، افزونه را در کروم/اج نصب کن، از آیکون افزونه "
+                        "«کپی base64» را بگیر و در فیلد کوکی بچسبان.")
+                try:
+                    import base64 as _b64m
+                    from manga import aistudio_normalize_cookie as _ais_norm
+                    _ais_raw = _ais_norm(_ais_ck)
+                    if _ais_raw:
+                        _ais_ck = _b64m.b64encode(
+                            _ais_raw.encode("utf-8")).decode("ascii")
+                except Exception:
+                    pass
+                api_keys_v = _ais_ck
+                if not _model_str(model_v).strip():
+                    model_v = "gemini-2.5-flash"
             if prov_s == "custom":
                 _ab = normalize_api_base(str(api_base_v or ""))
                 if not _ab:
@@ -12127,6 +12229,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
             v = str(p or "").strip()
             on_auto = (v == "auto")
             is_custom = (v == "custom")
+            is_aistudio = (v == "aistudio")
             mine = v in _cm_names(models)
             last = str(bank.get("_last") or "").strip()
             if last in ("gemini", "custom") and last != v:
@@ -12149,18 +12252,24 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                 nm = ""
             info = _cm_info_html(models, v) if mine else ""
             row_vis = not on_auto and not mine
+            key_vis = row_vis and not is_aistudio
             if v == "gemini":
                 _keep_m = _model_str(cur_model)
                 mdl_upd = gr.update(visible=True,
                                     value=(nm or _keep_m
                                            or _gemini_default_models_str()),
                                     label="مدل (ها)")
+            elif is_aistudio:
+                _keep_m = _model_str(cur_model)
+                mdl_upd = gr.update(visible=True,
+                                    value=(nm or _keep_m or "gemini-2.5-flash"),
+                                    label="مدل (ها)")
             else:
                 mdl_upd = gr.update(visible=row_vis, value=nm,
                                     label="مدل (ها)")
-            key_upd = gr.update(visible=row_vis, value=nk)
-            if not nk and str(cur_key or "").strip():
-                key_upd = gr.update(visible=row_vis)
+            key_upd = gr.update(visible=key_vis, value=("" if is_aistudio else nk))
+            if not nk and str(cur_key or "").strip() and not is_aistudio:
+                key_upd = gr.update(visible=key_vis)
             return (gr.update(visible=is_custom, value=nb),
                     gr.update(visible=row_vis),
                     key_upd,
@@ -12172,7 +12281,8 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                     bank,
                     gr.update(visible=mine),
                     gr.update(visible=False),
-                    gr.update(visible=(v == "gemini")))
+                    gr.update(visible=(v == "gemini")),
+                    gr.update(visible=is_aistudio))
 
         def _cm_edit_start(prov, models):
             nm = str(prov or "").strip()
@@ -12233,7 +12343,8 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                 outputs=[api_base, api_row, api_keys, model,
                          add_model_btn, cm_hint_md, cm_info_md,
                          cm_del_btn, fields_bank,
-                         cm_edit_btn, cm_save_btn, model_ref_btn],
+                         cm_edit_btn, cm_save_btn, model_ref_btn,
+                         aistudio_row],
                 api_name="toggle_custom_base",
             )
         except Exception:
@@ -12247,6 +12358,40 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
   try {
     const b = document.getElementById('manga_model_ref');
     if (b) b.style.display = (String(p || '').trim() === 'gemini') ? '' : 'none';
+  } catch (e) {}
+}""",
+            )
+        except Exception:
+            pass
+
+        try:
+            ai_ext_btn.click(
+                fn=None,
+                inputs=None,
+                outputs=None,
+                js="""() => {
+  try {
+    const urls = [
+      'https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/models/aistudio-cookie-extension.zip',
+      'https://github.com/amirwolf512k/Manga-AutoTranslate/releases/download/models/aistudio-cookie-extension.zip'
+    ];
+    window.open(urls[0], '_blank', 'noopener');
+  } catch (e) {}
+}""",
+            )
+        except Exception:
+            pass
+
+        try:
+            aistudio_cookie.change(
+                fn=None,
+                inputs=[aistudio_cookie],
+                outputs=None,
+                js="""(v) => {
+  try {
+    const s = String(v || '').trim();
+    if (s) localStorage.setItem('manga_aistudio_cookie', s);
+    else localStorage.removeItem('manga_aistudio_cookie');
   } catch (e) {}
 }""",
             )
@@ -12324,7 +12469,9 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
     }
     if (!Array.isArray(models)) models = [];
     let url = '';
-    if (provInp === 'gemini' || provInp === 'auto' || provInp === '') {
+    if (provInp === 'aistudio') {
+      url = 'https://aistudio.google.com/';
+    } else if (provInp === 'gemini' || provInp === 'auto' || provInp === '') {
       url = GEM;
     } else if (provInp === 'custom') {
       const u = norm(gv("manga_api_base"));
@@ -12344,6 +12491,11 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
             pass
 
         def _refresh_model_list(provider_v, api_keys_v, api_base_v, model_v):
+            prov0 = str(provider_v or "").strip()
+            if prov0 == "aistudio":
+                raise gr.Error(
+                    "روی «aistudio» مدل‌ها با کلید API فهرست نمیشوند — "
+                    "شناسهٔ مدل را دستی بنویس (مثال: gemini-2.5-flash).")
             try:
                 from manga import list_provider_models
             except Exception as e:
@@ -12907,6 +13059,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                     clean_method, device, two_pass,
                     fake_test, clean_only, web_debug, prompt_mode, prompt_preview_body,
                     api_base,
+                    aistudio_cookie,
                     deep_thinking, safety_settings, max_tokens, max_tokens_custom,
                     custom_models_state,
                     glossary_text, story_brief,
@@ -12944,7 +13097,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
             _test_evt = test_key_btn.click(
                 _do_test_key,
                 inputs=[provider, api_keys, model, api_base,
-                        custom_models_state],
+                        custom_models_state, aistudio_cookie],
                 outputs=[test_key_out],
             )
             try:

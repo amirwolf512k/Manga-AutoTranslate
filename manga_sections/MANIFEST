@@ -4,6 +4,7 @@
 20_models.py
 30_ocr.py
 40_api_text.py
+45_aistudio.py
 50_translator.py
 60_input.py
 70_extract.py

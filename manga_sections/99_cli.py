@@ -209,21 +209,27 @@ def main():
         sys.exit(1)
 
     keys: List[str] = []
-    if args.api_key:
-        for item in args.api_key:
-            keys.extend(k.strip() for k in item.replace(";", ",").split(",") if k.strip())
-
     env_name = PROVIDER_PRESETS[provider].get("env_key", "")
-    if env_name:
-        env_val = os.environ.get(env_name, "")
-        if env_val:
-            keys.extend(k.strip() for k in env_val.replace(";", ",").split(",") if k.strip())
-
-    for fallback_env in ("GEMINI_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_API_KEY", "API_KEY"):
-        if fallback_env != env_name:
-            v = os.environ.get(fallback_env, "")
+    if provider == "aistudio":
+        if args.api_key:
+            keys = [str(args.api_key[0]).strip()]
+        if not keys and env_name:
+            v = os.environ.get(env_name, "").strip()
             if v:
-                keys.extend(k.strip() for k in v.replace(";", ",").split(",") if k.strip())
+                keys = [v]
+    else:
+        if args.api_key:
+            for item in args.api_key:
+                keys.extend(k.strip() for k in item.replace(";", ",").split(",") if k.strip())
+        if env_name:
+            env_val = os.environ.get(env_name, "")
+            if env_val:
+                keys.extend(k.strip() for k in env_val.replace(";", ",").split(",") if k.strip())
+        for fallback_env in ("GEMINI_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_API_KEY", "API_KEY"):
+            if fallback_env != env_name:
+                v = os.environ.get(fallback_env, "")
+                if v:
+                    keys.extend(k.strip() for k in v.replace(";", ",").split(",") if k.strip())
 
     if provider == "custom":
         if not getattr(args, "api_base", None):

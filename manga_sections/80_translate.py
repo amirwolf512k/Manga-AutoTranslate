@@ -883,6 +883,45 @@ class _MangaTranslatorBody_80:
             _do, label=f"Gemini/{model}", timeout=timeout
         )
 
+    def _translate_with_aistudio(self, user_prompt: str, system_instruction: str,
+                                  *, structured: bool = True,
+                                  timeout: float = None,
+                                  on_item=None) -> str:
+        cookie = str(self._current_api_key() or "").strip()
+        if not cookie:
+            raise RuntimeError("کوکی AI Studio خالی است — از افزونهٔ مرورگر کوکی بگیر و در اپ وارد کن.")
+        client = aistudio_client_for(cookie)
+        model = (self._thread_model() or "gemini-2.5-flash").strip()
+        _mot = getattr(self, "max_output_tokens", None)
+        try:
+            _mot = int(_mot) if _mot else 65536
+        except Exception:
+            _mot = 65536
+        _temp = float(getattr(self, "translation_temperature", 0.7) or 0.7)
+        _top_p = float(getattr(self, "translation_top_p", 0.9) or 0.9)
+        _sys = str(system_instruction or "").strip()
+
+        def _do():
+            last = {}
+            for last in client.chat_stream(
+                    [{"role": "user", "content": user_prompt}],
+                    model=model, system=_sys,
+                    temperature=_temp, max_output_tokens=_mot,
+                    top_p=_top_p, top_k=64):
+                if on_item is not None:
+                    try:
+                        self._salvage_stream_pages(
+                            str(last.get("text") or ""), on_item)
+                    except Exception:
+                        pass
+            text = str((last or {}).get("text") or "")
+            if not text or not text.strip():
+                raise RuntimeError("پاسخ خالی از AI Studio دریافت شد.")
+            return text
+
+        return self._call_ai_with_timeout(
+            _do, label=f"aistudio/{model}", timeout=timeout)
+
     _OAI_PARAM_STRIP = (
         (),
         ("reasoning_effort",),
@@ -1339,6 +1378,10 @@ class _MangaTranslatorBody_80:
                                 *, structured: bool = True,
                                 timeout: float = None,
                                 on_item=None) -> str:
+        if self.provider_type == "aistudio":
+            return self._translate_with_aistudio(
+                user_prompt, system_instruction, structured=structured,
+                timeout=timeout, on_item=on_item)
         if self.provider_type == "gemini":
             return self._translate_with_gemini(
                 user_prompt, system_instruction, structured=structured,
@@ -2142,7 +2185,7 @@ class _MangaTranslatorBody_80:
 
                 _on_item = None
                 _applied_pages: dict = {}
-                _want_stream = self.provider_type in ("gemini", "openai")
+                _want_stream = self.provider_type in ("gemini", "openai", "aistudio")
                 if _want_stream:
                     def _on_pages(pages) -> None:
                         _new = []

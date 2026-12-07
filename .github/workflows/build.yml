@@ -16,12 +16,152 @@ on:
       - "VERSION"
       - "android/**"
       - "extract/**"
+      - "waasolver/**"
       - ".github/workflows/build.yml"
 
 permissions:
   contents: write
 
+env:
+  SPIDERMONKEY: v158.0.1-aistudio2api.2
+  LIBWEBP: v1.6.0-aistudio2api.1
+  ZIG: 0.16.0
+
 jobs:
+  waasolver:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-amd64, goos: linux, goarch: amd64 }
+          - { target: linux-arm64, goos: linux, goarch: arm64 }
+          - { target: windows-amd64, goos: windows, goarch: amd64 }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clone upstream and apply waasolver
+        run: |
+          git clone --quiet --depth 1 https://github.com/Mag1cFall/AIStudio2API upstream
+          cp waasolver/src/waasolver.go upstream/internal/aistudio/waasolver.go
+          mkdir -p upstream/cmd/waasolver
+          cp waasolver/src/waasolver-main.go upstream/cmd/waasolver/main.go
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: upstream/go.mod
+          cache: false
+
+      - name: Install toolchain and static libraries
+        run: |
+          set -e
+          TC="$RUNNER_TEMP/tc"
+          mkdir -p "$TC/sm" "$TC/webp"
+          curl -fsSL "https://ziglang.org/download/${ZIG}/zig-$(uname -m)-linux-${ZIG}.tar.xz" | tar -xJ -C "$RUNNER_TEMP"
+          mv "$RUNNER_TEMP"/zig-* "$TC/zig"
+          if [ "${{ matrix.target }}" = "windows-amd64" ]; then
+            curl -fsSL "https://github.com/mstorsjo/llvm-mingw/releases/download/20261020/llvm-mingw-20261020-ucrt-ubuntu-22.04-x86_64.tar.xz" | tar -xJ -C "$RUNNER_TEMP"
+            mv "$RUNNER_TEMP"/llvm-mingw-* "$TC/llvm-mingw"
+          fi
+          curl -fsSL "https://github.com/Mag1cFall/firefox/releases/download/${SPIDERMONKEY}/spidermonkey-${SPIDERMONKEY}-${{ matrix.target }}.tar.gz" | tar -xz -C "$TC/sm"
+          if [ "${{ matrix.target }}" = "windows-amd64" ]; then
+            curl -fsSL "https://github.com/Mag1cFall/libwebp/releases/download/${LIBWEBP}/libwebp-${LIBWEBP}-windows-amd64.tar.gz" | tar -xz -C "$TC/webp"
+          fi
+
+      - name: Build
+        working-directory: upstream
+        run: |
+          set -e
+          TC="$RUNNER_TEMP/tc"
+          export CGO_ENABLED=1 GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }}
+          OUT="waasolver-${{ matrix.target }}"
+          case "${{ matrix.target }}" in
+            linux-amd64)
+              export CGO_CPPFLAGS="-I$TC/sm/include" CGO_LDFLAGS="-L$TC/sm/lib"
+              export CC="$TC/zig/zig cc -target x86_64-linux-musl" CXX="$TC/zig/zig c++ -target x86_64-linux-musl"
+              go build -trimpath -ldflags="-s -w -linkmode external -extldflags '-static -Wl,--gc-sections'" -o "$OUT" ./cmd/waasolver ;;
+            linux-arm64)
+              export CGO_CPPFLAGS="-I$TC/sm/include" CGO_LDFLAGS="-L$TC/sm/lib"
+              export CC="$TC/zig/zig cc -target aarch64-linux-musl" CXX="$TC/zig/zig c++ -target aarch64-linux-musl"
+              go build -trimpath -ldflags="-s -w -linkmode external -extldflags '-static -Wl,--gc-sections'" -o "$OUT" ./cmd/waasolver ;;
+            windows-amd64)
+              export CGO_CPPFLAGS="-I$TC/sm/include -I$TC/webp/include" CGO_LDFLAGS="-L$TC/sm/lib -L$TC/webp/lib"
+              export CC=$TC/llvm-mingw/bin/x86_64-w64-mingw32-clang CXX=$TC/llvm-mingw/bin/x86_64-w64-mingw32-clang++
+              go build -trimpath -ldflags="-s -w -extldflags '-Wl,--gc-sections -Wl,--icf=safe'" -o "$OUT.exe" ./cmd/waasolver
+              OUT="$OUT.exe" ;;
+          esac
+          ls -la "$OUT"
+
+      - name: Compress (UPX)
+        working-directory: upstream
+        run: |
+          set -e
+          curl -fsSL "https://github.com/upx/upx/releases/download/v5.0.2/upx-5.0.2-amd64_linux.tar.xz" | tar -xJ -C "$RUNNER_TEMP"
+          UPX="$RUNNER_TEMP/upx-5.0.2-amd64_linux/upx"
+          f=$(ls waasolver-${{ matrix.target }}* | head -1)
+          if "$UPX" --best -q "$f" && "$UPX" -t "$f"; then
+            echo "UPX ok"
+          else
+            echo "UPX failed — keeping uncompressed binary"
+          fi
+          ls -la waasolver-${{ matrix.target }}*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: waasolver-${{ matrix.target }}
+          path: upstream/waasolver-${{ matrix.target }}*
+
+  waasolver-publish:
+    needs: waasolver
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Pack cookie extension
+        run: |
+          cd waasolver
+          zip -r -q "../dist/aistudio-cookie-extension.zip" extension
+          cd ..
+          ls -la dist/
+      - name: Upload waasolver + extension to release models (512k)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          for f in dist/waasolver-linux-amd64 dist/waasolver-linux-arm64 \
+                   dist/waasolver-windows-amd64.exe dist/aistudio-cookie-extension.zip; do
+            [ -f "$f" ] || continue
+            aid=$(gh api "repos/amirwolf512k/Manga-AutoTranslate/releases/tags/models" 
+              --jq ".assets[] | select(.name == \"$(basename $f)\") | .id" || true)
+            if [ -n "$aid" ]; then
+              gh api -X DELETE "repos/amirwolf512k/Manga-AutoTranslate/releases/assets/$aid" || true
+            fi
+          done
+          gh release upload models dist/waasolver-linux-amd64 dist/waasolver-linux-arm64 \
+            dist/waasolver-windows-amd64.exe dist/aistudio-cookie-extension.zip \
+            --repo amirwolf512k/Manga-AutoTranslate --clobber
+      - name: Upload waasolver + extension to release models (5122)
+        env:
+          GH_TOKEN: ${{ secrets.PAT_5122 }}
+        run: |
+          set -e
+          for f in dist/waasolver-linux-amd64 dist/waasolver-linux-arm64 \
+                   dist/waasolver-windows-amd64.exe dist/aistudio-cookie-extension.zip; do
+            [ -f "$f" ] || continue
+            aid=$(gh api "repos/amirwolf5122/Manga-AutoTranslate/releases/tags/models" 
+              --jq ".assets[] | select(.name == \"$(basename $f)\") | .id" || true)
+            if [ -n "$aid" ]; then
+              gh api -X DELETE "repos/amirwolf5122/Manga-AutoTranslate/releases/assets/$aid" || true
+            fi
+          done
+          gh release upload models dist/waasolver-linux-amd64 dist/waasolver-linux-arm64 \
+            dist/waasolver-windows-amd64.exe dist/aistudio-cookie-extension.zip \
+            --repo amirwolf5122/Manga-AutoTranslate --clobber
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 90
