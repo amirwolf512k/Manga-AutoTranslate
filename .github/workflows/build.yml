@@ -132,35 +132,27 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          for f in dist/waasolver-linux-amd64 dist/waasolver-linux-arm64 \
-                   dist/waasolver-windows-amd64.exe dist/aistudio-cookie-extension.zip; do
+          REL="repos/amirwolf512k/Manga-AutoTranslate/releases/tags/models"
+          for f in dist/waasolver-linux-amd64 dist/waasolver-linux-arm64 dist/waasolver-windows-amd64.exe dist/aistudio-cookie-extension.zip; do
             [ -f "$f" ] || continue
-            aid=$(gh api "repos/amirwolf512k/Manga-AutoTranslate/releases/tags/models" 
-              --jq ".assets[] | select(.name == \"$(basename $f)\") | .id" || true)
-            if [ -n "$aid" ]; then
-              gh api -X DELETE "repos/amirwolf512k/Manga-AutoTranslate/releases/assets/$aid" || true
-            fi
+            name=$(basename "$f")
+            aid=$(gh api "$REL" --jq ".assets[] | select(.name == \"$name\") | .id" 2>/dev/null || true)
+            [ -z "$aid" ] || gh api -X DELETE "repos/amirwolf512k/Manga-AutoTranslate/releases/assets/$aid" || true
           done
-          gh release upload models dist/waasolver-linux-amd64 dist/waasolver-linux-arm64 \
-            dist/waasolver-windows-amd64.exe dist/aistudio-cookie-extension.zip \
-            --repo amirwolf512k/Manga-AutoTranslate --clobber
+          gh release upload models dist/waasolver-linux-amd64 dist/waasolver-linux-arm64 dist/waasolver-windows-amd64.exe dist/aistudio-cookie-extension.zip --repo amirwolf512k/Manga-AutoTranslate --clobber
       - name: Upload waasolver + extension to release models (5122)
         env:
           GH_TOKEN: ${{ secrets.PAT_5122 }}
         run: |
           set -e
-          for f in dist/waasolver-linux-amd64 dist/waasolver-linux-arm64 \
-                   dist/waasolver-windows-amd64.exe dist/aistudio-cookie-extension.zip; do
+          REL="repos/amirwolf5122/Manga-AutoTranslate/releases/tags/models"
+          for f in dist/waasolver-linux-amd64 dist/waasolver-linux-arm64 dist/waasolver-windows-amd64.exe dist/aistudio-cookie-extension.zip; do
             [ -f "$f" ] || continue
-            aid=$(gh api "repos/amirwolf5122/Manga-AutoTranslate/releases/tags/models" 
-              --jq ".assets[] | select(.name == \"$(basename $f)\") | .id" || true)
-            if [ -n "$aid" ]; then
-              gh api -X DELETE "repos/amirwolf5122/Manga-AutoTranslate/releases/assets/$aid" || true
-            fi
+            name=$(basename "$f")
+            aid=$(gh api "$REL" --jq ".assets[] | select(.name == \"$name\") | .id" 2>/dev/null || true)
+            [ -z "$aid" ] || gh api -X DELETE "repos/amirwolf5122/Manga-AutoTranslate/releases/assets/$aid" || true
           done
-          gh release upload models dist/waasolver-linux-amd64 dist/waasolver-linux-arm64 \
-            dist/waasolver-windows-amd64.exe dist/aistudio-cookie-extension.zip \
-            --repo amirwolf5122/Manga-AutoTranslate --clobber
+          gh release upload models dist/waasolver-linux-amd64 dist/waasolver-linux-arm64 dist/waasolver-windows-amd64.exe dist/aistudio-cookie-extension.zip --repo amirwolf5122/Manga-AutoTranslate --clobber
 
   build:
     runs-on: ubuntu-latest

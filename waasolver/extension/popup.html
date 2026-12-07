@@ -11,20 +11,15 @@
     <span id="statusDot" class="dot"></span>
   </div>
   <div class="status">
-    <div id="statusTitle">بررسی لاگین…</div>
-    <div id="statusDetail"></div>
-  </div>
-  <div id="cookieList" class="list hidden">
-    <div class="row"><span>تعداد کوکی</span><b id="cookieCount">0</b></div>
-    <div class="row"><span>کوکی‌های لازم</span><b id="requiredOk">—</b></div>
-    <div id="missingHint" class="missing"></div>
+    <div id="statusTitle">آماده</div>
+    <div id="statusDetail">اول در همین مرورگر وارد aistudio.google.com شو (با همهٔ جیمیل‌ها)، بعد دکمهٔ زیر را بزن — خودش تک‌تکِ حساب‌ها را پیدا می‌کند.</div>
   </div>
   <div class="btns">
-    <button id="btnB64" class="primary" disabled>کپی base64 (برای اپ)</button>
-    <button id="btnCopy" disabled>کپی هدر خام</button>
-    <button id="btnDownload" disabled>دانلود cookies.txt</button>
-    <button id="btnOpen">باز کردن AI Studio</button>
+    <button id="btnGrab" class="primary">دریافت کوکی</button>
   </div>
+  <div id="accountList" class="accounts hidden"></div>
+  <textarea id="out" readonly placeholder="خروجی base64 (همهٔ جیمیل‌ها) اینجا می‌آید"></textarea>
+  <p class="small" id="hint">خروجی کپی شد — در اپ، بخشِ AI Studio، آن را بچسبان و «ثبت و ذخیرهٔ همهٔ جیمیل‌ها» را بزن.</p>
   <div id="toast" class="hidden"></div>
   <script src="popup.js"></script>
 </body>

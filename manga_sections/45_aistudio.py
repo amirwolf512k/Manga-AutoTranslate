@@ -35,7 +35,7 @@ _WAA_ASSET_MIRRORS = (
 _WAA_MIN_BYTES = 2_000_000
 _WAA_READY_TIMEOUT = 420.0
 
-_AIS_DAEMON = None
+_AIS_DAEMONS = {}
 _AIS_DAEMON_LOCK = threading.Lock()
 _AIS_CLIENTS = {}
 _AIS_CLIENT_LOCK = threading.Lock()
@@ -117,12 +117,86 @@ def _ais_parse_cookie_text(text: str) -> dict:
     return out
 
 
+def _ais_int(value, default=0) -> int:
+    try:
+        return int(value)
+    except Exception:
+        return default
+
+
+def _ais_accounts_from_payload(value: str) -> list:
+    s = str(value or "").strip()
+    if not s:
+        return []
+    if s.startswith("base64:"):
+        s = s[len("base64:"):].strip()
+    texts = [s]
+    if s[:1] not in ("{", "["):
+        try:
+            dec = base64.b64decode(s + "=" * (-len(s) % 4)).decode("utf-8", "replace")
+            if dec and dec.lstrip()[:1] in ("{", "["):
+                texts.append(dec)
+        except Exception:
+            pass
+    for text in texts:
+        try:
+            obj = json.loads(text)
+        except Exception:
+            continue
+        if isinstance(obj, dict) and "cookie" in obj:
+            inner = str(obj.get("cookie") or "").strip()
+            if inner:
+                label = str(obj.get("label") or "").strip()
+                return [{"label": label, "authuser": _ais_int(obj.get("authuser")),
+                         "cookie": inner}]
+            continue
+        if not isinstance(obj, dict):
+            continue
+        rows = obj.get("accounts")
+        if isinstance(rows, dict):
+            rows = rows.get("accounts") or []
+        if not isinstance(rows, list) or not rows:
+            continue
+        out = []
+        for item in rows:
+            if not isinstance(item, dict):
+                continue
+            cookie_text = ""
+            cookies = item.get("cookies")
+            if isinstance(cookies, list) and cookies:
+                parts = []
+                for c in cookies:
+                    if (isinstance(c, dict) and c.get("name")
+                            and c.get("value") is not None):
+                        parts.append(f"{c['name']}={c['value']}")
+                if parts:
+                    cookie_text = "; ".join(parts)
+            elif isinstance(cookies, str) and "=" in cookies:
+                cookie_text = cookies.strip()
+            if not cookie_text:
+                continue
+            label = str(item.get("email") or item.get("label") or "").strip()
+            out.append({"label": label,
+                        "authuser": _ais_int(item.get("authuser")),
+                        "cookie": cookie_text})
+        if out:
+            return out
+    return []
+
+
 def aistudio_normalize_cookie(value: str) -> str:
     s = str(value or "").strip()
     if not s:
         return ""
     if s.startswith("base64:"):
         s = s[len("base64:"):].strip()
+    accs = _ais_accounts_from_payload(s)
+    if accs:
+        a = accs[0]
+        obj = {"authuser": a["authuser"], "cookie": a["cookie"]}
+        if a.get("label"):
+            obj["label"] = a["label"]
+        return json.dumps(obj, ensure_ascii=False)
     direct = ("=" in s and (";" in s or s.startswith("{") or s.startswith("[")
                             or "\t" in s or "\n" in s))
     if direct:
@@ -137,6 +211,22 @@ def aistudio_normalize_cookie(value: str) -> str:
 
 
 def aistudio_cookie_status(value: str):
+    accs = _ais_accounts_from_payload(str(value or ""))
+    if accs:
+        names = []
+        for a in accs:
+            names.append(a["label"] or ("حساب " + str(a["authuser"] + 1)))
+        cookies = _ais_parse_cookie_text(accs[0]["cookie"])
+        missing = [n for n in _AIS_COOKIE_REQUIRED if not cookies.get(n)]
+        if missing:
+            return False, ("کوکی حساب «%s» ناقص است — این موارد پیدا نشد: " % names[0]
+                           + ", ".join(missing))
+        if not aistudio_supported():
+            return False, ("این سیستم waasolver را پشتیبانی نمی‌کند "
+                           "(arm ۳۲بیتی / ۳۲بیتی / مک) — از گزینهٔ Gemini یا custom استفاده کنید.")
+        return True, ("کوکی معتبر است — %d حساب: %s — waasolver هنگام شروعِ ترجمه "
+                      "خودکار دانلود و اجرا می‌شود."
+                      % (len(accs), "، ".join(names[:6])))
     raw = aistudio_normalize_cookie(value)
     if not raw:
         return False, "کوکی AI Studio خالی است."
@@ -267,20 +357,22 @@ class _AisDaemon:
     def alive(self) -> bool:
         return self.proc is not None and self.proc.poll() is None
 
-    def start(self, cookie: str, log=print):
+    def start(self, cookie: str, authuser: int = 0, log=print):
         binary = _ais_download_binary(log=log)
         self.port = _ais_free_port()
-        cookie_path = os.path.join(_ais_cache_dir(), "cookies.txt")
+        self.authuser = _ais_int(authuser)
+        suffix = "" if self.authuser == 0 else str(self.authuser)
+        cookie_path = os.path.join(_ais_cache_dir(), "cookies%s.txt" % suffix)
         with open(cookie_path, "w", encoding="utf-8") as f:
             f.write(cookie)
-        data_dir = os.path.join(_ais_cache_dir(), "data")
+        data_dir = os.path.join(_ais_cache_dir(), "data%s" % suffix)
         try:
             os.makedirs(data_dir, exist_ok=True)
         except Exception:
             pass
         cmd = [binary, "-cookie-file", cookie_path,
                "-listen", f"127.0.0.1:{self.port}",
-               "-data", data_dir, "-lang", "en"]
+               "-data", data_dir, "-authuser", str(self.authuser), "-lang", "en"]
         popen_kw = {}
         if os.name == "nt":
             try:
@@ -322,14 +414,14 @@ class _AisDaemon:
         return proof
 
 
-def _ais_ensure_daemon(cookie: str, log=print) -> _AisDaemon:
-    global _AIS_DAEMON
+def _ais_ensure_daemon(cookie: str, authuser: int = 0, log=print) -> _AisDaemon:
+    authuser = _ais_int(authuser)
     with _AIS_DAEMON_LOCK:
-        d = _AIS_DAEMON
+        d = _AIS_DAEMONS.get(authuser)
         if d is None or not d.alive():
             d = _AisDaemon()
-            d.start(cookie, log=log)
-            _AIS_DAEMON = d
+            d.start(cookie, authuser=authuser, log=log)
+            _AIS_DAEMONS[authuser] = d
         else:
             d.swap_cookie(cookie, log=log)
         return d
@@ -363,7 +455,15 @@ def _ais_encode_fields(fields) -> bytes:
 
 class AIStudioClient:
     def __init__(self, cookie_text: str, log=print):
+        authuser = 0
         raw = aistudio_normalize_cookie(cookie_text)
+        try:
+            obj = json.loads(raw)
+        except Exception:
+            obj = None
+        if isinstance(obj, dict) and "cookie" in obj:
+            authuser = _ais_int(obj.get("authuser"))
+            raw = str(obj.get("cookie") or "").strip()
         cookies = _ais_parse_cookie_text(raw)
         missing = [n for n in _AIS_COOKIE_REQUIRED if not cookies.get(n)]
         if missing:
@@ -371,10 +471,13 @@ class AIStudioClient:
                 "کوکی AI Studio ناقص است — این موارد پیدا نشد: "
                 + ", ".join(missing))
         self._lock = threading.Lock()
+        self._authuser = authuser
         self._cookies = dict(cookies)
-        self._session_file = os.path.join(_ais_cache_dir(), "session.json")
+        self._session_file = os.path.join(
+            _ais_cache_dir(),
+            "session%s.json" % ("" if authuser == 0 else str(authuser)))
         self._load_session()
-        self._daemon = _ais_ensure_daemon(raw, log=log)
+        self._daemon = _ais_ensure_daemon(raw, authuser, log=log)
         self._ext = None
 
     def _load_session(self):
@@ -442,7 +545,7 @@ class AIStudioClient:
             "referer": _AIS_ORIGIN + "/",
             "user-agent": _AIS_UA,
             "x-goog-api-key": _AIS_PUBLIC_KEY,
-            "x-goog-authuser": "0",
+            "x-goog-authuser": str(self._authuser),
             "x-user-agent": "grpc-web-javascript/0.1",
             "x-aistudio-visit-id": self.visit_id(),
         }
@@ -634,7 +737,15 @@ def aistudio_client_for(cookie_value: str, log=print):
         raise RuntimeError(
             "این سیستم waasolver/AI Studio را پشتیبانی نمی‌کند "
             "(فقط ۶۴بیتیِ ویندوز/لینوکس).")
-    key = hashlib.sha256(raw.encode("utf-8", "ignore")).hexdigest()[:16]
+    authuser = 0
+    try:
+        obj = json.loads(raw)
+        if isinstance(obj, dict) and "cookie" in obj:
+            authuser = _ais_int(obj.get("authuser"))
+    except Exception:
+        pass
+    key = hashlib.sha256(
+        (str(authuser) + "|" + raw).encode("utf-8", "ignore")).hexdigest()[:16]
     with _AIS_CLIENT_LOCK:
         c = _AIS_CLIENTS.get(key)
         if c is None:

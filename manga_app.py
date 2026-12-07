@@ -3492,6 +3492,23 @@ div.styler{background:transparent !important;border:none !important;
 .manga-hide-channel{display:none !important;visibility:hidden !important;
   height:0 !important;min-height:0 !important;margin:0 !important;
   padding:0 !important;border:0 !important;overflow:hidden !important}
+#manga_ais_accounts{margin-top:2px !important}
+#manga_ais_accounts .ais-head{font-size:.78rem;color:var(--ink-dim);
+  margin:2px 0 4px;font-weight:600}
+#manga_ais_accounts .ais-row{display:flex;align-items:center;gap:8px;
+  padding:7px 10px;margin-bottom:5px;border:1px solid var(--ink-line);
+  border-radius:10px;background:rgba(255,255,255,.03);cursor:pointer;
+  transition:all .15s ease;font-size:.85rem}
+#manga_ais_accounts .ais-row:hover{background:rgba(255,255,255,.07)}
+#manga_ais_accounts .ais-row.act{border-color:rgba(255,210,138,.6);
+  background:rgba(255,210,138,.08)}
+#manga_ais_accounts .ais-name{flex:1;color:var(--ink-text);font-weight:600;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;text-align:left}
+#manga_ais_accounts .ais-auth{color:var(--ink-dim);font-size:.7rem;flex:none}
+#manga_ais_accounts .ais-del{flex:none;width:22px;height:22px;display:flex;
+  align-items:center;justify-content:center;border-radius:6px;
+  background:rgba(255,80,80,.12);color:#ff8a8a;font-size:.75rem;cursor:pointer}
+#manga_ais_accounts .ais-del:hover{background:rgba(255,80,80,.3)}
 
 .livehint { color: var(--ink-dim) !important; font-size: .8rem; margin-top: 8px; text-align: center; }
 
@@ -9985,11 +10002,262 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                     TX("app.aistudio_ext", "⬇ دانلود افزونهٔ کوکی (کروم/اج)"),
                     variant="secondary", scale=1, elem_id="manga_ai_ext_btn")
                 aistudio_cookie = gr.Textbox(
-                    label=TX("app.aistudio_cookie", "کوکی AI Studio (base64 — از افزونه)"),
-                    type="password", scale=3,
+                    label=TX("app.aistudio_cookie",
+                             "خروجی افزونه (base64 — همهٔ جیمیل‌ها)"),
+                    type="password", scale=2,
                     placeholder=TX("app.aistudio_cookie_ph",
-                                   "خروجی base64 افزونه را اینجا بچسبان — فقط در مرورگرِ شما (localStorage) می‌ماند"),
+                                   "در افزونه دکمهٔ «دریافت کوکی» را بزن، خروجی را اینجا بچسبان و «ثبت و ذخیرهٔ همهٔ جیمیل‌ها» را بزن"),
                     elem_id="manga_aistudio_cookie")
+                ai_save_btn = gr.Button(
+                    TX("app.aistudio_save", "ثبت و ذخیرهٔ همهٔ جیمیل‌ها"),
+                    variant="primary", scale=1, elem_id="manga_ai_save_btn")
+            aistudio_accounts_html = gr.HTML("", elem_id="manga_ais_accounts",
+                                             visible=(_init_prov == "aistudio"))
+            aistudio_active = gr.Textbox(
+                value="", visible=True, elem_id="manga_ais_active",
+                elem_classes=["manga-hide-channel"], container=False)
+
+            _AIS_ACCOUNTS_JS = r"""
+window.__mangaAis = {
+  KEY: 'manga_aistudio_accounts',
+  ACTIVE: 'manga_aistudio_active_label',
+  cookieLS: 'manga_aistudio_cookie',
+
+  b64decode(s) {
+    try {
+      const bin = atob(String(s).trim());
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder().decode(bytes);
+    } catch (e) { return ""; }
+  },
+
+  parse(v) {
+    const out = [];
+    let s = String(v || "").trim();
+    if (!s) return out;
+    if (s.indexOf('base64:') === 0) s = s.slice(7).trim();
+    const texts = [s];
+    try {
+      const dec = this.b64decode(s);
+      const t = String(dec || '').trim();
+      if (t.charAt(0) === '{' || t.charAt(0) === '[') texts.push(t);
+    } catch (e) {}
+    for (const t of texts) {
+      let obj = null;
+      try { obj = JSON.parse(t); } catch (e) { continue; }
+      if (obj && typeof obj === 'object' && !Array.isArray(obj) && obj.cookie) {
+        out.push({ label: String(obj.label || ''),
+                   authuser: (parseInt(obj.authuser, 10) || 0),
+                   cookie: String(obj.cookie || '') });
+        return out;
+      }
+      const rows = (obj && typeof obj === 'object' && Array.isArray(obj.accounts))
+        ? obj.accounts : null;
+      if (!rows) continue;
+      for (const it of rows) {
+        if (!it || typeof it !== 'object') continue;
+        const name = String(it.email || it.label || '').trim();
+        const au = (parseInt(it.authuser, 10) || 0);
+        let ck = '';
+        if (Array.isArray(it.cookies) && it.cookies.length) {
+          const parts = [];
+          for (const c of it.cookies) {
+            if (c && c.name && c.value !== undefined && c.value !== null)
+              parts.push(c.name + '=' + c.value);
+          }
+          ck = parts.join('; ');
+        } else if (typeof it.cookies === 'string' && it.cookies.indexOf('=') >= 0) {
+          ck = it.cookies.trim();
+        }
+        if (!ck) continue;
+        out.push({ label: name || ('حساب ' + (au + 1)), authuser: au, cookie: ck });
+      }
+      if (out.length) return out;
+    }
+    if (s.indexOf('=') >= 0 && (s.indexOf(';') >= 0 || s.indexOf('\t') >= 0)) {
+      out.push({ label: '', authuser: 0, cookie: s });
+    }
+    return out;
+  },
+
+  load() {
+    try { return JSON.parse(localStorage.getItem(this.KEY) || '[]') || []; }
+    catch (e) { return []; }
+  },
+
+  saveAll(list) {
+    try { localStorage.setItem(this.KEY, JSON.stringify(list || [])); } catch (e) {}
+  },
+
+  activeLabel() {
+    const list = this.load();
+    if (!list.length) return '';
+    let lab = (localStorage.getItem(this.ACTIVE) || '').trim();
+    if (!lab || !list.some(a => a.label === lab)) lab = list[0].label;
+    return lab;
+  },
+
+  byBox(id) {
+    const el = document.getElementById(id);
+    if (!el) return null;
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') return el;
+    return el.querySelector('textarea, input');
+  },
+
+  injectActive() {
+    try {
+      const box = this.byBox('manga_ais_active');
+      if (!box) return;
+      const list = this.load();
+      let payload = '';
+      if (list.length) {
+        const lab = this.activeLabel();
+        const acc = list.find(a => a.label === lab) || list[0];
+        payload = JSON.stringify({ authuser: acc.authuser, cookie: acc.cookie, label: acc.label });
+      } else {
+        const raw = (localStorage.getItem(this.cookieLS) || '').trim();
+        const accs = this.parse(raw);
+        if (accs.length) {
+          const a = accs[0];
+          payload = JSON.stringify({ authuser: a.authuser, cookie: a.cookie, label: a.label });
+        } else if (raw.indexOf('=') >= 0) {
+          payload = JSON.stringify({ authuser: 0, cookie: raw, label: '' });
+        }
+      }
+      if (!payload) return;
+      if (String(box.value || '') === payload) return;
+      const proto = (box.tagName === 'TEXTAREA')
+        ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+      const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+      if (desc && desc.set) desc.set.call(box, payload); else box.value = payload;
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      box.dispatchEvent(new Event('change', { bubbles: true }));
+    } catch (e) {}
+  },
+
+  esc(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  },
+
+  render() {
+    try {
+      const host = document.getElementById('manga_ais_accounts');
+      if (!host) return;
+      const list = this.load();
+      if (!list.length) { host.innerHTML = ''; return; }
+      const active = this.activeLabel();
+      let html = '<div class="ais-head">جیمیل‌های ذخیره‌شده (' + list.length
+        + ') — فقط در مرورگرِ شما؛ روی هر کدام بزن تا فعال شود:</div>';
+      list.forEach((a, i) => {
+        const act = a.label === active;
+        html += '<div class="ais-row' + (act ? ' act' : '') + '" data-i="' + i + '">'
+          + '<span class="ais-name">' + this.esc(a.label || ('حساب ' + (a.authuser + 1))) + '</span>'
+          + '<span class="ais-auth">authuser ' + a.authuser + (act ? ' · فعال' : '') + '</span>'
+          + '<span class="ais-del" data-del="' + i + '" title="حذف">✕</span>'
+          + '</div>';
+      });
+      host.innerHTML = html;
+    } catch (e) {}
+  },
+
+  onPaste(v) {
+    try {
+      const s = String(v || '').trim();
+      if (s) localStorage.setItem(this.cookieLS, s);
+      else localStorage.removeItem(this.cookieLS);
+      if (!this.load().length) this.injectActive();
+    } catch (e) {}
+  },
+
+  saveFromBox(v) {
+    try {
+      const accs = this.parse(v);
+      if (!accs.length) {
+        alert('چیزی برای ثبت پیدا نشد — اول خروجی base64 افزونه (دکمهٔ «دریافت کوکی») را در کادر بچسبان.');
+        return;
+      }
+      const list = this.load();
+      for (const a of accs) {
+        if (!a.label) a.label = 'حساب ' + (a.authuser + 1);
+        const idx = list.findIndex(x => x.label === a.label);
+        if (idx >= 0) list[idx] = a; else list.push(a);
+      }
+      this.saveAll(list);
+      localStorage.setItem(this.ACTIVE, accs[0].label);
+      this.render();
+      this.injectActive();
+    } catch (e) {}
+  },
+
+  removeAt(i) {
+    try {
+      const list = this.load();
+      if (i < 0 || i >= list.length) return;
+      const gone = list[i].label;
+      list.splice(i, 1);
+      this.saveAll(list);
+      if ((localStorage.getItem(this.ACTIVE) || '') === gone) {
+        localStorage.setItem(this.ACTIVE, list.length ? list[0].label : '');
+      }
+      this.render();
+      this.injectActive();
+    } catch (e) {}
+  },
+
+  selectAt(i) {
+    try {
+      const list = this.load();
+      if (i < 0 || i >= list.length) return;
+      localStorage.setItem(this.ACTIVE, list[i].label);
+      this.render();
+      this.injectActive();
+    } catch (e) {}
+  }
+};
+
+(function () {
+  const wire = () => {
+    try {
+      const host = document.getElementById('manga_ais_accounts');
+      if (!host) return false;
+      if (!host.dataset.wired) {
+        host.dataset.wired = '1';
+        host.addEventListener('click', (ev) => {
+          try {
+            const del = ev.target.closest ? ev.target.closest('.ais-del') : null;
+            if (del) {
+              window.__mangaAis.removeAt(parseInt(del.getAttribute('data-del'), 10));
+              return;
+            }
+            const row = ev.target.closest ? ev.target.closest('.ais-row') : null;
+            if (row) window.__mangaAis.selectAt(parseInt(row.getAttribute('data-i'), 10));
+          } catch (e) {}
+        });
+      }
+      return true;
+    } catch (e) { return false; }
+  };
+  const tick = () => {
+    try {
+      window.__mangaAis.render();
+      window.__mangaAis.injectActive();
+    } catch (e) {}
+  };
+  const loop = () => { if (wire()) tick(); };
+  [100, 400, 1000, 2000, 3500, 6000, 10000, 15000].forEach(t => setTimeout(loop, t));
+  setInterval(loop, 4000);
+})();
+"""
+            _AIS_SAVE_JS = r"""
+(v) => {
+  try {
+    if (window.__mangaAis) window.__mangaAis.saveFromBox(v);
+  } catch (e) {}
+}
+"""
+
             add_model_btn = gr.Button(
                 TX("app.add_model", "+ افزودن به لیست مدل‌ها"), variant="secondary", scale=1,
                 elem_id="manga_cm_add", visible=False)
@@ -11799,8 +12067,9 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                     return _pack(
                         "🚀  شروع ترجمه",
                         "❌ حالت aistudio به کوکی نیاز دارد — دکمهٔ «دانلود افزونهٔ کوکی» "
-                        "را بزن، افزونه را در کروم/اج نصب کن، از آیکون افزونه "
-                        "«کپی base64» را بگیر و در فیلد کوکی بچسبان.")
+                        "را بزن، افزونه را در کروم/اج نصب کن، در افزونه دکمهٔ «دریافت کوکی» "
+                        "را بزن و خروجی base64 را در کادر بچسبان و «ثبت و ذخیرهٔ همهٔ "
+                        "جیمیل‌ها» را بزن.")
                 try:
                     import base64 as _b64m
                     from manga import aistudio_normalize_cookie as _ais_norm
@@ -12282,6 +12551,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                     gr.update(visible=mine),
                     gr.update(visible=False),
                     gr.update(visible=(v == "gemini")),
+                    gr.update(visible=is_aistudio),
                     gr.update(visible=is_aistudio))
 
         def _cm_edit_start(prov, models):
@@ -12344,7 +12614,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                          add_model_btn, cm_hint_md, cm_info_md,
                          cm_del_btn, fields_bank,
                          cm_edit_btn, cm_save_btn, model_ref_btn,
-                         aistudio_row],
+                         aistudio_row, aistudio_accounts_html],
                 api_name="toggle_custom_base",
             )
         except Exception:
@@ -12389,11 +12659,25 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                 outputs=None,
                 js="""(v) => {
   try {
-    const s = String(v || '').trim();
-    if (s) localStorage.setItem('manga_aistudio_cookie', s);
-    else localStorage.removeItem('manga_aistudio_cookie');
-  } catch (e) {}
+    if (window.__mangaAis) window.__mangaAis.onPaste(v);
+  } catch (e) {
+    try {
+      const s = String(v || '').trim();
+      if (s) localStorage.setItem('manga_aistudio_cookie', s);
+      else localStorage.removeItem('manga_aistudio_cookie');
+    } catch (e2) {}
+  }
 }""",
+            )
+        except Exception:
+            pass
+
+        try:
+            ai_save_btn.click(
+                fn=None,
+                inputs=[aistudio_cookie],
+                outputs=None,
+                js=_AIS_SAVE_JS,
             )
         except Exception:
             pass
@@ -13059,7 +13343,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                     clean_method, device, two_pass,
                     fake_test, clean_only, web_debug, prompt_mode, prompt_preview_body,
                     api_base,
-                    aistudio_cookie,
+                    aistudio_active,
                     deep_thinking, safety_settings, max_tokens, max_tokens_custom,
                     custom_models_state,
                     glossary_text, story_brief,
@@ -13097,7 +13381,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
             _test_evt = test_key_btn.click(
                 _do_test_key,
                 inputs=[provider, api_keys, model, api_base,
-                        custom_models_state, aistudio_cookie],
+                        custom_models_state, aistudio_active],
                 outputs=[test_key_out],
             )
             try:
@@ -13421,6 +13705,13 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
         except Exception:
             try:
                 demo.load(fn=None, inputs=None, outputs=None, js=client_restore_js)
+            except Exception:
+                pass
+        try:
+            demo.load(None, None, None, js=_AIS_ACCOUNTS_JS)
+        except Exception:
+            try:
+                demo.load(fn=None, inputs=None, outputs=None, js=_AIS_ACCOUNTS_JS)
             except Exception:
                 pass
         try:
