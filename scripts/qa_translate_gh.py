@@ -42,6 +42,12 @@ try:
     PAGES = int(os.environ.get("QA_PAGES", "0") or 0)
 except Exception:
     PAGES = 0
+MAX_TOKENS_MODE = (os.environ.get("QA_MAX_TOKENS", "auto") or "auto").strip().lower()
+try:
+    EXPECT_REQ = int(os.environ.get("QA_EXPECT_REQUESTS", "1") or 1)
+except Exception:
+    EXPECT_REQ = 1
+# ۰ = هر دو پرامپت را تست نکن؛ فقط همان یک پرامپت (سریع‌تر)
 
 _IMG_COUNT = {"n": 0}
 _REQ = {"n": 0, "log": []}
@@ -69,6 +75,8 @@ report = {
     "model": MODEL or "(default)",
     "base": BASE or "(official)",
     "pages_cap": PAGES,
+    "max_tokens": MAX_TOKENS_MODE,
+    "expect_requests": EXPECT_REQ,
     "prompt_modes": PROMPT_MODES,
     "urls": [],
 }
@@ -249,6 +257,7 @@ class _Judge:
                 clean_only=False,
                 debug=False,
                 max_workers=1,
+                max_tokens_mode=MAX_TOKENS_MODE,
             )
             self.ok = True
         except Exception as _e:
@@ -384,6 +393,7 @@ for i, (url, per_langs) in enumerate(URLS, 1):
                 debug=False,
                 max_workers=1,
                 prompt_mode=pm,
+                max_tokens_mode=MAX_TOKENS_MODE,
             )
             t0 = time.time()
             tr.run(url, out_path, resume=False)
@@ -434,6 +444,11 @@ for i, (url, per_langs) in enumerate(URLS, 1):
             pass
         u_rec["ok"] = (u_rec["n_translated"] > 0) \
             and (u_rec["n_dialogues"] > 0)
+        # قانونِ «یک درخواست برای کل فصل»: شمارشِ دقیقِ HTTP
+        u_rec["one_request"] = (u_rec["requests"] == EXPECT_REQ)
+        if not u_rec["one_request"]:
+            print(f"    [QA][FAIL] requests={u_rec['requests']} "
+                  f"expected={EXPECT_REQ} — درخواستِ اضافه یا استریمِ قطع‌شده.")
         # ممیزیِ کاملِ همهٔ جمله‌ها — بدون سقف
         try:
             _audit_all_lines(u_rec)
@@ -442,6 +457,7 @@ for i, (url, per_langs) in enumerate(URLS, 1):
         # حجمِ گزارش را کنترل کنیم: خطوطِ سالم حذف، فقط شمارش میماند
         _sc = u_rec.get("style_counts") or {}
         print(f"    [QA] requests={u_rec['requests']} "
+              f"(one_request={u_rec['one_request']}) "
               f"dialogues={u_rec['n_dialogues']} "
               f"translated={u_rec['n_translated']} "
               f"bookish={_sc.get('bookish', '?')} "
@@ -451,9 +467,19 @@ for i, (url, per_langs) in enumerate(URLS, 1):
 report["total_minutes"] = round((time.time() - _T0) / 60.0, 2)
 report["ok_any"] = ok_any
 report["n_ok"] = sum(1 for u in report["urls"] if u.get("ok"))
+report["n_one_request"] = sum(
+    1 for u in report["urls"] if u.get("one_request"))
+report["all_ok"] = all(
+    u.get("ok") and u.get("one_request") for u in report["urls"]
+) if report["urls"] else False
 
 with open(OUT, "w", encoding="utf-8") as f:
     json.dump(report, f, ensure_ascii=False, indent=1)
 
 print("=== QA REPORT ===")
 print(json.dumps(report, ensure_ascii=False, indent=1)[:8000])
+print(f"=== QA SUMMARY: ok={report['n_ok']}/{len(report['urls'])} "
+      f"one_request={report['n_one_request']}/{len(report['urls'])} "
+      f"all_ok={report['all_ok']} ===")
+if not report["all_ok"]:
+    sys.exit(1)

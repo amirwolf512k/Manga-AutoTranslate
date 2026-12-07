@@ -1860,8 +1860,11 @@ class MangaTranslator:
         print(f"    [*] کلید API شماره {self._key_index + 1}/{len(self._api_keys)} فعال شد.")
         return True
 
-    def _apply_api_key(self, key: str) -> None:
-        timeout_s = float(getattr(self, "api_timeout", 30.0) or 30.0)
+    def _apply_api_key(self, key: str, timeout_s: float = None) -> None:
+        if timeout_s:
+            timeout_s = float(timeout_s)
+        else:
+            timeout_s = float(getattr(self, "api_timeout", 30.0) or 30.0)
         if not hasattr(self, "_client_cache"):
             self._client_cache = {}
         cache_key = (self.provider_type, key, int(timeout_s))

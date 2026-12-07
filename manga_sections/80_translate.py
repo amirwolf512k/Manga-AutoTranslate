@@ -542,8 +542,8 @@ class _MangaTranslatorBody_80:
 
     def _auto_out_tokens(self, user_prompt: str) -> int:
         # برآوردِ خروجی بر اساسِ تعدادِ واقعیِ دیالوگها (نه فقط طولِ پرامپت):
-        # هر دیالوگ در JSON خروجی ~۱۲۰ نویسهٔ فارسی + پوششِ فکرِ مدل
-        # (reasoning=high) میگیرد؛ برای درخواستِ کلِ فصل باید سقفِ جدی
+        # هر دیالوگ در JSON خروجی ~۱۶۰ نویسهٔ فارسی + پوششِ فکرِ مدل
+        # (thinking=high) میگیرد؛ برای درخواستِ کلِ فصل باید سقفِ جدی
         # بالا باشد وگرنه JSON بریده میشود.
         n = 0
         try:
@@ -556,13 +556,19 @@ class _MangaTranslatorBody_80:
             # [N,"..." بشمار.
             _count = len(re.findall(r'\[\s*\d+\s*,\s*"', user_prompt or ""))
             if _count:
-                est = int(_count * 120) + 3072
+                est = int(_count * 160) + 4096
                 est = max(est, int(n * 0.6) + 2048)
             else:
                 est = int(n * 0.6) + 2048
         except Exception:
             est = int(n * 0.6) + 2048
-        est = ((est + 511) // 512) * 512
+        # تفکرِ عمیق هم توکنِ خروجی مصرف میکند؛ سهمِ فکر را جدا بدهیم.
+        try:
+            if getattr(self, "deep_thinking", True):
+                est += 8192
+        except Exception:
+            pass
+        est = ((est + 1023) // 1024) * 1024
         try:
             lo = int(os.environ.get("MANGA_AUTO_TOK_MIN", "8192") or 8192)
             hi = int(os.environ.get("MANGA_AUTO_TOK_MAX", "98304") or 98304)
@@ -720,8 +726,15 @@ class _MangaTranslatorBody_80:
                 _mtok = int(_mtok) if _mtok else None
             except Exception:
                 _mtok = None
+            _auto_tok = self._auto_out_tokens(user_prompt)
             if _mtok is None:
-                _mtok = self._auto_out_tokens(user_prompt)
+                _mtok = _auto_tok
+            elif _auto_tok > _mtok:
+                # سقفِ دستیِ کاربر هرگز نباید باعثِ بریدنِ JSON شود؛ اگر
+                # برآوردِ محتوای همین درخواست بالاتر است، سقف را بالا میبریم.
+                print(f"    [*] سقفِ توکنِ خروجی از {_mtok:,} به "
+                      f"{_auto_tok:,} بالا رفت تا پاسخِ JSON بریده نشود.")
+                _mtok = _auto_tok
             if _mtok and _mtok >= 1024:
                 config_args["max_output_tokens"] = _mtok
             if getattr(self, "safety_settings", False) \
@@ -767,6 +780,16 @@ class _MangaTranslatorBody_80:
             config_nc = genai_types.GenerateContentConfig(**_nc_args)
         except Exception:
             config_nc = None
+        # برای استریمِ طولانیِ کل فصل، تایم‌اوتِ HTTPِ کلاینت باید بزرگ باشد؛
+        # وگرنه اولین chunk (پس از فکرِ مدل) ممکن است تایم‌اوت بخورد و
+        # استریم وسط قطع شود.
+        _http_to = max(120.0,
+                       float(timeout or 0.0 or 0.0),
+                       float(getattr(self, "api_timeout", 30.0) or 30.0))
+        try:
+            self._apply_api_key(self._current_api_key(), timeout_s=_http_to)
+        except Exception:
+            pass
         client = self._thread_client()
         model = self._thread_model()
         self._pace_before_gemini_call()
@@ -784,36 +807,39 @@ class _MangaTranslatorBody_80:
                 try:
                     if on_item is not None:
                         _parts: list = []
-                        try:
-                            for _chunk in client.models.generate_content_stream(
-                                    model=model, contents=user_prompt,
-                                    config=_cfg):
-                                self._note_gemini_finish(_chunk)
-                                _t = None
-                                try:
-                                    _t = _chunk.text
-                                except Exception:
+                        _stream_err = None
+                        # استریمِ کاملِ همان یک درخواست؛ اگر قبل از اولین
+                        # chunk خطا خورد (شبکه/تایم‌اوت)، فقط یک بار دیگر
+                        # استریم را تکرار میکنیم — هرگز به درخواستِ
+                        # غیراستریمِ دوم نمیرویم.
+                        for _stream_try in range(2):
+                            _parts = []
+                            try:
+                                for _chunk in client.models.generate_content_stream(
+                                        model=model, contents=user_prompt,
+                                        config=_cfg):
+                                    self._note_gemini_finish(_chunk)
                                     _t = None
-                                if not _t:
-                                    continue
-                                _parts.append(_t)
-                                try:
-                                    self._salvage_stream_pages(
-                                        "".join(_parts), on_item)
-                                except Exception:
-                                    pass
-                        except Exception:
-                            if not _parts:
-                                response = client.models.generate_content(
-                                    model=model, contents=user_prompt,
-                                    config=_cfg,
-                                )
-                                self._note_gemini_finish(response)
-                                _t = getattr(response, "text", None)
-                                if _t:
+                                    try:
+                                        _t = _chunk.text
+                                    except Exception:
+                                        _t = None
+                                    if not _t:
+                                        continue
                                     _parts.append(_t)
-                            else:
-                                raise
+                                    try:
+                                        self._salvage_stream_pages(
+                                            "".join(_parts), on_item)
+                                    except Exception:
+                                        pass
+                                _stream_err = None
+                                break
+                            except Exception as _se:
+                                _stream_err = _se
+                                if _parts:
+                                    raise
+                        if _stream_err is not None and not _parts:
+                            raise _stream_err
                         text = "".join(_parts)
                     else:
                         response = client.models.generate_content(
@@ -1433,6 +1459,16 @@ class _MangaTranslatorBody_80:
                 return "ok"
 
     def _style_retry_bookish(self, regions) -> bool:
+        # این بازبینی یک درخواستِ اضافه برای همان فصل میفرستد و قانونِ
+        # «کل فصل در همان یک درخواست» را میشکند. پیشفرض خاموش است؛
+        # فقط با MANGA_STYLE_RETRY=1 صریح روشن میشود.
+        try:
+            _v = str(os.environ.get("MANGA_STYLE_RETRY", "0") or "0") \
+                .strip().lower()
+        except Exception:
+            _v = "0"
+        if _v not in ("1", "on", "true", "yes"):
+            return False
         if getattr(self, "_style_retried", False):
             return False
         done = [r for r in (regions or [])
@@ -2186,9 +2222,10 @@ class _MangaTranslatorBody_80:
                             return
                         _depth = int(getattr(self, "_mega_cut_depth", 0) or 0)
                         _boost = int(getattr(self, "_out_tok_boost", 0) or 0)
-                        if _depth == 0 and _boost < 3:
-                            # راهِ اول: همهٔ ماندهها در همان «یک» درخواست،
-                            # این‌بار با سقفِ توکنِ بالاتر (سرور بریده بود).
+                        if _boost < 3:
+                            # همهٔ مانده‌ها در همان «یک» درخواست، این‌بار با
+                            # سقفِ توکنِ بالاتر (پاسخِ قبلی بریده بود). هیچ
+                            # شکستنِ نیمه/بستهٔ کوچک در کار نیست.
                             print(f"    [!] پاسخ در انتهای JSON بریده شد "
                                   f"(pos={_pos}/{_txt_len}) — "
                                   f"{len(_missing_now)} دیالوگِ مانده در "
@@ -2196,39 +2233,14 @@ class _MangaTranslatorBody_80:
                                   f"بالاتر ادامه می‌یابد "
                                   f"(×1.5، دورِ {_boost + 1}).")
                             self._out_tok_boost = _boost + 1
-                            try:
-                                self.translate_regions(_missing_now)
-                            finally:
-                                self._out_tok_boost = _boost
-                        elif _depth < 2:
-                            _half = max(1, len(_missing_now) // 2)
-                            print(f"    [!] باز هم بریده — {len(_missing_now)} "
-                                  f"دیالوگِ مانده به دو نیمهٔ «تک‌درخواست» "
-                                  f"({_half}+{len(_missing_now) - _half}) "
-                                  f"میرود؛ بافتِ فصل حفظ میشود.")
                             self._mega_cut_depth = _depth + 1
-                            try:
-                                self.translate_regions(_missing_now[:_half])
-                                self.translate_regions(_missing_now[_half:])
-                            finally:
-                                self._mega_cut_depth = _depth
+                            self.translate_regions(_missing_now)
                         else:
-                            _half = max(1, len(_missing_now) // 2)
-                            print(f"    [!] پاسخ دوباره بریده شد — "
-                                  f"{len(_missing_now)} دیالوگِ مانده به "
-                                  f"بسته‌های کوچکتر ({_half}تایی) میرود.")
-                            _saved_mega = getattr(
-                                self, "chapter_one_request", None)
-                            try:
-                                self.chapter_one_request = False
-                                self.bubbles_per_request = max(
-                                    8, min(int(getattr(
-                                        self, "bubbles_per_request", 15) or 15),
-                                        _half))
-                                self.translate_regions(_missing_now)
-                            finally:
-                                if _saved_mega is not None:
-                                    self.chapter_one_request = _saved_mega
+                            print(f"    [!] پاسخ بریده ماند — "
+                                  f"{len(_missing_now)} دیالوگِ مانده در "
+                                  f"«یک» درخواستِ تک‌میان‌دوره می‌رود؛ "
+                                  f"بافتِ فصل حفظ می‌شود.")
+                            self.translate_regions(_missing_now)
                         _missing2 = [r for r in work_regions
                                      if not (r.translated_text or "").strip()]
                         if not _missing2:
@@ -2328,47 +2340,22 @@ class _MangaTranslatorBody_80:
 
                 if isinstance(e, json.JSONDecodeError) \
                         and _chapter_mega and len(work_regions) > _CHUNK_STEP:
-                    _half = max(1, len(work_regions) // 2)
                     _depth = int(getattr(self, "_mega_cut_depth", 0) or 0)
                     _boost = int(getattr(self, "_out_tok_boost", 0) or 0)
-                    if _depth == 0 and _boost < 3:
-                        # راهِ اول: همان «یک» درخواست، این‌بار با سقفِ توکنِ بالاتر
+                    if _boost < 3:
+                        # همان «یک» درخواست، این‌بار با سقفِ توکنِ بالاتر
                         print(f"    [!] پاسخِ JSON درست parse نشد و هیچِ دیالوگی "
                               f"پر نشده — همان یک درخواست ({len(work_regions)} "
                               f"دیالوگ) با سقفِ توکنِ بالاتر دوباره میرود "
                               f"(×1.5، دورِ {_boost + 1}).")
                         self._out_tok_boost = _boost + 1
-                        try:
-                            self.translate_regions(work_regions)
-                        finally:
-                            self._out_tok_boost = _boost
-                    elif _depth < 2:
-                        print(f"    [!] باز هم parse نشد — درخواستِ بزرگ "
-                              f"({len(work_regions)} دیالوگ) به دو نیمهٔ "
-                              f"«تک‌درخواست» {_half}+{len(work_regions) - _half} "
-                              f"میرود؛ بافتِ فصل حفظ میشود.")
                         self._mega_cut_depth = _depth + 1
-                        try:
-                            self.translate_regions(work_regions[:_half])
-                            self.translate_regions(work_regions[_half:])
-                        finally:
-                            self._mega_cut_depth = _depth
+                        self.translate_regions(work_regions)
                     else:
-                        print(f"    [!] پاسخِ JSON دوباره parse نشد — "
-                              f"{len(work_regions)} دیالوگ به بسته‌های "
-                              f"کوچکتر ({_half}تایی) میرود.")
-                        _saved_mega = getattr(
-                            self, "chapter_one_request", None)
-                        try:
-                            self.chapter_one_request = False
-                            self.bubbles_per_request = max(
-                                8, min(int(getattr(
-                                    self, "bubbles_per_request", 15) or 15),
-                                    _half))
-                            self.translate_regions(work_regions)
-                        finally:
-                            if _saved_mega is not None:
-                                self.chapter_one_request = _saved_mega
+                        print(f"    [!] پاسخِ JSON باز هم parse نشد — "
+                              f"{len(work_regions)} دیالوگ در «یک» درخواستِ "
+                              f"تک‌میان‌دوره می‌رود؛ شکستنِ بسته ممنوع.")
+                        self.translate_regions(work_regions)
                     _missing3 = [r for r in work_regions
                                  if not (r.translated_text or "").strip()]
                     if not _missing3:
