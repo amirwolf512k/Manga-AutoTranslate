@@ -489,6 +489,9 @@ class _MangaTranslatorBody_80:
 
     _MT_PARTIAL_ITEM_RE = re.compile(
         r'\{\s*"id"\s*:\s*(\d{1,5})\s*,\s*"fa"\s*:\s*("(?:[^"\\]|\\.)*")\s*\}')
+    _MT_PARTIAL_PAIR_RE = re.compile(
+        r'\[\s*(\d{1,5})\s*,\s*("(?:[^"\\]|\\.)*")\s*\]')
+    _MT_COMPACT_FN_RE = re.compile(r'\[\s*"([^"]+)"\s*,\s*\[')
     _MT_PARTIAL_FN_RE = re.compile(
         r'"filename"\s*:\s*"([^"]+)"')
     _MT_PARTIAL_TR_RE = re.compile(
@@ -534,6 +537,29 @@ class _MangaTranslatorBody_80:
                                       "translations": items})
         except Exception:
             pass
+        if not pages:
+            # نجاتِ فرمتِ جفتیِ فشرده: [["p1",[[1,"متن"],…]]] یا [[1,"متن"],…]
+            try:
+                items = []
+                for _id, _fa in cls._MT_PARTIAL_PAIR_RE.findall(text):
+                    try:
+                        items.append({"id": int(_id),
+                                      "fa": json.loads(_fa)})
+                    except Exception:
+                        continue
+                if items:
+                    _fn = ""
+                    m = cls._MT_PARTIAL_FN_RE.search(text)
+                    if m:
+                        _fn = m.group(1)
+                    else:
+                        m2 = cls._MT_COMPACT_FN_RE.search(text)
+                        if m2:
+                            _fn = m2.group(1)
+                    pages.append({"filename": _fn,
+                                  "translations": items})
+            except Exception:
+                pass
         if pages:
             try:
                 on_pages(pages)
@@ -631,7 +657,86 @@ class _MangaTranslatorBody_80:
             if applied > 0:
                 return True
 
+        _coerced = self._mt_coerce_pages(results)
+        if _coerced:
+            applied = self._apply_mt_pages(_coerced, regions, region_page)
+            if applied > 0:
+                return True
+
         return False
+
+    _MT_FN_KEYS = ("filename", "page", "file", "name")
+
+    @classmethod
+    def _mt_coerce_items(cls, items):
+        """آیتمهای ترجمه را به [{"id","fa"}] یکدست میکند.
+
+        قالبهای پذیرفته: {"id":N,"fa":"…"} یا [N,"…"] (id رقمیِ رشتهای هم).
+        """
+        out = []
+        for it in (items or []):
+            if isinstance(it, dict):
+                fa = it.get("fa") or it.get("fa_text") or ""
+                if isinstance(fa, str) and fa.strip():
+                    _en = str(it.get("en_text") or it.get("en") or "")
+                    out.append({"id": it.get("id"), "fa": fa,
+                                "en_text": _en})
+            elif isinstance(it, list) and len(it) >= 2:
+                _id = it[0]
+                if isinstance(_id, str) and _id.strip().isdigit():
+                    _id = int(_id.strip())
+                fa = it[1]
+                if isinstance(_id, int) and isinstance(fa, str) and fa.strip():
+                    out.append({"id": _id, "fa": fa})
+        return out
+
+    @classmethod
+    def _mt_coerce_pages(cls, results):
+        """همهٔ قالبهای رایجِ پاسخِ مدل (بدونِ schema-enforcement) را به
+        [{"filename","translations"}] میآورد.
+
+        - استاندارد: [{"filename":…,"translations":[{"id","fa"}]}]
+        - بازتابِ فشردهٔ ورودی: [["p1",[[1,"متن"],…]],…]
+        - dict بدونِ filename یا با کلیدِ page: [{"translations":[…]}]
+        - فهرستِ تخت: [{"id":1,"fa":…}] یا [[1,"متن"],…]
+        """
+        if isinstance(results, dict):
+            if isinstance(results.get("translations"), list):
+                results = [results]
+            else:
+                for key in ("translations", "results", "data"):
+                    if isinstance(results.get(key), list):
+                        results = results[key]
+                        break
+        if not isinstance(results, list):
+            return []
+        pages = []
+        for it in results:
+            if isinstance(it, dict) and isinstance(it.get("translations"), list):
+                fname = ""
+                for k in cls._MT_FN_KEYS:
+                    _v = it.get(k)
+                    if isinstance(_v, str) and _v.strip():
+                        fname = _v
+                        break
+                pages.append({"filename": fname,
+                              "translations": cls._mt_coerce_items(
+                                  it["translations"])})
+        if pages:
+            return pages
+        compact = []
+        for it in results:
+            if (isinstance(it, list) and len(it) >= 2
+                    and isinstance(it[0], str) and it[0].strip()
+                    and isinstance(it[1], list)):
+                compact.append({"filename": it[0],
+                                "translations": cls._mt_coerce_items(it[1])})
+        if compact:
+            return compact
+        items = cls._mt_coerce_items(results)
+        if items:
+            return [{"filename": "", "translations": items}]
+        return []
 
     def _recreate_api_client(self) -> None:
 
@@ -883,6 +988,17 @@ class _MangaTranslatorBody_80:
             _do, label=f"Gemini/{model}", timeout=timeout
         )
 
+    # AI Studio schema-enforcement ندارد (برخلاف Gemini API)؛ مدلهایِ جدید
+    # بدونِ این قراردادِ صریح، قالبهای دلخواه (بازتابِ ورودی و …) برمیگردانند.
+    _AIS_OUT_CONTRACT = (
+        "\r\n\r\nOUTPUT CONTRACT (MANDATORY — reply with ONE raw JSON array only, "
+        "one object per input page, same order):\r\n"
+        '[{"filename": "p1", "translations": [{"id": 1, "fa": "متنِ فارسی"}]}]\r\n'
+        "Keys are exactly filename/translations/id/fa; every input id appears "
+        "exactly once with its exact id; fa holds ONLY the Persian translation; "
+        "no other keys, no markdown, no comments, no explanations.\r\n"
+    )
+
     def _translate_with_aistudio(self, user_prompt: str, system_instruction: str,
                                   *, structured: bool = True,
                                   timeout: float = None,
@@ -900,6 +1016,8 @@ class _MangaTranslatorBody_80:
         _temp = float(getattr(self, "translation_temperature", 0.7) or 0.7)
         _top_p = float(getattr(self, "translation_top_p", 0.9) or 0.9)
         _sys = str(system_instruction or "").strip()
+        if structured:
+            _sys += self._AIS_OUT_CONTRACT
 
         def _do():
             last = {}
