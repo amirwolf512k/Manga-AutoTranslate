@@ -242,7 +242,7 @@ class AistudioLoginActivity : Activity() {
             setPadding(0, dp(6), 0, 0)
         }
         val newAccBtn = Button(this).apply {
-            text = "➕ ورود / ثبت‌نام جیمیل جدید"
+            text = "➕ ورود با جیمیل دیگر"
             setTextColor(Color.parseColor("#aebadb")); textSize = 13.5f
             background = rounded(Color.parseColor("#16161c"), 14, 1,
                 Color.parseColor("#3a4a6a"))
@@ -253,7 +253,7 @@ class AistudioLoginActivity : Activity() {
             sawLoginPage = false
             val cont = java.net.URLEncoder.encode(AI_URL, "UTF-8")
             try {
-                web.loadUrl("https://accounts.google.com/signup" +
+                web.loadUrl("https://accounts.google.com/AddSession" +
                     "?continue=$cont&hl=en")
             } catch (_: Exception) {
                 web.loadUrl("https://accounts.google.com/ServiceLogin" +

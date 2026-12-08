@@ -304,7 +304,7 @@ public class BrowserActivity extends Activity {
         phoneBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 try {
-                    web.loadUrl("https://accounts.google.com/signup?continue="
+                    web.loadUrl("https://accounts.google.com/AddSession?continue="
                             + java.net.URLEncoder.encode(AIS_URL, "UTF-8")
                             + "&hl=en");
                 } catch (Exception e) {

@@ -94,7 +94,7 @@ jobs:
           GH_TOKEN: ${{ secrets.PAT_5122 }}
         run: |
           set -e
-          if gh release view apks --repo amirwolf5122/Manga-AutoTranslate > /dev/null 2>&1; then
+          if gh release view app --repo amirwolf5122/Manga-AutoTranslate > /dev/null 2>&1; then
             gh release view clouds --repo amirwolf5122/Manga-AutoTranslate > /dev/null 2>&1 && \
               gh release upload clouds dist/MangaCloud-Android-universal.apk dist/MangaCloud-Linux-* \
                 --repo amirwolf5122/Manga-AutoTranslate --clobber || \
@@ -103,7 +103,7 @@ jobs:
                 --title "clouds" --target main \
                 --notes "مانگا کلود — نسخه سبک ابری (همه پردازش روی سرور)"
           else
-            echo "ریلیز apks هنوز در 5122 نیست — clouds هم رد شد (بعداً با APK میآید)"
+            echo "ریلیز app هنوز در 5122 نیست — clouds هم رد شد (بعداً با APK میآید)"
           fi
 
       - name: Upload artifacts
@@ -259,7 +259,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.PAT_5122 }}
         run: |
-          gh release view apks --repo amirwolf5122/Manga-AutoTranslate *> $null
+          gh release view app --repo amirwolf5122/Manga-AutoTranslate *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload clouds dist/MangaCloud-Windows-* --repo amirwolf5122/Manga-AutoTranslate --clobber 2>$null
             if ($LASTEXITCODE -ne 0) {
@@ -270,7 +270,7 @@ jobs:
               }
             }
           } else {
-            echo "apks release not ready on 5122 yet - skipping win upload (will retry next run)"
+            echo "app release not ready on 5122 yet - skipping win upload (will retry next run)"
           }
 
       - name: Upload artifacts

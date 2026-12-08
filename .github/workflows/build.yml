@@ -276,6 +276,15 @@ jobs:
           cd /tmp/extpkg
           zip -r -q "$GITHUB_WORKSPACE/dist/manga-autoextract.zip" manga-autoextract
 
+      - name: Build PC launcher (exe) + Linux sh
+        run: |
+          set -e
+          sudo apt-get install -y -q gcc-mingw-w64-x86-64 >/dev/null
+          python3 -c "import base64; src=open('pc/launcher.ps1',encoding='utf-8-sig').read(); open('pc/launcher_b64.h','w').write('static const char PS_B64[] = \\"%s\\";\n' % base64.b64encode(src.encode('utf-16-le')).decode())"
+          x86_64-w64-mingw32-gcc -Os -s -o dist/MangaTranslator-PC.exe pc/launcher.c -static
+          cp pc/MangaTranslator-Linux.sh dist/MangaTranslator-Linux.sh
+          chmod +x dist/MangaTranslator-Linux.sh
+
       - name: Show sizes
         run: ls -la dist/
 
@@ -288,24 +297,26 @@ jobs:
             dist/manga-autoextract.zip
           if-no-files-found: error
 
-      - name: Attach to release `apk`
+      - name: Attach to release `app`
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: apk
-          name: apk
+          tag_name: app
+          name: app
           overwrite_files: true
           files: |
             dist/MangaTranslator-arm64.apk
             dist/MangaTranslator-armv7a.apk
             dist/MangaTranslator-universal.apk
+            dist/MangaTranslator-PC.exe
+            dist/MangaTranslator-Linux.sh
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Remove extension ZIP from release `apk`
+      - name: Remove extension ZIP from release `app`
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          aid=$(gh api "repos/amirwolf512k/Manga-AutoTranslate/releases/tags/apk" \
+          aid=$(gh api "repos/amirwolf512k/Manga-AutoTranslate/releases/tags/app" \
             --jq ".assets[] | select(.name == \"manga-autoextract.zip\") | .id" || true)
           if [ -n "$aid" ]; then
             gh api -X DELETE "repos/amirwolf512k/Manga-AutoTranslate/releases/assets/$aid" || true
@@ -324,7 +335,7 @@ jobs:
           gh release upload models dist/manga-autoextract.zip \
             --repo amirwolf512k/Manga-AutoTranslate --clobber
 
-      - name: Attach to amirwolf5122 release `apks`
+      - name: Attach to amirwolf5122 release `app`
         env:
           GH_TOKEN: ${{ secrets.PAT_5122 }}
         run: |
@@ -332,14 +343,16 @@ jobs:
           for f in dist/MangaTranslator-arm64.apk \
                    dist/MangaTranslator-armv7a.apk \
                    dist/MangaTranslator-universal.apk \
+                   dist/MangaTranslator-PC.exe \
+                   dist/MangaTranslator-Linux.sh \
                    dist/manga-autoextract.zip; do
-            aid=$(gh api "repos/amirwolf5122/Manga-AutoTranslate/releases/tags/apks" \
+            aid=$(gh api "repos/amirwolf5122/Manga-AutoTranslate/releases/tags/app" \
               --jq ".assets[] | select(.name == \"$(basename $f)\") | .id" || true)
             if [ -n "$aid" ]; then
               gh api -X DELETE "repos/amirwolf5122/Manga-AutoTranslate/releases/assets/$aid" || true
             fi
           done
-          gh release upload apks dist/MangaTranslator-*.apk \
+          gh release upload app dist/MangaTranslator-*.apk dist/MangaTranslator-PC.exe dist/MangaTranslator-Linux.sh \
             --repo amirwolf5122/Manga-AutoTranslate --clobber
 
       - name: Attach extension ZIP to amirwolf5122 release `models`

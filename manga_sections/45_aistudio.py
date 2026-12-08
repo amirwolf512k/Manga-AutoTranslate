@@ -1639,9 +1639,10 @@ def _ais_cdp_wait_login(cdp, timeout=1800.0, log=print):
 
 def aistudio_browser_login(log=print, url: str = "") -> list:
     """حالتِ مرورگر رویِ PC — مثلِ گوشی: پنجرهٔ مرورگرِ خودِ سیستم با
-    پروفایلِ جدا باز میشود؛ کاربر وارد میشود یا جیمیلِ تازه ثبتنام
-    میکند؛ بعد از ورود، همهٔ حسابها با اسکنِ authuser=0..9 برداشته
-    میشوند و مرورگر خودکار بسته میشود. (روشِ CDP مثل AIStudio2API)"""
+    پروفایلِ جدا باز میشود؛ کاربر با جیمیلِ موجودِ دیگر وارد میشود
+    (ثبتنام از خودِ صفحهٔ گوگل ممکن است)؛ بعد از ورود، همهٔ حسابها با
+    اسکنِ authuser=0..9 برداشته میشوند و مرورگر خودکار بسته میشود.
+    (روشِ CDP مثل AIStudio2API)"""
     if _ais_is_android():
         raise RuntimeError("این قابلیت فقط رویِ PC است.")
     bins = _ais_browser_binaries()
@@ -1653,7 +1654,7 @@ def aistudio_browser_login(log=print, url: str = "") -> list:
     profile = _ais_browser_profile_dir()
     os.makedirs(profile, exist_ok=True)
     port = _ais_free_port()
-    start_url = url or ("https://accounts.google.com/signup?continue="
+    start_url = url or ("https://accounts.google.com/AddSession?continue="
                         + urllib.parse.quote(_AIS_ORIGIN, safe="") + "&hl=en")
     cmd = [binary,
            "--user-data-dir=" + profile,
@@ -1667,7 +1668,7 @@ def aistudio_browser_login(log=print, url: str = "") -> list:
             popen_kw["creationflags"] = subprocess.CREATE_NO_WINDOW
         except Exception:
             popen_kw = {}
-    log("[aistudio] بازکردنِ مرورگر برایِ ورود/ثبتنامِ جیمیل…")
+    log("[aistudio] بازکردنِ مرورگر برایِ ورود با جیمیلِ دیگر…")
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL, **popen_kw)
     cdp = None
