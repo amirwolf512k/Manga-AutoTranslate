@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.536"
+APP_VER = "1.14.537"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 _APP_HTTP_BACKEND = "none"
@@ -10016,6 +10016,11 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                     visible=(_init_prov in ("gemini", "aistudio")))
             with gr.Row(visible=(_init_prov == "aistudio"),
                         elem_id="manga_aistudio_row") as aistudio_row:
+                ai_sys_btn = gr.Button(
+                    TX("app.aistudio_sys",
+                       "🖥 خودکار — کوکی از مرورگرهای همین سیستم"),
+                    variant="primary", scale=1, elem_id="manga_ai_sys_btn",
+                    visible=(_init_prov == "aistudio" and not _web_host()))
                 ai_ext_btn = gr.Button(
                     TX("app.aistudio_ext", "⬇ دانلود افزونهٔ کوکی (کروم/اج)"),
                     variant="secondary", scale=1, elem_id="manga_ai_ext_btn")
@@ -12825,6 +12830,40 @@ window.__mangaAis = {
 
         try:
             ai_save_btn.click(
+                fn=None,
+                inputs=[aistudio_cookie],
+                outputs=None,
+                js=_AIS_SAVE_JS,
+            )
+        except Exception:
+            pass
+
+        def _ais_sys_extract():
+            import base64 as _b64
+            try:
+                from manga import aistudio_system_accounts
+                accs = aistudio_system_accounts()
+            except Exception as e:
+                raise gr.Error("خطا در خواندنِ مرورگرها: %s"
+                               % str(e)[:120])
+            if not accs:
+                raise gr.Error(
+                    "هیچ کوکیِ لاگینِ گوگل در مرورگرهای سیستم پیدا نشد — "
+                    "اول در کروم/اج/فایرفاکس واردِ google.com شو؛ "
+                    "کرومِ نو ممکن است app-bound باشد (فایرفاکس جواب میدهد).")
+            payload = _b64.b64encode(json.dumps(
+                {"accounts": accs}, ensure_ascii=False
+            ).encode("utf-8")).decode("ascii")
+            gr.Info("✔ %d حساب از مرورگرها استخراج شد — ثبت شد" % len(accs))
+            return payload
+
+        try:
+            ai_sys_btn.click(
+                _ais_sys_extract,
+                inputs=None,
+                outputs=aistudio_cookie,
+                api_name="ais_sys_extract",
+            ).then(
                 fn=None,
                 inputs=[aistudio_cookie],
                 outputs=None,

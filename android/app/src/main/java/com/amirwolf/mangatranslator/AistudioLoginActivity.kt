@@ -1,8 +1,11 @@
 package com.amirwolf.mangatranslator
 
 import android.annotation.SuppressLint
+import android.accounts.Account
+import android.accounts.AccountManager
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -199,6 +202,20 @@ class AistudioLoginActivity : Activity() {
         grabBtn.setOnClickListener { startScan() }
         bottom.addView(grabBtn, LinearLayout.LayoutParams(
             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val devBtn = Button(this).apply {
+            text = "📱 از گوشی"
+            setTextColor(Color.parseColor("#aebadb")); textSize = 13.5f
+            background = rounded(Color.parseColor("#16161c"), 14, 1,
+                Color.parseColor("#3a4a6a"))
+            setPadding(dp(12), dp(11), dp(12), dp(11))
+            stateListAnimator = null
+        }
+        devBtn.setOnClickListener { pickDeviceAccount() }
+        bottom.addView(devBtn, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = dp(6)
+        })
         val doneBtn = Button(this).apply {
             text = "✓ بازگشت"
             setTextColor(TXT); textSize = 13.5f
@@ -232,6 +249,255 @@ class AistudioLoginActivity : Activity() {
                     if (error) Color.parseColor("#ff8a80") else
                         Color.parseColor("#97948c"))
             } catch (_: Exception) {
+            }
+        }
+    }
+
+    /* --------------------- device google accounts -------------------- */
+
+    private fun deviceAccounts(): List<Account> {
+        val out = mutableListOf<Account>()
+        try {
+            val am = AccountManager.get(this)
+            for (a in am.getAccountsByType("com.google")) {
+                if (a.name.contains('@')) out.add(a)
+            }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    private fun hasAccountsPermission(): Boolean =
+        checkSelfPermission(android.Manifest.permission.GET_ACCOUNTS) ==
+                PackageManager.PERMISSION_GRANTED
+
+    private fun pickDeviceAccount() {
+        if (!hasAccountsPermission()) {
+            requestPermissions(
+                arrayOf(android.Manifest.permission.GET_ACCOUNTS), 7012)
+            return
+        }
+        val accounts = deviceAccounts()
+        if (accounts.isEmpty()) {
+            setStatus("هیچ جیمیلِ گوگلی رویِ گوشی پیدا نشد — دستی وارد شو.", true)
+            return
+        }
+        val items = accounts.map { "✉ ${it.name}" }.toMutableList()
+        items.add("🌐 همهٔ جیمیلهای گوشی (تک‌تک امتحان کن)")
+        android.app.AlertDialog.Builder(this)
+            .setTitle("جیمیلهای گوشی")
+            .setItems(items.toTypedArray()) { _, w ->
+                if (w == items.size - 1) {
+                    tryDeviceLoginAll(accounts)
+                } else {
+                    tryDeviceLogin(accounts[w])
+                }
+            }
+            .setNegativeButton("بی‌خیال", null)
+            .show()
+    }
+
+    private fun tokenFor(account: Account, type: String): String? {
+        return try {
+            val am = AccountManager.get(this)
+            val fut = am.getAuthToken(account, type, Bundle(), null,
+                null, null)
+            val res = fut.result
+            if (res?.containsKey(AccountManager.KEY_INTENT) == true) null
+            else res?.getString(AccountManager.KEY_AUTHTOKEN)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun transplantAndCapture(email: String, sid: String?,
+                                    lsid: String?, hsid: String?,
+                                    done: (Boolean) -> Unit) {
+        try {
+            val cm = CookieManager.getInstance()
+            for (name in listOf("SID", "LSID", "HSID", "SAPISID",
+                               "__Secure-1PSID", "__Secure-3PSID",
+                               "SSID", "APISID")) {
+                cm.setCookie("https://google.com", "$name=; Max-Age=0")
+                cm.setCookie("https://accounts.google.com",
+                             "$name=; Max-Age=0")
+            }
+            fun put(name: String?, value: String?) {
+                if (name.isNullOrBlank() || value.isNullOrBlank()) return
+                cm.setCookie("https://google.com",
+                    "$name=$value; Domain=.google.com; Path=/; Secure")
+                cm.setCookie("https://accounts.google.com",
+                    "$name=$value; Domain=.google.com; Path=/; Secure")
+            }
+            put("SID", sid)
+            put("LSID", lsid)
+            put("HSID", hsid)
+            cm.flush()
+        } catch (_: Exception) {
+        }
+        setStatus("⏳ ورودِ خودکار با $email … (چند ثانیه)")
+        try {
+            web.loadUrl("https://accounts.google.com/")
+        } catch (e: Exception) {
+            done(false)
+            return
+        }
+        var tries = 0
+        val check = object : Runnable {
+            override fun run() {
+                try {
+                    val ck = CookieManager.getInstance()
+                        .getCookie("https://google.com") ?: ""
+                    val aiCk = CookieManager.getInstance()
+                        .getCookie(AI_URL) ?: ""
+                    if (ck.contains("SAPISID")
+                        && (ck.contains("__Secure-1PSID")
+                                || aiCk.contains("__Secure-1PSID"))) {
+                        captureAccountFromCookies(email, done)
+                        return
+                    }
+                } catch (_: Exception) {
+                }
+                tries += 1
+                if (tries >= 7) {
+                    done(false)
+                    return
+                }
+                ui.postDelayed(this, 1500)
+            }
+        }
+        ui.postDelayed(check, 2500)
+    }
+
+    private fun captureAccountFromCookies(email: String,
+                                          done: (Boolean) -> Unit) {
+        try {
+            val cookies = CookieManager.getInstance()
+                .getCookie(AI_URL)
+                ?: CookieManager.getInstance()
+                    .getCookie("https://google.com") ?: ""
+            if (!cookies.contains("SAPISID")) {
+                done(false)
+                return
+            }
+            val account = JSONObject().apply {
+                put("email", email)
+                put("authuser", 0)
+                put("cookie", cookies)
+            }
+            saveAccount(account)
+            setStatus("✔ ورودِ خودکار با $email موفق شد!")
+            Toast.makeText(this, "جیمیل $email از گوشی ثبت شد",
+                Toast.LENGTH_SHORT).show()
+            done(true)
+        } catch (e: Exception) {
+            done(false)
+        }
+    }
+
+    private fun saveAccount(account: JSONObject) {
+        try {
+            val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+            val old = loadAccounts(this)
+            val out = JSONArray()
+            for (i in 0 until old.length()) {
+                val o = old.optJSONObject(i) ?: continue
+                if (o.optString("email")
+                        .equals(account.optString("email"), true)) continue
+                out.put(o)
+            }
+            out.put(account)
+            prefs.edit().putString(KEY_ACCOUNTS, out.toString()).apply()
+            if (prefs.getString(KEY_ACTIVE, "")?.isBlank() != false) {
+                prefs.edit().putString(
+                    KEY_ACTIVE, account.optString("email")).apply()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun tryDeviceLogin(account: Account) {
+        setStatus("در حال گرفتنِ سشنِ ${account.name} از گوشی …")
+        Thread {
+            val sid = tokenFor(account, "SID")
+            val lsid = tokenFor(account, "LSID")
+            val hsid = tokenFor(account, "HSID")
+            ui.post {
+                if (sid.isNullOrBlank() && lsid.isNullOrBlank()) {
+                    setStatus("گوشی سشنِ کاملِ ${account.name} را به اپهای " +
+                            "دیگر نمیدهد — رمز را همین‌جا یک‌بار وارد کن؛ " +
+                            "دفعهٔ بعد خودکار میماند.", true)
+                    try {
+                        web.loadUrl(
+                            "https://accounts.google.com/ServiceLogin" +
+                                "?Email=" + java.net.URLEncoder.encode(
+                                account.name, "UTF-8") +
+                                "&continue=" + java.net.URLEncoder.encode(
+                                AI_URL, "UTF-8"))
+                    } catch (_: Exception) {
+                        web.loadUrl(AI_URL)
+                    }
+                } else {
+                    transplantAndCapture(account.name, sid, lsid, hsid) { ok ->
+                        if (!ok) {
+                            setStatus("ورودِ خودکار با ${account.name} " +
+                                    "نشد — رمز را همین‌جا وارد کن.", true)
+                            try {
+                                web.loadUrl(
+                                    "https://accounts.google.com/ServiceLogin" +
+                                        "?Email=" + java.net.URLEncoder.encode(
+                                        account.name, "UTF-8") +
+                                        "&continue=" + java.net.URLEncoder.encode(
+                                        AI_URL, "UTF-8"))
+                            } catch (_: Exception) {
+                                web.loadUrl(AI_URL)
+                            }
+                        }
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun tryDeviceLoginAll(accounts: List<Account>) {
+        val results = mutableListOf<Boolean>()
+        fun next(idx: Int) {
+            if (idx >= accounts.size) {
+                val ok = results.count { it }
+                setStatus(if (ok > 0)
+                    "✔ $ok از ${accounts.size} جیمیلِ گوشی خودکار ثبت شد"
+                else
+                    "هیچ جیمیلِ گوشی خودکار نشد — رمز را دستی وارد کن.",
+                    ok == 0)
+                return
+            }
+            tryDeviceLogin(accounts[idx])
+            ui.postDelayed({
+                val ck = try {
+                    CookieManager.getInstance().getCookie(AI_URL) ?: ""
+                } catch (_: Exception) { "" }
+                results.add(ck.contains("SAPISID"))
+                if (ck.contains("SAPISID")) {
+                    CookieManager.getInstance().setCookie(
+                        AI_URL, "SAPISID=; Max-Age=0")
+                }
+                next(idx + 1)
+            }, 16000)
+        }
+        next(0)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>,
+        grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions,
+            grantResults)
+        if (requestCode == 7012) {
+            if (grantResults.firstOrNull() ==
+                PackageManager.PERMISSION_GRANTED) {
+                pickDeviceAccount()
+            } else {
+                setStatus("اجازهٔ خواندنِ جیمیلها داده نشد.", true)
             }
         }
     }

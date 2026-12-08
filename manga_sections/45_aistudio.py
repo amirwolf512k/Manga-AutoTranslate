@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import socket
 import subprocess
 import sys
@@ -624,6 +625,72 @@ class _AisStreamFrames:
         return out
 
 
+_AIS_MODEL_BAN = (
+    "computer-use", "computer_use", "antigravity", "veo", "lyria",
+    "image", "tts", "audio", "embedding", "robotics", "omni",
+    "imagen", "nano-banana", "chirp", "aqa", "dream", "transcribe",
+    "decision", "dialog", "gecko", "vision", "native-audio",
+    "bidirectional", "workspace", "guard", "shield", "music",
+    "live", "sora", "video", "screen", "3d",
+)
+
+
+def _ais_model_ok(name: str, methods) -> bool:
+    low = str(name or "").lower()
+    if not low:
+        return False
+    if any(b in low for b in _AIS_MODEL_BAN):
+        return False
+    if methods is not None:
+        ok = any("generatecontent" in str(m or "").lower()
+                 for m in methods)
+        if not ok:
+            return False
+    return True
+
+
+def _ais_model_sort_key(name):
+    n = str(name or "").lower().replace("models/", "")
+    m = re.search(r"gemini-(\d+(?:\.\d+)*)", n)
+    ver = 0.0
+    try:
+        if m:
+            ver = float(m.group(1))
+    except Exception:
+        ver = 0.0
+    is_flash = "flash" in n
+    is_lite = "lite" in n
+    is_pro = "pro" in n and not is_flash
+    if is_flash:
+        rank = 0
+    elif is_lite:
+        rank = 1
+    elif is_pro:
+        rank = 2
+    else:
+        rank = 3
+    return (-ver, rank, n)
+
+
+def _ais_filter_models(rows):
+    """فیلترِ فهرستِ مدلها مثل روشِ Gemini — فقط مدلهایِ متنیِ قابلِ
+    GenerateContent؛ مدلهای ویدیو/عکس/صوت/امبدینگ و زامبیها حذف میشوند."""
+    out = []
+    for row in rows:
+        if isinstance(row, list) and row and isinstance(row[0], str):
+            name = row[0].replace("models/", "")
+            methods = row[7] if (len(row) > 7 and isinstance(row[7], list)) else None
+            if _ais_model_ok(name, methods):
+                out.append(name)
+    out = sorted(set(out), key=_ais_model_sort_key)
+    if out:
+        return out
+    for row in rows:
+        if isinstance(row, list) and row and isinstance(row[0], str):
+            out.append(row[0].replace("models/", ""))
+    return sorted(set(out), key=_ais_model_sort_key)
+
+
 class AIStudioClient:
     def __init__(self, cookie_text: str, log=print):
         authuser = 0
@@ -872,11 +939,7 @@ class AIStudioClient:
         self._merge_set_cookies(resp.headers)
         root = json.loads(raw.decode("utf-8", "replace"))
         rows = root[0] if root and isinstance(root[0], list) else []
-        out = []
-        for row in rows:
-            if isinstance(row, list) and row and isinstance(row[0], str):
-                out.append(row[0])
-        return out
+        return _ais_filter_models(rows)
 
 
 def _ais_frame_text(frame):
@@ -1059,3 +1122,277 @@ def aistudio_client_for(cookie_value: str, log=print):
 def aistudio_list_models(cookie_value: str, log=print):
     client = aistudio_client_for(cookie_value, log=log)
     return client.models()
+
+
+def _ais_win_dpapi(blob: bytes) -> bytes:
+    import ctypes
+    from ctypes import wintypes
+
+    class _BLOB(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD),
+                    ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+    def _mk(data):
+        buf = ctypes.create_string_buffer(data, len(data))
+        return _BLOB(len(data),
+                     ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
+
+    src = _mk(blob)
+    dst = _BLOB()
+    if not ctypes.windll.crypt32.CryptUnprotectData(
+            ctypes.byref(src), None, None, None, None, 0,
+            ctypes.byref(dst)):
+        raise OSError("DPAPI/CryptUnprotectData ناموفق")
+    try:
+        return ctypes.string_at(dst.pbData, dst.cbData)
+    finally:
+        ctypes.windll.kernel32.LocalFree(dst.pbData)
+
+
+def _ais_chromium_key_win(user_data: str) -> bytes:
+    import base64 as _b64
+    p = os.path.join(user_data, "Local State")
+    with open(p, "r", encoding="utf-8") as f:
+        st = json.load(f)
+    enc = st.get("os_crypt", {}).get("encrypted_key", "")
+    raw = _b64.b64decode(enc or "")
+    if raw[:5] == b"APPB":
+        raise OSError("app-bound (APPB)")
+    if raw[:5] == b"DPAPI":
+        return _ais_win_dpapi(raw[5:])
+    return raw
+
+
+def _ais_chromium_key_linux(user_data: str) -> bytes:
+    import base64 as _b64
+    import hashlib as _hl
+    pwd = b"peanuts"
+    ls = os.path.join(user_data, "Local State")
+    if os.path.isfile(ls):
+        try:
+            with open(ls, "r", encoding="utf-8") as f:
+                st = json.load(f)
+            enc = st.get("os_crypt", {}).get("encrypted_key", "")
+            if enc:
+                dec = _b64.b64decode(enc)
+                pwd = dec[5:] if dec[:5] == b"DPAPI" else dec
+        except Exception:
+            pass
+    return _hl.pbkdf2_hmac("sha1", pwd, b"saltysalt", 1, 16)
+
+
+def _ais_dec_win(value: bytes, key: bytes) -> str:
+    if value[:3] in (b"v10", b"v11"):
+        from Crypto.Cipher import AES
+        plain = AES.new(key, AES.MODE_GCM,
+                        nonce=value[3:15]).decrypt_and_verify(
+            value[15:-16], value[-16:])
+        return plain.decode("utf-8", "replace")
+    if value[:3] == b"v20":
+        raise OSError("کوکیِ app-bound (v20)")
+    return value.decode("utf-8", "replace")
+
+
+def _ais_dec_linux(value: bytes, key: bytes) -> str:
+    if value[:3] in (b"v10", b"v11"):
+        from Crypto.Cipher import AES
+        pad = 16 - (len(value) - 3) % 16
+        plain = AES.new(key, AES.MODE_CBC,
+                        iv=b" " * 16).decrypt(value[3:] + b" " * pad)
+        return plain.decode("utf-8", "replace")
+    return value.decode("utf-8", "replace")
+
+
+def _ais_chromium_dbs(user_data: str) -> list:
+    import glob as _glob
+    if not os.path.isdir(user_data):
+        return []
+    dbs = []
+    for pat in (os.path.join(user_data, "*", "Network", "Cookies"),
+                os.path.join(user_data, "*", "Cookies")):
+        for p in _glob.glob(pat):
+            if os.path.isfile(p) and p not in dbs:
+                dbs.append(p)
+    return dbs
+
+
+def _ais_browser_accounts(label: str, user_data: str, key: bytes,
+                          dec) -> list:
+    import sqlite3
+    import tempfile
+    out = []
+    if not key:
+        return []
+    for db in _ais_chromium_dbs(user_data):
+        try:
+            prof = os.path.basename(
+                os.path.dirname(os.path.dirname(db)))
+            tmp = os.path.join(tempfile.gettempdir(),
+                               "ais_ck_%d.sqlite" % abs(hash(db)) % 10 ** 8)
+            src = open(db, "rb")
+            with open(tmp, "wb") as f:
+                f.write(src.read())
+            src.close()
+            con = sqlite3.connect(tmp)
+            try:
+                rows = con.execute(
+                    "SELECT host_key, name, encrypted_value, value "
+                    "FROM cookies WHERE host_key LIKE '%.google.com' "
+                    "OR host_key = 'google.com'").fetchall()
+            finally:
+                con.close()
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            jar = {}
+            for _host, name, ev, val in rows:
+                v = ""
+                if val:
+                    v = str(val)
+                elif ev:
+                    try:
+                        v = dec(ev, key)
+                    except Exception:
+                        continue
+                if v:
+                    jar[name] = v
+            if not all(k in jar for k in ("SAPISID", "__Secure-1PSID")):
+                continue
+            header = "; ".join(f"{k}={v}" for k, v in jar.items())
+            if "__Secure-3PSID" in header:
+                out.append({"label": "%s — %s" % (label, prof),
+                            "authuser": 0, "cookie": header})
+        except Exception:
+            continue
+    return out
+
+
+def _ais_firefox_accounts() -> list:
+    import configparser
+    import sqlite3
+    import tempfile
+    system = platform.system()
+    if system == "Windows":
+        root = os.path.join(os.environ.get("APPDATA", ""),
+                            "Mozilla", "Firefox")
+    elif system == "Darwin":
+        root = os.path.expanduser(
+            "~/Library/Application Support/Firefox")
+    else:
+        root = os.path.expanduser("~/.mozilla/firefox")
+    ini = os.path.join(root, "profiles.ini")
+    if not os.path.isfile(ini):
+        return []
+    cp = configparser.ConfigParser()
+    try:
+        cp.read(ini, encoding="utf-8")
+    except Exception:
+        return []
+    out = []
+    for sec in cp.sections():
+        if not sec.lower().startswith("profile"):
+            continue
+        path = cp.get(sec, "Path", fallback="")
+        if not path:
+            continue
+        pdir = os.path.join(root, path) \
+            if cp.get(sec, "IsRelative", fallback="1") == "1" else path
+        db = os.path.join(pdir, "cookies.sqlite")
+        if not os.path.isfile(db):
+            continue
+        try:
+            tmp = os.path.join(tempfile.gettempdir(),
+                               "ais_ff_%d.sqlite" % abs(hash(db)) % 10 ** 8)
+            src = open(db, "rb")
+            with open(tmp, "wb") as f:
+                f.write(src.read())
+            src.close()
+            con = sqlite3.connect(tmp)
+            try:
+                rows = con.execute(
+                    "SELECT name, value FROM moz_cookies "
+                    "WHERE host LIKE '%.google.com'").fetchall()
+            finally:
+                con.close()
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            jar = {str(n): str(v) for n, v in rows if v}
+            if not all(k in jar for k in ("SAPISID", "__Secure-1PSID")):
+                continue
+            header = "; ".join(f"{k}={v}" for k, v in jar.items())
+            if "__Secure-3PSID" in header:
+                out.append({
+                    "label": "Firefox — %s"
+                             % os.path.basename(pdir.rstrip("/\\")),
+                    "authuser": 0, "cookie": header})
+        except Exception:
+            continue
+    return out
+
+
+def aistudio_system_accounts():
+    """کوکیِ لاگینِ گوگل را از مرورگرهای همین سیستم بیرون میکشد —
+    روشِ AIStudio2API: کروم/اج/بریو/کرومیوم + فایرفاکس. هر مرورگر/
+    پروفایل یک حساب میشود؛ خروجی: [{label, authuser, cookie}]."""
+    if _ais_is_android():
+        return []
+    out = []
+    system = (platform.system() or "").lower()
+    if system == "windows":
+        local = os.environ.get("LOCALAPPDATA", "")
+        cands = []
+        if local:
+            cands = [
+                ("Chrome", os.path.join(local, "Google", "Chrome",
+                                        "User Data")),
+                ("Edge", os.path.join(local, "Microsoft", "Edge",
+                                      "User Data")),
+                ("Brave", os.path.join(local, "BraveSoftware",
+                                       "Brave-Browser", "User Data")),
+                ("Chromium", os.path.join(local, "Chromium", "User Data")),
+            ]
+        for label, ud in cands:
+            if not os.path.isdir(ud):
+                continue
+            try:
+                key = _ais_chromium_key_win(ud)
+            except OSError as e:
+                print("[aistudio] %s: %s — از فایرفاکس یا افزونه استفاده کن."
+                      % (label, str(e)[:60]))
+                continue
+            except Exception:
+                continue
+            out += _ais_browser_accounts(label, ud, key, _ais_dec_win)
+    elif system in ("linux", ""):
+        conf = os.path.expanduser("~/.config")
+        cands = [
+            ("Chrome", os.path.join(conf, "google-chrome")),
+            ("Chromium", os.path.join(conf, "chromium")),
+            ("Edge", os.path.join(conf, "microsoft-edge")),
+            ("Brave", os.path.join(conf, "BraveSoftware",
+                                   "Brave-Browser")),
+        ]
+        for label, ud in cands:
+            if not os.path.isdir(ud):
+                continue
+            try:
+                key = _ais_chromium_key_linux(ud)
+            except Exception:
+                continue
+            out += _ais_browser_accounts(label, ud, key, _ais_dec_linux)
+    else:
+        cands = []
+    try:
+        out += _ais_firefox_accounts()
+    except Exception:
+        pass
+    uniq = []
+    seen = set()
+    for a in out:
+        if a["cookie"] not in seen:
+            seen.add(a["cookie"])
+            uniq.append(a)
+    return uniq

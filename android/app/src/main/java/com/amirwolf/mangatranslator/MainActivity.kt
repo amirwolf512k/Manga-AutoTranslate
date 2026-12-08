@@ -1954,12 +1954,20 @@ class MainActivity : AppCompatActivity() {
         refreshCmInfo(cur, mine)
     }
 
+    private fun aisKeysPayload(): String {
+        try {
+            val acc = AistudioLoginActivity.activeCookieJson(this)
+            if (acc.isNotBlank()) return acc
+        } catch (_: Exception) {
+        }
+        return fieldText("manga_aistudio_cookie", "aistudio_cookie")
+    }
+
     private fun fetchModelList(et: EditText) {
         val prov = (values[providerFieldId]
             ?: prefs.getString(providerFieldId, null))?.toString()?.trim() ?: "gemini"
         val isAis = prov == "aistudio"
-        val keys = if (isAis)
-            AistudioLoginActivity.activeCookieJson(this)
+        val keys = if (isAis) aisKeysPayload()
         else
             fieldText("manga_api_keys", "api_keys", "keys")
         if (keys.isBlank() && !isAis) {
@@ -1969,7 +1977,8 @@ class MainActivity : AppCompatActivity() {
         }
         if (isAis && keys.isBlank()) {
             Toast.makeText(this,
-                "اول جیمیلها را ثبت کن — «جیمیلهایِ AI Studio» را بزن و وارد شو؛ بعد ↻",
+                "اول جیمیلها را ثبت کن — «جیمیلهایِ AI Studio» را بزن و وارد شو،" +
+                    " یا کوکی (base64) را در فیلدِ کوکی بچسبان؛ بعد ↻",
                 Toast.LENGTH_LONG).show()
             openAisLogin()
             return
@@ -3234,7 +3243,7 @@ class MainActivity : AppCompatActivity() {
         map.put("custom_models", cmJson())
         val provKey = map.optString("provider")
         map.put("keys", if (provKey == "aistudio") {
-            try { AistudioLoginActivity.activeCookieJson(this) } catch (e: Exception) { "" }
+            try { aisKeysPayload() } catch (e: Exception) { "" }
         } else {
             firstNonEmpty(o, "manga_api_keys", "api_keys", "keys") ?: ""
         })

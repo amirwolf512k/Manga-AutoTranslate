@@ -439,6 +439,13 @@ def manifest():
             if f.get("id") in ("manga_api_base", "api_base"):
                 f["visible_if"] = {"field": "provider", "equals": "custom"}
                 f["label"] = "دامنهٔ API سفارشی (فقط برای custom — مثال: https://api.example.com/v1)"
+            if f.get("id") in ("manga_aistudio_cookie", "aistudio_cookie"):
+                # فیلدِ کوکیِ AI Studio فقط با provider=aistudio معنا دارد —
+                # در بقیهٔ حالتها پنهان (و رویٔ اندرویدِ بدونِ waasolver حذف)
+                f["visible_if"] = {"field": "manga_provider",
+                                   "equals": "aistudio"}
+                if _android() and not _ais_ok:
+                    f["drop"] = True
             if f.get("id") in ("max_tokens", "manga_max_tokens"):
                 _mtc = f.get("default")
                 _mtc = _mtc.get("default") if isinstance(_mtc, dict) else _mtc

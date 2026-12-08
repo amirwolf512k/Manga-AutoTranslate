@@ -115,19 +115,40 @@ def _fetch_mirrors(name, min_size=8, timeout=20):
             last_err = e
     raise last_err if last_err else RuntimeError("همهٔ منابع ناموفق")
 
-def _update_engine_sections(upd_dir, engine_ver):
+def _update_engine_sections(upd_dir, engine_ver, bundled_ver):
+
     sec_dir = os.path.join(upd_dir, "manga_sections")
     stamp = os.path.join(upd_dir, ".ver_manga_sections")
-    if engine_ver and engine_ver != "0":
-        try:
-            with open(stamp, encoding="utf-8") as f:
-                if f.read().strip() == engine_ver and os.path.isdir(sec_dir):
-                    return
-        except Exception:
-            pass
-    elif os.path.isdir(sec_dir) and any(
-            n.endswith(".py") for n in os.listdir(sec_dir)):
+    bundled_ver = str(bundled_ver or "0").strip()
+
+    # بخشهایِ داخلِ updates فقط وقتی فایده دارند که موتورِ دانلودشده
+    # تازهتر از موتورِ همراهِ APK باشد؛ وگرنه بخشهایِ APK بهترند و
+    # بخشِ قدیمیِ downloads نباید رویشان سایه بیندازد.
+    if (not engine_ver or engine_ver == "0"
+            or _cmp_ver(engine_ver, bundled_ver) <= 0):
+        if os.path.isdir(sec_dir):
+            stale = True
+            try:
+                with open(stamp, encoding="utf-8") as f:
+                    stale = _cmp_ver(f.read().strip() or "0",
+                                     bundled_ver) < 0
+            except Exception:
+                pass
+            if stale:
+                shutil.rmtree(sec_dir, ignore_errors=True)
+                try:
+                    os.remove(stamp)
+                except Exception:
+                    pass
+                _log("بخشهایِ قدیمیِ updates حذف شد — بخشهایِ "
+                     "همراهِ APK (v%s) جدیدترند." % bundled_ver)
         return
+    try:
+        with open(stamp, encoding="utf-8") as f:
+            if f.read().strip() == engine_ver and os.path.isdir(sec_dir):
+                return
+    except Exception:
+        pass
     man = _fetch_mirrors("manga_sections/MANIFEST", min_size=8, timeout=12)
     names = [ln.strip() for ln in man.decode("utf-8", "ignore").split("\n")
              if ln.strip() and not ln.strip().startswith("#")
@@ -227,9 +248,27 @@ def apply_updates(files_dir):
             engine_remote_ver = remote_ver
 
     try:
-        _update_engine_sections(upd_dir, engine_remote_ver)
+        _update_engine_sections(upd_dir, engine_remote_ver,
+                                _local_ver(files_dir, "manga.py"))
     except Exception:
         traceback.print_exc()
+
+    # اگر فایلِ موتورِ داخلِ updates قدیمیتر از نسخهٔ همراهِ APK باشد،
+    # دیگر نباید رویِ موتورِ APK سایه بیندازد — حذفش میکنیم.
+    for name in _UPDATE_FILES:
+        p = os.path.join(upd_dir, name)
+        if not os.path.isfile(p):
+            continue
+        try:
+            iv = _pyfile_ver(p)
+            bv = _local_ver(files_dir, name)
+            if iv != "0" and bv != "0" and _cmp_ver(iv, bv) < 0:
+                os.remove(p)
+                _stamp(upd_dir, name, "0")
+                _log("%s داخلِ updates قدیمیتر از APK بود و حذف شد "
+                     "(v%s < v%s)." % (name, iv, bv))
+        except Exception:
+            traceback.print_exc()
 
     for name in _UPDATE_FILES:
         if name not in downloads:
