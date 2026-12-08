@@ -35,6 +35,15 @@ PROMPT = (
     '9. "To be continued..."\n'
 )
 
+CONTRACT = (
+    "\r\n\r\nOUTPUT CONTRACT (MANDATORY — reply with ONE raw JSON array only, "
+    "one object per input page, same order):\r\n"
+    '[{"filename": "p1", "translations": [{"id": 1, "fa": "متنِ فارسی"}]}]\r\n'
+    "Keys are exactly filename/translations/id/fa; every input id appears "
+    "exactly once with its exact id; fa holds ONLY the Persian translation; "
+    "no other keys, no markdown, no comments, no explanations.\r\n"
+)
+
 def dump_raw(client, model):
     """درخواست خام — چاپِ بایت‌های پاسخ بدونِ هیچ لایهٔ تجزیه."""
     headers = client._base_headers()
@@ -190,7 +199,102 @@ def real_mode():
         print("[REAL TIME] %.1fs" % (time.time() - t0))
     return 0
 
+def _coerce_pages(results):  # همان منطقِ جدیدِ اپ (نسخهٔ سادهشده)
+    if isinstance(results, dict):
+        if isinstance(results.get("translations"), list):
+            results = [results]
+        else:
+            for key in ("translations", "results", "data"):
+                if isinstance(results.get(key), list):
+                    results = results[key]; break
+    if not isinstance(results, list):
+        return []
+    pages = []
+    for it in results:
+        if isinstance(it, dict) and isinstance(it.get("translations"), list):
+            fname = ""
+            for k in ("filename", "page", "file", "name"):
+                v = it.get(k)
+                if isinstance(v, str) and v.strip():
+                    fname = v; break
+            items = []
+            for t in it["translations"]:
+                if isinstance(t, dict):
+                    fa = t.get("fa") or t.get("fa_text") or ""
+                    if isinstance(fa, str) and fa.strip():
+                        items.append({"id": t.get("id"), "fa": fa})
+                elif isinstance(t, list) and len(t) >= 2 and isinstance(t[0], int):
+                    if isinstance(t[1], str) and t[1].strip():
+                        items.append({"id": t[0], "fa": t[1]})
+            pages.append({"filename": fname, "translations": items})
+    if pages:
+        return pages
+    compact = []
+    for it in results:
+        if (isinstance(it, list) and len(it) >= 2 and isinstance(it[0], str)
+                and it[0].strip() and isinstance(it[1], list)):
+            items = []
+            for t in it[1]:
+                if isinstance(t, list) and len(t) >= 2 and isinstance(t[0], int):
+                    if isinstance(t[1], str) and t[1].strip():
+                        items.append({"id": t[0], "fa": t[1]})
+            compact.append({"filename": it[0], "translations": items})
+    if compact:
+        return compact
+    return []
+
+def contract_mode():
+    """حالت CONTRACT — آزمونِ زندهٔ قرارداد خروجی + coercion جدید اپ."""
+    if not COOKIE:
+        print("[FATAL] AIS_COOKIE خالی است.")
+        return 2
+    system, user = real_prompt()
+    system = system + CONTRACT
+    print("[CONTRACT] system len=%d | user len=%d" % (len(system), len(user)))
+    client = m45.aistudio_client_for(COOKIE, log=print)
+    for model in MODELS:
+        print("=" * 60)
+        print("[CONTRACT TEST]", model)
+        t0 = time.time()
+        try:
+            text = client.chat_text(
+                [{"role": "user", "content": user}], model=model,
+                system=system, temperature=0.7, top_p=0.9, top_k=64,
+                max_output_tokens=65536, timeout=420.0)
+            print("[CONTRACT RESPONSE len=%d] %r" % (len(text), text[:1500]))
+            try:
+                parsed = json.loads(text)
+                print("[CONTRACT JSON OK] type=%s" % type(parsed).__name__)
+            except Exception as je:
+                parsed = None
+                print("[CONTRACT JSON FAIL] %s at pos %s"
+                      % (je.__class__.__name__, getattr(je, "pos", "?")))
+            if parsed is not None:
+                canonical = (
+                    isinstance(parsed, list)
+                    and any(isinstance(it, dict) and "filename" in it
+                            and isinstance(it.get("translations"), list)
+                            for it in parsed))
+                print("[CONTRACT canonical-shape] %s"
+                      % ("yes" if canonical else "no"))
+                pages = _coerce_pages(parsed)
+                ids = [t.get("id") for pg in pages
+                       for t in pg["translations"]]
+                print("[COERCED] pages=%d items=%d ids=%s"
+                      % (len(pages), len(ids), sorted(ids, key=str)))
+                missing = sorted(
+                    set(range(1, 10))
+                    - {i for i in ids if isinstance(i, int)})
+                print("[CONTRACT ids covered] %s"
+                      % ("ALL" if not missing else "MISSING: %s" % missing))
+        except Exception as e:
+            print("[CONTRACT FAIL] %s: %r" % (type(e).__name__, str(e)[:300]))
+        print("[CONTRACT TIME] %.1fs" % (time.time() - t0))
+    return 0
+
 if __name__ == "__main__":
+    if os.environ.get("AIS_MODE_CONTRACT", "0") not in ("0", "", "false"):
+        sys.exit(contract_mode())
     if os.environ.get("AIS_MODE_REAL", "0") not in ("0", "", "false"):
         sys.exit(real_mode())
     sys.exit(main())
