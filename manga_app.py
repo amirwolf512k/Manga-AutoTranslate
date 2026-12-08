@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.544"
+APP_VER = "1.14.545"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 _APP_HTTP_BACKEND = "none"
@@ -3190,8 +3190,15 @@ class _DesktopApi:
         except Exception as e:
             print(f"[!] دانلودِ مرورگرِ داخلی: خطا — {e}")
 
-    def aisSystemAccounts(self):
-        """دکمهٔ «به‌روزرسانی کوکی‌ها» (فقط دسکتاپِ PC) — اسکنِ
+    # v1.14.545 — اسکنِ کوکی از مرورگرهای سیستم فقط ویندوز؛ متدِ
+    # aisSystemAccounts رویِ لینوکس وجود ندارد تا دکمهٔ «به‌روزرسانی
+    # کوکی‌ها» در پنجرهٔ دسکتاپِ لینوکس نیاید (کاربر: افزونهٔ کوکی +
+    # paste). تعریفِ مشروط در پایینِ کلاس.
+
+
+if os.name == "nt":
+    def _desktop_ais_system_accounts(self):
+        """دکمهٔ «به‌روزرسانی کوکی‌ها» (فقط دسکتاپِ ویندوز) — اسکنِ
         کوکیِ لاگینِ گوگل از مرورگرهای همین سیستم."""
         import json as _j
         try:
@@ -3200,6 +3207,7 @@ class _DesktopApi:
         except Exception as e:
             return _j.dumps({"error": str(e)[:200]})
         return _j.dumps({"accounts": accs}, ensure_ascii=False)
+    _DesktopApi.aisSystemAccounts = _desktop_ais_system_accounts
 
 
 def run_desktop():
@@ -10041,7 +10049,8 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                     TX("app.aistudio_sys",
                        "🖥 خودکار — کوکی از مرورگرهای همین سیستم"),
                     variant="secondary", scale=1, elem_id="manga_ai_sys_btn",
-                    visible=(_init_prov == "aistudio" and not _web_host()))
+                    visible=(_init_prov == "aistudio" and not _web_host()
+                             and os.name == "nt"))
                 ai_web_btn = gr.Button(
                     TX("app.aistudio_web",
                        "🌐 حالت مرورگر — ورود/ثبت‌نام جیمیل"),

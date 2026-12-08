@@ -1295,109 +1295,6 @@ def _ais_chromium_keys_win(user_data: str, label: str = "") -> list:
     return keys
 
 
-def _ais_keyring_passwords() -> list:
-    """رمزهای Safe Storage مرورگرها از گنومکیرینگ: secret-tool و اگر
-    نبود secretstorage (نصبِ بی‌صدایِ فقط همین بسته با pip)."""
-    out = []
-    seen = set()
-
-    def _add(pwd):
-        if pwd and pwd not in seen:
-            seen.add(pwd)
-            out.append(pwd)
-
-    apps = ("chrome", "chromium", "microsoft-edge", "brave", "vivaldi")
-    for app in apps:
-        try:
-            r = subprocess.run(
-                ["secret-tool", "lookup", "application", app],
-                capture_output=True, timeout=6)
-            if r.returncode == 0 and r.stdout:
-                _add(r.stdout.strip())
-        except Exception:
-            pass
-    if out:
-        return out
-    # اسکیمای v2 (کرومهایِ جدید) — رمز زیرِ برچسبِ Safe Storage
-    for schema in ("chrome_libsecret_os_crypt_password_v2",
-                   "chromium_libsecret_os_crypt_password_v2"):
-        try:
-            r = subprocess.run(
-                ["secret-tool", "lookup", "xdg:schema", schema],
-                capture_output=True, timeout=6)
-            if r.returncode == 0 and r.stdout:
-                _add(r.stdout.strip())
-        except Exception:
-            pass
-    if out:
-        return out
-    # secret-tool نیست → secretstorage (python-dbus)؛ اگر هم نصب
-    # نباشد یک بار بی‌صدا نصب میشود
-    try:
-        import secretstorage
-    except ImportError:
-        try:
-            subprocess.run(
-                [sys.executable, "-m", "pip", "install", "--quiet",
-                 "--user", "secretstorage"],
-                capture_output=True, timeout=180)
-            import secretstorage
-        except Exception:
-            secretstorage = None
-    if secretstorage is not None:
-        try:
-            conn = secretstorage.dbus_init()
-            for coll in secretstorage.get_all_collections(conn):
-                try:
-                    if coll.is_locked():
-                        coll.unlock()
-                except Exception:
-                    pass
-                for item in coll.get_all_items():
-                    try:
-                        lb = (item.get_label() or "").lower()
-                        if "safe storage" not in lb:
-                            continue
-                        _add(item.get_secret())
-                    except Exception:
-                        continue
-        except Exception:
-            pass
-    return out
-
-
-def _ais_chromium_keys_linux(user_data: str) -> list:
-    import base64 as _b64
-    import hashlib as _hl
-    keys = []
-    seen = set()
-    for pwd in _ais_keyring_passwords():
-        k = _hl.pbkdf2_hmac("sha1", pwd, b"saltysalt", 1, 16)
-        if k not in seen:
-            seen.add(k)
-            keys.append(k)
-    pwd = b"peanuts"
-    ls = os.path.join(user_data, "Local State")
-    if os.path.isfile(ls):
-        try:
-            with open(ls, "r", encoding="utf-8") as f:
-                st = json.load(f)
-            enc = st.get("os_crypt", {}).get("encrypted_key", "")
-            if enc:
-                dec = _b64.b64decode(enc)
-                pwd = dec[5:] if dec[:5] == b"DPAPI" else dec
-        except Exception:
-            pass
-    try:
-        k = _hl.pbkdf2_hmac("sha1", pwd, b"saltysalt", 1, 16)
-        if k not in seen:
-            seen.add(k)
-            keys.append(k)
-    except Exception:
-        pass
-    return keys
-
-
 def _ais_dec_win(value: bytes, key: bytes) -> str:
     # v10/v11 (کلیدِ DPAPI) و v20 (کلیدِ app-bound) — هر دو
     # AES-256-GCM با فرمتِ prefix + nonce(12) + ct + tag(16)
@@ -1407,35 +1304,6 @@ def _ais_dec_win(value: bytes, key: bytes) -> str:
                         nonce=value[3:15]).decrypt_and_verify(
             value[15:-16], value[-16:])
         return plain.decode("utf-8", "replace")
-    return value.decode("utf-8", "replace")
-
-
-def _ais_dec_linux(value: bytes, key: bytes) -> str:
-    if value[:3] in (b"v10", b"v11"):
-        from Crypto.Cipher import AES
-        try:
-            plain = AES.new(key[:16], AES.MODE_GCM,
-                            nonce=value[3:15]).decrypt_and_verify(
-                value[15:-16], value[-16:])
-            return plain.decode("utf-8", "replace")
-        except Exception:
-            pass
-        ct = value[3:]
-        if len(ct) % 16:
-            ct = ct + b" " * (16 - len(ct) % 16)
-        plain = AES.new(key[:16], AES.MODE_CBC,
-                        iv=b" " * 16).decrypt(ct)
-        try:
-            plain = plain.rstrip(b" ")
-            if plain and plain[-1] and 0 < plain[-1] <= 16:
-                plain = plain[:-plain[-1]]
-        except Exception:
-            pass
-        if not plain or any(b < 0x20 or b > 0x7E for b in plain):
-            raise OSError("cbc garbage")
-        return plain.decode("utf-8", "replace")
-    if value[:3] == b"v20":
-        raise OSError("کوکیِ app-bound (v20)")
     return value.decode("utf-8", "replace")
 
 
@@ -1644,11 +1512,16 @@ def _ais_firefox_accounts() -> list:
 def aistudio_system_accounts():
     """کوکیِ لاگینِ گوگل را از مرورگرهای همین سیستم بیرون میکشد —
     روشِ AIStudio2API: کروم/اج/بریو/کرومیوم + فایرفاکس. هر مرورگر/
-    پروفایل یک حساب میشود؛ خروجی: [{label, authuser, cookie}]."""
+    پروفایل یک حساب میشود؛ خروجی: [{label, authuser, cookie}].
+    فقط ویندوز — v1.14.545: لینوکس/مک حذف شد (افزونهٔ کوکی + paste)."""
     if _ais_is_android():
         return []
-    out = []
     system = (platform.system() or "").lower()
+    if system != "windows":
+        # v1.14.545 — اسکنِ مرورگرهای سیستم فقط ویندوز؛ لینوکس/مک
+        # با افزونهٔ کوکی + paste کار میکند (سفارشِ کاربر).
+        return []
+    out = []
     if system == "windows":
         local = os.environ.get("LOCALAPPDATA", "")
         cands = []
@@ -1676,28 +1549,6 @@ def aistudio_system_accounts():
             emails = _ais_chromium_emails(ud)
             out += _ais_browser_accounts(label, ud, keys, emails,
                                          _ais_dec_win)
-    elif system in ("linux", ""):
-        conf = os.path.expanduser("~/.config")
-        cands = [
-            ("Chrome", os.path.join(conf, "google-chrome")),
-            ("Chromium", os.path.join(conf, "chromium")),
-            ("Edge", os.path.join(conf, "microsoft-edge")),
-            ("Brave", os.path.join(conf, "BraveSoftware",
-                                   "Brave-Browser")),
-            ("Vivaldi", os.path.join(conf, "vivaldi")),
-        ]
-        for label, ud in cands:
-            if not os.path.isdir(ud):
-                continue
-            try:
-                keys = _ais_chromium_keys_linux(ud)
-            except Exception:
-                keys = []
-            emails = _ais_chromium_emails(ud)
-            out += _ais_browser_accounts(label, ud, keys, emails,
-                                         _ais_dec_linux)
-    else:
-        cands = []
     try:
         out += _ais_firefox_accounts()
     except Exception:
