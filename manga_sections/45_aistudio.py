@@ -22,8 +22,8 @@ _AIS_GENERATE_URL = _AIS_RPC_BASE + "GenerateContent"
 _AIS_LOGGING_URL = _AIS_RPC_BASE + "GetLoggingContext"
 _AIS_MODELS_URL = _AIS_RPC_BASE + "ListModels"
 _AIS_PUBLIC_KEY = "AIzaSyDdP816MREB3SkjZO04QXbjsigfcI0GWOs"
-_AIS_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:158.0) "
-            "Gecko/20100101 Firefox/158.0")
+_AIS_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:159.0) "
+            "Gecko/20100101 Firefox/159.0")
 _AIS_SAFETY = [[None, None, 7, 5], [None, None, 8, 5],
                [None, None, 9, 5], [None, None, 10, 5]]
 _AIS_COOKIE_REQUIRED = ("SAPISID", "__Secure-1PSID", "__Secure-3PSID")
@@ -36,6 +36,22 @@ _WAA_ASSET_MIRRORS = (
 )
 _WAA_MIN_BYTES = 2_000_000
 _WAA_READY_TIMEOUT = 420.0
+# هر ۶ ساعت یک‌بار اندازهٔ باینریِ کش‌شده با ریلیز مقایسه میشود تا
+# نسخهٔ کهنه (مثلاً proof از Firefox 158 وقتی ریلیس روی 159 رفته) خودکار
+# تعویض شود — وگرنه 403 «The caller does not have permission» میماند.
+_WAA_BIN_RECHECK_SECONDS = 6 * 3600.0
+
+
+def _ais_asset_size(url: str, timeout: float = 20.0) -> int:
+    """اندازهٔ باینری روی ریلیس (HEAD) — ۰ یعنی ناموفق."""
+    try:
+        req = urllib.request.Request(
+            url, method="HEAD", headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            cl = str(r.headers.get("Content-Length") or "").strip()
+            return int(cl) if cl.isdigit() else 0
+    except Exception:
+        return 0
 
 _AIS_DAEMONS = {}
 _AIS_DAEMON_LOCK = threading.Lock()
@@ -371,7 +387,31 @@ def _ais_download_binary(log=print) -> str:
     name = _ais_binary_name()
     path = os.path.join(_ais_cache_dir(), name)
     if os.path.isfile(path) and os.path.getsize(path) >= _WAA_MIN_BYTES:
-        return path
+        try:
+            age = time.time() - os.path.getmtime(path)
+        except Exception:
+            age = 0.0
+        if age > _WAA_BIN_RECHECK_SECONDS:
+            stale = False
+            for base in _WAA_ASSET_MIRRORS:
+                remote = _ais_asset_size(base + name)
+                if remote:
+                    stale = remote != os.path.getsize(path)
+                    break
+            if stale:
+                try:
+                    os.remove(path)
+                except Exception:
+                    pass
+                log("[aistudio] نسخهٔ waasolver ریلیس عوض شده — "
+                    "نسخهٔ تازه دانلود میشود …")
+            else:
+                try:
+                    os.utime(path, None)
+                except Exception:
+                    pass
+        if os.path.isfile(path):
+            return path
     last = None
     for base in _WAA_ASSET_MIRRORS:
         url = base + name
