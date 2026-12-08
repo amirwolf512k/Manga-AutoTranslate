@@ -25,6 +25,10 @@ on:
         description: "Enable model style judge (0/1)"
         required: false
         default: "0"
+      prompt_modes:
+        description: "Prompt modes to test (professional lite | both = 'professional lite')"
+        required: false
+        default: "professional"
 
 permissions:
   contents: read
@@ -42,7 +46,7 @@ jobs:
       QA_MAX_TOKENS: ${{ inputs.max_tokens }}
       QA_EXPECT_REQUESTS: "1"
       QA_JUDGE: ${{ inputs.judge }}
-      QA_PROMPT_MODES: "professional"
+      QA_PROMPT_MODES: ${{ inputs.prompt_modes }}
       PYTHONUTF8: "1"
       MANGA_STYLE_RETRY: "0"
     steps:
