@@ -21,6 +21,12 @@
 #include <vector>
 #include "WebView2.h"
 
+// BSTRها (SysAllocStringByteLen و…) در oleaut32 هستند — لینکرِ
+// MSVC خودش این را میگیرد؛ خطِ لینکِ CI هم صریح دارد.
+#if defined(_MSC_VER)
+#pragma comment(lib, "oleaut32.lib")
+#endif
+
 static const WCHAR APP_URL[] =
     L"https://amirwolf512-manga-autotranslate.hf.space/";
 static const WCHAR BROWSER_HOME[] = L"https://www.google.com";
