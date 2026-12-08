@@ -112,7 +112,7 @@ class AistudioLoginActivity : Activity() {
     private fun rounded(color: Int, radius: Int, stroke: Int, strokeColor: Int = 0): GradientDrawable {
         val g = GradientDrawable()
         g.setColor(color)
-        g.cornerRadius(dp(radius).toFloat())
+        g.cornerRadius = dp(radius).toFloat()
         if (stroke > 0) g.setStroke(dp(stroke), strokeColor)
         return g
     }

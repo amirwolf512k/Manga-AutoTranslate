@@ -1323,7 +1323,7 @@ struct MtAisCookieHandler
         : MtHandlerBase<ICoreWebView2GetCookiesCompletedHandler> {
     virtual HRESULT STDMETHODCALLTYPE Invoke(
             HRESULT errorCode,
-            ICoreWebView2CookieCollectionView *cookieCollection) {
+            ICoreWebView2CookieList *cookieCollection) {
 #if MT_HAS_SEH
         __try {
             return Impl(errorCode, cookieCollection);
@@ -1335,7 +1335,7 @@ struct MtAisCookieHandler
 #endif
     }
     static HRESULT Impl(HRESULT errorCode,
-                        ICoreWebView2CookieCollectionView *cookieCollection);
+                        ICoreWebView2CookieList *cookieCollection);
 };
 
 struct MtAisMsgHandler
@@ -1628,7 +1628,7 @@ HRESULT MtAisMsgHandler::Impl(
 }
 
 HRESULT MtAisCookieHandler::Impl(
-        HRESULT errorCode, ICoreWebView2CookieCollectionView *view) {
+        HRESULT errorCode, ICoreWebView2CookieList *view) {
     try {
         if (FAILED(errorCode) || view == NULL || g_webApp == NULL) {
             char lb[96];
@@ -1648,7 +1648,7 @@ HRESULT MtAisCookieHandler::Impl(
         BOOL has1Psid = FALSE;
         for (UINT32 i = 0; i < count; i++) {
             ICoreWebView2Cookie *ck = NULL;
-            if (FAILED(view->GetCookie(i, &ck)) || ck == NULL)
+            if (FAILED(view->GetValueAtIndex(i, &ck)) || ck == NULL)
                 continue;
             LPWSTR nm = NULL;
             LPWSTR vl = NULL;
