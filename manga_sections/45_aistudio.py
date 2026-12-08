@@ -854,6 +854,9 @@ class AIStudioClient:
         if err.status == 403 and ('"code":7' in s or "code 7" in low):
             return ("proof از سمت گوگل رد شد — دوباره تلاش می‌کنم؛ اگر تکرار شد "
                     "کوکی تازه بده.")
+        if err.status == 404 or "requested entity was not found" in low:
+            return ("خطای HTTP 404 از AI Studio — مدل پیدا نشد؛ "
+                    f"نامِ مدل را چک کن: {s[:160]}")
         return f"خطای HTTP {err.status} از AI Studio: {s[:220]}"
 
     def chat_stream(self, messages, model="gemini-2.5-flash", system=None,

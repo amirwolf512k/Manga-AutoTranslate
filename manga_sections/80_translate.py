@@ -2694,6 +2694,48 @@ class _MangaTranslatorBody_80:
                             time.sleep(0.3)
                             continue
 
+                if self.provider_type == "aistudio" and (
+                        "404" in _es or "مدل پیدا نشد" in _es
+                        or "requested entity was not found" in err_str):
+                    print(f"    [!] مدل «{self.model_name}» در AI Studio موجود نیست "
+                          "(404) → همین مدل بن میشود و مدلِ بعدی امتحان میشود.")
+                    _dead = ""
+                    try:
+                        _dead = (self._thread_model()
+                                 or self.model_name or "").strip()
+                    except Exception:
+                        _dead = (self.model_name or "").strip()
+                    if _dead:
+                        try:
+                            self._model_banned.add(_dead)
+                            self._model_fail_counts.pop(_dead, None)
+                        except Exception:
+                            pass
+                        try:
+                            _tls = getattr(self, "_tls", None)
+                            if _tls is not None:
+                                _lc = getattr(_tls, "local_cascade", None)
+                                if _lc and _dead in _lc:
+                                    _li = int(getattr(
+                                        _tls, "local_index", 0) or 0)
+                                    _tls.local_cascade = [
+                                        m for m in _lc if m != _dead]
+                                    if _tls.local_cascade:
+                                        if _li >= len(_tls.local_cascade):
+                                            _tls.local_index = (
+                                                len(_tls.local_cascade) - 1)
+                                    else:
+                                        _tls.local_index = 0
+                        except Exception:
+                            pass
+                    if self._drop_current_model_and_switch(
+                            reason="مدلِ نامعتبر (404)"):
+                        self._recreate_api_client()
+                        time.sleep(0.2)
+                        continue
+                    print("    [!] مدلِ دیگری در صف نیست — رفتن به تلاشِ نهایی.")
+                    break
+
                 if self._is_rate_or_model_quota_error(e) or any(
                     x in err_str for x in ("rate limit", "429", "quota", "insufficient_quota")
                 ):
@@ -2887,6 +2929,31 @@ class _MangaTranslatorBody_80:
                     pass
             except Exception as e:
                 print(f"    [!] نجاتِ دسته‌ای (دور {_round}) ناموفق: {str(e)[:90]}")
+                if (self.provider_type == "aistudio"
+                        and ("404" in str(e) or "مدل پیدا نشد" in str(e)
+                             or "requested entity was not found"
+                             in str(e).lower())):
+                    _dead0 = ""
+                    try:
+                        _dead0 = (self._thread_model()
+                                  or self.model_name or "").strip()
+                    except Exception:
+                        _dead0 = (self.model_name or "").strip()
+                    if _dead0:
+                        try:
+                            self._model_banned.add(_dead0)
+                            self._model_fail_counts.pop(_dead0, None)
+                        except Exception:
+                            pass
+                        try:
+                            if self._model_cascade:
+                                self._model_cascade = [
+                                    m for m in self._model_cascade
+                                    if m != _dead0]
+                        except Exception:
+                            pass
+                    self._switch_to_next_model(reason="نجاتِ 404 → مدل بعدی")
+                    continue
                 if self._is_rate_or_model_quota_error(e):
                     try:
                         if self._api_keys and len(self._api_keys) > 1:

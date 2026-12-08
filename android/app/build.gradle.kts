@@ -12,8 +12,8 @@ android {
         applicationId = "com.amirwolf.mangatranslator"
         minSdk = 24
         targetSdk = 34
-        versionCode = 537
-        versionName = "1.14.537"
+        versionCode = 538
+        versionName = "1.14.538"
 
         val buildAbis = ((findProperty("appAbis") as String?)
             ?: "arm64-v8a,armeabi-v7a")
@@ -25,12 +25,15 @@ android {
     }
 
     packaging {
-        jniLibs.useLegacyPackaging =
-            ((findProperty("legacyJni") as String?) == "true")
-        jniLibs.pickFirsts += "lib/*/libc++_shared.so"
-        // waasolver (باینریِ اجراییِ Go به‌شکلِ libwaasolver.so) نباید
-        // strip شود — دست‌نخورده در APK میماند و از nativeLibraryDir اجرا میشود
-        jniLibs.keepDebugSymbols += "lib/arm64-v8a/libwaasolver.so"
+        jniLibs {
+            // waasolver (باینریِ اجراییِ Go به‌شکلِ libwaasolver.so) باید روی
+            // دیسک استخراج شود تا پایتون بتواند آن را با os.path.isfile
+            // ببیند و subprocess اجرایش کند — پس استخراجِ legacy روشن میماند.
+            useLegacyPackaging = true
+            pickFirsts += "lib/*/libc++_shared.so"
+            // waasolver نباید strip شود — دست‌نخورده در APK میماند
+            keepDebugSymbols += "lib/arm64-v8a/libwaasolver.so"
+        }
     }
 
     compileOptions {

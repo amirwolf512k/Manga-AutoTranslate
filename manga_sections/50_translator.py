@@ -1651,7 +1651,13 @@ class MangaTranslator:
                      (getattr(self, "model_list", None) or [])
                      if str(m or "").strip()]
         user_list = [m for m in user_list if not self._is_bad_translate_model(m)]
-        if primary and primary not in user_list:
+        _banned = getattr(self, "_model_banned", set())
+        if _banned and user_list:
+            _dropped = [m for m in user_list if m in _banned]
+            if _dropped:
+                print(f"[*] مدلهایِ بن‌شده از صف حذف شدند: {'، '.join(_dropped)}")
+            user_list = [m for m in user_list if m not in _banned]
+        if primary and primary not in user_list and primary not in _banned:
             user_list.insert(0, primary)
 
         if user_list:
@@ -1660,7 +1666,24 @@ class MangaTranslator:
             return user_list
 
         discovered: List[str] = []
-        if client is not None:
+        if self.provider_type == "aistudio" and not user_list:
+            try:
+                from manga import aistudio_list_models
+                _ck = ""
+                try:
+                    _ck = str(self._current_api_key() or "")
+                except Exception:
+                    _ck = ""
+                if _ck:
+                    discovered = [m for m in (aistudio_list_models(_ck) or [])
+                                  if m not in getattr(self, "_model_banned", set())]
+                    if discovered:
+                        print(f"[*] {len(discovered)} مدلِ معتبر از AI Studio کشف شد"
+                              f" — {' → '.join(discovered[:8])}"
+                              f"{'…' if len(discovered) > 8 else ''}")
+            except Exception as _ae:
+                print(f"[!] کشفِ مدلهایِ AI Studio ممکن نشد ({str(_ae)[:100]})")
+        elif client is not None:
             discovered = self._discover_models_from_api(client)
 
         discovered = [m for m in discovered
@@ -1760,11 +1783,9 @@ class MangaTranslator:
         if not self._model_cascade:
             return False
         dead = self.model_name
-        if 0 <= self._model_index < len(self._model_cascade):
-            del self._model_cascade[self._model_index]
-
-        else:
-            self._model_cascade = [m for m in self._model_cascade if m != dead]
+        if dead in self._model_cascade:
+            self._model_cascade = [m for m in self._model_cascade
+                                   if m != dead]
         if not self._model_cascade:
             print(f"    [!] مدل «{dead}» حذف شد ولی مدل دیگری در cascade نیست.")
             return False

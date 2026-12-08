@@ -30,12 +30,14 @@ import org.json.JSONObject
 /**
  * ورود به AI Studio داخلِ خودِ اپ + کشفِ خودکارِ همهٔ جیمیلها.
  *
- * کاربر یک‌بار در این WebView واردِ aistudio.google.com میشود؛ دکمهٔ
- * «گرفتن همهٔ جیمیلها» تک‌تکِ authuser=0..9 را باز میکند، ایمیلِ
- * هر حساب را از کلیدِ "oPEP7c" داخلِ HTML میخواند (برای authuserِ
- * ناموجود همان حسابِ پیش‌فرض برمیگردد — پس با تکراریشدن میایستیم)
- * و کوکیهایِ کاملِ لاگین را از CookieManager برمیدارد. نتیجه در
- * SharedPreferences میماند و ترجمه با آن اجرا میشود — بدونِ افزونه.
+ * کاربر یک‌بار در این WebView واردِ aistudio.google.com میشود؛ بعد از هرِ
+ * ورودِ تازه، سشن شناسایی و «گرفتنِ همهٔ جیمیلها» خودکار اجرا میشود و
+ * نتیجه ذخیره شده به اپ برمیگردد. دکمهٔ «گرفتن همهٔ جیمیلها» تک‌تکِ
+ * authuser=0..9 را باز میکند، ایمیلِ هر حساب را از کلیدِ "oPEP7c" داخلِ
+ * HTML میخواند و کوکیهایِ کاملِ لاگین را از CookieManager برمیدارد.
+ * «از گوشی» جیمیلهایِ ثبت‌شدهٔ اندروید را لیست میکند (نیازمند اجازهٔ
+ * مخاطبین) و برایِ ورودِ بدونِ رمز تلاش میکند؛ اگر گوشی سشنِ SID/LSID
+ * ندهد، فقط ایمیل پیش‌پر میشود تا رمز را همین‌جا وارد کنی.
  */
 class AistudioLoginActivity : Activity() {
 
@@ -108,6 +110,11 @@ class AistudioLoginActivity : Activity() {
     private var scanning = false
     private var scanIndex = 0
     private var scanStop = false
+    private var sawLoginPage = false
+    private var autoScan = false
+    private var autoCaptureBusy = false
+    private var deviceFlowActive = false
+    private val knownSapisids = HashSet<String>()
 
     private fun dp(v: Int): Int =
         (v * resources.displayMetrics.density + 0.5f).toInt()
@@ -146,8 +153,9 @@ class AistudioLoginActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD
         })
         statusTv = TextView(this).apply {
-            text = ("با جیمیلِ گوشی وارد شو؛ بعد دکمهٔ «🔄 گرفتن همهٔ جیمیلها» را بزن — "
-                    + "بدونِ افزونه، خودکار ثبت میشوند.")
+            text = ("برایِ حسابِ جدید «➕ ورود جیمیل جدید» را بزن؛ بعد از ورود، "
+                    + "خودکار ثبت و به اپ برمیگردی. برایِ ثبتِ همهٔ جیمیلهایِ "
+                    + "لاگین‌شده «🔄 گرفتن همهٔ جیمیلها» را بزن.")
             setTextColor(MUT); textSize = 12f
             setPadding(0, dp(4), 0, 0)
         }
@@ -181,15 +189,31 @@ class AistudioLoginActivity : Activity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                val u = url ?: return
+                if (u.contains("accounts.google.com")) sawLoginPage = true
+                maybeAutoCapture(u)
             }
         }
         root.addView(web, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        try {
+            val saved = loadAccounts(this)
+            for (i in 0 until saved.length()) {
+                val ck = saved.optJSONObject(i)?.optString("cookie") ?: ""
+                Regex("SAPISID=([^;]+)").find(ck)?.let {
+                    knownSapisids.add(it.groupValues[1])
+                }
+            }
+        } catch (_: Exception) {
+        }
 
         val bottom = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = LinearLayout.VERTICAL
             setBackgroundColor(CARD)
             setPadding(dp(10), dp(8), dp(10), dp(10))
+        }
+        val row1 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
         }
         val grabBtn = Button(this).apply {
             text = "🔄 گرفتن همهٔ جیمیلها"
@@ -200,7 +224,7 @@ class AistudioLoginActivity : Activity() {
             stateListAnimator = null
         }
         grabBtn.setOnClickListener { startScan() }
-        bottom.addView(grabBtn, LinearLayout.LayoutParams(
+        row1.addView(grabBtn, LinearLayout.LayoutParams(
             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val devBtn = Button(this).apply {
             text = "📱 از گوشی"
@@ -211,7 +235,7 @@ class AistudioLoginActivity : Activity() {
             stateListAnimator = null
         }
         devBtn.setOnClickListener { pickDeviceAccount() }
-        bottom.addView(devBtn, LinearLayout.LayoutParams(
+        row1.addView(devBtn, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             marginStart = dp(6)
@@ -228,11 +252,43 @@ class AistudioLoginActivity : Activity() {
             setResult(RESULT_OK)
             finish()
         }
-        bottom.addView(doneBtn, LinearLayout.LayoutParams(
+        row1.addView(doneBtn, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             marginStart = dp(8)
         })
+        bottom.addView(row1, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT))
+        val row2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(6), 0, 0)
+        }
+        val newAccBtn = Button(this).apply {
+            text = "➕ ورود جیمیل جدید"
+            setTextColor(Color.parseColor("#aebadb")); textSize = 13.5f
+            background = rounded(Color.parseColor("#16161c"), 14, 1,
+                Color.parseColor("#3a4a6a"))
+            setPadding(dp(12), dp(11), dp(12), dp(11))
+            stateListAnimator = null
+        }
+        newAccBtn.setOnClickListener {
+            sawLoginPage = false
+            val cont = java.net.URLEncoder.encode(AI_URL, "UTF-8")
+            try {
+                web.loadUrl("https://accounts.google.com/AccountChooser" +
+                    "?continue=$cont&hl=en")
+            } catch (_: Exception) {
+                web.loadUrl("https://accounts.google.com/ServiceLogin" +
+                    "?continue=$cont")
+            }
+        }
+        row2.addView(newAccBtn, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT))
+        bottom.addView(row2, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(bottom, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -253,14 +309,80 @@ class AistudioLoginActivity : Activity() {
         }
     }
 
+    private fun autoReturnToApp(delayMs: Long = 1100) {
+        ui.postDelayed({
+            try {
+                setResult(RESULT_OK)
+                finish()
+            } catch (_: Exception) {
+            }
+        }, delayMs)
+    }
+
+    private fun currentSapisid(): String? {
+        return try {
+            val ck = CookieManager.getInstance().getCookie(AI_URL)
+                ?: CookieManager.getInstance()
+                    .getCookie("https://google.com") ?: ""
+            Regex("SAPISID=([^;]+)").find(ck)?.groupValues?.get(1)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun maybeAutoCapture(url: String?) {
+        val u = url ?: return
+        if (!u.contains("aistudio.google.com")) return
+        if (scanning || autoCaptureBusy || deviceFlowActive) return
+        val sid = currentSapisid() ?: return
+        if (sid.isBlank() || knownSapisids.contains(sid)) return
+        autoCaptureBusy = true
+        if (!sawLoginPage) {
+            // فقط بازشدنِ صفحه با سشنِ قبلی — ثبتِ ساکت و بدونِ برگشت
+            knownSapisids.add(sid)
+            autoCaptureBusy = false
+            return
+        }
+        // کاربر همین الان واردِ حسابِ تازه شده — اسکنِ خودکار و برگشت
+        knownSapisids.add(sid)
+        setStatus("⏳ ورودِ تازه شناسایی شد — ثبتِ خودکارِ جیمیلها…")
+        autoScan = true
+        autoCaptureBusy = false
+        ui.postDelayed({
+            try {
+                startScan()
+            } catch (_: Exception) {
+                autoScan = false
+            }
+        }, 900)
+    }
+
     /* --------------------- device google accounts -------------------- */
 
     private fun deviceAccounts(): List<Account> {
         val out = mutableListOf<Account>()
+        val seen = mutableSetOf<String>()
         try {
             val am = AccountManager.get(this)
-            for (a in am.getAccountsByType("com.google")) {
-                if (a.name.contains('@')) out.add(a)
+            try {
+                for (a in am.getAccountsByType("com.google")) {
+                    if (a.name.contains('@')
+                            && seen.add(a.name.lowercase())) out.add(a)
+                }
+            } catch (_: Exception) {
+            }
+            for (a in am.getAccounts()) {
+                val t = a.type?.lowercase() ?: ""
+                val nm = a.name ?: ""
+                val isGmail = nm.endsWith("@gmail.com") ||
+                        nm.endsWith("@googlemail.com")
+                val isGoogleType = t == "com.google" ||
+                        t == "com.google.work" || t == "cn.google" ||
+                        t.endsWith(".google")
+                if (nm.contains('@') && (isGoogleType || isGmail)
+                        && seen.add(nm.lowercase())) {
+                    out.add(a)
+                }
             }
         } catch (_: Exception) {
         }
@@ -380,6 +502,9 @@ class AistudioLoginActivity : Activity() {
                 done(false)
                 return
             }
+            Regex("SAPISID=([^;]+)").find(cookies)?.let {
+                knownSapisids.add(it.groupValues[1])
+            }
             val account = JSONObject().apply {
                 put("email", email)
                 put("authuser", 0)
@@ -389,6 +514,7 @@ class AistudioLoginActivity : Activity() {
             setStatus("✔ ورودِ خودکار با $email موفق شد!")
             Toast.makeText(this, "جیمیل $email از گوشی ثبت شد",
                 Toast.LENGTH_SHORT).show()
+            if (!deviceFlowActive) autoReturnToApp()
             done(true)
         } catch (e: Exception) {
             done(false)
@@ -460,15 +586,18 @@ class AistudioLoginActivity : Activity() {
     }
 
     private fun tryDeviceLoginAll(accounts: List<Account>) {
+        deviceFlowActive = true
         val results = mutableListOf<Boolean>()
         fun next(idx: Int) {
             if (idx >= accounts.size) {
+                deviceFlowActive = false
                 val ok = results.count { it }
                 setStatus(if (ok > 0)
                     "✔ $ok از ${accounts.size} جیمیلِ گوشی خودکار ثبت شد"
                 else
                     "هیچ جیمیلِ گوشی خودکار نشد — رمز را دستی وارد کن.",
                     ok == 0)
+                if (ok > 0) autoReturnToApp(1400)
                 return
             }
             tryDeviceLogin(accounts[idx])
@@ -609,13 +738,19 @@ class AistudioLoginActivity : Activity() {
         scanning = false
         scanStop = true
         if (found.isEmpty()) {
+            autoScan = false
             setStatus("هیچ جیمیلی پیدا نشد — اول واردِ aistudio.google.com شو", true)
             return
         }
         try {
             val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
             val arr = JSONArray()
-            for (a in found) arr.put(a)
+            for (a in found) {
+                Regex("SAPISID=([^;]+)")
+                    .find(a.optString("cookie"))
+                    ?.let { knownSapisids.add(it.groupValues[1]) }
+                arr.put(a)
+            }
             prefs.edit().putString(KEY_ACCOUNTS, arr.toString()).apply()
             if (prefs.getString(KEY_ACTIVE, "")?.isBlank() != false) {
                 prefs.edit().putString(
@@ -628,7 +763,12 @@ class AistudioLoginActivity : Activity() {
             Toast.makeText(this,
                 "${found.size} جیمیل برایِ ترجمه ثبت شد",
                 Toast.LENGTH_SHORT).show()
+            if (autoScan) {
+                autoScan = false
+                autoReturnToApp(1400)
+            }
         } catch (e: Exception) {
+            autoScan = false
             setStatus("ذخیره ناموفق: ${e.message}", true)
         }
     }
