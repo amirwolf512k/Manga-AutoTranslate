@@ -113,6 +113,17 @@ def main():
             time.sleep(2)
             continue
         b = find_run(xml)
+        if not b:
+            texts_all = [t for t, _ in _all_nodes]
+            if any(k in t for t in texts_all for k in
+                   ("RECENT FILES", "BROWSE FILES IN OTHER APPS",
+                    "No items", "Show roots", "Grid view")) and \
+                    not any("شروع ترجمه" in t or "مانگا" in t
+                            for t in texts_all):
+                sh("adb", "shell", "input", "keyevent", "4")
+                print("[tap-run] system file-picker detected → BACK")
+                time.sleep(2)
+                continue
         if b:
             cx, cy = (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
             if cy < h - 60 and cy > 60:

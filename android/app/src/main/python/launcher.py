@@ -127,21 +127,30 @@ def _update_engine_sections(upd_dir, engine_ver, bundled_ver):
     if (not engine_ver or engine_ver == "0"
             or _cmp_ver(engine_ver, bundled_ver) <= 0):
         if os.path.isdir(sec_dir):
-            stale = True
+            sec_ver = "0"
             try:
-                with open(stamp, encoding="utf-8") as f:
-                    stale = _cmp_ver(f.read().strip() or "0",
-                                     bundled_ver) < 0
+                with open(os.path.join(sec_dir, "00_base.py"),
+                          encoding="utf-8") as f:
+                    m = re.search(r'APP_VER\s*=\s*"([^"]+)"',
+                                  f.read(8192))
+                if m:
+                    sec_ver = m.group(1)
             except Exception:
                 pass
-            if stale:
+            if sec_ver == "0":
+                try:
+                    with open(stamp, encoding="utf-8") as f:
+                        sec_ver = (f.read().strip() or "0")
+                except Exception:
+                    sec_ver = "0"
+            if _cmp_ver(sec_ver, bundled_ver) < 0:
                 shutil.rmtree(sec_dir, ignore_errors=True)
                 try:
                     os.remove(stamp)
                 except Exception:
                     pass
-                _log("بخشهایِ قدیمیِ updates حذف شد — بخشهایِ "
-                     "همراهِ APK (v%s) جدیدترند." % bundled_ver)
+                _log("بخشهایِ قدیمیِ updates حذف شد (v%s < v%s) — بخشهایِ"
+                     " همراهِ APK بهترند." % (sec_ver, bundled_ver))
         return
     try:
         with open(stamp, encoding="utf-8") as f:

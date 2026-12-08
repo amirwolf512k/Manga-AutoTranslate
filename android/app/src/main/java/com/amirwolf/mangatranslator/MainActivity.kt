@@ -1145,6 +1145,56 @@ class MainActivity : AppCompatActivity() {
                     android.util.Log.i("MangaApp", "bundled source copied: " + name)
                 }
             }
+            // بخشهایِ موتور (manga_sections) هم همراهِ APK میآیند تا اپ
+            // بدونِ دانلودِ اینترنتی کار کند؛ فقط وقتی جایگزین میشوند که
+            // نسخهٔ همراهِ APK جدیدتر از نسخهٔ رویِ دیسک باشد.
+            try {
+                val secDst = File(upd, "manga_sections")
+                val secNames = assets.list("engine/manga_sections")
+                if (secNames != null && secNames.isNotEmpty()) {
+                    val assetSecVer = verOf {
+                        assets.open("engine/manga_sections/00_base.py")
+                            .use { i ->
+                                val b = ByteArray(8192)
+                                val n = i.read(b)
+                                String(b, 0, if (n > 0) n else 0,
+                                    Charsets.UTF_8)
+                            }
+                    }
+                    val diskSecVer = try {
+                        val f = File(secDst, "00_base.py")
+                        if (f.isFile) verOf { f.readText() } else "0"
+                    } catch (_: Exception) { "0" }
+                    if (verCmp(assetSecVer, diskSecVer) > 0) {
+                        secDst.mkdirs()
+                        for (n in secNames) {
+                            if (!n.endsWith(".py") && n != "MANIFEST") continue
+                            val sdst = File(secDst, n)
+                            assets.open("engine/manga_sections/" + n)
+                                .use { i ->
+                                    java.io.FileOutputStream(sdst)
+                                        .use { o -> i.copyTo(o) }
+                                }
+                        }
+                        val keep = secNames.toHashSet()
+                        secDst.listFiles()?.forEach { f ->
+                            if ((f.name.endsWith(".py")
+                                        && !keep.contains(f.name))
+                                || f.name == "__pycache__") {
+                                f.deleteRecursively()
+                            }
+                        }
+                        try {
+                            File(upd, ".ver_manga_sections").delete()
+                        } catch (_: Exception) {
+                        }
+                        android.util.Log.i("MangaApp",
+                            "bundled sections synced (v$assetSecVer)")
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.i("MangaApp", "sections sync skipped: " + e)
+            }
         } catch (e: Exception) {
             android.util.Log.e("MangaApp", "copyBundledSources failed", e)
         }

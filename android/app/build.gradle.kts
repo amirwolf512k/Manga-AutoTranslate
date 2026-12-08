@@ -64,7 +64,11 @@ android {
 
 val engineRoot = rootProject.projectDir.parentFile
 tasks.register<Copy>("copyEngineSources") {
-    from(engineRoot) { include("manga.py", "manga_app.py") }
+    from(engineRoot) {
+        include("manga.py", "manga_app.py")
+        include("manga_sections/*.py")
+        include("manga_sections/MANIFEST")
+    }
     into("src/main/assets/engine")
 }
 tasks.named("preBuild") { dependsOn("copyEngineSources") }

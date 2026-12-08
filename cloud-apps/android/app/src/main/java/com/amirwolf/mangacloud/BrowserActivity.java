@@ -2566,7 +2566,8 @@ public class BrowserActivity extends Activity {
     private void tryDeviceLoginAll(final Account[] accounts) {
         final boolean[] results = new boolean[accounts.length];
         final int[] idx = {0};
-        final Runnable step = new Runnable() {
+        final Runnable[] step = {null};
+        step[0] = new Runnable() {
             @Override public void run() {
                 if (idx[0] >= accounts.length) {
                     int ok = 0;
@@ -2590,11 +2591,11 @@ public class BrowserActivity extends Activity {
                     } catch (Exception e) {
                         results[i] = false;
                     }
-                    step.run();
+                    step[0].run();
                 }, 16000);
             }
         };
-        step.run();
+        step[0].run();
     }
 
     @Override
