@@ -34,3 +34,4 @@ android/.gradle/
 android/app/build/
 dist/
 test_out/
+pc/MangaTranslator-PC.exe

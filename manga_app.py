@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.540"
+APP_VER = "1.14.543"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 _APP_HTTP_BACKEND = "none"
@@ -273,7 +273,9 @@ FONT_BUNDLES = [
     ("system",       "Sahel-Bold.ttf", "پنجرهٔ سیستم/UI (دیجیتال)", [
         "https://cdn.jsdelivr.net/gh/rastikerdar/sahel-font@master/dist/Sahel-Bold.ttf",
         "https://raw.githubusercontent.com/rastikerdar/sahel-font/master/dist/Sahel-Bold.ttf",
+        "https://cdn.jsdelivr.net/gh/amirwolf512k/Manga-AutoTranslate@main/fonts/Sahel-Bold.ttf",
         "https://cdn.jsdelivr.net/gh/amirwolf5122/Manga-AutoTranslate@main/fonts/Sahel-Bold.ttf",
+        "https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/fonts/Sahel-Bold.ttf",
         "https://raw.githubusercontent.com/amirwolf5122/Manga-AutoTranslate/main/fonts/Sahel-Bold.ttf",
     ]),
     ("letter",       "Amiri-Regular.ttf", "نامه/طومار", [
@@ -289,7 +291,9 @@ FONT_BUNDLES = [
         "https://raw.githubusercontent.com/rastikerdar/sahel-font/master/dist/Sahel-Black.ttf",
     ]),
     ("cry",          "NotoNaskhArabic-Regular.ttf", "گریه", [
+        "https://cdn.jsdelivr.net/gh/amirwolf512k/Manga-AutoTranslate@main/fonts/NotoNaskhArabic-Regular.ttf",
         "https://cdn.jsdelivr.net/gh/amirwolf5122/Manga-AutoTranslate@main/fonts/NotoNaskhArabic-Regular.ttf",
+        "https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/fonts/NotoNaskhArabic-Regular.ttf",
         "https://raw.githubusercontent.com/amirwolf5122/Manga-AutoTranslate/main/fonts/NotoNaskhArabic-Regular.ttf",
     ]),
     ("fear",         "Sahel-Light.ttf", "ترس", [
@@ -301,17 +305,23 @@ FONT_BUNDLES = [
         "https://raw.githubusercontent.com/rastikerdar/vazirmatn/master/fonts/ttf/Vazirmatn-Medium.ttf",
     ]),
     ("sun_thought",  "Parastoo.ttf", "تفکر خورشیدی", [
+        "https://cdn.jsdelivr.net/gh/amirwolf512k/Manga-AutoTranslate@main/fonts/Parastoo.ttf",
         "https://cdn.jsdelivr.net/gh/amirwolf5122/Manga-AutoTranslate@main/fonts/Parastoo.ttf",
+        "https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/fonts/Parastoo.ttf",
         "https://raw.githubusercontent.com/amirwolf5122/Manga-AutoTranslate/main/fonts/Parastoo.ttf",
         "https://cdn.jsdelivr.net/gh/rastikerdar/parastoo-font@master/dist/Parastoo.ttf",
         "https://raw.githubusercontent.com/rastikerdar/parastoo-font/master/dist/Parastoo.ttf",
     ]),
     ("square_thought", "NotoNaskhArabic-Bold.ttf", "فکر مربعی", [
+        "https://cdn.jsdelivr.net/gh/amirwolf512k/Manga-AutoTranslate@main/fonts/NotoNaskhArabic-Bold.ttf",
         "https://cdn.jsdelivr.net/gh/amirwolf5122/Manga-AutoTranslate@main/fonts/NotoNaskhArabic-Bold.ttf",
+        "https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/fonts/NotoNaskhArabic-Bold.ttf",
         "https://raw.githubusercontent.com/amirwolf5122/Manga-AutoTranslate/main/fonts/NotoNaskhArabic-Bold.ttf",
     ]),
     ("black",        "Tanha.ttf", "دارک تیره", [
+        "https://cdn.jsdelivr.net/gh/amirwolf512k/Manga-AutoTranslate@main/fonts/Tanha.ttf",
         "https://cdn.jsdelivr.net/gh/amirwolf5122/Manga-AutoTranslate@main/fonts/Tanha.ttf",
+        "https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/fonts/Tanha.ttf",
         "https://raw.githubusercontent.com/amirwolf5122/Manga-AutoTranslate/main/fonts/Tanha.ttf",
         "https://cdn.jsdelivr.net/gh/rastikerdar/tanha-font@master/dist/Tanha.ttf",
         "https://raw.githubusercontent.com/rastikerdar/tanha-font@master/dist/Tanha.ttf",
@@ -948,7 +958,7 @@ def download_fonts(log=print) -> int:
     return n
 
 GITHUB_RAW_BASE = ("https://raw.githubusercontent.com/"
-                   "amirwolf5122/Manga-AutoTranslate/main/")
+                   "amirwolf512k/Manga-AutoTranslate/main/")
 UPDATE_FILES = ("manga.py", "manga_app.py", "Manga.bat", "manga.sh")
 UPDATE_INTERVAL_S = 30 * 60
 UPD_DIR = os.path.join(WORK_DIR, "updates")
@@ -3179,6 +3189,17 @@ class _DesktopApi:
                 self._br_win = None
         except Exception as e:
             print(f"[!] دانلودِ مرورگرِ داخلی: خطا — {e}")
+
+    def aisSystemAccounts(self):
+        """دکمهٔ «به‌روزرسانی کوکی‌ها» (فقط دسکتاپِ PC) — اسکنِ
+        کوکیِ لاگینِ گوگل از مرورگرهای همین سیستم."""
+        import json as _j
+        try:
+            from manga import aistudio_system_accounts
+            accs = aistudio_system_accounts()
+        except Exception as e:
+            return _j.dumps({"error": str(e)[:200]})
+        return _j.dumps({"accounts": accs}, ensure_ascii=False)
 
 
 def run_desktop():
@@ -9891,7 +9912,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                     '<div style="margin:10px 0 2px;display:flex;gap:8px;'
                     'flex-wrap:wrap;align-items:center">'
                     '<a id="mt_ext_dl" '
-                    'href="https://github.com/amirwolf5122/Manga-AutoTranslate/'
+                    'href="https://github.com/amirwolf512k/Manga-AutoTranslate/'
                     'releases/download/models/manga-autoextract.zip" '
                     'rel="noopener" target="_blank" '
                     'style="display:inline-block;background:linear-gradient('
@@ -10253,6 +10274,48 @@ window.__mangaAis = {
     } catch (e) {}
   },
 
+  updateFromBox(v) {
+    // به‌روزرسانیِ کوکیِ حسابهایِ موجود (همان جیمیلها) بدونِ ریختنِ
+    // لیست/انتخابِ کاربر؛ جیمیلِ تازه = اضافه میشود.
+    try {
+      const accs = (v && typeof v === 'object' && !Array.isArray(v)
+                    && Array.isArray(v.accounts)) ? v.accounts : this.parse(v);
+      if (!accs.length) return { fresh: 0, added: 0 };
+      const emailOf = (s) => {
+        try {
+          const m = String(s || '')
+            .match(/[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}/);
+          return m ? m[0].toLowerCase() : '';
+        } catch (e) { return ''; }
+      };
+      const list = this.load();
+      let fresh = 0, added = 0;
+      for (const a of accs) {
+        if (!a || !a.cookie) continue;
+        const em = emailOf(a.label);
+        let idx = em ? list.findIndex(x => emailOf(x.label) === em) : -1;
+        if (idx < 0) idx = list.findIndex(x => x.cookie === a.cookie);
+        if (idx >= 0) {
+          list[idx].cookie = a.cookie;
+          if (typeof a.authuser === 'number') list[idx].authuser = a.authuser;
+          fresh++;
+        } else {
+          if (!a.label) a.label = 'حساب ' + (a.authuser + 1);
+          list.push(a);
+          added++;
+        }
+      }
+      this.saveAll(list);
+      const lab = (localStorage.getItem(this.ACTIVE) || '').trim();
+      if (lab && !list.some(a => a.label === lab)) {
+        localStorage.setItem(this.ACTIVE, list.length ? list[0].label : '');
+      }
+      this.render();
+      this.injectActive();
+      return { fresh: fresh, added: added };
+    } catch (e) { return { fresh: 0, added: 0 }; }
+  },
+
   removeAt(i) {
     try {
       const list = this.load();
@@ -10357,6 +10420,45 @@ window.__mangaAis = {
           } catch (e) {}
         });
         wrap.appendChild(btn);
+        // به‌روزرسانیِ کوکیِ حسابهایِ ذخیرهشده — فقط شلهایِ PC
+        // (win32: پلِ aisSystem؛ Neutralino: postMessage). اندروید این
+        // پل را ندارد → دکمه نمیآید.
+        const shellSys = hasBridge
+          ? (typeof window.MangaCloudAis.aisSystem === 'function')
+          : true;
+        if (shellSys) {
+          const upd = document.createElement('div');
+          upd.className = 'ais-cloud-btn';
+          upd.textContent = '🔄 به‌روزرسانی کوکی‌ها از مرورگرهای همین سیستم';
+          upd.addEventListener('click', () => {
+            try {
+              const home = '🔄 به‌روزرسانی کوکی‌ها از مرورگرهای همین سیستم';
+              upd.textContent = '⏳ در حال به‌روزرسانیِ کوکی‌ها…';
+              window.__mangaAisCloudReply = (b64) => {
+                try {
+                  upd.textContent = home;
+                  const s = String(b64 || '').trim();
+                  if (!s) {
+                    alert('جیمیلی از مرورگرهای سیستم پیدا نشد — اول با دکمهٔ «ورود به AI Studio» وارد شو و دوباره بزن.');
+                    return;
+                  }
+                  const res = window.__mangaAis.updateFromBox(s);
+                  alert('✔ به‌روزرسانی شد: ' + (res.fresh || 0) + ' کوکی تازه شد، '
+                        + (res.added || 0) + ' جیمیلِ جدید اضافه شد.');
+                } catch (e) {}
+              };
+              if (hasBridge) {
+                window.MangaCloudAis.aisSystem();
+              } else {
+                window.parent.postMessage({ type: 'mangaAisGet' }, '*');
+              }
+              setTimeout(() => {
+                try { if (upd.textContent.indexOf('…') >= 0) upd.textContent = home; } catch (e) {}
+              }, 25000);
+            } catch (e) {}
+          });
+          wrap.appendChild(upd);
+        }
         if (hasBridge && typeof window.MangaCloudAis.aisLogin === 'function') {
           const login = document.createElement('div');
           login.className = 'ais-cloud-login';
@@ -10416,6 +10518,10 @@ window.__mangaAis = {
           alert('جیمیلی از مرورگرهای سیستم پیدا نشد');
           return;
         }
+        if (typeof window.__mangaAisCloudReply === 'function') {
+          window.__mangaAisCloudReply(b64);
+          return;
+        }
         if (window.__mangaAis) window.__mangaAis.saveFromBox(b64);
       } catch (e) {}
     });
@@ -10426,7 +10532,58 @@ window.__mangaAis = {
       window.__mangaAis.injectActive();
     } catch (e) {}
   };
-  const loop = () => { if (wire()) { tick(); cloudAis(); } autoSys(); cloudPing(); };
+  const deskAis = () => {
+    // دکمهٔ «به‌روزرسانی کوکی‌ها» — فقط پنجرهٔ دسکتاپِ اپِ PC
+    // (pywebview.api). وبِ معمولی و شلهایِ کلود و اندروید نمیگیرند.
+    try {
+      const host = document.getElementById('manga_ais_accounts');
+      if (!host) return;
+      const hasApi = !!(window.pywebview && window.pywebview.api
+                        && window.pywebview.api.aisSystemAccounts);
+      const old = document.getElementById('manga_ais_upd_btn');
+      if (!hasApi || window.MangaCloudAis || window.__mangaCloudShell) {
+        if (old && old.parentNode) old.parentNode.removeChild(old);
+        return;
+      }
+      if (old) return;
+      const wrap = document.createElement('div');
+      wrap.id = 'manga_ais_upd_btn';
+      wrap.className = 'ais-cloud';
+      const btn = document.createElement('div');
+      btn.className = 'ais-cloud-btn';
+      btn.textContent = '🔄 به‌روزرسانی کوکی‌ها از مرورگرِ همین سیستم';
+      btn.addEventListener('click', () => {
+        try {
+          const home = '🔄 به‌روزرسانی کوکی‌ها از مرورگرِ همین سیستم';
+          btn.textContent = '⏳ در حال خواندنِ کوکی‌ها از مرورگرهای سیستم…';
+          window.pywebview.api.aisSystemAccounts().then((r) => {
+            try {
+              btn.textContent = home;
+              let o = null;
+              try { o = JSON.parse(String(r || '')); } catch (e) {}
+              if (o && o.error) {
+                alert('خطا در خواندنِ مرورگرها: ' + o.error);
+                return;
+              }
+              const accs = (o && o.accounts) || [];
+              if (!accs.length) {
+                alert('هیچ کوکیِ لاگینِ گوگل در مرورگرهای سیستم پیدا نشد — '
+                      + 'اول در کروم/اج/فایرفاکس واردِ google.com شو؛ '
+                      + 'کرومِ نو ممکن است app-bound باشد (فایرفاکس جواب میدهد).');
+                return;
+              }
+              const res = window.__mangaAis.updateFromBox({ accounts: accs });
+              alert('✔ به‌روزرسانی شد: ' + (res.fresh || 0) + ' کوکی تازه شد، '
+                    + (res.added || 0) + ' جیمیلِ جدید اضافه شد.');
+            } catch (e) {}
+          }).catch(() => { try { btn.textContent = home; } catch (e) {} });
+        } catch (e) {}
+      });
+      wrap.appendChild(btn);
+      host.parentNode.insertBefore(wrap, host);
+    } catch (e) {}
+  };
+  const loop = () => { if (wire()) { tick(); cloudAis(); deskAis(); } autoSys(); cloudPing(); };
   [100, 400, 1000, 2000, 3500, 6000, 10000, 15000].forEach(t => setTimeout(loop, t));
   setInterval(loop, 4000);
 })();
@@ -12857,8 +13014,8 @@ window.__mangaAis = {
                 js="""() => {
   try {
     const urls = [
-      'https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/models/aistudio-cookie-extension.zip',
-      'https://github.com/amirwolf512k/Manga-AutoTranslate/releases/download/models/aistudio-cookie-extension.zip'
+      'https://github.com/amirwolf512k/Manga-AutoTranslate/releases/download/models/aistudio-cookie-extension.zip',
+      'https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/models/aistudio-cookie-extension.zip'
     ];
     window.open(urls[0], '_blank', 'noopener');
   } catch (e) {}
@@ -15198,7 +15355,7 @@ try { window.__mangaUpdateProg('', ''); } catch (e) {}
     <svg viewBox="0 0 24 24"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg>
     سازنده
   </a>
-  <a href="https://github.com/amirwolf5122/Manga-AutoTranslate" target="_blank" rel="noopener"
+  <a href="https://github.com/amirwolf512k/Manga-AutoTranslate" target="_blank" rel="noopener"
      title="سورس پروژه در گیت‌هاب">
     <img class="gh-avatar" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACQAAAAkCAYAAADhAJiYAAALoklEQVR42rWYa5Bcx13Ff9197507MzvvfUmr3dVqJdkqeW2tpJhEctZ62OUIIjlJYRIeRQwx4Qu4oAguOx9CIIaqUFQgMRAnOBgIDzsJRQJUnAplJRBDDI4fshVZL6/W69G+tLszs/O8j+7mw2hlO3YcY6Cruqbmzr09p/t/+txzWvAWm7XWvsFvSCnFWxn3f/RQq9WyzWaTMIww2tButzBYpBB4iQSJhEcqmSKbzbxqaCGE+D8FdP/9D9j62hrVapVLly5RrVWoNxpUKhWazRZKKZRSJJMp8tkeejI9bNu6jX379jM2voXegT7yuRzOmwD2I2+440Mfts1mk7V6nVazSaw1sY6J4xhrLX19fdRqVayGUqkXIQQzs7NoLNl0hq2jI+wcHWPH1m309vdxw63vEm8J0O23/6JdXV2l3qgThiEIEEi01sRxDIAxhmKhQBDFCKVIJVPUKzWSAorCJR9DBvCLOdbSLjKTx8+mcFI+9/7uveJNA3rn1EEbRyFCCJTjIIRAa00YRlhrEEIiBWgB1hgSGpx2hG13SCmHfCZDb38v/eMjbN+9m+3X7SCT76Gx1iCdSpPP5fGTaXKF4mv+3/nBC/v2v9Naa3A9DyEEcRwThuFlIAopHYSlWxLlUAhigmab4vAgYzt3sHPPBFt2bGdwZJhCPk+jViPl+fTksmhrWFxYIIpjStk0q8vztti7QbwhIKXUlXJEUYTWGgApHAQCKQSRgM1eip5akxVP8sHf+Qh73349A/19JFyXMIpQrosxhmQyxfzcPIUgwDqCXKlIdaXK9HPPklKvrY585ZepA4csQBzHBEGA0RopJUoqpOh+xkIwkcwz0IyZVjG/9smPccvNh1DWIiyEYUS72SJotrDGonWMn/TRVuNYgelEDAwMki0U6S/18vWH/8a+LqADh2+yAq6Q1hiDEAKJRAoHRykiYdmayjBuXZ7Tde7+vY9x/XWTLK1UCKKQThSBkijXIY7j7mRcl1w+h6dcMtkssYmxxlLcOMzxJ05w592/xWfu+2P7GkD1epMwDNFaI6Ui5adxlIcQEiUEsRRkHY+pTB/Hy9P80l2/wr69kzi+T211GQeBCSKklAgpEUJgsSS8BFIpVqurOJ5Lo9mkVqvgOi5tKwg1fO+JJ169Qldt32nrtTXiWGO0QQCO4yDlZbxSoHXMTYUBnpyZZvzQO3jfkXfRbLVZnL/I4tlTuI6D47lYbbHaYG33FQKGdrvNU//2LS4tLpBMpgmaLcKoweHDN7J3zx7m5xY4/8K0vQLIGIOJNVEQo5TCGkOr1equlpC0dcxkKodsBVzoUdzzm3fSiTSdIGLxzEm2DQ8ThwGRjpHWEnZCpFTYKMZ1EizPzTGxZYT506doN5sIR1Gr1sj05Ji6cT/li3PMzc29vELWWqy1dDptsKJ7WQgEEBpDr3S5Nlnk25U57vnE3YxtHkHHEbZeYffevWyeuIZOvY6OYywWKQWOUgghqFcr+FJw9cFj7LhuJ83qMpmeNDqMiOOAqal9JFNJYt0VW2f79p3WXiZwGIbEcYzjOBhjiYUBY7ghv5En58rsv+3Hedu1Ezx34gTzZ8/SaAc8c3aa0c0jRJ0AsVKhVCyS6kkTdAISbpJnn36KC7MzfP34cVQQsmV0M7l8L8rzWF5e5Bvf+CYHDkxRyOV5qTxnnb6BPi6+VMZzPbTWBEHQ5Y6xdNBcl8xhgg7lguRXDx/gP7/zX3zhTz7HC2fPUMhmOffCBXbsexu/ftdHGE6nCTsB1coql5YvMT07y32f/BSnn3yam257DwemDnH/Zx/gnqFhJvbs5plnTvDQ3/09W7dtxnEcrDHID9/xIeI4uuJjwjAEa4mx5IRiIlngsZUFfu72nyHbk6F30xDDW0cR7YAbDxzkmpFNlMKI7dvHgYhaZQmCFqMjGwgbNUZyJQ7t3s3Bt+/nF375g/zs+3+S4fFxojDkob/4a6yx9Pb1USyWuiW79rprSKfTBJ0IIQSO0xXv2Bp2pkvMNRvITX3ccvAgmXyBnkaTY8eOMDW6Fen5HLn3E/RvG2agvw+LRimJclywivfe+l52DI0SaY11HB790pcpbhxgcHCIh+//MzpPnSGfyzC5a5JEIsHq6ipOqVikVCwyMzNLOp0mkUhgsLgIBt0UJ+oLHHn/+7qmy8LSwjyedNjzEwfJ9pfw0ykcz8MYCdJDCDCmK7BWukwcPMi5s6fwpMOp8xfYtWWcZ08+zTcf+ReuH9jIxeYq41u3oXXcFWLfT5PJZNFak06nu/wRAkdIktKho2PmFhaYPj+NjjWFnhS+MlSaDbxcBqUkOgzR1hDHAVEUIxC4roub8Ig7HTYNjXD6zDmKuRzN0HDnnXfx/FwZXMm2Qolz0y/AZa1WR48e+/jp58+glEOn08F1XSSSEEPaURSky5cee4xmfY29e3fRaLUoOIIUhmajgZ/qwfF8VEKh3B6Um8SagKWlZSq1Oo1mi+OPHufzD/wVEYYvfvFhhJVEwrLFS5IoFjhXWWHy2gkSvo+ampr6+Plz5xkb20wURbTbbRxH4SiHitUMSo96p82ZxUVKuSwmCij4PSRdF1Or0lxcZLk8x4lnTvL4fzzO6bPPM7+4xKbhMUqlPjLZHBPX7uIDP/0BMtkM1lrmlxaRK1UKKsFS3ufosWNsGhoijnXXoH3ta/9kn37qaSrVGmdOn2F+fgFrNbGFPs/jhnQvXz17ktE9O/jnv/wcL504CWkfIk3SwjNnznLfPzzCyVNn2b1nF3/06T9kaNPQFfe3HlDWLfWLL83y6N9+hRcvLXHbHT/PQLGfeqPJ+Pjm7h1LS8s2ikJWlpcpl8t897uPoxwPRwk6ccx4ogcRBHz5e4+zf+c2furGdzAyOYlbKhKv1alXqxz/1nf47U/9Kb9x990cPnwTKyvLjAxvxHFcEr6P4yik7Frgdc9VXatRW62ijUUIwZYtlwFNT89Yx5EopfA8l97e3le52+VqhZXlCstzi3z7+KPU5mYo9GTYsG0Lu39sL1dffRWe6/Dg5x8kv3GUyclJWs0GjuqCSGcy3R0kJYlEAmstSkoy2SzVapVqdQ0QjI2NvBxLLsxcsJ7rMTAwgDEWY7pO0XVdpJQEnQ4XZl4kl81z6vvf56P3fJTDh29mdnaao8eO8O5jR0mme5CoHxoe1zkaBAHVahXf99mwYSO1WoW+vn7xKgvruQ6Dg4PEcVcPlFI4jkO9XicIAjKZDIODA1wsXyRfLJAv9XLk3bcwMbET3091Z24MBnMFwCtjmBACz/PwPA9rLblcjtXVVU6fPk1fX+m1nnpoaFi02nUrUEjZBbO4uIi1lt7eXpRSJBIeuVyWmZlZkkkHrQPy+QJRFF4RtvUupeQH0/a6q1gv3YYNG1AKBgY2/vCs1mw2bBxHdnZ21i4sLFhrrTXGXOnWWhvHsf3zBx+wyyvzNgwjGwSBjaLIRlFktdY21rENw+BVz72yr66s2GqlYo3R9g1NPoBUgkuXlmi1WvT39xNFEca8XIZOp4NSivfceitrtSbadCOS1gZjDFJK5i+W+cwf/D76cvm5vDJaa4QQ/Pu/HucrDz+EEJIfCSjpp8XaWoNSqfeKaXqlljSbTcrlMqlUBt9Psrq6BEJjbBe4tRbPS/DihRnCqOsihJRIKa+8uDP5fNc5vk7Wd16vbFdddZVoNBpWxy9rxjoxS6USa2trlMtlfN+nXm+T9NskUwmM0WitSPg+Y1u3XuFMo1Enjg3WGpJJn41Dwxw4dLN4S4cNQRBYeXmG6xMSQmCtZWVlhaWlFaKozdiWTbiu1zV4QuEn0wi6xF6YX8BYQ61WZdeuSfG/Po6Josi+3u5Zz/zlcplO0KJYyOInfZRyEUgcz0UqhbpciDdzTiTfDCDXdYXjOK8ZbJ3Eo6OjDG0cpt2OWV5epdlsYKThpfPneeSzX0Bcbvx/tlduY621XW8X5y7a41/9R/tWx/1vBfDPJ2Nt0RQAAAAASUVORK5CYII=" width="22" height="22" alt="gh" />
     سورس

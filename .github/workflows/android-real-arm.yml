@@ -159,7 +159,7 @@ jobs:
           curl -fsSL --retry 2 --max-time 120 -o /tmp/img5.webp "$B1/img5.webp" \
             || curl -fsSL --retry 2 --max-time 120 -o /tmp/img5.webp "$B2/img5.webp"
           test -s /tmp/img5.webp
-          rel="https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/models"
+          rel="https://github.com/amirwolf512k/Manga-AutoTranslate/releases/download/models"
           ms="https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.9.2"
           curl -fL --retry 3 --max-time 300  -o /tmp/models/det.onnx   "$rel/detector-v4-s_int8.onnx"
           curl -fL --retry 3 --max-time 900  -o /tmp/models/lama.onnx  "$rel/lama-manga-dyn.onnx"

@@ -90,6 +90,7 @@ jobs:
           fi
 
       - name: Upload clouds to amirwolf5122 (اکشنزِ 5122 بن است)
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.PAT_5122 }}
         run: |
@@ -256,6 +257,7 @@ jobs:
           }
 
       - name: Upload clouds (win) to amirwolf5122
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.PAT_5122 }}
         run: |

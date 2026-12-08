@@ -29,10 +29,10 @@ _AIS_SAFETY = [[None, None, 7, 5], [None, None, 8, 5],
 _AIS_COOKIE_REQUIRED = ("SAPISID", "__Secure-1PSID", "__Secure-3PSID")
 
 _WAA_ASSET_MIRRORS = (
-    "https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/models/",
     "https://github.com/amirwolf512k/Manga-AutoTranslate/releases/download/models/",
-    "https://gh-proxy.com/https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/models/",
+    "https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/models/",
     "https://gh-proxy.com/https://github.com/amirwolf512k/Manga-AutoTranslate/releases/download/models/",
+    "https://gh-proxy.com/https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/models/",
 )
 _WAA_MIN_BYTES = 2_000_000
 _WAA_READY_TIMEOUT = 420.0

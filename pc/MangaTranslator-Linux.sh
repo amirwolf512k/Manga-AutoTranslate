@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -u
 
-REPO="amirwolf5122/Manga-AutoTranslate"
+REPO="amirwolf512k/Manga-AutoTranslate"
 SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 if [ -f "$SELF_DIR/manga_app.py" ]; then
     APP="$SELF_DIR"
@@ -23,49 +23,47 @@ if ! command -v python3 >/dev/null 2>&1; then
     exit 1
 fi
 
-if [ ! -f "$APP/manga_app.py" ]; then
-    echo "[*] نصبِ اولیه — دانلودِ فایلهای لازم از $REPO …"
+if [ ! -f "$APP/manga.py" ]; then
+    echo "[*] نصبِ اولیه — دانلودِ فقطِ فایلهای لازم (موتور خودش بخشها را میگیرد)…"
     mkdir -p "$APP"
-    python3 - "$APP" "$REPO" <<'PYEOF'
-import os, sys, io, zipfile, urllib.request, shutil
-app, repo = sys.argv[1], sys.argv[2]
-urls = ["https://codeload.github.com/%s/zip/refs/heads/main" % repo,
-        "https://gh-proxy.com/https://github.com/%s/archive/refs/heads/main.zip" % repo]
-blob = None
-for u in urls:
-    try:
-        r = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})
-        blob = urllib.request.urlopen(r, timeout=300).read()
-        if blob:
-            break
-    except Exception:
+    python3 - "$APP" <<'PYEOF'
+import os, sys, urllib.request
+app = sys.argv[1]
+mirrors = [
+    "https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/",
+    "https://gh-proxy.com/raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/",
+    "https://cdn.jsdelivr.net/gh/amirwolf512k/Manga-AutoTranslate@main/",
+]
+# فقط ۴ فایلِ لازم برای اجرا: manga.py لودرِ خودترمیم است و
+# manga_sections/ را خودش دانلود میکند؛ فونت و بستههای موتور هم
+# موقعِ اجرا میآیند. زیپِ کاملِ ریپو دیگر لازم نیست.
+files = {
+    "manga.py": b"APP_VER",
+    "manga_app.py": b"def run_web",
+    "requirements.txt": b"numpy",
+    "VERSION": b"versionCode",
+}
+for name, marker in files.items():
+    dst = os.path.join(app, name)
+    if os.path.isfile(dst):
         continue
-if not blob:
-    sys.exit("[X] دانلود ناموفق بود — بعداً دوباره اجرا کن.")
-import tempfile
-tmp = tempfile.mkdtemp(prefix="manga_ins_")
-try:
-    with zipfile.ZipFile(io.BytesIO(blob)) as z:
-        z.extractall(tmp)
-    src = os.path.join(tmp, sorted(os.listdir(tmp))[0])
-    for item in ("manga.py", "manga_app.py", "manga_sections", "fonts",
-                 "extract", "requirements.txt", "VERSION",
-                 "manga.sh", "Manga.bat"):
-        s = os.path.join(src, item)
-        if not os.path.exists(s):
+    for base in mirrors:
+        try:
+            req = urllib.request.Request(base + name,
+                                          headers={"User-Agent": "Mozilla/5.0"})
+            blob = urllib.request.urlopen(req, timeout=120).read()
+            if len(blob) > 16 and marker in blob:
+                with open(dst, "wb") as f:
+                    f.write(blob)
+                break
+        except Exception:
             continue
-        d = os.path.join(app, item)
-        if os.path.isdir(s):
-            if os.path.isdir(d):
-                shutil.rmtree(d, ignore_errors=True)
-            shutil.copytree(s, d)
-        else:
-            shutil.copy2(s, d)
-    print("[OK] فایلها نصب شد.")
-finally:
-    shutil.rmtree(tmp, ignore_errors=True)
+    else:
+        if not os.path.isfile(dst):
+            sys.exit("[X] دانلودِ %s ناموفق بود — بعداً دوباره اجرا کن." % name)
+print("[OK] فایلها نصب شد.")
 PYEOF
-    if [ ! -f "$APP/manga_app.py" ]; then
+    if [ ! -f "$APP/manga.py" ]; then
         echo "[X] نصب کامل نشد."
         exit 1
     fi
@@ -86,10 +84,11 @@ cd "$APP"
 
 if ! "$PY" -c "import gradio" >/dev/null 2>&1; then
     echo "[i] نصبِ بستههای لازم — بارِ اول کمی طول میکشد…"
-    "$PY" -m pip install -q gradio || echo "[!] gradio نصب نشد"
+    "$PY" -m pip install -q --prefer-binary gradio || echo "[!] gradio نصب نشد"
 fi
 if ! "$PY" -c "import cv2" >/dev/null 2>&1; then
-    "$PY" -m pip install -q opencv-python-headless pillow numpy || true
+    # فقط wheel — بیلدِ سورس (بدونِ کامپایلر / پایتونِ free-threaded) ممنوع
+    "$PY" -m pip install -q --only-binary=:all: opencv-python-headless pillow numpy || true
 fi
 if ! "$PY" -c "import cv2" >/dev/null 2>&1; then
     echo "[X] cv2 بالا نیامد (کتابخانهٔ سیستم؟) — sudo apt install libgl1 libglib2.0-0"
