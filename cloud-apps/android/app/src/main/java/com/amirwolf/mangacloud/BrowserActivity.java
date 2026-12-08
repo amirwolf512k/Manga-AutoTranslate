@@ -1,11 +1,8 @@
 package com.amirwolf.mangacloud;
 
 import android.annotation.SuppressLint;
-import android.accounts.Account;
-import android.accounts.AccountManager;
 import android.app.Activity;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -295,7 +292,7 @@ public class BrowserActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView phoneBtn = new TextView(this);
-        phoneBtn.setText("📱");
+        phoneBtn.setText("➕");
         phoneBtn.setTextColor(Color.parseColor("#aebadb"));
         phoneBtn.setTextSize(15);
         phoneBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
@@ -305,7 +302,15 @@ public class BrowserActivity extends Activity {
         phBg.setStroke(1, Color.parseColor("#31405e"));
         phoneBtn.setBackground(phBg);
         phoneBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { pickDeviceAccount(); }
+            @Override public void onClick(View v) {
+                try {
+                    web.loadUrl("https://accounts.google.com/signup?continue="
+                            + java.net.URLEncoder.encode(AIS_URL, "UTF-8")
+                            + "&hl=en");
+                } catch (Exception e) {
+                    web.loadUrl(AIS_URL);
+                }
+            }
         });
         top.addView(phoneBtn, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -2405,210 +2410,6 @@ public class BrowserActivity extends Activity {
         startDownloadAll(sel);
     }
 
-    // ------------------------------------------------------------------
-    // Device Google accounts — login AI Studio with a gmail that is
-    // already on the phone (silent SID/LSID transplant when possible,
-    // otherwise assisted login with the email prefilled).
-    // ------------------------------------------------------------------
-
-    private Account[] deviceGoogleAccounts() {
-        try {
-            AccountManager am = AccountManager.get(this);
-            java.util.ArrayList<Account> out = new java.util.ArrayList<>();
-            for (Account a : am.getAccountsByType("com.google")) {
-                if (a.name != null && a.name.contains("@")) out.add(a);
-            }
-            return out.toArray(new Account[0]);
-        } catch (Exception e) {
-            return new Account[0];
-        }
-    }
-
-    private boolean hasAccountsPermission() {
-        return checkSelfPermission(android.Manifest.permission.GET_ACCOUNTS)
-                == PackageManager.PERMISSION_GRANTED;
-    }
-
-    private void pickDeviceAccount() {
-        if (!hasAccountsPermission()) {
-            requestPermissions(
-                    new String[]{android.Manifest.permission.GET_ACCOUNTS},
-                    7012);
-            return;
-        }
-        final Account[] accounts = deviceGoogleAccounts();
-        if (accounts.length == 0) {
-            Toast.makeText(this,
-                    "هیچ جیمیلِ گوگلی رویِ گوشی پیدا نشد — دستی وارد شو",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-        String[] items = new String[accounts.length + 1];
-        for (int i = 0; i < accounts.length; i++)
-            items[i] = "✉ " + accounts[i].name;
-        items[accounts.length] = "🌐 همهٔ جیمیلهای گوشی (تک‌تک امتحان کن)";
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("جیمیلهای گوشی")
-                .setItems(items, (d, w) -> {
-                    if (w == accounts.length) tryDeviceLoginAll(accounts);
-                    else tryDeviceLogin(accounts[w]);
-                })
-                .setNegativeButton("بی‌خیال", null)
-                .show();
-    }
-
-    private String tokenFor(Account account, String type) {
-        try {
-            AccountManager am = AccountManager.get(this);
-            android.accounts.AccountManagerFuture<Bundle> fut =
-                    am.getAuthToken(account, type, new Bundle(), null,
-                            null, null);
-            Bundle res = fut.getResult();
-            if (res != null && res.containsKey(AccountManager.KEY_INTENT))
-                return null;
-            String tk = res == null
-                    ? null : res.getString(AccountManager.KEY_AUTHTOKEN);
-            return (tk == null || tk.trim().isEmpty()) ? null : tk;
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private void tryDeviceLogin(final Account account) {
-        Toast.makeText(this, "در حال گرفتنِ سشنِ " + account.name + " …",
-                Toast.LENGTH_SHORT).show();
-        new Thread(() -> {
-            final String sid = tokenFor(account, "SID");
-            final String lsid = tokenFor(account, "LSID");
-            final String hsid = tokenFor(account, "HSID");
-            runOnUiThread(() -> {
-                if (sid == null && lsid == null) {
-                    loadAssistedLogin(account.name);
-                } else {
-                    transplantAndCapture(account.name, sid, lsid, hsid);
-                }
-            });
-        }).start();
-    }
-
-    private void loadAssistedLogin(String email) {
-        try {
-            String url = "https://accounts.google.com/ServiceLogin?Email="
-                    + java.net.URLEncoder.encode(email, "UTF-8")
-                    + "&continue=" + java.net.URLEncoder.encode(AIS_URL,
-                    "UTF-8");
-            web.loadUrl(url);
-            Toast.makeText(this,
-                    "رمزِ " + email + " را وارد کن — دفعهٔ بعد خودکار میماند",
-                    Toast.LENGTH_LONG).show();
-        } catch (Exception e) {
-            web.loadUrl(AIS_URL);
-        }
-    }
-
-    private void transplantAndCapture(final String email, String sid,
-                                     String lsid, String hsid) {
-        try {
-            CookieManager cm = CookieManager.getInstance();
-            String[] names = {"SID", "LSID", "HSID", "SAPISID", "SSID",
-                    "APISID", "__Secure-1PSID", "__Secure-3PSID"};
-            for (String name : names) {
-                cm.setCookie("https://google.com", name + "=; Max-Age=0");
-                cm.setCookie("https://accounts.google.com",
-                        name + "=; Max-Age=0");
-            }
-            putGoogleCookie(cm, "SID", sid);
-            putGoogleCookie(cm, "LSID", lsid);
-            putGoogleCookie(cm, "HSID", hsid);
-            cm.flush();
-        } catch (Exception ignored) {}
-        web.loadUrl("https://accounts.google.com/");
-        final int[] tries = {0};
-        final Runnable check = new Runnable() {
-            @Override public void run() {
-                try {
-                    String ck = CookieManager.getInstance()
-                            .getCookie("https://google.com");
-                    String aiCk = CookieManager.getInstance()
-                            .getCookie(AIS_URL);
-                    boolean ok = ck != null && ck.contains("SAPISID")
-                            && ((ck.contains("__Secure-1PSID"))
-                                || (aiCk != null
-                                    && aiCk.contains("__Secure-1PSID")));
-                    if (ok) {
-                        String cookies = (aiCk != null && aiCk.contains(
-                                "SAPISID")) ? aiCk : ck;
-                        saveAisAccount(email, 0, cookies);
-                        Toast.makeText(BrowserActivity.this,
-                                "جیمیل " + email + " از گوشی ثبت شد",
-                                Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                } catch (Exception ignored) {}
-                tries[0]++;
-                if (tries[0] < 7) aisHandler.postDelayed(this, 1500);
-                else loadAssistedLogin(email);
-            }
-        };
-        aisHandler.postDelayed(check, 2500);
-    }
-
-    private void putGoogleCookie(CookieManager cm, String name, String value) {
-        if (name == null || value == null || value.trim().isEmpty()) return;
-        String cookie = name + "=" + value
-                + "; Domain=.google.com; Path=/; Secure";
-        try {
-            cm.setCookie("https://google.com", cookie);
-            cm.setCookie("https://accounts.google.com", cookie);
-        } catch (Exception ignored) {}
-    }
-
-    private void tryDeviceLoginAll(final Account[] accounts) {
-        final boolean[] results = new boolean[accounts.length];
-        final int[] idx = {0};
-        final Runnable[] step = {null};
-        step[0] = new Runnable() {
-            @Override public void run() {
-                if (idx[0] >= accounts.length) {
-                    int ok = 0;
-                    for (boolean b : results) if (b) ok++;
-                    Toast.makeText(BrowserActivity.this,
-                            ok > 0
-                                    ? ("✔ " + ok + " از " + accounts.length
-                                       + " جیمیلِ گوشی ثبت شد")
-                                    : "هیچ جیمیلِ گوشی خودکار نشد",
-                            Toast.LENGTH_LONG).show();
-                    return;
-                }
-                final int i = idx[0];
-                tryDeviceLogin(accounts[i]);
-                idx[0]++;
-                aisHandler.postDelayed(() -> {
-                    try {
-                        String ck = CookieManager.getInstance()
-                                .getCookie(AIS_URL);
-                        results[i] = ck != null && ck.contains("SAPISID");
-                    } catch (Exception e) {
-                        results[i] = false;
-                    }
-                    step[0].run();
-                }, 16000);
-            }
-        };
-        step[0].run();
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int requestCode,
-            String[] permissions, int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions,
-                grantResults);
-        if (requestCode == 7012
-                && grantResults.length > 0
-                && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            pickDeviceAccount();
-        }
-    }
 
     // ------------------------------------------------------------------
     // AI Studio passive account capture (feeds the MangaCloudAis bridge

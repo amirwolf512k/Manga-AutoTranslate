@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -1199,9 +1200,24 @@ def _ais_dec_win(value: bytes, key: bytes) -> str:
 def _ais_dec_linux(value: bytes, key: bytes) -> str:
     if value[:3] in (b"v10", b"v11"):
         from Crypto.Cipher import AES
-        pad = 16 - (len(value) - 3) % 16
-        plain = AES.new(key, AES.MODE_CBC,
-                        iv=b" " * 16).decrypt(value[3:] + b" " * pad)
+        try:
+            plain = AES.new(key[:16], AES.MODE_GCM,
+                            nonce=value[3:15]).decrypt_and_verify(
+                value[15:-16], value[-16:])
+            return plain.decode("utf-8", "replace")
+        except Exception:
+            pass
+        ct = value[3:]
+        if len(ct) % 16:
+            ct = ct + b" " * (16 - len(ct) % 16)
+        plain = AES.new(key[:16], AES.MODE_CBC,
+                        iv=b" " * 16).decrypt(ct)
+        try:
+            plain = plain.rstrip(b" ")
+            if plain and plain[-1] and 0 < plain[-1] <= 16:
+                plain = plain[:-plain[-1]]
+        except Exception:
+            pass
         return plain.decode("utf-8", "replace")
     return value.decode("utf-8", "replace")
 
@@ -1228,8 +1244,14 @@ def _ais_browser_accounts(label: str, user_data: str, key: bytes,
         return []
     for db in _ais_chromium_dbs(user_data):
         try:
-            prof = os.path.basename(
-                os.path.dirname(os.path.dirname(db)))
+            prof = db
+            for _ in range(3):
+                prof = os.path.dirname(prof)
+                if os.path.dirname(prof) == user_data:
+                    prof = os.path.basename(prof)
+                    break
+            else:
+                prof = os.path.basename(os.path.dirname(os.path.dirname(db)))
             tmp = os.path.join(tempfile.gettempdir(),
                                "ais_ck_%d.sqlite" % abs(hash(db)) % 10 ** 8)
             src = open(db, "rb")
@@ -1377,7 +1399,11 @@ def aistudio_system_accounts():
             ("Edge", os.path.join(conf, "microsoft-edge")),
             ("Brave", os.path.join(conf, "BraveSoftware",
                                    "Brave-Browser")),
+            ("Vivaldi", os.path.join(conf, "vivaldi")),
         ]
+        _own = _ais_browser_profile_dir()
+        if _own and os.path.isdir(_own):
+            cands.append(("مروگرِ اپ", _own))
         for label, ud in cands:
             if not os.path.isdir(ud):
                 continue
@@ -1399,3 +1425,326 @@ def aistudio_system_accounts():
             seen.add(a["cookie"])
             uniq.append(a)
     return uniq
+
+
+def _ais_browser_profile_dir() -> str:
+    try:
+        base = os.environ.get("MANGA_AISTUDIO_HOME") or os.path.join(
+            os.path.expanduser("~"), ".cache", "manga_waasolver")
+        p = os.path.join(base, "browser_profile")
+        return p
+    except Exception:
+        return ""
+
+
+def _ais_browser_binaries() -> list:
+    system = (platform.system() or "").lower()
+    out = []
+    if system == "windows":
+        seen = set()
+        for env in ("PROGRAMFILES", "PROGRAMFILES(X86)",
+                    "LOCALAPPDATA"):
+            r = os.environ.get(env, "")
+            if not r:
+                continue
+            for exe, sub in (("chrome.exe",
+                              os.path.join("Google", "Chrome",
+                                           "Application")),
+                             ("msedge.exe",
+                              os.path.join("Microsoft", "Edge",
+                                           "Application")),
+                             ("brave.exe",
+                              os.path.join("BraveSoftware",
+                                           "Brave-Browser", "Application")),
+                             ("chrome.exe",
+                              os.path.join("Chromium", "Application"))):
+                p = os.path.join(r, sub, exe)
+                if os.path.isfile(p) and p not in seen:
+                    seen.add(p)
+                    out.append(p)
+    else:
+        for n in ("google-chrome", "google-chrome-stable", "chromium",
+                  "chromium-browser", "microsoft-edge",
+                  "microsoft-edge-stable", "brave-browser", "vivaldi"):
+            try:
+                import shutil as _sh
+                p = _sh.which(n)
+            except Exception:
+                p = None
+            if p and os.path.isfile(p) and p not in out:
+                out.append(p)
+    return out
+
+
+class _AisCdp:
+    def __init__(self, ws_url: str):
+        import base64 as _b64
+        import struct as _st
+        self._st = _st
+        self._b64 = _b64
+        self._id = 0
+        parts = urllib.parse.urlsplit(ws_url)
+        host = parts.hostname or "127.0.0.1"
+        port = parts.port or 80
+        self.sock = socket.create_connection((host, port), timeout=10)
+        key = _b64.b64encode(os.urandom(16)).decode()
+        path = parts.path + ("?" + parts.query if parts.query else "")
+        req = ("GET %s HTTP/1.1\r\nHost: %s:%d\r\n"
+               "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+               "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n"
+               "\r\n" % (path, host, port, key))
+        self.sock.sendall(req.encode())
+        buf = b""
+        while b"\r\n\r\n" not in buf:
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                raise RuntimeError("CDP handshake failed")
+            buf += chunk
+        if b"101" not in buf.split(b"\r\n", 1)[0]:
+            raise RuntimeError("CDP websocket rejected")
+
+    def send(self, obj: dict):
+        data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        head = bytearray([0x81])
+        n = len(data)
+        mask = os.urandom(4)
+        if n < 126:
+            head.append(0x80 | n)
+        elif n < 65536:
+            head.append(0x80 | 126)
+            head += self._st.pack(">H", n)
+        else:
+            head.append(0x80 | 127)
+            head += self._st.pack(">Q", n)
+        head += mask
+        masked = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+        self.sock.sendall(bytes(head) + masked)
+
+    def recv(self, timeout=10.0):
+        self.sock.settimeout(timeout)
+        buf = b""
+        while True:
+            head = self._recv_exact(2)
+            opcode = head[0] & 0x0F
+            n = head[1] & 0x7F
+            if n == 126:
+                n = self._st.unpack(
+                    ">H", self._recv_exact(2))[0]
+            elif n == 127:
+                n = self._st.unpack(
+                    ">Q", self._recv_exact(8))[0]
+            if head[1] & 0x80:
+                self._recv_exact(4)
+            payload = self._recv_exact(n) if n else b""
+            if opcode in (0x1, 0x2):
+                buf += payload
+                if opcode == 0x1:
+                    return buf.decode("utf-8", "replace")
+            elif opcode == 0x8:
+                raise RuntimeError("CDP socket closed")
+            elif opcode in (0x9, 0xA):
+                continue
+
+    def _recv_exact(self, n: int) -> bytes:
+        out = b""
+        while len(out) < n:
+            chunk = self.sock.recv(n - len(out))
+            if not chunk:
+                raise RuntimeError("CDP socket closed")
+            out += chunk
+        return out
+
+    def call(self, method: str, params=None, timeout=30.0):
+        self._id += 1
+        mid = self._id
+        self.send({"id": mid, "method": method,
+                   "params": params or {}})
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            try:
+                msg = self.recv(timeout=max(1.0, deadline - time.time()))
+            except Exception:
+                raise RuntimeError("CDP timeout: %s" % method)
+            try:
+                obj = json.loads(msg)
+            except Exception:
+                continue
+            if obj.get("id") == mid:
+                if "error" in obj:
+                    raise RuntimeError("CDP %s: %s"
+                                       % (method, obj["error"]))
+                return obj.get("result", {})
+        raise RuntimeError("CDP timeout: %s" % method)
+
+    def close(self):
+        try:
+            self.sock.close()
+        except Exception:
+            pass
+
+
+def _ais_cdp_page_ws(port: int, timeout=25.0) -> str:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            req = urllib.request.Request(
+                "http://127.0.0.1:%d/json" % port,
+                headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=3) as r:
+                pages = json.loads(r.read().decode("utf-8", "replace"))
+            for p in pages:
+                if p.get("type") == "page" and p.get("webSocketDebuggerUrl"):
+                    return p["webSocketDebuggerUrl"]
+        except Exception:
+            pass
+        time.sleep(0.5)
+    raise RuntimeError("پنجرهٔ دیباگِ مرورگر پیدا نشد")
+
+
+def _ais_cdp_cookies(cdp) -> dict:
+    res = cdp.call("Network.getAllCookies", timeout=15)
+    jar = {}
+    for c in res.get("cookies", []):
+        dom = str(c.get("domain") or "").lower().lstrip(".")
+        if dom == "google.com" or dom.endswith(".google.com"):
+            name = str(c.get("name") or "")
+            val = str(c.get("value") or "")
+            if name and val:
+                jar[name] = val
+    return jar
+
+
+def _ais_cdp_eval(cdp, expr: str, timeout=20.0):
+    res = cdp.call("Runtime.evaluate",
+                   {"expression": expr,
+                    "returnByValue": True,
+                    "awaitPromise": False},
+                   timeout=timeout)
+    try:
+        return res.get("result", {}).get("value")
+    except Exception:
+        return None
+
+
+def _ais_cdp_wait_login(cdp, timeout=1800.0, log=print):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        jar = _ais_cdp_cookies(cdp)
+        if "SAPISID" in jar and ("__Secure-1PSID" in jar
+                                or "__Secure-3PSID" in jar):
+            return jar
+        time.sleep(3.0)
+    return {}
+
+
+def aistudio_browser_login(log=print, url: str = "") -> list:
+    """حالتِ مرورگر رویِ PC — مثلِ گوشی: پنجرهٔ مرورگرِ خودِ سیستم با
+    پروفایلِ جدا باز میشود؛ کاربر وارد میشود یا جیمیلِ تازه ثبتنام
+    میکند؛ بعد از ورود، همهٔ حسابها با اسکنِ authuser=0..9 برداشته
+    میشوند و مرورگر خودکار بسته میشود. (روشِ CDP مثل AIStudio2API)"""
+    if _ais_is_android():
+        raise RuntimeError("این قابلیت فقط رویِ PC است.")
+    bins = _ais_browser_binaries()
+    if not bins:
+        raise RuntimeError(
+            "کروم/اج/کرومیوم رویِ سیستم پیدا نشد — نصب کن یا از "
+            "افزونهٔ کوکی استفاده کن.")
+    binary = bins[0]
+    profile = _ais_browser_profile_dir()
+    os.makedirs(profile, exist_ok=True)
+    port = _ais_free_port()
+    start_url = url or ("https://accounts.google.com/signup?continue="
+                        + urllib.parse.quote(_AIS_ORIGIN, safe="") + "&hl=en")
+    cmd = [binary,
+           "--user-data-dir=" + profile,
+           "--remote-debugging-port=" + str(port),
+           "--no-first-run", "--no-default-browser-check",
+           "--restore-last-session=false",
+           "--window-size=1100,860", start_url]
+    popen_kw = {}
+    if os.name == "nt":
+        try:
+            popen_kw["creationflags"] = subprocess.CREATE_NO_WINDOW
+        except Exception:
+            popen_kw = {}
+    log("[aistudio] بازکردنِ مرورگر برایِ ورود/ثبتنامِ جیمیل…")
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, **popen_kw)
+    cdp = None
+    try:
+        ws = _ais_cdp_page_ws(port)
+        cdp = _AisCdp(ws)
+        try:
+            cdp.call("Network.enable", timeout=10)
+        except Exception:
+            pass
+        try:
+            cdp.call("Page.enable", timeout=10)
+        except Exception:
+            pass
+        jar = _ais_cdp_wait_login(cdp, timeout=3600.0, log=log)
+        if not jar:
+            return []
+        log("[aistudio] ورود شناسایی شد — اسکنِ همهٔ جیمیلها…")
+        accounts = []
+        seen = set()
+        base_jar = dict(jar)
+        for n in range(10):
+            try:
+                cdp.call("Page.navigate",
+                         {"url": "%s/?authuser=%d" % (_AIS_ORIGIN, n)},
+                         timeout=30)
+            except Exception:
+                break
+            time.sleep(6.5)
+            cur = _ais_cdp_cookies(cdp)
+            if "SAPISID" not in cur:
+                if n > 0:
+                    break
+                continue
+            email = None
+            for _ in range(6):
+                email = _ais_cdp_eval(
+                    cdp,
+                    "(function(){try{var t=Array.from(document.scripts||[])"
+                    ".map(function(s){return s.textContent||''}).join('\\n');"
+                    "var m=t.match(/\"oPEP7c\":\"([^\"]+)\"/);"
+                    "if(m&&m[1]&&m[1].indexOf('@')>=0)return m[1];"
+                    "m=t.match(/[a-zA-Z0-9._%\\-]+@(gmail|googlemail|google)"
+                    "\\.com/);return m?m[0]:''}catch(e){return ''}})()")
+                if email and "@" in str(email):
+                    email = str(email).strip().lower()
+                    break
+                time.sleep(2.0)
+            email = (email or "").strip().lower()
+            if email and email in seen:
+                break
+            if email:
+                seen.add(email)
+            header = "; ".join("%s=%s" % kv for kv in cur.items())
+            accounts.append({
+                "label": email or ("حسابِ مرورگر %d" % (n + 1)),
+                "authuser": n,
+                "cookie": header})
+            log("[aistudio] ✔ جیمیلِ %s ثبت شد" % (email or "بی‌نام"))
+            if not email and n > 0:
+                break
+        if not accounts:
+            header = "; ".join("%s=%s" % kv for kv in base_jar.items())
+            accounts.append({"label": "حسابِ مرورگر",
+                              "authuser": 0, "cookie": header})
+        return accounts
+    finally:
+        if cdp is not None:
+            try:
+                cdp.call("Browser.close", timeout=5)
+            except Exception:
+                pass
+            cdp.close()
+        try:
+            proc.wait(timeout=5)
+        except Exception:
+            try:
+                proc.terminate()
+            except Exception:
+                pass

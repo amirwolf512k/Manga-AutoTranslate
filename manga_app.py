@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.539"
+APP_VER = "1.14.540"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 _APP_HTTP_BACKEND = "none"
@@ -10019,7 +10019,12 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                 ai_sys_btn = gr.Button(
                     TX("app.aistudio_sys",
                        "🖥 خودکار — کوکی از مرورگرهای همین سیستم"),
-                    variant="primary", scale=1, elem_id="manga_ai_sys_btn",
+                    variant="secondary", scale=1, elem_id="manga_ai_sys_btn",
+                    visible=(_init_prov == "aistudio" and not _web_host()))
+                ai_web_btn = gr.Button(
+                    TX("app.aistudio_web",
+                       "🌐 حالت مرورگر — ورود/ثبت‌نام جیمیل"),
+                    variant="primary", scale=1, elem_id="manga_ai_web_btn",
                     visible=(_init_prov == "aistudio" and not _web_host()))
                 ai_ext_btn = gr.Button(
                     TX("app.aistudio_ext", "⬇ دانلود افزونهٔ کوکی (کروم/اج)"),
@@ -12863,6 +12868,40 @@ window.__mangaAis = {
                 inputs=None,
                 outputs=aistudio_cookie,
                 api_name="ais_sys_extract",
+            ).then(
+                fn=None,
+                inputs=[aistudio_cookie],
+                outputs=None,
+                js=_AIS_SAVE_JS,
+            )
+        except Exception:
+            pass
+
+        def _ais_browser_login_ui():
+            import base64 as _b64
+            try:
+                from manga import aistudio_browser_login
+                gr.Info("پنجرهٔ مرورگر باز میشود — وارد شو یا جیمیلِ "
+                        "تازه ثبت‌نام کن؛ بعد از ورود، خودکار ثبت و "
+                        "برمیگردد.")
+                accs = aistudio_browser_login()
+            except Exception as e:
+                raise gr.Error("حالتِ مرورگر: %s" % str(e)[:150])
+            if not accs:
+                raise gr.Error("ورود در مرورگر کامل نشد — دوباره بزن.")
+            payload = _b64.b64encode(json.dumps(
+                {"accounts": accs}, ensure_ascii=False
+            ).encode("utf-8")).decode("ascii")
+            gr.Info("✔ %d جیمیل از مرورگرِ اپ ثبت شد" % len(accs))
+            return payload
+
+        try:
+            ai_web_btn.click(
+                _ais_browser_login_ui,
+                inputs=None,
+                outputs=aistudio_cookie,
+                api_name="ais_browser_login",
+                queue=False,
             ).then(
                 fn=None,
                 inputs=[aistudio_cookie],
