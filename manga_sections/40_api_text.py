@@ -375,15 +375,18 @@ def source_has_letters(text: str) -> bool:
         return False
     return True
 
+# فقط مدلهایِ زندهٔ رایگانِ فعلیِ AI Studio (بررسیِ ۹ دسامبر ۲۰۲۶):
+# - 3.7-flash و 3.5-flash حذف شدند (404 — از سرویس رفتند)
+# - 3.6-flash/4-argon/4-carbon/4-neon/genie-4 حسابِ رایگان را رد میکنند
+#   (403 «caller does not have permission» — مدلهایِ gated)
 GEMINI_FLASH_MODELS_OFFLINE = [
     "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
     "gemini-4-hydrogen",
     "gemini-3.8-flash",
-    "gemini-3.7-flash",
-    "gemini-3.6-flash",
-    "gemini-3.5-flash",
     "gemini-3-flash-preview",
+    "gemini-flash-lite-latest",
+    "gemini-flash-latest",
 ]
 
 def gemini_offline_models() -> List[str]:
