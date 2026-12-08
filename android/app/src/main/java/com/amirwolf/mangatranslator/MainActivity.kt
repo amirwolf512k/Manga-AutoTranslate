@@ -1838,9 +1838,9 @@ class MainActivity : AppCompatActivity() {
         val n = arr.length()
         if (n < 1) {
             aisBtnMain?.text = "🔑 جیمیلهایِ AI Studio — ورود / بروزرسانی"
-            aisInfoTv?.text = ("هنوز جیمیلی ثبت نشده — بزن، داخلِ اپ واردِ "
-                + "aistudio.google.com شو و «گرفتن همهٔ جیمیلها» را بزن. "
-                + "بدونِ افزونه و بدونِ کلید.")
+            aisInfoTv?.text = ("هنوز جیمیلی ثبت نشده — بزن و «➕ ورود / ثبت‌نامِ "
+                + "جیمیل جدید» را انتخاب کن؛ بعد از ورود، خودکار ثبت و "
+                + "برمیگردی. بدونِ افزونه و بدونِ کلید.")
             aisInfoTv?.visibility = View.VISIBLE
             return
         }
