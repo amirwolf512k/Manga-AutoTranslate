@@ -52,12 +52,31 @@ if (Get-Command py -ErrorAction SilentlyContinue) {
     $pyExe = 'python'
 }
 if (-not $pyExe) {
+    foreach ($cand in @(
+        (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python313\python.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python311\python.exe'),
+        (Join-Path $env:ProgramFiles 'Python313\python.exe'),
+        (Join-Path $env:ProgramFiles 'Python312\python.exe'),
+        (Join-Path $env:ProgramFiles 'Python311\python.exe'))) {
+        if (Test-Path $cand) { $pyExe = $cand; break }
+    }
+}
+if (-not $pyExe) {
     Write-Host '[*] Python not found - installing with winget...'
     try {
         winget install -e --id Python.Python.3.12 --accept-package-agreements --accept-source-agreements
     } catch {}
     if (Get-Command py -ErrorAction SilentlyContinue) { $pyExe = 'py' }
     elseif (Get-Command python -ErrorAction SilentlyContinue) { $pyExe = 'python' }
+    if (-not $pyExe) {
+        foreach ($cand in @(
+            (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe'),
+            (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python313\python.exe'),
+            (Join-Path $env:ProgramFiles 'Python312\python.exe'))) {
+            if (Test-Path $cand) { $pyExe = $cand; break }
+        }
+    }
 }
 if (-not $pyExe) {
     Write-Host '[X] Python not installed - install from python.org and run again.'

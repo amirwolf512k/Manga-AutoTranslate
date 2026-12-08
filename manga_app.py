@@ -10098,6 +10098,8 @@ window.__mangaAis = {
           ck = parts.join('; ');
         } else if (typeof it.cookies === 'string' && it.cookies.indexOf('=') >= 0) {
           ck = it.cookies.trim();
+        } else if (typeof it.cookie === 'string' && it.cookie.indexOf('=') >= 0) {
+          ck = it.cookie.trim();
         }
         if (!ck) continue;
         out.push({ label: name || ('حساب ' + (au + 1)), authuser: au, cookie: ck });
@@ -10310,35 +10312,44 @@ window.__mangaAis = {
   };
   const cloudAis = () => {
     try {
-      if (!window.MangaCloudAis) return;
       const host = document.getElementById('manga_ais_accounts');
       if (!host) return;
+      const hasBridge = !!window.MangaCloudAis;
+      if (!hasBridge && !window.__mangaCloudShell) return;
       if (!host.dataset.cloudBtn) {
         host.dataset.cloudBtn = '1';
         const wrap = document.createElement('div');
         wrap.className = 'ais-cloud';
         const btn = document.createElement('div');
         btn.className = 'ais-cloud-btn';
-        btn.textContent = '📥 خودکار — جیمیلها را از مرورگرِ همین اپ بخوان';
+        btn.textContent = '📥 خودکار — جیمیلها را از مرورگرهای همین سیستم بخوان';
         btn.addEventListener('click', () => {
           try {
-            const home = '📥 خودکار — جیمیلها را از مرورگرِ همین اپ بخوان';
-            btn.textContent = '⏳ در حال خواندن از مرورگرِ اپ…';
+            const home = '📥 خودکار — جیمیلها را از مرورگرهای همین سیستم بخوان';
+            btn.textContent = '⏳ در حال خواندن از مرورگرهای سیستم…';
             window.__mangaAisCloudReply = (b64) => {
               try {
                 btn.textContent = home;
                 const s = String(b64 || '').trim();
                 if (!s) {
-                  alert('جیمیلی از مرورگرِ اپ پیدا نشد — اول با دکمهٔ «ورود به AI Studio» وارد شو و دوباره بزن.');
+                  alert('جیمیلی از مرورگرهای سیستم پیدا نشد — اول با دکمهٔ «ورود به AI Studio» وارد شو و دوباره بزن.');
                   return;
                 }
                 window.__mangaAis.saveFromBox(s);
               } catch (e) {}
             };
-            const sync = window.MangaCloudAis.aisAccounts();
-            if (sync && String(sync).trim()) {
-              window.__mangaAisCloudReply(String(sync));
-              return;
+            if (hasBridge) {
+              if (typeof window.MangaCloudAis.aisSystem === 'function') {
+                window.MangaCloudAis.aisSystem();
+              } else {
+                const sync = window.MangaCloudAis.aisAccounts();
+                if (sync && String(sync).trim()) {
+                  window.__mangaAisCloudReply(String(sync));
+                  return;
+                }
+              }
+            } else {
+              window.parent.postMessage({ type: 'mangaAisGet' }, '*');
             }
             setTimeout(() => {
               try { if (btn.textContent.indexOf('…') >= 0) btn.textContent = home; } catch (e) {}
@@ -10346,7 +10357,7 @@ window.__mangaAis = {
           } catch (e) {}
         });
         wrap.appendChild(btn);
-        if (typeof window.MangaCloudAis.aisLogin === 'function') {
+        if (hasBridge && typeof window.MangaCloudAis.aisLogin === 'function') {
           const login = document.createElement('div');
           login.className = 'ais-cloud-login';
           login.textContent = '🌐 ورود به AI Studio در مرورگرِ اپ';
@@ -10366,13 +10377,56 @@ window.__mangaAis = {
       } catch (e) {}
     } catch (e) {}
   };
+  const autoSys = () => {
+    try {
+      if (window.MangaCloudAis || window.__mangaCloudShell) return;
+      if (localStorage.getItem('manga_ais_autotried')) return;
+      if (localStorage.getItem('manga_aistudio_cookie') ||
+          localStorage.getItem('manga_aistudio_accounts')) return;
+      const wrap = document.getElementById('manga_ai_sys_btn');
+      if (!wrap || wrap.offsetParent === null) return;
+      const b = wrap.querySelector('button');
+      if (!b) return;
+      localStorage.setItem('manga_ais_autotried', '1');
+      b.click();
+    } catch (e) {}
+  };
+  const cloudPing = () => {
+    try {
+      if (window.parent === window) return;
+      if (window.__mangaCloudShell) return;
+      if (!window.__mangaPingCount) window.__mangaPingCount = 0;
+      if (window.__mangaPingCount >= 12) return;
+      window.__mangaPingCount++;
+      window.parent.postMessage({ type: 'mangaAisPing' }, '*');
+    } catch (e) {}
+  };
+  try {
+    window.addEventListener('message', (ev) => {
+      try {
+        if (!ev.data || typeof ev.data !== 'object') return;
+        if (ev.source !== window.parent) return;
+        if (ev.data.type === 'mangaAisPong') {
+          window.__mangaCloudShell = true;
+          return;
+        }
+        if (ev.data.type !== 'mangaAisAccounts') return;
+        const b64 = String(ev.data.b64 || '').trim();
+        if (!b64) {
+          alert('جیمیلی از مرورگرهای سیستم پیدا نشد');
+          return;
+        }
+        if (window.__mangaAis) window.__mangaAis.saveFromBox(b64);
+      } catch (e) {}
+    });
+  } catch (e) {}
   const tick = () => {
     try {
       window.__mangaAis.render();
       window.__mangaAis.injectActive();
     } catch (e) {}
   };
-  const loop = () => { if (wire()) { tick(); cloudAis(); } };
+  const loop = () => { if (wire()) { tick(); cloudAis(); } autoSys(); cloudPing(); };
   [100, 400, 1000, 2000, 3500, 6000, 10000, 15000].forEach(t => setTimeout(loop, t));
   setInterval(loop, 4000);
 })();

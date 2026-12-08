@@ -23,7 +23,7 @@ if ! command -v python3 >/dev/null 2>&1; then
     exit 1
 fi
 
-if [ ! -f "$APP/manga_update.py" ]; then
+if [ ! -f "$APP/manga_app.py" ]; then
     echo "[*] نصبِ اولیه — دانلودِ فایلهای لازم از $REPO …"
     mkdir -p "$APP"
     python3 - "$APP" "$REPO" <<'PYEOF'
@@ -50,7 +50,7 @@ try:
     src = os.path.join(tmp, sorted(os.listdir(tmp))[0])
     for item in ("manga.py", "manga_app.py", "manga_sections", "fonts",
                  "extract", "requirements.txt", "VERSION",
-                 "manga_update.py", "manga.sh", "Manga.bat"):
+                 "manga.sh", "Manga.bat"):
         s = os.path.join(src, item)
         if not os.path.exists(s):
             continue
@@ -69,10 +69,6 @@ PYEOF
         echo "[X] نصب کامل نشد."
         exit 1
     fi
-fi
-
-if [ -f "$APP/manga_update.py" ]; then
-    (cd "$APP" && "$PY" manga_update.py) || true
 fi
 
 if [ "$(uname)" != "Darwin" ]; then

@@ -186,6 +186,8 @@ def _ais_accounts_from_payload(value: str) -> list:
                     cookie_text = "; ".join(parts)
             elif isinstance(cookies, str) and "=" in cookies:
                 cookie_text = cookies.strip()
+            elif isinstance(item.get("cookie"), str) and "=" in item.get("cookie"):
+                cookie_text = str(item["cookie"]).strip()
             if not cookie_text:
                 continue
             label = str(item.get("email") or item.get("label") or "").strip()
@@ -1167,9 +1169,34 @@ def _ais_chromium_key_win(user_data: str) -> bytes:
     return raw
 
 
-def _ais_chromium_key_linux(user_data: str) -> bytes:
+def _ais_keyring_passwords() -> list:
+    out = []
+    seen = set()
+    for app in ("chrome", "chromium", "microsoft-edge", "brave", "vivaldi"):
+        try:
+            r = subprocess.run(
+                ["secret-tool", "lookup", "application", app],
+                capture_output=True, timeout=6)
+            if r.returncode == 0 and r.stdout:
+                pwd = r.stdout.strip()
+                if pwd and pwd not in seen:
+                    seen.add(pwd)
+                    out.append(pwd)
+        except Exception:
+            pass
+    return out
+
+
+def _ais_chromium_keys_linux(user_data: str) -> list:
     import base64 as _b64
     import hashlib as _hl
+    keys = []
+    seen = set()
+    for pwd in _ais_keyring_passwords():
+        k = _hl.pbkdf2_hmac("sha1", pwd, b"saltysalt", 1, 16)
+        if k not in seen:
+            seen.add(k)
+            keys.append(k)
     pwd = b"peanuts"
     ls = os.path.join(user_data, "Local State")
     if os.path.isfile(ls):
@@ -1182,7 +1209,14 @@ def _ais_chromium_key_linux(user_data: str) -> bytes:
                 pwd = dec[5:] if dec[:5] == b"DPAPI" else dec
         except Exception:
             pass
-    return _hl.pbkdf2_hmac("sha1", pwd, b"saltysalt", 1, 16)
+    try:
+        k = _hl.pbkdf2_hmac("sha1", pwd, b"saltysalt", 1, 16)
+        if k not in seen:
+            seen.add(k)
+            keys.append(k)
+    except Exception:
+        pass
+    return keys
 
 
 def _ais_dec_win(value: bytes, key: bytes) -> str:
@@ -1218,7 +1252,11 @@ def _ais_dec_linux(value: bytes, key: bytes) -> str:
                 plain = plain[:-plain[-1]]
         except Exception:
             pass
+        if not plain or any(b < 0x20 or b > 0x7E for b in plain):
+            raise OSError("cbc garbage")
         return plain.decode("utf-8", "replace")
+    if value[:3] == b"v20":
+        raise OSError("کوکیِ app-bound (v20)")
     return value.decode("utf-8", "replace")
 
 
@@ -1235,12 +1273,41 @@ def _ais_chromium_dbs(user_data: str) -> list:
     return dbs
 
 
-def _ais_browser_accounts(label: str, user_data: str, key: bytes,
-                          dec) -> list:
+def _ais_chromium_emails(user_data: str) -> dict:
+    out = {}
+    try:
+        entries = os.listdir(user_data)
+    except Exception:
+        return out
+    for prof in entries:
+        prefs = os.path.join(user_data, prof, "Preferences")
+        if not os.path.isfile(prefs):
+            continue
+        try:
+            with open(prefs, "r", encoding="utf-8") as f:
+                st = json.load(f)
+            accs = st.get("account_info")
+            if not isinstance(accs, list):
+                continue
+            for a in accs:
+                if not isinstance(a, dict):
+                    continue
+                em = str(a.get("email") or "").strip()
+                if "@" in em:
+                    out[prof] = em
+                    break
+        except Exception:
+            continue
+    return out
+
+
+def _ais_browser_accounts(label: str, user_data: str, keys: list,
+                          emails: dict, dec) -> list:
+    import shutil as _sh
     import sqlite3
     import tempfile
     out = []
-    if not key:
+    if not keys:
         return []
     for db in _ais_chromium_dbs(user_data):
         try:
@@ -1253,11 +1320,13 @@ def _ais_browser_accounts(label: str, user_data: str, key: bytes,
             else:
                 prof = os.path.basename(os.path.dirname(os.path.dirname(db)))
             tmp = os.path.join(tempfile.gettempdir(),
-                               "ais_ck_%d.sqlite" % abs(hash(db)) % 10 ** 8)
-            src = open(db, "rb")
-            with open(tmp, "wb") as f:
-                f.write(src.read())
-            src.close()
+                               "ais_ck_%d.sqlite" % (abs(hash(db)) % 10 ** 8))
+            _sh.copyfile(db, tmp)
+            for suffix in ("-wal", "-shm"):
+                try:
+                    _sh.copyfile(db + suffix, tmp + suffix)
+                except Exception:
+                    pass
             con = sqlite3.connect(tmp)
             try:
                 rows = con.execute(
@@ -1270,24 +1339,30 @@ def _ais_browser_accounts(label: str, user_data: str, key: bytes,
                 os.remove(tmp)
             except OSError:
                 pass
-            jar = {}
-            for _host, name, ev, val in rows:
-                v = ""
-                if val:
-                    v = str(val)
-                elif ev:
-                    try:
-                        v = dec(ev, key)
-                    except Exception:
-                        continue
-                if v:
-                    jar[name] = v
-            if not all(k in jar for k in ("SAPISID", "__Secure-1PSID")):
-                continue
-            header = "; ".join(f"{k}={v}" for k, v in jar.items())
-            if "__Secure-3PSID" in header:
-                out.append({"label": "%s — %s" % (label, prof),
-                            "authuser": 0, "cookie": header})
+            for key in keys:
+                jar = {}
+                for _host, name, ev, val in rows:
+                    v = ""
+                    if val:
+                        v = str(val)
+                    elif ev:
+                        try:
+                            v = dec(ev, key)
+                        except Exception:
+                            continue
+                    if v:
+                        jar[name] = v
+                if not all(k in jar for k in ("SAPISID", "__Secure-1PSID")):
+                    continue
+                if "__Secure-3PSID" not in jar:
+                    continue
+                header = "; ".join(f"{k}={v}" for k, v in jar.items())
+                if header not in [a["cookie"] for a in out]:
+                    out.append({
+                        "label": "%s — %s"
+                                 % (label, emails.get(prof) or prof),
+                        "authuser": 0, "cookie": header})
+                break
         except Exception:
             continue
     return out
@@ -1295,6 +1370,7 @@ def _ais_browser_accounts(label: str, user_data: str, key: bytes,
 
 def _ais_firefox_accounts() -> list:
     import configparser
+    import shutil as _sh
     import sqlite3
     import tempfile
     system = platform.system()
@@ -1328,11 +1404,13 @@ def _ais_firefox_accounts() -> list:
             continue
         try:
             tmp = os.path.join(tempfile.gettempdir(),
-                               "ais_ff_%d.sqlite" % abs(hash(db)) % 10 ** 8)
-            src = open(db, "rb")
-            with open(tmp, "wb") as f:
-                f.write(src.read())
-            src.close()
+                               "ais_ff_%d.sqlite" % (abs(hash(db)) % 10 ** 8))
+            _sh.copyfile(db, tmp)
+            for suffix in ("-wal", "-shm"):
+                try:
+                    _sh.copyfile(db + suffix, tmp + suffix)
+                except Exception:
+                    pass
             con = sqlite3.connect(tmp)
             try:
                 rows = con.execute(
@@ -1390,7 +1468,9 @@ def aistudio_system_accounts():
                 continue
             except Exception:
                 continue
-            out += _ais_browser_accounts(label, ud, key, _ais_dec_win)
+            emails = _ais_chromium_emails(ud)
+            out += _ais_browser_accounts(label, ud, [key], emails,
+                                         _ais_dec_win)
     elif system in ("linux", ""):
         conf = os.path.expanduser("~/.config")
         cands = [
@@ -1408,10 +1488,12 @@ def aistudio_system_accounts():
             if not os.path.isdir(ud):
                 continue
             try:
-                key = _ais_chromium_key_linux(ud)
+                keys = _ais_chromium_keys_linux(ud)
             except Exception:
-                continue
-            out += _ais_browser_accounts(label, ud, key, _ais_dec_linux)
+                keys = []
+            emails = _ais_chromium_emails(ud)
+            out += _ais_browser_accounts(label, ud, keys, emails,
+                                         _ais_dec_linux)
     else:
         cands = []
     try:

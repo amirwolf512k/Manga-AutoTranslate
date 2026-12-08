@@ -4,15 +4,14 @@
   "defaultMode": "window",
   "port": 0,
   "documentRoot": "/resources/",
-  "url": "https://amirwolf512-manga-autotranslate.hf.space/",
   "enableServer": true,
-  "enableNativeAPI": false,
+  "enableNativeAPI": true,
   "tokenSecurity": "one-time",
   "logging": {
     "enabled": false,
     "writeToLogFile": false
   },
-  "nativeAllowList": [],
+  "nativeAllowList": ["os.*"],
   "modes": {
     "window": {
       "title": "مانگا کلود — مترجم مانگا",

