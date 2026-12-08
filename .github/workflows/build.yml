@@ -180,6 +180,16 @@ jobs:
           python3 android/scripts/fetch_vendor.py --check || \
             python3 android/scripts/fetch_vendor.py
 
+      - name: Bundle waasolver binary (AI Studio on Android — arm64)
+        run: |
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          curl -fL --retry 3 --max-time 600 \
+            -o android/app/src/main/jniLibs/arm64-v8a/libwaasolver.so \
+            "https://github.com/amirwolf512k/Manga-AutoTranslate/releases/download/models/waasolver-linux-arm64"
+          test $(stat -c%s android/app/src/main/jniLibs/arm64-v8a/libwaasolver.so) -gt 2000000
+          chmod +x android/app/src/main/jniLibs/arm64-v8a/libwaasolver.so
+          ls -la android/app/src/main/jniLibs/arm64-v8a/
+
       - name: Sync engine sources into APK
         run: python3 android/scripts/sync_sources.py
 

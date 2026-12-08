@@ -175,6 +175,37 @@ def test_api_keys(keys_text: str, provider: str = "gemini",
     import urllib.parse
     import time as _time
 
+    prov0 = str(provider or "gemini").strip().lower()
+    if prov0 == "aistudio":
+        # AI Studio با کوکی آزموده میشود — نه با کلید؛ کوکی با کاما
+        # تفکیک نمیشود، متنِ خام میماند.
+        import time as _t
+        ck = str(keys_text or "").strip()
+        if not ck:
+            return [{"key": "کوکی", "ok": False,
+                     "error": "کوکی AI Studio خالی است", "ms": 0}]
+        try:
+            from manga import (aistudio_cookie_status,
+                               aistudio_list_models)
+        except Exception as e:
+            return [{"key": "کوکی", "ok": False,
+                     "error": "موتور AI Studio در دسترس نیست: %s"
+                              % str(e)[:80], "ms": 0}]
+        _t0 = _t.time()
+        try:
+            ok, msg = aistudio_cookie_status(ck)
+            if not ok:
+                return [{"key": "کوکی", "ok": False,
+                         "error": msg, "ms": int((_t.time() - _t0) * 1000)}]
+            models = aistudio_list_models(ck) or []
+            return [{"key": "کوکی", "ok": True, "error": "",
+                     "note": ("%s — %d مدلِ رایگان" % (msg, len(models))),
+                     "ms": int((_t.time() - _t0) * 1000)}]
+        except Exception as e:
+            return [{"key": "کوکی", "ok": False,
+                     "error": str(e)[:160],
+                     "ms": int((_t.time() - _t0) * 1000)}]
+
     keys = [k.strip() for k in re.split(r"[\s,;\n]+", str(keys_text or ""))
             if k.strip()]
     if not keys:
@@ -327,7 +358,9 @@ def format_key_test_text(res: list) -> str:
         if r.get("ok") and err:
             lines.append(f"⚠️ کلید {i} ({key}): سالم ولی هشدار — {err}  [{ms}ms]")
         elif r.get("ok"):
-            lines.append(f"✔ کلید {i} ({key}): سالم است  [{ms}ms]")
+            note = str(r.get("note") or "")
+            lines.append(f"✔ کلید {i} ({key}): سالم است"
+                         + (f" — {note}" if note else "") + f"  [{ms}ms]")
         else:
             lines.append(f"✘ کلید {i} ({key}): خراب" + (f" — {err}" if err else "") + f"  [{ms}ms]")
     return "\n".join(lines)
@@ -534,6 +567,23 @@ def list_provider_models(provider: str, keys_text: str, api_base: str = "",
     import urllib.parse
 
     prov = str(provider or "gemini").strip().lower()
+    if prov == "aistudio":
+        # AI Studio — فهرستِ کامل با کوکی (همهٔ مدلهایِ رایگان:
+        # فلش و غیرفلش — gemma / learnlm / pro و …).
+        # کوکی با کاما/سِمی‌کالِن جدا نمیشود — متنِ خام می‌ماند.
+        ck = str(keys_text or "").strip()
+        if not ck:
+            return [], "کوکی AI Studio خالی است"
+        try:
+            from manga import aistudio_list_models
+            models = aistudio_list_models(ck)
+            models = [str(m).strip().replace("models/", "")
+                      for m in (models or []) if str(m or "").strip()]
+            if models:
+                return sorted(set(models)), ""
+            return [], "AI Studio مدلی برنگرداند"
+        except Exception as e:
+            return [], str(e)[:160]
     keys = [k.strip() for k in re.split(r"[\s,;\n]+", str(keys_text or ""))
             if k.strip()]
 

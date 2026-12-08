@@ -108,6 +108,24 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {
         }
 
+        try {
+            web.addJavascriptInterface(new Object() {
+                @android.webkit.JavascriptInterface
+                public String aisAccounts() {
+                    return aisAccountsB64();
+                }
+
+                @android.webkit.JavascriptInterface
+                public void aisLogin() {
+                    try {
+                        runOnUiThread(() -> openAisLogin());
+                    } catch (Exception ignored) {
+                    }
+                }
+            }, "MangaCloudAis");
+        } catch (Exception ignored) {
+        }
+
         if (savedInstanceState != null) {
             web.restoreState(savedInstanceState);
         } else {
@@ -448,6 +466,60 @@ public class MainActivity extends Activity {
                 startActivityForResult(
                         new Intent(this, BrowserActivity.class), REQ_BROWSER);
             } catch (Exception ignored) {}
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // AI Studio accounts bridge (window.MangaCloudAis on the web page).
+    // Accounts are captured passively by BrowserActivity while the user
+    // is logged in on aistudio.google.com and stored in the shared
+    // SharedPreferences "manga_settings" under "manga_aistudio_accounts".
+    // ------------------------------------------------------------------
+
+    private String aisAccountsB64() {
+        org.json.JSONArray accounts = null;
+        try {
+            String raw = getSharedPreferences("manga_settings", MODE_PRIVATE)
+                    .getString("manga_aistudio_accounts", "[]");
+            org.json.JSONArray stored = new org.json.JSONArray(raw);
+            if (stored.length() > 0) accounts = stored;
+        } catch (Exception ignored) {
+        }
+        if (accounts == null) {
+            try {
+                String cookies = CookieManager.getInstance()
+                        .getCookie("https://aistudio.google.com");
+                if (cookies != null && cookies.contains("SAPISID")) {
+                    org.json.JSONArray a = new org.json.JSONArray();
+                    org.json.JSONObject o = new org.json.JSONObject();
+                    o.put("email", "");
+                    o.put("authuser", 0);
+                    o.put("cookies", cookies);
+                    a.put(o);
+                    accounts = a;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        if (accounts == null || accounts.length() == 0) return "";
+        try {
+            org.json.JSONObject payload = new org.json.JSONObject();
+            payload.put("v", 3);
+            payload.put("accounts", accounts);
+            byte[] bytes = payload.toString().getBytes("UTF-8");
+            return android.util.Base64.encodeToString(bytes,
+                    android.util.Base64.NO_WRAP);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private void openAisLogin() {
+        try {
+            Intent it = new Intent(MainActivity.this, BrowserActivity.class);
+            it.putExtra(BrowserActivity.EXTRA_URL, "https://aistudio.google.com/");
+            startActivityForResult(it, REQ_BROWSER);
+        } catch (Exception ignored) {
         }
     }
 

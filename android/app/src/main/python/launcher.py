@@ -322,11 +322,20 @@ def _pip_runtime(files_dir):
     except Exception:
         pass
 
-def main(files_dir=None):
+def main(files_dir=None, native_dir=None):
     files_dir = files_dir or os.environ.get("MANGA_FILES_DIR") or os.getcwd()
     os.environ["MANGA_FILES_DIR"] = files_dir
     os.chdir(files_dir)
     os.environ.setdefault("HOME", files_dir)
+    try:
+        # AI Studio روی اندروید: باینریِ waasolver به‌صورتِ libwaasolver.so
+        # در nativeLibraryDir همراهِ APK میآید (اجرایِ آنجا مجاز است).
+        if native_dir:
+            _waa = os.path.join(str(native_dir), "libwaasolver.so")
+            if os.path.isfile(_waa):
+                os.environ["MANGA_WAASOLVER_BIN"] = _waa
+    except Exception:
+        pass
     try:
         import socket
         socket.setdefaulttimeout(20)

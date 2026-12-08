@@ -19,6 +19,7 @@
 static const WCHAR APP_URL[] =
     L"https://amirwolf512-manga-autotranslate.hf.space/";
 static const WCHAR BROWSER_HOME[] = L"https://www.google.com";
+static const WCHAR MT_AIS_URL[] = L"https://aistudio.google.com/";
 static const WCHAR APP_TITLE[] =
     L"\u0645\u0627\u0646\u06AF\u0627 \u06A9\u0644\u0648\u062F";
 
@@ -69,6 +70,7 @@ static ICoreWebView2 *g_webApp = NULL;
 static ICoreWebView2Controller *g_brCtl = NULL;
 static ICoreWebView2 *g_webBr = NULL;
 static BOOL g_brPending = FALSE;
+static BOOL g_aisLoginPending = FALSE;
 static BOOL g_smokeBrowser = FALSE;
 static std::wstring g_brTarget;
 static std::wstring g_fillUrl;
@@ -339,6 +341,19 @@ L"if(s==='__MT_COPIED__'){_a('\\u06a9\\u067e\\u06cc \\u0634\\u062f');return;}"
 L"if(s==='__MT_COPY2__'){_a('\\u0644\\u06cc\\u0646\\u06a9\\u200c\\u0647\\u0627 \\u06a9\\u067e\\u06cc \\u0634\\u062f \\u2014 \\u062f\\u0631 \\u0641\\u06cc\\u0644\\u062f\\u0650 \\u0648\\u0631\\u0648\\u062f\\u06cc \\u0628\\u0686\\u0633\\u067e\\u0627\\u0646');return;}"
 L"if(s==='__MT_NOURL__'){_a('\\u0627\\u0648\\u0644 \\u0622\\u062f\\u0631\\u0633 \\u0633\\u0627\\u06cc\\u062a \\u0645\\u0627\\u0646\\u0647\\u0648\\u0627 \\u0631\\u0627 \\u0628\\u0646\\u0648\\u06cc\\u0633');return;}"
 L"}catch(e){}_a(m)};}catch(e){}})();";
+
+static const wchar_t *MT_AIS_PRELOAD_JS =
+L"try{window.MangaCloudAis={aisAccounts:function(){"
+L"try{if(window.chrome&&window.chrome.webview){"
+L"window.chrome.webview.postMessage('MTAIS_GET');}"
+L"else{return window.__mtAisB64||''}}"
+L"catch(e){}"
+L"return window.__mtAisB64||''},"
+L"aisLogin:function(){"
+L"try{if(window.chrome&&window.chrome.webview){"
+L"window.chrome.webview.postMessage('MTAIS_LOGIN')}}"
+L"catch(e){}}}"
+L"}catch(e){}";
 
 static const wchar_t *MT_GETFIELD_JS =
 L"(function(){try{"
@@ -1304,10 +1319,51 @@ struct MtMsgHandler
                         ICoreWebView2WebMessageReceivedEventArgs *args);
 };
 
+struct MtAisCookieHandler
+        : MtHandlerBase<ICoreWebView2GetCookiesCompletedHandler> {
+    virtual HRESULT STDMETHODCALLTYPE Invoke(
+            HRESULT errorCode,
+            ICoreWebView2CookieCollectionView *cookieCollection) {
+#if MT_HAS_SEH
+        __try {
+            return Impl(errorCode, cookieCollection);
+        } __except (MtSehLog("aisCookies", GetExceptionInformation())) {
+            return S_OK;
+        }
+#else
+        return Impl(errorCode, cookieCollection);
+#endif
+    }
+    static HRESULT Impl(HRESULT errorCode,
+                        ICoreWebView2CookieCollectionView *cookieCollection);
+};
+
+struct MtAisMsgHandler
+        : MtHandlerBase<ICoreWebView2WebMessageReceivedEventHandler> {
+    virtual HRESULT STDMETHODCALLTYPE Invoke(
+            ICoreWebView2 *sender,
+            ICoreWebView2WebMessageReceivedEventArgs *args) {
+#if MT_HAS_SEH
+        __try {
+            return Impl(sender, args);
+        } __except (MtSehLog("aisMsg", GetExceptionInformation())) {
+            return S_OK;
+        }
+#else
+        return Impl(sender, args);
+#endif
+    }
+    static HRESULT Impl(ICoreWebView2 *sender,
+                        ICoreWebView2WebMessageReceivedEventArgs *args);
+};
+
 static MtResReqHandler g_resReqHandler;
 static MtMsgHandler g_msgHandler;
 static EventRegistrationToken g_evTokResReq;
 static EventRegistrationToken g_evTokMsg;
+static MtAisCookieHandler g_aisCookieHandler;
+static MtAisMsgHandler g_aisMsgHandler;
+static EventRegistrationToken g_evTokAisMsg;
 
 HRESULT MtResReqHandler::Impl(
         ICoreWebView2 *sender,
@@ -1411,6 +1467,240 @@ HRESULT MtMsgHandler::Impl(
     return S_OK;
 }
 
+static std::string MtUtf8FromWide(const std::wstring &s) {
+    std::string out;
+    try {
+        if (s.empty())
+            return out;
+        int need = WideCharToMultiByte(CP_UTF8, 0, s.c_str(),
+                                       (int)s.size(), NULL, 0, NULL, FALSE);
+        if (need <= 0)
+            return out;
+        std::vector<char> buf((size_t)need + 1, 0);
+        int done = WideCharToMultiByte(CP_UTF8, 0, s.c_str(),
+                                       (int)s.size(), &buf[0], need,
+                                       NULL, FALSE);
+        if (done <= 0)
+            return out;
+        out.assign(&buf[0], (size_t)done);
+    } catch (...) {
+        return std::string();
+    }
+    return out;
+}
+
+static std::string MtBase64(const std::string &in) {
+    static const char *tbl =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        "abcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    try {
+        size_t n = in.size();
+        out.reserve(((n + 2) / 3) * 4);
+        size_t i = 0;
+        for (; i + 3 <= n; i += 3) {
+            unsigned v = (unsigned char)in[i];
+            v = (v << 8) | (unsigned char)in[i + 1];
+            v = (v << 8) | (unsigned char)in[i + 2];
+            out += tbl[(v >> 18) & 63];
+            out += tbl[(v >> 12) & 63];
+            out += tbl[(v >> 6) & 63];
+            out += tbl[v & 63];
+        }
+        if (i + 1 == n) {
+            unsigned v = (unsigned char)in[i];
+            out += tbl[(v >> 2) & 63];
+            out += tbl[(v << 4) & 63];
+            out += '=';
+            out += '=';
+        } else if (i + 2 == n) {
+            unsigned v = (unsigned char)in[i];
+            v = (v << 8) | (unsigned char)in[i + 1];
+            out += tbl[(v >> 10) & 63];
+            out += tbl[(v >> 4) & 63];
+            out += tbl[(v << 2) & 63];
+            out += '=';
+        }
+    } catch (...) {
+        return std::string();
+    }
+    return out;
+}
+
+static void MtAisCloudReply(const std::wstring &b64) {
+    try {
+        if (g_webApp == NULL)
+            return;
+        std::wstring js;
+        if (b64.empty()) {
+            js = L"window.__mangaAisCloudReply&&"
+                 L"window.__mangaAisCloudReply('');";
+        } else {
+            js = L"window.__mtAisB64='" + b64 + L"';"
+                 L"window.__mangaAisCloudReply&&"
+                 L"window.__mangaAisCloudReply('" + b64 + L"');";
+        }
+        g_webApp->ExecuteScript(js.c_str(), &g_execNoop);
+    } catch (...) {
+    }
+}
+
+static void MtAisSendCookies(void) {
+    try {
+        if (g_webApp == NULL)
+            return;
+        ICoreWebView2_2 *wv2 = NULL;
+        HRESULT hrQ = g_webApp->QueryInterface(__uuidof(ICoreWebView2_2),
+                                               (void **)&wv2);
+        if (FAILED(hrQ) || wv2 == NULL) {
+            char lb[96];
+            sprintf(lb, "ais: no cookie manager hr=%08lX",
+                    (unsigned long)hrQ);
+            MtLog(lb);
+            MtAisCloudReply(L"");
+            return;
+        }
+        ICoreWebView2CookieManager *cm = NULL;
+        HRESULT hr = wv2->get_CookieManager(&cm);
+        wv2->Release();
+        if (FAILED(hr) || cm == NULL) {
+            char lb[96];
+            sprintf(lb, "ais: no cookie manager hr=%08lX",
+                    (unsigned long)hr);
+            MtLog(lb);
+            MtAisCloudReply(L"");
+            return;
+        }
+        hr = cm->GetCookies(L"https://aistudio.google.com",
+                            &g_aisCookieHandler);
+        if (FAILED(hr)) {
+            char lb[96];
+            sprintf(lb, "ais: GetCookies failed hr=%08lX",
+                    (unsigned long)hr);
+            MtLog(lb);
+            cm->Release();
+            MtAisCloudReply(L"");
+            return;
+        }
+        MtLog("ais: GetCookies dispatched");
+        cm->Release();
+    } catch (...) {
+        MtAisCloudReply(L"");
+    }
+}
+
+static void MtAisOpenLogin(void) {
+    try {
+        if (g_webBr != NULL) {
+            MtShowBrowser();
+            g_webBr->Navigate(MT_AIS_URL);
+            return;
+        }
+        g_aisLoginPending = TRUE;
+        MtOpenBrowserUi();
+    } catch (...) {
+    }
+}
+
+HRESULT MtAisMsgHandler::Impl(
+        ICoreWebView2 *sender,
+        ICoreWebView2WebMessageReceivedEventArgs *args) {
+    (void)sender;
+    try {
+        if (args == NULL)
+            return S_OK;
+        LPWSTR msg = NULL;
+        if (FAILED(args->TryGetWebMessageAsString(&msg)) || msg == NULL)
+            return S_OK;
+        std::wstring m(msg);
+        CoTaskMemFree(msg);
+        if (m == L"MTAIS_GET") {
+            MtAisSendCookies();
+            return S_OK;
+        }
+        if (m == L"MTAIS_LOGIN") {
+            MtAisOpenLogin();
+            return S_OK;
+        }
+    } catch (...) {
+    }
+    return S_OK;
+}
+
+HRESULT MtAisCookieHandler::Impl(
+        HRESULT errorCode, ICoreWebView2CookieCollectionView *view) {
+    try {
+        if (FAILED(errorCode) || view == NULL || g_webApp == NULL) {
+            char lb[96];
+            sprintf(lb, "ais: cookies failed hr=%08lX",
+                    (unsigned long)errorCode);
+            MtLog(lb);
+            MtAisCloudReply(L"");
+            return S_OK;
+        }
+        UINT32 count = 0;
+        if (FAILED(view->get_Count(&count))) {
+            MtAisCloudReply(L"");
+            return S_OK;
+        }
+        std::wstring cookieLine;
+        BOOL hasSapisid = FALSE;
+        BOOL has1Psid = FALSE;
+        for (UINT32 i = 0; i < count; i++) {
+            ICoreWebView2Cookie *ck = NULL;
+            if (FAILED(view->GetCookie(i, &ck)) || ck == NULL)
+                continue;
+            LPWSTR nm = NULL;
+            LPWSTR vl = NULL;
+            if (SUCCEEDED(ck->get_Name(&nm)) && nm != NULL
+                    && SUCCEEDED(ck->get_Value(&vl)) && vl != NULL) {
+                std::wstring n(nm);
+                std::wstring v(vl);
+                if (!n.empty() && !v.empty()
+                        && n.find(L'"') == std::wstring::npos
+                        && n.find(L'\\') == std::wstring::npos
+                        && n.find(L';') == std::wstring::npos
+                        && v.find(L'"') == std::wstring::npos
+                        && v.find(L'\\') == std::wstring::npos
+                        && v.find(L';') == std::wstring::npos) {
+                    if (n == L"SAPISID")
+                        hasSapisid = TRUE;
+                    if (n == L"__Secure-1PSID")
+                        has1Psid = TRUE;
+                    if (!cookieLine.empty())
+                        cookieLine += L"; ";
+                    cookieLine += n;
+                    cookieLine += L"=";
+                    cookieLine += v;
+                }
+            }
+            if (vl != NULL)
+                CoTaskMemFree(vl);
+            if (nm != NULL)
+                CoTaskMemFree(nm);
+            ck->Release();
+        }
+        if (!hasSapisid || !has1Psid) {
+            MtLog("ais: no google session cookies");
+            MtAisCloudReply(L"");
+            return S_OK;
+        }
+        std::string json =
+            "{\"v\":3,\"accounts\":[{\"email\":\"\","
+            "\"authuser\":0,\"cookies\":\"";
+        json += MtUtf8FromWide(cookieLine);
+        json += "\"}]}";
+        std::wstring b64 = MtWideFromAscii(MtBase64(json));
+        char lb[96];
+        sprintf(lb, "ais: delivering %u cookies", (unsigned)count);
+        MtLog(lb);
+        MtAisCloudReply(b64);
+    } catch (...) {
+        MtAisCloudReply(L"");
+    }
+    return S_OK;
+}
+
 HRESULT MtNavStartHandler::NavStartImpl(
         ICoreWebView2 *sender, ICoreWebView2NavigationStartingEventArgs *args) {
     (void)sender; (void)args;
@@ -1483,6 +1773,7 @@ struct MtCtlHandler : MtHandlerBase<ICoreWebView2CreateCoreWebView2ControllerCom
                 g_failMode = TRUE;
             } else {
                 g_brPending = FALSE;
+                g_aisLoginPending = FALSE;
             }
             if (browser)
                 LayoutBrowser();
@@ -1497,8 +1788,10 @@ struct MtCtlHandler : MtHandlerBase<ICoreWebView2CreateCoreWebView2ControllerCom
         if (FAILED(hr) || wv == NULL) {
             if (!browser)
                 g_failMode = TRUE;
-            else
+            else {
                 g_brPending = FALSE;
+                g_aisLoginPending = FALSE;
+            }
             if (browser)
                 LayoutBrowser();
             else
@@ -1538,6 +1831,9 @@ struct MtCtlHandler : MtHandlerBase<ICoreWebView2CreateCoreWebView2ControllerCom
         g_webApp = wv;
         wv->AddScriptToExecuteOnDocumentCreated(MT_PRELOAD_JS,
                                                 &g_noopScript);
+        wv->AddScriptToExecuteOnDocumentCreated(MT_AIS_PRELOAD_JS,
+                                                &g_noopScript);
+        wv->add_WebMessageReceived(&g_aisMsgHandler, &g_evTokAisMsg);
         wv->add_NavigationStarting(&g_navStartHandler, &g_evTokAppNav);
         wv->add_NavigationCompleted(&g_navDoneHandler, &g_evTokAppDone);
         wv->Navigate(APP_URL);
@@ -1584,9 +1880,11 @@ static void MtOpenBrowserUi(void) {
         LayoutBrowser();
     }
     g_brPending = TRUE;
-    if (g_webApp != NULL) {
+    if (g_webApp != NULL && !g_aisLoginPending) {
         g_brTarget.clear();
         g_webApp->ExecuteScript(MT_GETFIELD_JS, &g_execGetUrl);
+    } else if (g_aisLoginPending) {
+        g_brTarget = MT_AIS_URL;
     } else {
         g_brTarget = g_lastSite.empty() ? BROWSER_HOME : g_lastSite;
     }
@@ -1598,6 +1896,7 @@ static void MtOpenBrowserUi(void) {
     MtLogHr("lazy: create br", hr);
     if (FAILED(hr)) {
         g_brPending = FALSE;
+        g_aisLoginPending = FALSE;
         LayoutBrowser();
     }
 }
@@ -2493,6 +2792,14 @@ static LRESULT WndProcInner(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     (unsigned)g_brTarget.size());
             MtLog(bb);
             MtShowBrowser();
+            if (g_aisLoginPending) {
+                g_aisLoginPending = FALSE;
+                g_brTarget.clear();
+                if (g_webBr != NULL) {
+                    MtLog("BRREADY: navigate ais login");
+                    g_webBr->Navigate(MT_AIS_URL);
+                }
+            }
             if (g_webBr != NULL && !g_brTarget.empty()) {
                 MtLog("BRREADY: navigate target");
                 g_webBr->Navigate(g_brTarget.c_str());
@@ -3342,6 +3649,10 @@ HRESULT MtExecHandler::MtExecImpl(int mode, HRESULT errorCode,
         return S_OK;
     }
     if (mode == 3) {
+        if (g_aisLoginPending) {
+            g_brTarget = MT_AIS_URL;
+            return S_OK;
+        }
         std::wstring u = MtParseJsonString(resultObjectAsJson);
         std::wstring target;
         if (u.empty() || u == L"__MT_MANY__") {

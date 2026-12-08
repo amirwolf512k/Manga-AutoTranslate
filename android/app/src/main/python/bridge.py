@@ -424,6 +424,11 @@ def manifest():
         provs = [str(x) for x in manga_app.PROVIDERS]
     except Exception:
         provs = ["gemini", "openai", "chatgpt", "deepseek", "groq"]
+    _ais_ok = False
+    try:
+        _ais_ok = bool(_manga().aistudio_supported())
+    except Exception:
+        _ais_ok = bool(manga_app._aistudio_ok())
     for sec in mf.get("sections", []):
         for f in sec.get("fields", []):
             if f.get("choices_from") == "PROVIDERS" or f.get("id") == "provider":
@@ -493,6 +498,10 @@ def manifest():
     except Exception:
         traceback.print_exc()
     _MF_CACHE["mf"] = mf
+    try:
+        mf["aistudio_supported"] = _ais_ok
+    except Exception:
+        pass
     return json.dumps(mf, ensure_ascii=False)
 
 def _cfg(key, dflt=None):
@@ -618,7 +627,8 @@ def _resolve_auto_or_named(p, keys, log):
         _prov0 = str(p.get("provider") or "").strip()
         _keys0 = str(p.get("keys") or "")
         _mdl0 = str(p.get("model") or "")
-        if _prov0 and _prov0 not in ("auto", "gemini", "custom"):
+        if _prov0 and _prov0 not in ("auto", "gemini", "custom", "aistudio"):
+            # aistudio کوکیِ خودش را دارد — هیچ جابه‌جایی/تفکیک با کاما نباید انجام شود
             _named = getattr(manga_app, "resolve_ai_named", None)
             _r = _named(_cm, _prov0, _keys0, _mdl0) if (_named and _cm) else None
             if _r:

@@ -49,14 +49,25 @@ def _ais_is_android() -> bool:
         return False
 
 
+def _ais_bundled_binary() -> str:
+    """مسیرِ باینریِ همراهشدهٔ اپ (libwaasolver.so از nativeLibraryDir)."""
+    p = str(os.environ.get("MANGA_WAASOLVER_BIN", "") or "").strip()
+    if p and os.path.isfile(p):
+        return p
+    return ""
+
+
 def aistudio_supported() -> bool:
     v = str(os.environ.get("MANGA_AISTUDIO", "") or "").strip().lower()
     if v in ("0", "off", "no", "false", "disabled"):
         return False
     if v in ("1", "on", "yes", "true", "force"):
-        pass
+        return True
+    # اپِ اندروید: فقط با باینریِ همراهشدهٔ ۶۴بیتی (jniLibs/arm64-v8a)
     if _ais_is_android():
-        return False
+        return bool(_ais_bundled_binary())
+    if _ais_bundled_binary():
+        return True
     try:
         if sys.maxsize <= 2 ** 32:
             return False
@@ -184,12 +195,73 @@ def _ais_accounts_from_payload(value: str) -> list:
     return []
 
 
+def _ais_accounts_from_auto(raw: str) -> list:
+    """حسابهای داخلِ بارِ حالتِ auto — یا [] اگر auto نباشد."""
+    s = str(raw or "").strip()
+    if not s:
+        return []
+    if s.startswith("base64:"):
+        s = s[len("base64:"):].strip()
+    texts = [s]
+    if s[:1] not in ("{", "["):
+        try:
+            dec = base64.b64decode(s + "=" * (-len(s) % 4)).decode("utf-8", "replace")
+            if dec and dec.lstrip()[:1] in ("{", "["):
+                texts.append(dec)
+        except Exception:
+            pass
+    for text in texts:
+        try:
+            obj = json.loads(text)
+        except Exception:
+            continue
+        if not isinstance(obj, dict) or not obj.get("auto"):
+            continue
+        rows = obj.get("accounts")
+        if isinstance(rows, dict):
+            rows = rows.get("accounts") or []
+        if not isinstance(rows, list):
+            continue
+        out = []
+        for item in rows:
+            if not isinstance(item, dict):
+                continue
+            cookie_text = ""
+            cookies = item.get("cookies")
+            if isinstance(cookies, list) and cookies:
+                parts = []
+                for c in cookies:
+                    if (isinstance(c, dict) and c.get("name")
+                            and c.get("value") is not None):
+                        parts.append(f"{c['name']}={c['value']}")
+                if parts:
+                    cookie_text = "; ".join(parts)
+            elif isinstance(cookies, str) and "=" in cookies:
+                cookie_text = cookies.strip()
+            elif isinstance(item.get("cookie"), str) and "=" in item.get("cookie"):
+                cookie_text = str(item["cookie"]).strip()
+            if not cookie_text:
+                continue
+            out.append({
+                "label": str(item.get("email") or item.get("label") or "").strip(),
+                "authuser": _ais_int(item.get("authuser")),
+                "cookie": cookie_text,
+            })
+        if out:
+            return out
+    return []
+
+
 def aistudio_normalize_cookie(value: str) -> str:
     s = str(value or "").strip()
     if not s:
         return ""
     if s.startswith("base64:"):
         s = s[len("base64:"):].strip()
+    auto_accs = _ais_accounts_from_auto(s)
+    if auto_accs:
+        return json.dumps({"auto": True, "accounts": auto_accs},
+                          ensure_ascii=False)
     accs = _ais_accounts_from_payload(s)
     if accs:
         a = accs[0]
@@ -211,6 +283,23 @@ def aistudio_normalize_cookie(value: str) -> str:
 
 
 def aistudio_cookie_status(value: str):
+    auto_accs = _ais_accounts_from_auto(aistudio_normalize_cookie(value))
+    if auto_accs:
+        names = [a["label"] or ("حساب " + str(a["authuser"] + 1))
+                 for a in auto_accs]
+        bad = []
+        for a in auto_accs:
+            cookies = _ais_parse_cookie_text(a["cookie"])
+            if [n for n in _AIS_COOKIE_REQUIRED if not cookies.get(n)]:
+                bad.append(a["label"] or str(a["authuser"]))
+        if bad:
+            return False, ("کوکی این حسابها ناقص است: " + "، ".join(bad))
+        if not aistudio_supported():
+            return False, ("این سیستم waasolver را پشتیبانی نمی‌کند "
+                           "(arm ۳۲بیتی / ۳۲بیتی / مک) — از گزینهٔ Gemini یا custom استفاده کنید.")
+        return True, ("حالت auto فعال است — %d حساب: %s — در صورتِ خطا/سهمیه،"
+                      " خودکار به جیمیلِ بعدی میرود."
+                      % (len(auto_accs), "، ".join(names[:6])))
     accs = _ais_accounts_from_payload(str(value or ""))
     if accs:
         names = []
@@ -272,6 +361,9 @@ def _ais_binary_name() -> str:
 
 
 def _ais_download_binary(log=print) -> str:
+    bundled = _ais_bundled_binary()
+    if bundled:
+        return bundled
     name = _ais_binary_name()
     path = os.path.join(_ais_cache_dir(), name)
     if os.path.isfile(path) and os.path.getsize(path) >= _WAA_MIN_BYTES:
@@ -451,6 +543,85 @@ def _ais_encode_fields(fields) -> bytes:
         elif isinstance(field, int):
             out += _ais_varint(number << 3) + _ais_varint(field)
     return out
+
+
+class _AisStreamFrames:
+    """استخراجِ تجزیه‌ایِ فریمها از استریمِ AI Studio.
+
+    پاسخِ RPC یکی از دو شکل دارد: یک آرایهٔ در حال رشد یا چند سندِ
+    JSON پشت‌سرهم — و در هر دو، فریمها آرایههایِ بستهٔ درونِ آرایهٔ
+    فرزندِ اولِ سندند. این کلاس فریمها را بهمحضِ بستهشدنِ براکتشان
+    بیرون میکشد (بدونِ منتظرِ کاملشدنِ سند) تا ترجمه استریم/زنده شود.
+    """
+
+    def __init__(self):
+        self._buf = ""
+        self._pos = 0
+        self._depth = 0        # عمقِ براکت (بیرونِ رشتهها)
+        self._in_str = False
+        self._esc = False
+        self._doc_child_seen = False   # اولینِ فرزندِ سند دیده شد؟
+        self._frames_open = False      # داخلِ آرایهٔ فریمها هستیم؟
+        self._frame_start = -1
+
+    def feed(self, chunk: bytes) -> list:
+        try:
+            self._buf += chunk.decode("utf-8", "replace")
+        except Exception:
+            self._buf += str(chunk)
+        out = []
+        i = self._pos
+        n = len(self._buf)
+        while i < n:
+            c = self._buf[i]
+            if self._in_str:
+                if self._esc:
+                    self._esc = False
+                elif c == "\\":
+                    self._esc = True
+                elif c == '"':
+                    self._in_str = False
+                i += 1
+                continue
+            if c == '"':
+                self._in_str = True
+            elif c == "[":
+                if self._depth == 0:
+                    # شروعِ سندِ تازه (پشتیبانیِ سندهای پشت‌سرهم)
+                    self._doc_child_seen = False
+                    self._frames_open = False
+                elif self._depth == 1 and not self._doc_child_seen:
+                    # آرایهٔ فریمها = فرزندِ اولِ سند (root[0])
+                    self._doc_child_seen = True
+                    self._frames_open = True
+                elif self._depth == 2 and self._frames_open:
+                    self._frame_start = i
+                self._depth += 1
+            elif c == "]":
+                self._depth -= 1
+                if self._depth == 2 and self._frame_start >= 0 \
+                        and self._frames_open:
+                    frame_text = self._buf[self._frame_start:i + 1]
+                    self._frame_start = -1
+                    frame = None
+                    try:
+                        frame = json.loads(frame_text)
+                    except Exception:
+                        frame = None
+                    if frame is not None:
+                        out.append(frame)
+                elif self._depth == 1:
+                    self._frames_open = False
+                elif self._depth == 0:
+                    self._doc_child_seen = False
+                    self._frames_open = False
+            i += 1
+        self._pos = i
+        # رشدِ بی‌پایانِ بافر را مهار میکنیم
+        if self._pos > 262144 and self._frame_start < 0:
+            self._buf = ""
+            self._pos = 0
+        return out
 
 
 class AIStudioClient:
@@ -647,30 +818,29 @@ class AIStudioClient:
             except _AisHttpError as e:
                 last_err = e
                 body[4] = self._daemon.proof(body)
-        raise RuntimeError(self._explain_http(last_err))
+        err = RuntimeError(self._explain_http(last_err))
+        err.http = last_err  # برایِ چرخشِ حساب در حالتِ auto
+        raise err
 
     def _stream_generate(self, body, headers, timeout):
         payload = json.dumps(body, ensure_ascii=False)
         resp = self._post(_AIS_GENERATE_URL, payload, headers, timeout)
         texts = ""
         thoughts = ""
-        seen = 0
-        buffer = b""
+        dec = _AisStreamFrames()
         try:
             while True:
                 chunk = resp.read(8192)
                 if not chunk:
                     break
-                buffer += chunk
                 try:
-                    root = json.loads(buffer.decode("utf-8", "replace"))
-                except ValueError:
-                    continue
-                frames = root[0] if root and isinstance(root[0], list) else []
-                while seen < len(frames):
-                    frame = frames[seen]
-                    seen += 1
+                    new_frames = dec.feed(chunk)
+                except Exception:
+                    new_frames = []
+                for frame in new_frames:
                     text, thought = _ais_frame_text(frame)
+                    if not (text or thought):
+                        continue
                     texts += text
                     thoughts += thought
                     yield {"text": texts, "thoughts": thoughts}
@@ -729,6 +899,129 @@ def _ais_frame_text(frame):
     return text, thought
 
 
+class AIStudioAutoClient:
+    """حالتِ auto — همهٔ جیمیلهایِ ثبتشده با چرخشِ خودکار.
+
+    اگر یک حساب با خطای کوکی/سهمیه (۴۰۱/۴۰۳/۴۲۹ و مشابه) بیفتد،
+    درخواست با جیمیلِ بعدی از نو شروع میشود؛ متنِ استریمشده تا آن
+    لحظه از بین نمیرود (موتورِ ترجمه صفحاتِ پرشده را نگه میدارد).
+    """
+
+    def __init__(self, cookie_text: str, log=print):
+        raw = aistudio_normalize_cookie(cookie_text)
+        accs = _ais_accounts_from_auto(raw)
+        if not accs:
+            raise RuntimeError("هیچ جیمیلِ ثبتشده‌ای برای حالتِ auto پیدا نشد.")
+        self._accounts = accs
+        self._clients = [None] * len(accs)
+        self._index = 0
+        self._log = log
+        self._lock = threading.Lock()
+
+    def _client(self, idx: int) -> AIStudioClient:
+        c = self._clients[idx]
+        if c is None:
+            acc = self._accounts[idx]
+            payload = json.dumps(
+                {"authuser": acc.get("authuser", 0),
+                 "cookie": acc.get("cookie", ""),
+                 "label": acc.get("label") or ""},
+                ensure_ascii=False)
+            c = AIStudioClient(payload, log=self._log)
+            self._clients[idx] = c
+        return c
+
+    @staticmethod
+    def _switchable(err) -> bool:
+        http = getattr(err, "http", None)
+        if http is None and isinstance(err, _AisHttpError):
+            http = err
+        if http is not None:
+            try:
+                if int(http.status) in (401, 403, 429):
+                    return True
+            except Exception:
+                pass
+            body = str(getattr(http, "body", "") or "")
+        else:
+            body = str(err or "")
+        low = body.lower()
+        return ("credential" in low or "unauthenticated" in low
+                or "accounts.google.com" in body
+                or "quota" in low or "rate" in low
+                or "resource_exhausted" in low
+                or "کوکی ai studio باطل" in low
+                or "باطل شده" in low)
+
+    def chat_stream(self, messages, model="gemini-2.5-flash", system=None,
+                    temperature=1.0, max_output_tokens=32768,
+                    top_p=0.95, top_k=64, timeout=420.0):
+        n = len(self._accounts)
+        last_err = None
+        for _attempt in range(n):
+            with self._lock:
+                idx = self._index
+            try:
+                for chunk in self._client(idx).chat_stream(
+                        messages, model=model, system=system,
+                        temperature=temperature,
+                        max_output_tokens=max_output_tokens,
+                        top_p=top_p, top_k=top_k, timeout=timeout):
+                    yield chunk
+                return
+            except (_AisHttpError, RuntimeError) as e:
+                last_err = e
+                if not self._switchable(e):
+                    raise
+                with self._lock:
+                    self._index = (idx + 1) % n
+                if n > 1:
+                    try:
+                        self._log("[aistudio:auto] حسابِ «%s» خطا داد "
+                                  "(%s) → جیمیلِ بعدی…"
+                                  % (self._accounts[idx].get("label")
+                                     or str(idx),
+                                     str(getattr(e, "status", ""))
+                                     or type(e).__name__))
+                    except Exception:
+                        pass
+        raise RuntimeError(
+            "همهٔ %d جیمیلِ حالتِ auto خطا دادند — آخرین خطا: %s"
+            % (n, str(last_err or "نامشخص")[:300]))
+
+    def chat_text(self, messages, model="gemini-2.5-flash", system=None,
+                  temperature=1.0, max_output_tokens=32768,
+                  top_p=0.95, top_k=64, timeout=420.0):
+        last = {}
+        for last in self.chat_stream(
+                messages, model=model, system=system,
+                temperature=temperature,
+                max_output_tokens=max_output_tokens,
+                top_p=top_p, top_k=top_k, timeout=timeout):
+            pass
+        if not (last or {}).get("text", "").strip():
+            raise RuntimeError("پاسخ خالی از AI Studio دریافت شد.")
+        return last["text"]
+
+    def models(self, timeout=60.0):
+        n = len(self._accounts)
+        last_err = None
+        for _attempt in range(n):
+            with self._lock:
+                idx = self._index
+            try:
+                return self._client(idx).models(timeout=timeout)
+            except (_AisHttpError, RuntimeError) as e:
+                last_err = e
+                if not self._switchable(e):
+                    raise
+                with self._lock:
+                    self._index = (idx + 1) % n
+        raise RuntimeError(
+            "گرفتنِ فهرستِ مدلها از هیچ‌کدام از %d جیمیل ممکن نشد — %s"
+            % (n, str(last_err or "خطای نامشخص")[:300]))
+
+
 def aistudio_client_for(cookie_value: str, log=print):
     raw = aistudio_normalize_cookie(cookie_value)
     if not raw:
@@ -737,6 +1030,15 @@ def aistudio_client_for(cookie_value: str, log=print):
         raise RuntimeError(
             "این سیستم waasolver/AI Studio را پشتیبانی نمی‌کند "
             "(فقط ۶۴بیتیِ ویندوز/لینوکس).")
+    if _ais_accounts_from_auto(raw):
+        key = hashlib.sha256(
+            ("auto|" + raw).encode("utf-8", "ignore")).hexdigest()[:16]
+        with _AIS_CLIENT_LOCK:
+            c = _AIS_CLIENTS.get(key)
+            if c is None:
+                c = AIStudioAutoClient(raw, log=log)
+                _AIS_CLIENTS[key] = c
+            return c
     authuser = 0
     try:
         obj = json.loads(raw)

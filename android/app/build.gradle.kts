@@ -12,8 +12,8 @@ android {
         applicationId = "com.amirwolf.mangatranslator"
         minSdk = 24
         targetSdk = 34
-        versionCode = 534
-        versionName = "1.14.534"
+        versionCode = 536
+        versionName = "1.14.536"
 
         val buildAbis = ((findProperty("appAbis") as String?)
             ?: "arm64-v8a,armeabi-v7a")
@@ -28,6 +28,9 @@ android {
         jniLibs.useLegacyPackaging =
             ((findProperty("legacyJni") as String?) == "true")
         jniLibs.pickFirsts += "lib/*/libc++_shared.so"
+        // waasolver (باینریِ اجراییِ Go به‌شکلِ libwaasolver.so) نباید
+        // strip شود — دست‌نخورده در APK میماند و از nativeLibraryDir اجرا میشود
+        jniLibs.keepDebugSymbols += "lib/arm64-v8a/libwaasolver.so"
     }
 
     compileOptions {

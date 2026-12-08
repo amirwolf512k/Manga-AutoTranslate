@@ -531,7 +531,8 @@ class _MangaTranslatorBody_95:
                             ct = (r.headers.get("Content-Type") or "").lower()
                             if not ct.startswith("image/"):
                                 h["Range"] = "bytes=0-255"
-                                r2 = _rq.get(u, headers=h, timeout=8, stream=True)
+                                r2 = _HTTP_GET(u, headers=h, timeout=8,
+                                               stream=True)
                                 ct = (r2.headers.get("Content-Type") or "").lower()
                                 r2.close()
                             return (u, ct.startswith("image/"))

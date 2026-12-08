@@ -95,6 +95,10 @@ class MainActivity : AppCompatActivity() {
 
     private var providerBtn: Button? = null
     private var providerFieldId: String = "provider"
+    private var aisSupported: Boolean = false
+    private var aisRowBox: LinearLayout? = null
+    private var aisBtnMain: Button? = null
+    private var aisInfoTv: TextView? = null
     private var cmDelBtn: Button? = null
     private var cmAddBtn: Button? = null
     private var cmEditBtn: Button? = null
@@ -619,7 +623,12 @@ class MainActivity : AppCompatActivity() {
                 clearOldCaches()
                 copyBundledSources()
                 val launcher = Python.getInstance().getModule("launcher")
-                launcher.callAttr("main", filesDir.absolutePath)
+                var nativeDir: String? = null
+                try {
+                    nativeDir = applicationInfo.nativeLibraryDir
+                } catch (_: Exception) {
+                }
+                launcher.callAttr("main", filesDir.absolutePath, nativeDir)
                 bridge = Python.getInstance().getModule("native_bridge")
                 var healthReport = ""
                 try {
@@ -1388,6 +1397,7 @@ class MainActivity : AppCompatActivity() {
         try {
             val mf = JSONObject(bridge.callAttr("manifest").toString())
             manifestAppVer = mf.optString("app_ver", "")
+            aisSupported = mf.optBoolean("aistudio_supported", false)
             val sections = mf.getJSONArray("sections")
             var step = 0
             for (s in 0 until sections.length()) {
@@ -1540,6 +1550,7 @@ class MainActivity : AppCompatActivity() {
         val models = cmLoad()
         if (models.isNotEmpty()) out.add("auto" to "auto")
         out.add("gemini" to "gemini")
+        if (aisSupported) out.add("aistudio" to "aistudio")
         for (m in models) {
             val nm = m.optString("name").trim()
             if (nm.isNotEmpty() && out.none { it.second == nm }) out.add(nm to nm)
@@ -1596,6 +1607,10 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this,
                             "حالت خودکار — بینِ مدلهایِ لیست انتخاب میکند",
                             Toast.LENGTH_SHORT).show()
+                    } else if (nm == "aistudio") {
+                        Toast.makeText(this,
+                            "AI Studio — جیمیلهایِ گوشی خودکار خوانده میشوند (بدونِ کلید/افزونه)",
+                            Toast.LENGTH_SHORT).show()
                     }
                 }.show()
         }
@@ -1643,6 +1658,38 @@ class MainActivity : AppCompatActivity() {
         row.addView(prow, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        // AI Studio — جیمیلهایِ گوشی: بدونِ افزونه، خودکار از اپ خوانده میشوند
+        val aisBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        val aisB = Button(this).apply {
+            text = "🔑 جیمیلهایِ AI Studio — ورود/بروزرسانی"
+            setTextColor(Color.parseColor("#ffd28a")); textSize = 13.5f
+            typeface = Typeface.DEFAULT_BOLD
+            background = rounded(Color.parseColor("#141210"), 14, 1,
+                Color.parseColor("#66ffd28a"))
+            setPadding(dp(12), dp(11), dp(12), dp(11))
+            stateListAnimator = null
+        }
+        aisB.setOnClickListener { showAisAccounts() }
+        aisBox.addView(aisB, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT))
+        val aisTv = TextView(this).apply {
+            setTextColor(MUT); textSize = 11f
+            setPadding(dp(2), dp(3), dp(2), dp(2))
+            visibility = View.GONE
+        }
+        aisBox.addView(aisTv)
+        row.addView(aisBox, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        aisRowBox = aisBox
+        aisBtnMain = aisB
+        aisInfoTv = aisTv
+
         if (info.isNotEmpty()) row.addView(TextView(this).apply {
             text = info; setTextColor(MUT); textSize = 11f
             setPadding(dp(2), dp(3), dp(2), dp(4))
@@ -1716,6 +1763,101 @@ class MainActivity : AppCompatActivity() {
         row.addView(hintTv)
     }
 
+    private fun aisAccountCount(): Int {
+        try {
+            return AistudioLoginActivity.loadAccounts(this).length()
+        } catch (_: Exception) {
+            return 0
+        }
+    }
+
+    private fun refreshAisRow() {
+        val box = aisRowBox ?: return
+        val cur = (values[providerFieldId]
+            ?: prefs.getString(providerFieldId, null))?.toString()?.trim() ?: ""
+        if (cur != "aistudio" || !aisSupported) {
+            box.visibility = View.GONE
+            return
+        }
+        box.visibility = View.VISIBLE
+        val arr = try {
+            AistudioLoginActivity.loadAccounts(this)
+        } catch (_: Exception) {
+            org.json.JSONArray()
+        }
+        val n = arr.length()
+        if (n < 1) {
+            aisBtnMain?.text = "🔑 جیمیلهایِ AI Studio — ورود / بروزرسانی"
+            aisInfoTv?.text = ("هنوز جیمیلی ثبت نشده — بزن، داخلِ اپ واردِ "
+                + "aistudio.google.com شو و «گرفتن همهٔ جیمیلها» را بزن. "
+                + "بدونِ افزونه و بدونِ کلید.")
+            aisInfoTv?.visibility = View.VISIBLE
+            return
+        }
+        val active = prefs.getString("manga_aistudio_active", "")?.trim() ?: ""
+        val labels = ArrayList<String>()
+        for (i in 0 until n) {
+            val o = arr.optJSONObject(i) ?: continue
+            labels.add(o.optString("email").ifBlank { "حساب ${i + 1}" })
+        }
+        val actLabel = when {
+            active == "__auto__" && n > 1 -> "auto (چرخش خودکار)"
+            labels.any { it == active } -> active
+            else -> labels[0]
+        }
+        aisBtnMain?.text = "🔑 جیمیلها ($n): $actLabel  ▾"
+        aisInfoTv?.text = labels.joinToString("، ") +
+            " — یکی را انتخاب کن یا auto؛ بزن برایِ ورودِ جیمیلِ تازه"
+        aisInfoTv?.visibility = View.VISIBLE
+    }
+
+    private fun openAisLogin() {
+        try {
+            startActivityForResult(
+                Intent(this, AistudioLoginActivity::class.java),
+                REQ_AIS_LOGIN)
+        } catch (e: Exception) {
+            Toast.makeText(this, "باز نشد: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showAisAccounts() {
+        val arr = try {
+            AistudioLoginActivity.loadAccounts(this)
+        } catch (_: Exception) {
+            org.json.JSONArray()
+        }
+        val n = arr.length()
+        val items = ArrayList<String>()
+        if (n > 1) items.add("🔄 auto — چرخش خودکار بینِ همهٔ جیمیلها")
+        for (i in 0 until n) {
+            val o = arr.optJSONObject(i) ?: continue
+            items.add("✉ " + o.optString("email").ifBlank { "حساب ${i + 1}" })
+        }
+        items.add("🌐 ورود / بروزرسانی جیمیلها…")
+        val active = prefs.getString("manga_aistudio_active", "")?.trim() ?: ""
+        AlertDialog.Builder(this)
+            .setTitle("جیمیلهایِ AI Studio")
+            .setItems(items.toTypedArray()) { _, w ->
+                when {
+                    w == items.size - 1 -> openAisLogin()
+                    n > 1 && w == 0 -> {
+                        prefs.edit().putString(
+                            "manga_aistudio_active", "__auto__").apply()
+                    }
+                    else -> {
+                        val o = arr.optJSONObject(if (n > 1) w - 1 else w) ?: return@setItems
+                        prefs.edit().putString(
+                            "manga_aistudio_active",
+                            o.optString("email")).apply()
+                    }
+                }
+                refreshAisRow()
+            }
+            .setNegativeButton("بی‌خیال", null)
+            .show()
+    }
+
     private fun refreshCmDelBtn() {
         val btn = cmDelBtn ?: return
         val cur = (values[providerFieldId]
@@ -1728,6 +1870,10 @@ class MainActivity : AppCompatActivity() {
         val gem = "https://aistudio.google.com/docs/api-key"
         val cur = (values[providerFieldId]
             ?: prefs.getString(providerFieldId, null))?.toString()?.trim() ?: ""
+        if (cur == "aistudio") {
+            openAisLogin()
+            return
+        }
         var url = gem
         try {
             if (cur == "custom") {
@@ -1770,13 +1916,17 @@ class MainActivity : AppCompatActivity() {
             ?: prefs.getString(providerFieldId, null))?.toString()?.trim() ?: ""
         val onAuto = cur == "auto"
         val isCustom = cur == "custom"
+        val isAis = (cur == "aistudio")
         val mine = cmLoad().any { it.optString("name") == cur }
         val editing = cmEditing && mine
         modelFieldRoot?.visibility =
             if (onAuto || (mine && !editing)) View.GONE else View.VISIBLE
-        modelRefBtn?.visibility = if (cur == "gemini") View.VISIBLE else View.GONE
+        modelRefBtn?.visibility =
+            if (cur == "gemini" || isAis) View.VISIBLE else View.GONE
         modelLabelTv?.text = if (cur == "gemini")
             "مدل — Gemini (↻ فهرستِ مدل‌ها | خالی = پیش‌فرض)"
+        else if (isAis)
+            "مدل — AI Studio (↻ فهرستِ مدل‌ها | خالی = پیش‌فرض)"
         else
             "مدل — شناسهٔ مدل را دستی بنویس | خالی = پیش‌فرض"
         for (id in arrayOf("manga_api_base", "api_base")) {
@@ -1784,7 +1934,14 @@ class MainActivity : AppCompatActivity() {
                 if (isCustom || editing) View.VISIBLE else View.GONE
             fieldViews[id]?.isEnabled = !onAuto
         }
-        for (id in arrayOf("manga_api_keys", "api_keys", "manga_model", "model")) {
+        for (id in arrayOf("manga_api_keys", "api_keys")) {
+            fieldRows[id]?.visibility =
+                if (isAis) View.GONE else {
+                    if (onAuto || (mine && !editing)) View.GONE else View.VISIBLE
+                }
+            fieldViews[id]?.isEnabled = !onAuto
+        }
+        for (id in arrayOf("manga_model", "model")) {
             fieldRows[id]?.visibility =
                 if (onAuto || (mine && !editing)) View.GONE else View.VISIBLE
             fieldViews[id]?.isEnabled = !onAuto
@@ -1793,15 +1950,29 @@ class MainActivity : AppCompatActivity() {
         cmEditBtn?.visibility = if (mine && !cmEditing) View.VISIBLE else View.GONE
         cmSaveBtn?.visibility = if (editing) View.VISIBLE else View.GONE
         cmHintTv?.visibility = if (isCustom) View.VISIBLE else View.GONE
+        refreshAisRow()
         refreshCmInfo(cur, mine)
     }
 
     private fun fetchModelList(et: EditText) {
-        val keys = fieldText("manga_api_keys", "api_keys", "keys")
-        if (keys.isBlank()) {
+        val prov = (values[providerFieldId]
+            ?: prefs.getString(providerFieldId, null))?.toString()?.trim() ?: "gemini"
+        val isAis = prov == "aistudio"
+        val keys = if (isAis)
+            AistudioLoginActivity.activeCookieJson(this)
+        else
+            fieldText("manga_api_keys", "api_keys", "keys")
+        if (keys.isBlank() && !isAis) {
             Toast.makeText(this,
                 "کلید خالی است — فهرستِ آفلاینِ داخلِ برنامه می‌آید؛ برای فهرستِ زنده کلید API را وارد کن",
                 Toast.LENGTH_LONG).show()
+        }
+        if (isAis && keys.isBlank()) {
+            Toast.makeText(this,
+                "اول جیمیلها را ثبت کن — «جیمیلهایِ AI Studio» را بزن و وارد شو؛ بعد ↻",
+                Toast.LENGTH_LONG).show()
+            openAisLogin()
+            return
         }
         Toast.makeText(this, "در حال گرفتن فهرست مدل‌ها…", Toast.LENGTH_SHORT).show()
         Thread {
@@ -1811,7 +1982,7 @@ class MainActivity : AppCompatActivity() {
             var probe = ""
             try {
                 val payload = JSONObject().apply {
-                    put("provider", "gemini")
+                    put("provider", prov)
                     put("keys", keys)
                     put("api_base", "")
                 }
@@ -3061,7 +3232,12 @@ class MainActivity : AppCompatActivity() {
         map.put("file", pickedFiles["inp_upload"] ?: "")
         map.put("provider", firstNonEmpty(o, "provider", "manga_provider") ?: "gemini")
         map.put("custom_models", cmJson())
-        map.put("keys", firstNonEmpty(o, "manga_api_keys", "api_keys", "keys") ?: "")
+        val provKey = map.optString("provider")
+        map.put("keys", if (provKey == "aistudio") {
+            try { AistudioLoginActivity.activeCookieJson(this) } catch (e: Exception) { "" }
+        } else {
+            firstNonEmpty(o, "manga_api_keys", "api_keys", "keys") ?: ""
+        })
         map.put("model", firstNonEmpty(o, "manga_model", "model") ?: "")
         map.put("api_base", firstNonEmpty(o, "manga_api_base", "api_base") ?: "")
         map.put("ocr_lang", firstNonEmpty(o, "manga_ocr_lang", "ocr_lang") ?: "en")
@@ -3201,6 +3377,15 @@ class MainActivity : AppCompatActivity() {
             if ((p.optString("src") ?: "").isBlank() ||
                 (p.optString("src") ?: "").equals("null", true)) {
                 Toast.makeText(this, "فایل یا لینک ورودی بده", Toast.LENGTH_SHORT).show()
+                return
+            }
+            if (p.optString("provider") == "aistudio" &&
+                p.optString("keys").isBlank()) {
+                Toast.makeText(this,
+                    "اول جیمیلها را ثبت کن — «جیمیلهایِ AI Studio» را بزن، " +
+                        "داخلِ اپ وارد شو و «گرفتن همهٔ جیمیلها» را بزن",
+                    Toast.LENGTH_LONG).show()
+                openAisLogin()
                 return
             }
         } catch (e: Exception) {
@@ -4857,6 +5042,19 @@ class MainActivity : AppCompatActivity() {
 
 override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_AIS_LOGIN) {
+            try {
+                refreshAisRow()
+                val n = aisAccountCount()
+                if (n > 0) {
+                    Toast.makeText(this,
+                        "✔ $n جیمیلِ AI Studio آمادهٔ ترجمه است",
+                        Toast.LENGTH_SHORT).show()
+                }
+            } catch (_: Exception) {
+            }
+            return
+        }
         if (requestCode == REQ_BROWSER && resultCode == Activity.RESULT_OK) {
             val links = (data?.getStringExtra(BrowserActivity.EXTRA_LINKS) ?: "")
                 .trim()
@@ -4984,5 +5182,6 @@ override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) 
         const val REQ_STORAGE = 1002
         const val REQ_IMPORT = 1003
         const val REQ_BROWSER = 1004
+        const val REQ_AIS_LOGIN = 1005
     }
 }

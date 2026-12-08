@@ -55,6 +55,15 @@ public class BrowserActivity extends Activity {
                     + "?performance.now():0}catch(e){window.__MT_T0=0}}"
                     + "catch(e){}})()";
 
+    private static final String AIS_EMAIL_JS =
+            "(function(){try{"
+                    + "var t=Array.from(document.scripts||[])"
+                    + ".map(function(s){return s.textContent||''}).join('\\n');"
+                    + "var m=t.match(/\"oPEP7c\":\"([^\"]+)\"/);"
+                    + "if(m&&m[1]&&m[1].indexOf('@')>=0)return m[1];"
+                    + "m=t.match(/[a-zA-Z0-9._%\\-]+@(gmail|googlemail|google)\\.com/);"
+                    + "return m?m[0]:''}catch(e){return ''}})()";
+
     private WebView web;
     private EditText urlBox;
     private TextView extractBtn;
@@ -72,6 +81,8 @@ public class BrowserActivity extends Activity {
             new java.util.LinkedHashSet<>();
     private String chapterKeyNow = "";
     private boolean recording = false;
+    private final Handler aisHandler = new Handler();
+    private Runnable aisCapturePending = null;
 
     private static final java.util.regex.Pattern RE_IMG_EXT =
             java.util.regex.Pattern.compile(
@@ -436,6 +447,7 @@ public class BrowserActivity extends Activity {
                     urlBox.setText(url != null ? url : "");
                 } catch (Exception ignored) {}
                 recountAsync();
+                maybeCaptureAis(view, url);
             }
 
             @Override
@@ -2371,6 +2383,138 @@ public class BrowserActivity extends Activity {
         startDownloadAll(sel);
     }
 
+    // ------------------------------------------------------------------
+    // AI Studio passive account capture (feeds the MangaCloudAis bridge
+    // in MainActivity via shared SharedPreferences "manga_settings").
+    // ------------------------------------------------------------------
+
+    private void maybeCaptureAis(final WebView view, String url) {
+        try {
+            if (view == null || url == null || url.isEmpty()) return;
+            String host = "";
+            try {
+                String h = new java.net.URI(url).getHost();
+                if (h != null) host = h;
+            } catch (Exception ignored) {}
+            if (!host.contains("aistudio.google.com")
+                    && !url.contains("aistudio.google.com")) return;
+            final int authuser = aisAuthuserOf(url);
+            if (aisCapturePending != null) {
+                try { aisHandler.removeCallbacks(aisCapturePending); }
+                catch (Exception ignored) {}
+            }
+            aisCapturePending = () -> {
+                aisCapturePending = null;
+                try { captureAisAccount(view, authuser); }
+                catch (Exception ignored) {}
+            };
+            aisHandler.postDelayed(aisCapturePending, 1500);
+        } catch (Exception ignored) {}
+    }
+
+    private static int aisAuthuserOf(String url) {
+        try {
+            String q = new java.net.URI(url).getRawQuery();
+            if (q == null) return 0;
+            for (String kv : q.split("&")) {
+                int eq = kv.indexOf('=');
+                if (eq < 0) continue;
+                if (!kv.substring(0, eq).toLowerCase().equals("authuser")) continue;
+                try {
+                    return Integer.parseInt(kv.substring(eq + 1).trim());
+                } catch (Exception e2) {
+                    return 0;
+                }
+            }
+        } catch (Exception ignored) {}
+        return 0;
+    }
+
+    private void captureAisAccount(final WebView view, final int authuser) {
+        try {
+            view.evaluateJavascript(AIS_EMAIL_JS, value -> {
+                try {
+                    final String email = aisJsString(value);
+                    String cookies = null;
+                    try {
+                        cookies = CookieManager.getInstance()
+                                .getCookie("https://aistudio.google.com");
+                    } catch (Exception ignored) {}
+                    if (cookies == null) return;
+                    if (!cookies.contains("SAPISID")
+                            || !cookies.contains("PSID")) return;
+                    saveAisAccount(email, authuser, cookies);
+                } catch (Exception ignored) {}
+            });
+        } catch (Exception ignored) {}
+    }
+
+    private static String aisJsString(String value) {
+        try {
+            String s = value == null ? "" : value.trim();
+            if (s.isEmpty()) return "";
+            Object v = new org.json.JSONTokener(s).nextValue();
+            if (v instanceof String) return ((String) v).trim();
+        } catch (Exception ignored) {}
+        return "";
+    }
+
+    private void saveAisAccount(String email, int authuser, String cookies) {
+        try {
+            String em = email == null ? "" : email.trim();
+            android.content.SharedPreferences sp =
+                    getSharedPreferences("manga_settings", MODE_PRIVATE);
+            String oldRaw = sp.getString("manga_aistudio_accounts", "[]");
+            org.json.JSONArray old;
+            try {
+                old = new org.json.JSONArray(oldRaw);
+            } catch (Exception e) {
+                old = new org.json.JSONArray();
+            }
+            org.json.JSONArray out = new org.json.JSONArray();
+            boolean replaced = false;
+            boolean added = false;
+            for (int i = 0; i < old.length(); i++) {
+                org.json.JSONObject o = old.optJSONObject(i);
+                if (o == null) continue;
+                String oe = o.optString("email", "");
+                boolean same = em.isEmpty() ? oe.isEmpty()
+                        : em.equalsIgnoreCase(oe);
+                if (same && !replaced) {
+                    o.put("email", em);
+                    o.put("authuser", authuser);
+                    o.put("cookies", cookies);
+                    out.put(o);
+                    replaced = true;
+                } else if (!same) {
+                    out.put(o);
+                }
+            }
+            if (!replaced) {
+                org.json.JSONObject n = new org.json.JSONObject();
+                n.put("email", em);
+                n.put("authuser", authuser);
+                n.put("cookies", cookies);
+                out.put(n);
+                added = true;
+            }
+            sp.edit()
+                    .putString("manga_aistudio_accounts", out.toString())
+                    .putLong("manga_aistudio_at", System.currentTimeMillis())
+                    .apply();
+            if (added) {
+                final String label = em.isEmpty() ? "گوگل" : em;
+                runOnUiThread(() -> {
+                    try {
+                        Toast.makeText(BrowserActivity.this,
+                                "جیمیل " + label + " برای ترجمه ثبت شد",
+                                Toast.LENGTH_SHORT).show();
+                    } catch (Exception ignored) {}
+                });
+            }
+        } catch (Exception ignored) {}
+    }
+
     @SuppressWarnings("deprecation")
     @Override
     public void onBackPressed() {
@@ -2396,6 +2540,7 @@ public class BrowserActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        try { aisHandler.removeCallbacksAndMessages(null); } catch (Exception ignored) {}
         try { web.destroy(); } catch (Exception ignored) {}
         super.onDestroy();
     }

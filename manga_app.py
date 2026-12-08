@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.532"
+APP_VER = "1.14.536"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 _APP_HTTP_BACKEND = "none"
@@ -679,9 +679,16 @@ def _cm_info_html(models: list, name: str) -> str:
     return "<div class='hint'>" + " — ".join(parts) + "</div>"
 
 def _aistudio_ok() -> bool:
+    # با موتور هماهنگ میمانیم (اپِ اندروید: فقط با باینریِ همراهشده)
     try:
-        import java
-        return False
+        from manga import aistudio_supported
+        return bool(aistudio_supported())
+    except Exception:
+        pass
+    try:
+        _bin = str(os.environ.get("MANGA_WAASOLVER_BIN", "") or "").strip()
+        if _bin and os.path.isfile(_bin):
+            return True
     except Exception:
         pass
     try:
@@ -3493,6 +3500,17 @@ div.styler{background:transparent !important;border:none !important;
   height:0 !important;min-height:0 !important;margin:0 !important;
   padding:0 !important;border:0 !important;overflow:hidden !important}
 #manga_ais_accounts{margin-top:2px !important}
+#manga_ais_accounts .ais-auto .ais-name{font-weight:700}
+#manga_ais_accounts .ais-auto .ais-auth{color:#ffd28a}
+.ais-cloud{margin-top:4px}
+.ais-cloud-btn{padding:9px 12px;border:1px dashed rgba(255,210,138,.55);
+  border-radius:10px;color:#ffd28a;font-size:.8rem;cursor:pointer;
+  background:rgba(255,210,138,.06);text-align:center}
+.ais-cloud-btn:hover{background:rgba(255,210,138,.16)}
+.ais-cloud-login{margin-top:4px;padding:7px 12px;
+  border:1px solid rgba(140,160,190,.35);border-radius:10px;
+  color:#aebadb;font-size:.75rem;cursor:pointer;text-align:center}
+.ais-cloud-login:hover{background:rgba(140,160,190,.12)}
 #manga_ais_accounts .ais-head{font-size:.78rem;color:var(--ink-dim);
   margin:2px 0 4px;font-weight:600}
 #manga_ais_accounts .ais-row{display:flex;align-items:center;gap:8px;
@@ -9995,7 +10013,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                 model_ref_btn = gr.Button(
                     TX("app.refresh_models", "↻ مدل‌ها"), variant="secondary", scale=1,
                     elem_id="manga_model_ref",
-                    visible=(_init_prov == "gemini"))
+                    visible=(_init_prov in ("gemini", "aistudio")))
             with gr.Row(visible=(_init_prov == "aistudio"),
                         elem_id="manga_aistudio_row") as aistudio_row:
                 ai_ext_btn = gr.Button(
@@ -10022,6 +10040,7 @@ window.__mangaAis = {
   KEY: 'manga_aistudio_accounts',
   ACTIVE: 'manga_aistudio_active_label',
   cookieLS: 'manga_aistudio_cookie',
+  AUTOLS: 'manga_aistudio_auto',
 
   b64decode(s) {
     try {
@@ -10105,13 +10124,36 @@ window.__mangaAis = {
     return el.querySelector('textarea, input');
   },
 
+  autoOn() {
+    try {
+      return localStorage.getItem(this.AUTOLS) === '1'
+        && this.load().length > 1;
+    } catch (e) { return false; }
+  },
+
+  setAuto(on) {
+    try {
+      if (on) localStorage.setItem(this.AUTOLS, '1');
+      else localStorage.removeItem(this.AUTOLS);
+    } catch (e) {}
+  },
+
   injectActive() {
     try {
       const box = this.byBox('manga_ais_active');
       if (!box) return;
       const list = this.load();
       let payload = '';
-      if (list.length) {
+      if (this.autoOn() && list.length > 1) {
+        payload = JSON.stringify({
+          auto: true,
+          accounts: list.map(a => ({
+            label: a.label || ('حساب ' + (a.authuser + 1)),
+            authuser: a.authuser,
+            cookie: a.cookie
+          }))
+        });
+      } else if (list.length) {
         const lab = this.activeLabel();
         const acc = list.find(a => a.label === lab) || list[0];
         payload = JSON.stringify({ authuser: acc.authuser, cookie: acc.cookie, label: acc.label });
@@ -10148,10 +10190,18 @@ window.__mangaAis = {
       const list = this.load();
       if (!list.length) { host.innerHTML = ''; return; }
       const active = this.activeLabel();
+      const auto = this.autoOn();
       let html = '<div class="ais-head">جیمیل‌های ذخیره‌شده (' + list.length
         + ') — فقط در مرورگرِ شما؛ روی هر کدام بزن تا فعال شود:</div>';
+      if (list.length > 1) {
+        html += '<div class="ais-row ais-auto' + (auto ? ' act' : '')
+          + '" data-auto="1">'
+          + '<span class="ais-name">🔄 auto — چرخش خودکار بینِ همهٔ جیمیل‌ها</span>'
+          + '<span class="ais-auth">authuser —' + (auto ? ' فعال' : ' آماده') + '</span>'
+          + '</div>';
+      }
       list.forEach((a, i) => {
-        const act = a.label === active;
+        const act = a.label === active && !auto;
         html += '<div class="ais-row' + (act ? ' act' : '') + '" data-i="' + i + '">'
           + '<span class="ais-name">' + this.esc(a.label || ('حساب ' + (a.authuser + 1))) + '</span>'
           + '<span class="ais-auth">authuser ' + a.authuser + (act ? ' · فعال' : '') + '</span>'
@@ -10201,6 +10251,7 @@ window.__mangaAis = {
       if ((localStorage.getItem(this.ACTIVE) || '') === gone) {
         localStorage.setItem(this.ACTIVE, list.length ? list[0].label : '');
       }
+      if (list.length < 2) this.setAuto(false);
       this.render();
       this.injectActive();
     } catch (e) {}
@@ -10232,12 +10283,78 @@ window.__mangaAis = {
               return;
             }
             const row = ev.target.closest ? ev.target.closest('.ais-row') : null;
-            if (row) window.__mangaAis.selectAt(parseInt(row.getAttribute('data-i'), 10));
+            if (!row) return;
+            if (row.getAttribute('data-auto')) {
+              window.__mangaAis.setAuto(!window.__mangaAis.autoOn());
+              window.__mangaAis.render();
+              window.__mangaAis.injectActive();
+              return;
+            }
+            window.__mangaAis.setAuto(false);
+            window.__mangaAis.selectAt(parseInt(row.getAttribute('data-i'), 10));
           } catch (e) {}
         });
       }
       return true;
     } catch (e) { return false; }
+  };
+  const cloudAis = () => {
+    try {
+      if (!window.MangaCloudAis) return;
+      const host = document.getElementById('manga_ais_accounts');
+      if (!host) return;
+      if (!host.dataset.cloudBtn) {
+        host.dataset.cloudBtn = '1';
+        const wrap = document.createElement('div');
+        wrap.className = 'ais-cloud';
+        const btn = document.createElement('div');
+        btn.className = 'ais-cloud-btn';
+        btn.textContent = '📥 خودکار — جیمیلها را از مرورگرِ همین اپ بخوان';
+        btn.addEventListener('click', () => {
+          try {
+            const home = '📥 خودکار — جیمیلها را از مرورگرِ همین اپ بخوان';
+            btn.textContent = '⏳ در حال خواندن از مرورگرِ اپ…';
+            window.__mangaAisCloudReply = (b64) => {
+              try {
+                btn.textContent = home;
+                const s = String(b64 || '').trim();
+                if (!s) {
+                  alert('جیمیلی از مرورگرِ اپ پیدا نشد — اول با دکمهٔ «ورود به AI Studio» وارد شو و دوباره بزن.');
+                  return;
+                }
+                window.__mangaAis.saveFromBox(s);
+              } catch (e) {}
+            };
+            const sync = window.MangaCloudAis.aisAccounts();
+            if (sync && String(sync).trim()) {
+              window.__mangaAisCloudReply(String(sync));
+              return;
+            }
+            setTimeout(() => {
+              try { if (btn.textContent.indexOf('…') >= 0) btn.textContent = home; } catch (e) {}
+            }, 25000);
+          } catch (e) {}
+        });
+        wrap.appendChild(btn);
+        if (typeof window.MangaCloudAis.aisLogin === 'function') {
+          const login = document.createElement('div');
+          login.className = 'ais-cloud-login';
+          login.textContent = '🌐 ورود به AI Studio در مرورگرِ اپ';
+          login.addEventListener('click', () => {
+            try { window.MangaCloudAis.aisLogin(); } catch (e) {}
+          });
+          wrap.appendChild(login);
+        }
+        host.parentNode.insertBefore(wrap, host);
+      }
+      // در نسخهٔ اپ (کلود) افزونه لازم نیست — جیمیلها از خودِ اپ میآیند؛
+      // فقط نسخهٔ وب افزونه + base64 دارد. گرِیدیو ممکن است ردیفِ افزونه را
+      // دوباره نشان بدهد — هر بار پنهانش میکنیم.
+      try {
+        const er = document.getElementById('manga_aistudio_row');
+        if (er && er.style.display !== 'none') er.style.display = 'none';
+      } catch (e) {}
+    } catch (e) {}
   };
   const tick = () => {
     try {
@@ -10245,7 +10362,7 @@ window.__mangaAis = {
       window.__mangaAis.injectActive();
     } catch (e) {}
   };
-  const loop = () => { if (wire()) tick(); };
+  const loop = () => { if (wire()) { tick(); cloudAis(); } };
   [100, 400, 1000, 2000, 3500, 6000, 10000, 15000].forEach(t => setTimeout(loop, t));
   setInterval(loop, 4000);
 })();
@@ -12562,7 +12679,8 @@ window.__mangaAis = {
                 _keep_m = _model_str(cur_model)
                 mdl_upd = gr.update(visible=True,
                                     value=(nm or _keep_m or "gemini-2.5-flash"),
-                                    label="مدل (ها)")
+                                    label=("مدل (ها) — AI Studio — با ↻ فهرستِ"
+                                           " کاملِ رایگان (فلش + غیرفلش) را بگیر"))
             else:
                 mdl_upd = gr.update(visible=row_vis, value=nm,
                                     label="مدل (ها)")
@@ -12580,7 +12698,7 @@ window.__mangaAis = {
                     bank,
                     gr.update(visible=mine),
                     gr.update(visible=False),
-                    gr.update(visible=(v == "gemini")),
+                    gr.update(visible=(v == "gemini" or v == "aistudio")),
                     gr.update(visible=is_aistudio),
                     gr.update(visible=is_aistudio))
 
@@ -12657,7 +12775,10 @@ window.__mangaAis = {
                 js="""(p) => {
   try {
     const b = document.getElementById('manga_model_ref');
-    if (b) b.style.display = (String(p || '').trim() === 'gemini') ? '' : 'none';
+    if (b) {
+      const v = String(p || '').trim();
+      b.style.display = (v === 'gemini' || v === 'aistudio') ? '' : 'none';
+    }
   } catch (e) {}
 }""",
             )
@@ -12804,16 +12925,9 @@ window.__mangaAis = {
         except Exception:
             pass
 
-        def _refresh_model_list(provider_v, api_keys_v, api_base_v, model_v):
+        def _refresh_model_list(provider_v, api_keys_v, api_base_v, model_v,
+                                aistudio_cookie_v=None):
             prov0 = str(provider_v or "").strip()
-            if prov0 == "aistudio":
-                raise gr.Error(
-                    "روی «aistudio» مدل‌ها با کلید API فهرست نمیشوند — "
-                    "شناسهٔ مدل را دستی بنویس (مثال: gemini-2.5-flash).")
-            try:
-                from manga import list_provider_models
-            except Exception as e:
-                raise gr.Error(f"خطا در بارگذاری: {str(e)[:80]}")
 
             def _merge_models(cur, fetched):
                 out = []
@@ -12826,6 +12940,51 @@ window.__mangaAis = {
                     if m and m not in out:
                         out.append(m)
                 return out
+
+            if prov0 == "aistudio":
+                ck = str(aistudio_cookie_v or "").strip()
+                if not ck:
+                    raise gr.Error(
+                        "کوکی AI Studio خالی است — اول جیمیلها را ثبت کن "
+                        "(افزونه/خودکار) و بعد ↻ را بزن.")
+                from manga import aistudio_list_models
+                _t0 = time.time()
+                try:
+                    models = aistudio_list_models(ck) or []
+                except Exception as e:
+                    raise gr.Error(
+                        "گرفتنِ فهرست از AI Studio ناموفق بود — %s" % str(e)[:160])
+                if not models:
+                    raise gr.Error("AI Studio مدلی برنگرداند — کوکی تازه بگیر.")
+                # مدلهایِ خودتان اول بمانند؛ بعدِ آن فلش‌لایت، فلش، بقیه
+                # (مدلهایِ رایگانِ غیرفلش هم میآیند — gemma / learnlm / pro …)
+                _pref = []
+                for m in list(models):
+                    ml = str(m).lower()
+                    if "flash-lite" in ml or "flash_lite" in ml:
+                        _pref.append((0, m))
+                    elif "flash" in ml:
+                        _pref.append((1, m))
+                    elif "pro" in ml or "learnlm" in ml or "gemma" in ml:
+                        _pref.append((2, m))
+                    else:
+                        _pref.append((3, m))
+                _pref.sort(key=lambda t: (t[0], str(t[1]).lower()))
+                models = [m for _, m in _pref]
+                merged = _merge_models(model_v, models)
+                _added = len(merged) - len([m for m in
+                    re.split(r"[\s,;\n]+", str(model_v or "")) if m.strip()])
+                return gr.update(
+                    value=_models_join(merged),
+                    label=(f"مدل (ها) — {len(models)} مدلِ رایگانِ AI Studio "
+                           f"در {time.time() - _t0:.0f} ثانیه"
+                           + (f" (+{_added} تازه)" if _added else "")
+                           + " — فلش و غیرفلش (gemma/learnlm/pro)؛ "
+                             "چند مدل = فال‌بکِ خودکار"))
+            try:
+                from manga import list_provider_models
+            except Exception as e:
+                raise gr.Error(f"خطا در بارگذاری: {str(e)[:80]}")
             prov = str(provider_v or "").strip()
             if prov in ("", "auto"):
                 raise gr.Error("روی «auto» مدلی وارد نمیشود — یک سرویس انتخاب کنید.")
@@ -12904,7 +13063,8 @@ window.__mangaAis = {
         try:
             model_ref_btn.click(
                 _refresh_model_list,
-                inputs=[provider, api_keys, api_base, model],
+                inputs=[provider, api_keys, api_base, model,
+                        aistudio_active],
                 outputs=[model],
                 api_name="refresh_models", show_progress="full")
         except Exception:
