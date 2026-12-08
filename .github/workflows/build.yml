@@ -23,7 +23,7 @@ permissions:
   contents: write
 
 env:
-  SPIDERMONKEY: v158.0.1-aistudio2api.2
+  SPIDERMONKEY: v159.0-aistudio2api.3
   LIBWEBP: v1.6.0-aistudio2api.1
   ZIG: 0.16.0
 
@@ -280,7 +280,7 @@ jobs:
         run: |
           set -e
           sudo apt-get install -y -q gcc-mingw-w64-x86-64 >/dev/null
-          python3 -c "import base64; src=open('pc/launcher.ps1',encoding='utf-8-sig').read(); open('pc/launcher_b64.h','w').write('static const char PS_B64[] = \\"%s\\";\n' % base64.b64encode(src.encode('utf-16-le')).decode())"
+          python3 -c "import base64; src=open('pc/launcher.ps1',encoding='utf-8-sig').read(); open('pc/launcher_b64.h','w').write('static const char PS_B64[] = \"%s\";\n' % base64.b64encode(src.encode('utf-16-le')).decode())"
           x86_64-w64-mingw32-gcc -Os -s -o dist/MangaTranslator-PC.exe pc/launcher.c -static
           cp pc/MangaTranslator-Linux.sh dist/MangaTranslator-Linux.sh
           chmod +x dist/MangaTranslator-Linux.sh
