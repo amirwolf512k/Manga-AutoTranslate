@@ -201,14 +201,70 @@ def decrypt_cookie(ev, key):
 
 
 def keyring_passwords():
+    """Safe-Storage passwords from gnome-keyring: secret-tool first,
+    then secretstorage via a one-time quiet pip install (stdlib only)."""
     out = []
+    seen = set()
+
+    def add(pwd):
+        if pwd and pwd not in seen:
+            seen.add(pwd)
+            out.append(pwd)
+
     for app in ("chrome", "chromium", "microsoft-edge", "brave", "vivaldi"):
         try:
             r = subprocess.run(
                 ["secret-tool", "lookup", "application", app],
                 capture_output=True, timeout=6)
             if r.returncode == 0 and r.stdout:
-                out.append(r.stdout.strip())
+                add(r.stdout.strip())
+        except Exception:
+            pass
+    if out:
+        return out
+    # Chrome v2 libsecret schema (newer builds store under this schema)
+    for schema in ("chrome_libsecret_os_crypt_password_v2",
+                   "chromium_libsecret_os_crypt_password_v2"):
+        try:
+            r = subprocess.run(
+                ["secret-tool", "lookup", "xdg:schema", schema],
+                capture_output=True, timeout=6)
+            if r.returncode == 0 and r.stdout:
+                add(r.stdout.strip())
+        except Exception:
+            pass
+    if out:
+        return out
+    # no secret-tool binary -> secretstorage over D-Bus; installed
+    # quietly once when missing (tiny, well-known package)
+    try:
+        import secretstorage
+    except ImportError:
+        try:
+            subprocess.run(
+                [sys.executable, "-m", "pip", "install", "--quiet",
+                 "--user", "secretstorage"],
+                capture_output=True, timeout=180)
+            import secretstorage
+        except Exception:
+            secretstorage = None
+    if secretstorage is not None:
+        try:
+            conn = secretstorage.dbus_init()
+            for coll in secretstorage.get_all_collections(conn):
+                try:
+                    if coll.is_locked():
+                        coll.unlock()
+                except Exception:
+                    pass
+                for item in coll.get_all_items():
+                    try:
+                        label = (item.get_label() or "").lower()
+                        if "safe storage" not in label:
+                            continue
+                        add(item.get_secret())
+                    except Exception:
+                        continue
         except Exception:
             pass
     return out

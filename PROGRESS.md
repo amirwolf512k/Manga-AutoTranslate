@@ -3,6 +3,43 @@
 > این فایل بعد از «هر» کامیتِ مرحله‌ای آپدیت و پوش میشود.
 > اگر سشن ترکید: آخرین کامیتِ origin/main + همین فایل = نقطهٔ ادامه.
 
+## v1.14.544 — ریشهٔ «کوکی از مرورگر نمیگیرد»: App-Bound v20 + کیرینگِ لینوکس (۲۰۲۶-۱۲-۰۸)
+
+- **ریشهٔ باگ**: کروم ۱۲۷+ (ویندوز) کوکیها را با **App-Bound
+  Encryption (v20)** رمز میکند — کلید در `Local State` زیرِ
+  `app_bound_encrypted_key` (پیشوندِ APPB) است و فقط سرویسِ
+  Elevationِ خودِ مرورگر بازش میکند؛ کلیدِ DPAPI قدیمی (v10) دیگر
+  کار نمیکند. هر سه اسکنر (دسکتاپ، کلاینتِ کلودِ ویندوزیِ C++، و
+  مسیرِ لینوکسِ بدونِ keyring) به همین دلیل یا کیرینگ جاافتاده
+  شکست میخوردند.
+- **v20 با COM (روشِ xaitax، بدونِ DLL injection)** — پایتونِ
+  دسکتاپ (`_ais_win_com_elevator`): CoInitializeEx → CoCreateInstance
+  با CLSID/IID سرویسِ Elevation (جدولِ `_AIS_ELEVATORS`: کروم/بریو
+  DecryptData در اسلاتِ ۵ — IID2 اول (۱۴۴+) بعد IID1؛ اج اسلاتِ ۸
+  با زنجیرهٔ IElevatorEdgeBase) → CoSetProxyBlanket(PKT_PRIVACY،
+  IMPERSONATE، DYNAMIC_CLOAKING) → DecryptData(BSTR) → کلیدِ ۳۲
+  بایتی. `_ais_chromium_keys_win` هر دو کلید (ABE + DPAPI قدیمی)
+  را میدهد؛ `_ais_dec_win` v10/v11/v20 (هر دو AES-256-GCM با
+  nonce ۱۲ + tag ۱۶).
+- **همان در C++ کلاینتِ کلودِ ویندوز** (`app.cpp`): `MtAbeKey` +
+  interfaceهای `MtIElevatorChrome/MtIElevatorEdge` + لیست کلیدها
+  و v20 در حلقهٔ رمزگشایی. بلوک با هدرهایِ mingwِ zig کامپایل
+  تست شد.
+- **کیرینگِ لینوکس**: `secret-tool` (v1: application=…؛ v2:
+  xdg:schema=…_v2) و اگر باینری نبود `secretstorage` (نصبِ بی‌صدایِ
+  همان یک بسته با pip --user) → پیمایشِ آیتمهایِ «Safe Storage».
+  در هر دو: `45_aistudio.py` و `ais_scan.py` کلاینتِ کلود.
+- **مرورگرِ خودِ اپ**: `browser_profile` waasolver پروفایلِ
+  فایرفاکسی است (کوکی plaintext) — کاندیدِ کرومیومیِ بی‌اثر حذف و
+  `_ais_own_ff_accounts` (glob عمق ۳ رویِ cookies.sqlite) اضافه شد؛
+  `_ais_ff_scan_profile` مشترک شد.
+- ۱۳ تستِ دیتای ساختگی (v10/v20 هر دو پلتفرم + کروم + فایرفاکس +
+  GUIDها) سبز؛ build_manga --check سبز؛ bump 544.
+- **نکتهٔ HF Space**: app.py اسپیس از 5122 کلون میکرد (واگرا!) →
+  نسخهٔ اصلاحشده (512k + لاگِ VERSION) در download/HF-Space-app.py
+  تحویل شد؛ کاربر باید آن را در اسپیس بگذارد و Factory rebuild کند
+  تا دکمهٔ کلودِ PC ظاهر شود.
+
 ## v1.14.543 — دکمهٔ «به‌روزرسانی کوکی» (دسکتاپِ PC + کلودِ PC) + لانچرِ اگزِ سبک (۲۰۲۶-۱۲-۰۸)
 
 - **دکمهٔ «🔄 به‌روزرسانی کوکی‌ها از مرورگرِ همین سیستم»** در بخشِ

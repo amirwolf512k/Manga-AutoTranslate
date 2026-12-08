@@ -1155,33 +1155,212 @@ def _ais_win_dpapi(blob: bytes) -> bytes:
         ctypes.windll.kernel32.LocalFree(dst.pbData)
 
 
-def _ais_chromium_key_win(user_data: str) -> bytes:
+# --- App-Bound Encryption (کروم ۱۲۷+) — روشِ xaitax: سرویسِ Elevation
+# مرورگر از طریقِ COM کلید را DecryptData میکند؛ DecryptData در
+# اسلاتِ ۵ (کروم/بریو) یا ۸ (اج — زنجیرهٔ IElevatorEdgeBase).
+_AIS_ELEVATORS = {
+    "Chrome": ("{708860E0-F641-4611-8895-7D86-7DD3675B}",
+               ("{1BF5208B-295F-4992-B5F4-3A9BB6494838}", 5),
+               ("{463ABECF-410D-407F-8AF5-0DF35A005CC8}", 5)),
+    "Brave": ("{576B31AF-6369-4B6B-8560-E4B203A97A8B}",
+              ("{1BF5208B-295F-4992-B5F4-3A9BB6494838}", 5),
+              ("{F396861E-0C8E-4C71-8256-2FAE6D759CE9}", 5)),
+    "Edge": ("{1FCBE96C-1697-43AF-9140-2897C7C69767}",
+             ("{8F7B6792-784D-4047-845D-1782EFBEF205}", 8),
+             ("{C9C2B807-7731-4F34-81B7-44FF7779522B}", 8)),
+}
+
+
+def _ais_win_com_elevator(clsid_str, iid_str, slot, cipher):
+    """APPB ciphertext → بایتها، با فراخوانیِ COM به سرویسِ Elevation."""
+    import ctypes
+    import uuid as _uuid
+
+    class _GUID(ctypes.Structure):
+        _fields_ = [("Data1", ctypes.c_ulong),
+                    ("Data2", ctypes.c_ushort),
+                    ("Data3", ctypes.c_ushort),
+                    ("Data4", ctypes.c_ubyte * 8)]
+
+    def _guid(s):
+        return _GUID.from_buffer_copy(_uuid.UUID(s).bytes_le)
+
+    ole32 = ctypes.WinDLL("ole32")
+    oleaut32 = ctypes.WinDLL("oleaut32")
+    try:
+        ole32.CoInitializeEx(None, 2)
+    except Exception:
+        pass
+    clsid = _guid(clsid_str)
+    iid = _guid(iid_str)
+    ptr = ctypes.c_void_p()
+    ole32.CoCreateInstance.argtypes = [
+        ctypes.POINTER(_GUID), ctypes.c_void_p, ctypes.c_ulong,
+        ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p)]
+    ole32.CoCreateInstance.restype = ctypes.c_long
+    hr = ole32.CoCreateInstance(
+        ctypes.byref(clsid), None, 4, ctypes.byref(iid), ctypes.byref(ptr))
+    if hr != 0 or not ptr.value:
+        raise OSError("سرویسِ Elevation در دسترس نیست (0x%08X)"
+                      % (hr & 0xFFFFFFFF))
+    try:
+        ole32.CoSetProxyBlanket.argtypes = [
+            ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong,
+            ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong,
+            ctypes.c_void_p, ctypes.c_ulong]
+        ole32.CoSetProxyBlanket(ptr, 0xFFFFFFFF, 0, None, 4, 3, None, 0x40)
+        oleaut32.SysAllocStringByteLen.argtypes = [
+            ctypes.c_char_p, ctypes.c_uint]
+        oleaut32.SysAllocStringByteLen.restype = ctypes.c_void_p
+        oleaut32.SysStringByteLen.argtypes = [ctypes.c_void_p]
+        oleaut32.SysStringByteLen.restype = ctypes.c_uint
+        oleaut32.SysFreeString.argtypes = [ctypes.c_void_p]
+        in_bstr = oleaut32.SysAllocStringByteLen(cipher, len(cipher))
+        out_bstr = ctypes.c_void_p()
+        com_err = ctypes.c_ulong()
+        vtbl_addr = ctypes.cast(
+            ptr.value, ctypes.POINTER(ctypes.c_void_p)).contents.value
+        vtable = (ctypes.c_void_p * 16).from_address(vtbl_addr)
+        decrypt = ctypes.WINFUNCTYPE(
+            ctypes.c_long, ctypes.c_void_p, ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.POINTER(ctypes.c_ulong))(vtable[slot])
+        hr = decrypt(ptr.value, in_bstr, ctypes.byref(out_bstr),
+                     ctypes.byref(com_err))
+        if hr != 0:
+            raise OSError("DecryptData ناموفق (0x%08X)"
+                          % (hr & 0xFFFFFFFF))
+        if not out_bstr.value:
+            raise OSError("DecryptData خروجیِ خالی")
+        n = oleaut32.SysStringByteLen(out_bstr)
+        out = ctypes.string_at(out_bstr.value, n)
+        oleaut32.SysFreeString(in_bstr)
+        oleaut32.SysFreeString(out_bstr)
+        return out
+    finally:
+        try:
+            vtbl_addr = ctypes.cast(
+                ptr.value, ctypes.POINTER(ctypes.c_void_p)).contents.value
+            vtable = (ctypes.c_void_p * 16).from_address(vtbl_addr)
+            rel = ctypes.WINFUNCTYPE(
+                ctypes.c_ulong, ctypes.c_void_p)(vtable[2])
+            rel(ptr.value)
+        except Exception:
+            pass
+
+
+def _ais_chromium_keys_win(user_data: str, label: str = "") -> list:
+    """کلیدهای کوکی ویندوز: app-bound (v20، کروم ۱۲۷+) و DPAPI (قدیمی)."""
     import base64 as _b64
     p = os.path.join(user_data, "Local State")
     with open(p, "r", encoding="utf-8") as f:
         st = json.load(f)
-    enc = st.get("os_crypt", {}).get("encrypted_key", "")
-    raw = _b64.b64decode(enc or "")
-    if raw[:5] == b"APPB":
-        raise OSError("app-bound (APPB)")
-    if raw[:5] == b"DPAPI":
-        return _ais_win_dpapi(raw[5:])
-    return raw
+    oc = st.get("os_crypt") or {}
+    keys = []
+    abe = oc.get("app_bound_encrypted_key", "")
+    if abe:
+        raw = _b64.b64decode(abe)
+        if raw[:4] == b"APPB":
+            conf = _AIS_ELEVATORS.get(label)
+            if not conf:
+                raise OSError("کوکی app-bound (v20) — %s پشتیبانی نمیشود"
+                              % label)
+            clsid = conf[0]
+            last = None
+            for iid_str, slot in conf[1:]:
+                try:
+                    key = _ais_win_com_elevator(clsid, iid_str, slot,
+                                                raw[4:])
+                    if len(key) >= 32:
+                        keys.append(key[:32])
+                        break
+                except OSError as e:
+                    last = e
+            if not keys:
+                raise OSError(
+                    "v20: %s — کروم را ببند و دوباره امتحان کن، یا از"
+                    " افزونه/فایرفاکس استفاده کن" % str(last)[:60])
+    enc = oc.get("encrypted_key", "")
+    if enc:
+        raw = _b64.b64decode(enc)
+        if raw[:5] == b"DPAPI":
+            try:
+                keys.append(_ais_win_dpapi(raw[5:]))
+            except OSError:
+                pass
+        elif raw and raw not in keys:
+            keys.append(raw)
+    if not keys:
+        raise OSError("هیچ کلیدی در Local State نیست")
+    return keys
 
 
 def _ais_keyring_passwords() -> list:
+    """رمزهای Safe Storage مرورگرها از گنومکیرینگ: secret-tool و اگر
+    نبود secretstorage (نصبِ بی‌صدایِ فقط همین بسته با pip)."""
     out = []
     seen = set()
-    for app in ("chrome", "chromium", "microsoft-edge", "brave", "vivaldi"):
+
+    def _add(pwd):
+        if pwd and pwd not in seen:
+            seen.add(pwd)
+            out.append(pwd)
+
+    apps = ("chrome", "chromium", "microsoft-edge", "brave", "vivaldi")
+    for app in apps:
         try:
             r = subprocess.run(
                 ["secret-tool", "lookup", "application", app],
                 capture_output=True, timeout=6)
             if r.returncode == 0 and r.stdout:
-                pwd = r.stdout.strip()
-                if pwd and pwd not in seen:
-                    seen.add(pwd)
-                    out.append(pwd)
+                _add(r.stdout.strip())
+        except Exception:
+            pass
+    if out:
+        return out
+    # اسکیمای v2 (کرومهایِ جدید) — رمز زیرِ برچسبِ Safe Storage
+    for schema in ("chrome_libsecret_os_crypt_password_v2",
+                   "chromium_libsecret_os_crypt_password_v2"):
+        try:
+            r = subprocess.run(
+                ["secret-tool", "lookup", "xdg:schema", schema],
+                capture_output=True, timeout=6)
+            if r.returncode == 0 and r.stdout:
+                _add(r.stdout.strip())
+        except Exception:
+            pass
+    if out:
+        return out
+    # secret-tool نیست → secretstorage (python-dbus)؛ اگر هم نصب
+    # نباشد یک بار بی‌صدا نصب میشود
+    try:
+        import secretstorage
+    except ImportError:
+        try:
+            subprocess.run(
+                [sys.executable, "-m", "pip", "install", "--quiet",
+                 "--user", "secretstorage"],
+                capture_output=True, timeout=180)
+            import secretstorage
+        except Exception:
+            secretstorage = None
+    if secretstorage is not None:
+        try:
+            conn = secretstorage.dbus_init()
+            for coll in secretstorage.get_all_collections(conn):
+                try:
+                    if coll.is_locked():
+                        coll.unlock()
+                except Exception:
+                    pass
+                for item in coll.get_all_items():
+                    try:
+                        lb = (item.get_label() or "").lower()
+                        if "safe storage" not in lb:
+                            continue
+                        _add(item.get_secret())
+                    except Exception:
+                        continue
         except Exception:
             pass
     return out
@@ -1220,14 +1399,14 @@ def _ais_chromium_keys_linux(user_data: str) -> list:
 
 
 def _ais_dec_win(value: bytes, key: bytes) -> str:
-    if value[:3] in (b"v10", b"v11"):
+    # v10/v11 (کلیدِ DPAPI) و v20 (کلیدِ app-bound) — هر دو
+    # AES-256-GCM با فرمتِ prefix + nonce(12) + ct + tag(16)
+    if value[:3] in (b"v10", b"v11", b"v20"):
         from Crypto.Cipher import AES
         plain = AES.new(key, AES.MODE_GCM,
                         nonce=value[3:15]).decrypt_and_verify(
             value[15:-16], value[-16:])
         return plain.decode("utf-8", "replace")
-    if value[:3] == b"v20":
-        raise OSError("کوکیِ app-bound (v20)")
     return value.decode("utf-8", "replace")
 
 
@@ -1368,11 +1547,70 @@ def _ais_browser_accounts(label: str, user_data: str, keys: list,
     return out
 
 
-def _ais_firefox_accounts() -> list:
-    import configparser
+def _ais_ff_scan_profile(label: str, pdir: str) -> list:
+    """یک پروفایلِ فایرفاکسی (کوکیها plaintext در cookies.sqlite)."""
     import shutil as _sh
     import sqlite3
     import tempfile
+    db = os.path.join(pdir, "cookies.sqlite")
+    if not os.path.isfile(db):
+        return []
+    try:
+        tmp = os.path.join(tempfile.gettempdir(),
+                           "ais_ff_%d.sqlite" % (abs(hash(db)) % 10 ** 8))
+        _sh.copyfile(db, tmp)
+        for suffix in ("-wal", "-shm"):
+            try:
+                _sh.copyfile(db + suffix, tmp + suffix)
+            except Exception:
+                pass
+        con = sqlite3.connect(tmp)
+        try:
+            rows = con.execute(
+                "SELECT name, value FROM moz_cookies "
+                "WHERE host LIKE '%.google.com'").fetchall()
+        finally:
+            con.close()
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        jar = {str(n): str(v) for n, v in rows if v}
+        if not all(k in jar for k in ("SAPISID", "__Secure-1PSID",
+                                      "__Secure-3PSID")):
+            return []
+        header = "; ".join(f"{k}={v}" for k, v in jar.items())
+        return [{"label": "%s — %s" % (label, os.path.basename(
+            pdir.rstrip("/\\"))), "authuser": 0, "cookie": header}]
+    except Exception:
+        return []
+
+
+def _ais_own_ff_accounts() -> list:
+    """مرورگرِ خودِ اپ (waasolver/Camoufox — پروفایلِ فایرفاکسی):
+    اگر با دکمهٔ «ورود به AI Studio» وارد شدهای، کوکی همانجاست."""
+    import glob as _glob
+    base = os.environ.get("MANGA_AISTUDIO_HOME") or os.path.join(
+        os.path.expanduser("~"), ".cache", "manga_waasolver")
+    root = os.path.join(base, "browser_profile")
+    if not os.path.isdir(root):
+        return []
+    out = []
+    seen = set()
+    for pat in (os.path.join(root, "cookies.sqlite"),
+                os.path.join(root, "*", "cookies.sqlite"),
+                os.path.join(root, "*", "*", "cookies.sqlite")):
+        for db in _glob.glob(pat):
+            pdir = os.path.dirname(db)
+            if pdir in seen:
+                continue
+            seen.add(pdir)
+            out += _ais_ff_scan_profile("مرورگرِ اپ", pdir)
+    return out
+
+
+def _ais_firefox_accounts() -> list:
+    import configparser
     system = platform.system()
     if system == "Windows":
         root = os.path.join(os.environ.get("APPDATA", ""),
@@ -1399,40 +1637,7 @@ def _ais_firefox_accounts() -> list:
             continue
         pdir = os.path.join(root, path) \
             if cp.get(sec, "IsRelative", fallback="1") == "1" else path
-        db = os.path.join(pdir, "cookies.sqlite")
-        if not os.path.isfile(db):
-            continue
-        try:
-            tmp = os.path.join(tempfile.gettempdir(),
-                               "ais_ff_%d.sqlite" % (abs(hash(db)) % 10 ** 8))
-            _sh.copyfile(db, tmp)
-            for suffix in ("-wal", "-shm"):
-                try:
-                    _sh.copyfile(db + suffix, tmp + suffix)
-                except Exception:
-                    pass
-            con = sqlite3.connect(tmp)
-            try:
-                rows = con.execute(
-                    "SELECT name, value FROM moz_cookies "
-                    "WHERE host LIKE '%.google.com'").fetchall()
-            finally:
-                con.close()
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
-            jar = {str(n): str(v) for n, v in rows if v}
-            if not all(k in jar for k in ("SAPISID", "__Secure-1PSID")):
-                continue
-            header = "; ".join(f"{k}={v}" for k, v in jar.items())
-            if "__Secure-3PSID" in header:
-                out.append({
-                    "label": "Firefox — %s"
-                             % os.path.basename(pdir.rstrip("/\\")),
-                    "authuser": 0, "cookie": header})
-        except Exception:
-            continue
+        out += _ais_ff_scan_profile("Firefox", pdir)
     return out
 
 
@@ -1461,15 +1666,15 @@ def aistudio_system_accounts():
             if not os.path.isdir(ud):
                 continue
             try:
-                key = _ais_chromium_key_win(ud)
+                keys = _ais_chromium_keys_win(ud, label)
             except OSError as e:
                 print("[aistudio] %s: %s — از فایرفاکس یا افزونه استفاده کن."
-                      % (label, str(e)[:60]))
+                      % (label, str(e)[:80]))
                 continue
             except Exception:
                 continue
             emails = _ais_chromium_emails(ud)
-            out += _ais_browser_accounts(label, ud, [key], emails,
+            out += _ais_browser_accounts(label, ud, keys, emails,
                                          _ais_dec_win)
     elif system in ("linux", ""):
         conf = os.path.expanduser("~/.config")
@@ -1481,9 +1686,6 @@ def aistudio_system_accounts():
                                    "Brave-Browser")),
             ("Vivaldi", os.path.join(conf, "vivaldi")),
         ]
-        _own = _ais_browser_profile_dir()
-        if _own and os.path.isdir(_own):
-            cands.append(("مروگرِ اپ", _own))
         for label, ud in cands:
             if not os.path.isdir(ud):
                 continue
@@ -1498,6 +1700,11 @@ def aistudio_system_accounts():
         cands = []
     try:
         out += _ais_firefox_accounts()
+    except Exception:
+        pass
+    # مرورگرِ خودِ اپ (waasolver/Camoufox) — پروفایلِ فایرفاکسی
+    try:
+        out += _ais_own_ff_accounts()
     except Exception:
         pass
     uniq = []

@@ -70,6 +70,17 @@ dilate تا ۲۵px خطِ ۳px دیوار را میکُشد (protect در ترک
 5. این فایل را بهروز کن (کوتاه).
 
 ## تاریخچه
+- **v1.14.544** — ریشهٔ «کوکی از مرورگرِ اصلیم نمیگیرد»: کرومِ ۱۲۷+
+  ویندوز کوکیها را App-Bound (v20) رمز میکند — کلید فقط از
+  سرویسِ Elevation مرورگر با COM درمیآید (روشِ xaitax: CoCreateInstance
+  + CoSetProxyBlanket + DecryptData؛ کروم/بریو اسلاتِ ۵، اج اسلاتِ ۸؛
+  GUIDها در `_AIS_ELEVATORS`). پیاده شد در پایتونِ دسکتاپ و C++
+  کلاینتِ کلود (هر دو + DPAPI قدیمی به‌عنوان کلید دوم). کیرینگِ
+  لینوکس: secret-tool (v1+v2) و گرنه secretstorage (pip بی‌صدا) —
+  در 45_aistudio.py و ais_scan.py. مرورگرِ خودِ اپ (browser_profile
+  = فایرفاکسی/waasolver) حالا با `_ais_own_ff_accounts` اسکن میشود.
+  **HF Space از 5122 کلون میکرد** → فایلِ اصلاحشده برای جایگذاری
+  + Factory rebuild لازم است (وگرنه دکمهٔ کلود نمیآید).
 - **v1.14.543** — دکمهٔ «🔄 به‌روزرسانی کوکی‌ها از مرورگرِ همین سیستم» در
   aistudio: دسکتاپِ PC (تزریقِ JS فقط با `pywebview.api` → متدِ جدیدِ
   `_DesktopApi.aisSystemAccounts`) و کلودِ PC (win32 با پلِ `aisSystem` /
