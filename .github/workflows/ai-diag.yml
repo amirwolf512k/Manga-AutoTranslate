@@ -7,6 +7,10 @@ on:
         description: "Models to test (comma separated)"
         required: false
         default: "gemini-3.5-flash-lite,gemini-4-hydrogen,gemini-3.8-flash,gemini-3.7-flash,gemini-3.6-flash"
+      real_mode:
+        description: "Real manga prompt mode (1/0)"
+        required: false
+        default: "0"
 
 permissions:
   contents: read
@@ -26,6 +30,7 @@ jobs:
         env:
           AIS_COOKIE: ${{ secrets.QA_AISTUDIO_COOKIES_B64 }}
           AIS_MODELS: ${{ inputs.models }}
+          AIS_MODE_REAL: ${{ inputs.real_mode }}
           PYTHONUTF8: "1"
         run: |
           python -X utf8 ai_diag.py

@@ -85,6 +85,33 @@ def dump_raw(client, model):
     resp.close()
     return text
 
+REAL_DIALOGUES = [
+    "What the hell did you just say?",
+    "I've been waiting for this moment my entire life...",
+    "Don't tell me what to do, old man!",
+    "Hahaha! Is that all you've got?",
+    "This can't be happening... it just can't...",
+    "Please... someone... help me...",
+    "The seal is breaking — we don't have much time!",
+    "I promised him I would protect her, no matter what.",
+    "To be continued...",
+]
+
+def real_prompt():
+    """همان پرامپتِ واقعی اپ — system + user مثل موتور ترجمه."""
+    spec2 = importlib.util.spec_from_file_location(
+        "mb", os.path.join(ROOT, "manga_sections", "00_base.py"))
+    mb = importlib.util.module_from_spec(spec2)
+    spec2.loader.exec_module(mb)
+    if not hasattr(mb, "re"):
+        mb.re = __import__("re")  # 00_base از re در سطحِ ماژول استفاده میکند
+    system = mb.mt_system_instruction(japanese=False, uncensored=True)
+    pages = [{"filename": "01.jpg",
+              "dialogues": [[i + 1, t] for i, t in enumerate(REAL_DIALOGUES)]}]
+    user = mb.mt_user_prompt(mb.FLASH_PROMPT, pages, japanese=False,
+                             style_ref=None, context="")
+    return system, user
+
 def main():
     if not COOKIE:
         print("[FATAL] AIS_COOKIE خالی است.")
@@ -124,5 +151,46 @@ def main():
         print("[TIME] %.1fs" % (time.time() - t0))
     return 0
 
+def real_mode():
+    """حالت REAL — پرامپت و پارامترهای همان موتورِ ترجمه."""
+    if not COOKIE:
+        print("[FATAL] AIS_COOKIE خالی است.")
+        return 2
+    system, user = real_prompt()
+    print("[REAL] system len=%d | user len=%d" % (len(system), len(user)))
+    print("[REAL USER HEAD] %r" % user[:700])
+    client = m45.aistudio_client_for(COOKIE, log=print)
+    for model in MODELS:
+        print("=" * 60)
+        print("[REAL TEST]", model)
+        t0 = time.time()
+        try:
+            text = client.chat_text(
+                [{"role": "user", "content": user}], model=model,
+                system=system, temperature=0.7, top_p=0.9, top_k=64,
+                max_output_tokens=65536, timeout=420.0)
+            print("[REAL RESPONSE len=%d] %r" % (len(text), text[:2000]))
+            try:
+                parsed = json.loads(text)
+                print("[REAL JSON OK] %s" % type(parsed).__name__)
+                if isinstance(parsed, list):
+                    print("[REAL ITEM0] %r"
+                          % json.dumps(parsed[0], ensure_ascii=False)[:400]
+                          if parsed else "[]")
+                    n_dict = sum(1 for it in parsed
+                                 if isinstance(it, dict)
+                                 and isinstance(it.get("translations"), list))
+                    print("[REAL MT-PAGES (dict/filename/translations)=%d"
+                          "/%d]" % (n_dict, len(parsed)))
+            except Exception as je:
+                print("[REAL JSON FAIL] %s at pos %s"
+                      % (je.__class__.__name__, getattr(je, "pos", "?")))
+        except Exception as e:
+            print("[REAL FAIL] %s: %r" % (type(e).__name__, str(e)[:300]))
+        print("[REAL TIME] %.1fs" % (time.time() - t0))
+    return 0
+
 if __name__ == "__main__":
+    if os.environ.get("AIS_MODE_REAL", "0") not in ("0", "", "false"):
+        sys.exit(real_mode())
     sys.exit(main())
