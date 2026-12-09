@@ -1740,7 +1740,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
         }
         val aisCookieEt = EditText(this).apply {
-            hint = "کوکی (base64) — خروجیِ افزونه یا نشانکِ «🍪 گرفتنِ کوکی» را اینجا بچسبان"
+            hint = "کوکی (base64) — خروجیِ افزونه یا نشانکِ «🍪 گرفتنِ کوکی» (همهٔ جیمیلها) را اینجا بچسبان"
             setSingleLine(true)
             textSize = 12.5f
             setPadding(dp(10), dp(9), dp(10), dp(9))
@@ -1781,15 +1781,17 @@ class MainActivity : AppCompatActivity() {
         fieldViews["manga_aistudio_cookie"] = aisCookieEt
         aisCookieEt.setText(prefs.getString("manga_aistudio_cookie", "") ?: "")
 
-        // آموزشِ بوکمارکلتِ کوکی‌گیر — همان کاری که افزونهٔ کوکی میکند.
+        // آموزشِ بوکمارکلتِ کوکی‌گیر — همان کاری که افزونهٔ کوکی میکند:
+        // همهٔ جیمیلهایِ مرورگر را میکاود و خروجیِ base64 خام میدهد.
         val aisBmTv = TextView(this).apply {
             text = ("🥠 بدونِ افزونه — نشانکِ «🍪 گرفتنِ کوکی»:\n"
                 + "۱) در مرورگرِ گوشی به aistudio.google.com برو و وارد شو.\n"
-                + "۲) آدرسِ aistudio.google.com/prompts/new_chat را باز کن؛ "
-                + "کدِ زیر را در نوارِ آدرس بچسبان، «/» را به «:» تبدیل کن "
-                + "(javascript/ ➔ javascript:) و اینتر بزن.\n"
-                + "۳) خروجیِ base64 کپی میشود — در فیلدِ «کوکی (base64)» "
-                + "بچسبان و «ثبت» را بزن.")
+                + "۲) روی خودِ سایتِ AI Studio، کدِ زیر را در نوارِ آدرس "
+                + "بچسبان، «/» را به «:» تبدیل کن (javascript/ ➔ javascript:) "
+                + "و اینتر بزن — همهٔ جیمیلهایِ مرورگر خودکار پیدا و "
+                + "کوکیهایشان (base64 خام مثلِ افزونه) کپی میشود.\n"
+                + "۳) به اپ برگرد، در فیلدِ «کوکی (base64)» بچسبان و "
+                + "«ثبت» را بزن.")
             setTextColor(MUT); textSize = 11f
             setPadding(dp(2), dp(4), dp(2), dp(2))
         }
@@ -1803,7 +1805,9 @@ class MainActivity : AppCompatActivity() {
             stateListAnimator = null
         }
         aisBmCopy.setOnClickListener {
-            val code = AIS_BOOKMARKLET
+            // با پیشوندِ javascript: کپی میشود؛ کاربر فقط / را به :
+            // تبدیل میکند (مرورگرها javascript: را از کلیپبورد میپذارند).
+            val code = "javascript:" + AIS_BOOKMARKLET
             val cm = getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager
             cm?.setPrimaryClip(android.content.ClipData.newPlainText("ais-bm", code))
             Toast.makeText(this,
@@ -2093,7 +2097,9 @@ class MainActivity : AppCompatActivity() {
         return fieldText("manga_aistudio_cookie", "aistudio_cookie")
     }
 
-    /** آیا کوکیِ دستی (base64/JSON) قابلِ پارس است و کوکیهایِ لازم را دارد؟ */
+    /** آیا کوکیِ دستی (base64 خام مثلِ افزونه / JSON) قابلِ پارس است؟
+     *  خروجیِ بوکمارکلت و افزونه هر دو base64 خامِ
+     *  {v:3,accounts:[{email,authuser,cookies:[…]}]} هستند. */
     private fun aisCookieValid(raw: String): Boolean {
         return try {
             var s = raw.trim()
@@ -5354,28 +5360,57 @@ override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) 
         const val REQ_AIS_LOGIN = 1005
 
         // بوکمارکلتِ کوکی‌گیرِ AI Studio — همان کاری که افزونهٔ کوکی
-        // میکند؛ در نوارِ آدرس با javascript: اجرا میشود. کد JS با
-        // نسخهٔ پی‌سی (manga_app.py::_AIS_BM_CODE) یکی است.
+        // میکند: در خودِ سایتِ AI Studio اجرا میشود، همهٔ جیمیلهایِ
+        // مرورگر را با fetch(?authuser=N) میکاود و خروجیِ base64ِ خام
+        // (بدون پیشوند) مثلِ افزونه کپی میکند.
+        // کد JS با نسخهٔ پی‌سی (manga_app.py::_AIS_BM_CODE) یکی است.
         const val AIS_BOOKMARKLET =
-            "(function(){var s=document.cookie;" +
-            "if(!s){alert('کوکی‌ای پیدا نشد — اول به aistudio.google.com برو و وارد شو، بعد روی نشانک کلیک کن.');return}" +
-            "var parts=s.split(/;\\s*/).map(function(x){return x.trim()}).filter(Boolean);" +
-            "var arr=[];" +
-            "for(var i=0;i<parts.length;i++){" +
-            "var eq=parts[i].indexOf('=');" +
-            "if(eq<1)continue;" +
-            "var n=parts[i].slice(0,eq),v=parts[i].slice(eq+1);" +
+            "(function(){" +
+            "var on=location.href.indexOf('https://aistudio.google.com')===0;" +
+            "if(!on){alert('این نشانک را روی خودِ سایتِ AI Studio بزن — اول به aistudio.google.com برو و وارد شو، بعد روی نشانک کلیک کن.');return}" +
+            "var s=document.cookie||'';" +
+            "if(s.indexOf('SAPISID')<0&&s.indexOf('SID')<0){alert('کوکیِ لاگین پیدا نشد — اول در همین مرورگر وارد aistudio.google.com شو و دوباره بزن.');return}" +
+            "var jar=[];" +
+            "var parts=s.split(/;\\s*/);" +
+            "for(var i=0;i<parts.length;i++){var p=parts[i].trim();var eq=p.indexOf('=');if(eq<1)continue;" +
+            "var n=p.slice(0,eq),v=p.slice(eq+1);" +
             "try{n=decodeURIComponent(n)}catch(e){}" +
             "try{v=decodeURIComponent(v)}catch(e){}" +
-            "arr.push({name:n,value:v,domain:'.google.com',path:'/'})" +
+            "jar.push({name:n,value:v,domain:'.google.com',path:'/'})" +
             "}" +
-            "var payload=btoa(unescape(encodeURIComponent(JSON.stringify({v:3,accounts:[{email:'',authuser:0,cookies:arr}]}))));" +
-            "var out='base64:'+payload;" +
-            "var msg='کوکی‌ها کپی شد ('+arr.length+' عدد — base64). حالا به اپ برگرد، در فیلدِ «کوکی (base64)» بچسبان و «ثبت» را بزن.';" +
-            "var fallback=function(){prompt('کپی خودکار نشد — این متن را دستی کپی کن و در اپ بچسبان:',out)};" +
-            "try{" +
-            "navigator.clipboard.writeText(out).then(function(){alert(msg)},fallback)" +
-            "}catch(e){fallback()}" +
+            "if(!jar.length){alert('کوکی‌ای خوانده نشد.');return}" +
+            "var seen={};" +
+            "function emailOf(h){var t=String(h||'');var m=t.match(/\"oPEP7c\":\"([^\"]+)\"/);" +
+            "if(m&&m[1]&&m[1].indexOf('@')>=0)return m[1];" +
+            "var f=t.match(/[a-zA-Z0-9._%+\\-]+@(gmail|googlemail|google)\\.com/g);" +
+            "return f&&f[0]?f[0]:'';}" +
+            "function probe(n){" +
+            "return fetch('/?authuser='+n,{credentials:'include',redirect:'follow'})" +
+            ".then(function(r){return r.text()}).then(function(h){return emailOf(h)})" +
+            ".catch(function(){return ''})" +
+            "}" +
+            "function chain(){" +
+            "var out=[];var step=function(n){" +
+            "if(n>9)return Promise.resolve(out);" +
+            "return probe(n).then(function(em){" +
+            "if(!em||seen[em])return out;" +
+            "seen[em]=1;out.push({authuser:n,email:em});" +
+            "return step(n+1)" +
+            "})" +
+            "};" +
+            "return step(0)" +
+            "}" +
+            "chain().then(function(found){" +
+            "var accs=(found&&found.length)?found:[{authuser:0,email:''}];" +
+            "var payload={v:3,accounts:accs.map(function(a){" +
+            "return {email:a.email,authuser:a.authuser,cookies:jar}})};" +
+            "var bin=btoa(unescape(encodeURIComponent(JSON.stringify(payload))));" +
+            "var msg=accs.length+' جیمیل گرفتم ('+jar.length+' کوکی — base64 خام مثلِ افزونه). حالا به اپ برگرد، در فیلدِ کوکی بچسبان و ثبت را بزن.';" +
+            "var names=accs.map(function(a){return a.email}).filter(Boolean).join('، ');" +
+            "if(names)msg=accs.length+' جیمیل: '+names+' — کپی شد. حالا به اپ برگرد و در فیلدِ کوکی بچسبان.';" +
+            "var fb=function(){prompt('کپی خودکار نشد — این متن را دستی کپی کن و در اپ بچسبان:',bin)};" +
+            "try{navigator.clipboard.writeText(bin).then(function(){alert(msg)},fb)}catch(e){fb()}" +
+            "})" +
             "})();"
     }
 }

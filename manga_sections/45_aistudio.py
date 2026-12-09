@@ -26,7 +26,13 @@ _AIS_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:159.0) "
             "Gecko/20100101 Firefox/159.0")
 _AIS_SAFETY = [[None, None, 7, 5], [None, None, 8, 5],
                [None, None, 9, 5], [None, None, 10, 5]]
-_AIS_COOKIE_REQUIRED = ("SAPISID", "__Secure-1PSID", "__Secure-3PSID")
+# SAPISID در هر حالتی (افزونه، بوکمارکلت، مرورگرِ خودِ اپ) خوانده میشود؛
+# __Secure-1PSID/__Secure-3PSID فقط HttpOnly هستند — یعنی از
+# document.cookie و بوکمارکلت نمیآیند، ولی افزونهٔ کروم و مرورگرِ خودِ اپ
+# آنها را دارند. برای اینکه خروجیِ بوکمارکلت رد نشود، اینجا فقط SAPISID
+# الزامی است؛ پیامِ هشدار، غیبتِ بقیه را صادقانه توضیح میدهد.
+_AIS_COOKIE_REQUIRED = ("SAPISID",)
+_AIS_COOKIE_HTTPONLY = ("__Secure-1PSID", "__Secure-3PSID")
 
 _WAA_ASSET_MIRRORS = (
     "https://github.com/amirwolf512k/Manga-AutoTranslate/releases/download/models/",
@@ -302,6 +308,20 @@ def aistudio_normalize_cookie(value: str) -> str:
     return s
 
 
+def _ais_httponly_note(cookie_text: str) -> str:
+    """اگر کوکیهایِ HttpOnly (__Secure-1PSID/__Secure-3PSID) در متن نیستند،
+    یک یادداشتِ صادقانه به پیامِ وضعیت اضافه کن — یعنی کوکی از
+    بوکمارکلت/document.cookie آمده است نه از افزونهٔ کروم."""
+    cookies = _ais_parse_cookie_text(str(cookie_text or ""))
+    lacking = [n for n in _AIS_COOKIE_HTTPONLY if not cookies.get(n)]
+    if not lacking:
+        return ""
+    return (" (نکته: کوکیهایِ %s در متن نیست — از نشانک/افزونهٔ غیرِ کروم "
+            "میآید؛ waasolver هنگامِ اتصال، مرورگرِ خودش را با همین کوکیها "
+            "باز میکند و لاگین را همان‌جا تازه میکند."
+            % "، ".join(lacking))
+
+
 def aistudio_cookie_status(value: str):
     auto_accs = _ais_accounts_from_auto(aistudio_normalize_cookie(value))
     if auto_accs:
@@ -318,8 +338,9 @@ def aistudio_cookie_status(value: str):
             return False, ("این سیستم waasolver را پشتیبانی نمی‌کند "
                            "(arm ۳۲بیتی / ۳۲بیتی / مک) — از گزینهٔ Gemini یا custom استفاده کنید.")
         return True, ("حالت auto فعال است — %d حساب: %s — در صورتِ خطا/سهمیه،"
-                      " خودکار به جیمیلِ بعدی میرود."
-                      % (len(auto_accs), "، ".join(names[:6])))
+                      " خودکار به جیمیلِ بعدی میرود.%s"
+                      % (len(auto_accs), "، ".join(names[:6]),
+                         _ais_httponly_note(auto_accs[0]["cookie"])))
     accs = _ais_accounts_from_payload(str(value or ""))
     if accs:
         names = []
@@ -334,8 +355,9 @@ def aistudio_cookie_status(value: str):
             return False, ("این سیستم waasolver را پشتیبانی نمی‌کند "
                            "(arm ۳۲بیتی / ۳۲بیتی / مک) — از گزینهٔ Gemini یا custom استفاده کنید.")
         return True, ("کوکی معتبر است — %d حساب: %s — waasolver هنگام شروعِ ترجمه "
-                      "خودکار دانلود و اجرا می‌شود."
-                      % (len(accs), "، ".join(names[:6])))
+                      "خودکار دانلود و اجرا می‌شود.%s"
+                      % (len(accs), "، ".join(names[:6]),
+                         _ais_httponly_note(accs[0]["cookie"])))
     raw = aistudio_normalize_cookie(value)
     if not raw:
         return False, "کوکی AI Studio خالی است."

@@ -4089,25 +4089,63 @@ _MT_BM_CODE = (
 # پیامها فارسیِ مستقیماند چون بوکمارکلت روی سایتِ AI Studio اجرا میشود
 # و ترجمانِ پیامِ اپِ ما در دسترس نیست.
 _AIS_BM_CODE = (
-    "(function(){var s=document.cookie;"
-    "if(!s){alert('کوکی‌ای پیدا نشد — اول به aistudio.google.com برو و وارد شو، بعد روی نشانک کلیک کن.');return}"
-    "var parts=s.split(/;\\s*/).map(function(x){return x.trim()}).filter(Boolean);"
-    "var arr=[];"
-    "for(var i=0;i<parts.length;i++){"
-    "var eq=parts[i].indexOf('=');"
-    "if(eq<1)continue;"
-    "var n=parts[i].slice(0,eq),v=parts[i].slice(eq+1);"
+    "(function(){"
+    # بوکمارکلت باید روی خودِ سایتِ AI Studio اجرا شود (اگر جای دیگری
+    # باشد fetch به aistudio.google.com از CORS میافتد).
+    "var on=location.href.indexOf('https://aistudio.google.com')===0;"
+    "if(!on){alert('این نشانک را روی خودِ سایتِ AI Studio بزن — اول به aistudio.google.com برو و وارد شو، بعد روی نشانک کلیک کن.');return}"
+    # کوکیهایِ قابلِ دیدنِ جاوااسکریپت (HttpOnlyها مثلِ __Secure-1PSID
+    # از مرورگر قابلِ خواندن نیستند — مثلِ افزونه فقط کوکیهایِ
+    # معمولیِ google.com را میگیریم؛ خودِ مرورگر هنگامِ fetchِ
+    # ?authuser=N آنها را ضمیمه میکند.)
+    "var s=document.cookie||'';"
+    "if(s.indexOf('SAPISID')<0&&s.indexOf('SID')<0){alert('کوکیِ لاگین پیدا نشد — اول در همین مرورگر وارد aistudio.google.com شو و دوباره بزن.');return}"
+    "var jar=[];"
+    "var parts=s.split(/;\\s*/);"
+    "for(var i=0;i<parts.length;i++){var p=parts[i].trim();var eq=p.indexOf('=');if(eq<1)continue;"
+    "var n=p.slice(0,eq),v=p.slice(eq+1);"
     "try{n=decodeURIComponent(n)}catch(e){}"
     "try{v=decodeURIComponent(v)}catch(e){}"
-    "arr.push({name:n,value:v,domain:'.google.com',path:'/'})"
+    "jar.push({name:n,value:v,domain:'.google.com',path:'/'})"
     "}"
-    "var payload=btoa(unescape(encodeURIComponent(JSON.stringify({v:3,accounts:[{email:'',authuser:0,cookies:arr}]}))));"
-    "var out='base64:'+payload;"
-    "var msg='کوکی‌ها کپی شد ('+arr.length+' عدد — base64). حالا به اپ برگرد، در فیلدِ «خروجی افزونه» بچسبان و «ثبت و ذخیرهٔ همهٔ جیمیل‌ها» را بزن.';"
-    "var fallback=function(){prompt('کپی خودکار نشد — این متن را دستی کپی کن و در اپ بچسبان:',out)};"
-    "try{"
-    "navigator.clipboard.writeText(out).then(function(){alert(msg)},fallback)"
-    "}catch(e){fallback()}"
+    "if(!jar.length){alert('کوکی‌ای خوانده نشد.');return}"
+    # مثلِ افزونه: همهٔ جیمیلهایِ مرورگر با fetch(?authuser=N) و
+    # پارسِ «oPEP7c» از HTML کشف میشوند؛ آدرسِ بارِ اول (هرچی هست)
+    # به صفحه برمیگردد و فقط خروجی کپی میشود.
+    "var seen={};"
+    "function emailOf(h){var t=String(h||'');var m=t.match(/\"oPEP7c\":\"([^\"]+)\"/);"
+    "if(m&&m[1]&&m[1].indexOf('@')>=0)return m[1];"
+    "var f=t.match(/[a-zA-Z0-9._%+\\-]+@(gmail|googlemail|google)\\.com/g);"
+    "return f&&f[0]?f[0]:'';}"
+    "function probe(n){"
+    "return fetch('/?authuser='+n,{credentials:'include',redirect:'follow'})"
+    ".then(function(r){return r.text()}).then(function(h){return emailOf(h)})"
+    ".catch(function(){return ''})"
+    "}"
+    "function chain(){"
+    "var out=[];var step=function(n){"
+    "if(n>9)return Promise.resolve(out);"
+    "return probe(n).then(function(em){"
+    "if(!em||seen[em])return out;"
+    "seen[em]=1;out.push({authuser:n,email:em});"
+    "return step(n+1)"
+    "})"
+    "};"
+    "return step(0)"
+    "}"
+    "chain().then(function(found){"
+    "var accs=(found&&found.length)?found:[{authuser:0,email:''}];"
+    # ساختارِ خروجی = دقیقاً مثلِ افزونهٔ کروم؛ همهٔ اکانتها jar
+    # مشترک دارند (کوکیها در گوگل بینِ authuserها مشترکاند).
+    "var payload={v:3,accounts:accs.map(function(a){"
+    "return {email:a.email,authuser:a.authuser,cookies:jar}})};"
+    "var bin=btoa(unescape(encodeURIComponent(JSON.stringify(payload))));"
+    "var msg=accs.length+' جیمیل گرفتم ('+jar.length+' کوکی — base64 خام مثلِ افزونه). حالا به اپ برگرد، در فیلدِ کوکی بچسبان و ثبت را بزن.';"
+    "var names=accs.map(function(a){return a.email}).filter(Boolean).join('، ');"
+    "if(names)msg=accs.length+' جیمیل: '+names+' — کپی شد. حالا به اپ برگرد و در فیلدِ کوکی بچسبان.';"
+    "var fb=function(){prompt('کپی خودکار نشد — این متن را دستی کپی کن و در اپ بچسبان:',bin)};"
+    "try{navigator.clipboard.writeText(bin).then(function(){alert(msg)},fb)}catch(e){fb()}"
+    "})"
     "})();"
 )
 
@@ -4234,6 +4272,7 @@ def _browser_extract_js() -> str:
           const ab = document.getElementById("mt_ais_bm");
           if (ab && !ab._aisBound) {
             ab._aisBound = true;
+            // href برای drag به نوارِ نشانکها: encode شده.
             ab.setAttribute("href", "javascript:" + encodeURIComponent(__AIS_BM_CODE__));
             ab.addEventListener("click", (ev) => { ev.preventDefault(); });
           }
@@ -4243,16 +4282,16 @@ def _browser_extract_js() -> str:
             cbtn._aisBound = true;
             cbtn.addEventListener("click", async () => {
               try {
-                const a = document.getElementById("mt_ais_bm");
-                const code = (a && a.getAttribute("href") || "").trim();
-                if (!code) return;
+                // کپیِ خام: javascript: + کدِ بدون encode — کاربر فقط
+                // / را به : تبدیل میکند (javascript/ ➔ javascript:).
+                const code = "javascript:" + __AIS_BM_CODE__;
                 await navigator.clipboard.writeText(code);
                 if (cdone) {
                   cdone.style.display = "inline";
                   setTimeout(() => { cdone.style.display = "none"; }, 2200);
                 }
               } catch (e) {
-                try { prompt("کپی خودکار نشد — این متن را دستی کپی کن و در نشانک‌ها استفاده کن:", code); } catch (e2) {}
+                try { prompt("کپی خودکار نشد — این متن را دستی کپی کن و در نشانک‌ها استفاده کن:", "javascript:" + __AIS_BM_CODE__); } catch (e2) {}
               }
             });
           }
@@ -10606,13 +10645,13 @@ window.__mangaAis = {
           const body = document.createElement('div');
           body.style.cssText = 'font-size:.86em;line-height:2;margin-top:8px;opacity:.92';
           const p1 = document.createElement('div');
-          p1.textContent = '۱) اول در مرورگر به aistudio.google.com برو و واردِ جیمیلت شو.';
+          p1.textContent = '۱) در مرورگر به aistudio.google.com برو و واردِ جیمیلهایت شو (هرچی جیمیل — همه شمرده میشوند).';
           const p2 = document.createElement('div');
           p2.textContent = '۲) دکمهٔ نارنجیِ «🍪 گرفتنِ کوکی» را با ماوس بگیر و در نوارِ نشانک‌های مرورگرت رها کن (موبایل: «کپی نشانک» را بزن و در نشانک‌ها دستی بساز و متن را بچسبان).';
           const p3 = document.createElement('div');
           p3.textContent = '۳) علامت / را به : تبدیل و اینتر بزنید — javascript/ ➔ javascript:';
           const p4 = document.createElement('div');
-          p4.textContent = '۴) به aistudio.google.com/prompts/new_chat برگرد، روی نشانکِ «🍪 گرفتنِ کوکی» کلیک کن — کوکیها به‌صورتِ base64 کپی میشود.';
+          p4.textContent = '۴) روی خودِ سایتِ AI Studio بمان؛ نشانک را بزن — خودش همهٔ جیمیلهایِ مرورگر را تک‌تک میکاود و کوکیها را مثلِ افزونه (base64 خام) کپی میکند.';
           const p5 = document.createElement('div');
           p5.textContent = '۵) خروجی (base64) را در فیلدِ «خروجی افزونه» بچسبان و «ثبت و ذخیرهٔ همهٔ جیمیل‌ها» را بزن.';
           body.appendChild(p1); body.appendChild(p2); body.appendChild(p3);
@@ -10634,13 +10673,13 @@ window.__mangaAis = {
           cpEl.textContent = '📋 کپی نشانک';
           cpEl.addEventListener('click', async () => {
             try {
-              const code = (document.getElementById('mt_ais_bm2')
-                && document.getElementById('mt_ais_bm2').getAttribute('href')) || '';
-              if (!code) return;
+              // کپیِ خام: javascript: + کدِ بدون encode — کاربر فقط
+              // / را به : تبدیل میکند (javascript/ ➔ javascript:).
+              const code = 'javascript:' + __AIS_BM_CODE__;
               await navigator.clipboard.writeText(code);
               alert('کپی شد — در نوارِ آدرسِ مرورگر بچسبان، / را به : تبدیل کن و اینتر بزن');
             } catch (e) {
-              try { prompt('کپی خودکار نشد — این متن را دستی کپی کن:', code); } catch (e2) {}
+              try { prompt('کپی خودکار نشد — این متن را دستی کپی کن:', 'javascript:' + __AIS_BM_CODE__); } catch (e2) {}
             }
           });
           rowEl.appendChild(aEl);
@@ -13106,6 +13145,7 @@ window.__mangaAis = {
                     gr.update(visible=False),
                     gr.update(visible=(v == "gemini" or v == "aistudio")),
                     gr.update(visible=is_aistudio),
+                    gr.update(visible=is_aistudio),
                     gr.update(visible=is_aistudio))
 
         def _cm_edit_start(prov, models):
@@ -13168,7 +13208,8 @@ window.__mangaAis = {
                          add_model_btn, cm_hint_md, cm_info_md,
                          cm_del_btn, fields_bank,
                          cm_edit_btn, cm_save_btn, model_ref_btn,
-                         aistudio_row, aistudio_accounts_html],
+                         aistudio_row, aistudio_accounts_html,
+                         aistudio_bm_col],
                 api_name="toggle_custom_base",
             )
         except Exception:
