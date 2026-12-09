@@ -935,6 +935,23 @@ static std::wstring MtSearchOrUrl(const std::wstring &s) {
            + MtWideFromAscii(MtUrlEncode(s));
 }
 
+// بیلی‌بیلی: با isCalled=true در URL، اسپاِ فصل ریدایرکتِ خودکارِ بازکردنِ اپ
+// (bilicomic://...) را انجام نمیدهد و خواندنِ وب ادامه مییابد
+static std::wstring MtFixSiteUrl(const std::wstring &u) {
+    static const wchar_t *BILI_HTTPS = L"https://manga.bilibili.com/m/";
+    static const wchar_t *BILI_HTTP = L"http://manga.bilibili.com/m/";
+    BOOL bili = _wcsnicmp(u.c_str(), BILI_HTTPS, wcslen(BILI_HTTPS)) == 0 ||
+                _wcsnicmp(u.c_str(), BILI_HTTP, wcslen(BILI_HTTP)) == 0;
+    if (bili && u.find(L"isCalled=") == std::wstring::npos) {
+        size_t hi = u.find(L'#');
+        std::wstring base = (hi == std::wstring::npos) ? u : u.substr(0, hi);
+        std::wstring frag = (hi == std::wstring::npos) ? L"" : u.substr(hi);
+        return base + ((base.find(L'?') == std::wstring::npos)
+                       ? L"?isCalled=true" : L"&isCalled=true") + frag;
+    }
+    return u;
+}
+
 static BOOL MtHasI(const std::wstring &hay, const wchar_t *needle) {
     if (needle == NULL || *needle == 0)
         return TRUE;
@@ -2357,7 +2374,23 @@ HRESULT MtAisCookieHandler::Impl(
 
 HRESULT MtNavStartHandler::NavStartImpl(
         ICoreWebView2 *sender, ICoreWebView2NavigationStartingEventArgs *args) {
-    (void)sender; (void)args;
+    // بلاکِ اسکیم‌های غیر-HTTP (مثل bilicomic:// بیلی‌بیلی) — وگرنه WebView2
+    // صفحهٔ خطا نشان میدهد و کاربر گیر میکند
+    LPWSTR uri = NULL;
+    if (SUCCEEDED(args->get_Uri(&uri)) && uri != NULL) {
+        BOOL httpOk = _wcsnicmp(uri, L"http://", 7) == 0 ||
+                      _wcsnicmp(uri, L"https://", 8) == 0 ||
+                      _wcsnicmp(uri, L"about:", 6) == 0 ||
+                      _wcsnicmp(uri, L"data:", 5) == 0 ||
+                      _wcsnicmp(uri, L"blob:", 5) == 0 ||
+                      _wcsnicmp(uri, L"file:", 5) == 0;
+        CoTaskMemFree(uri);
+        if (!httpOk) {
+            args->put_Cancel(TRUE);
+            return S_OK;
+        }
+    }
+    (void)sender;
     g_loading = TRUE;
     g_progress = 8;
     g_doneTicks = 0;
@@ -2784,7 +2817,7 @@ static void OnGo(void) {
         return;
     size_t b = buf.find_last_not_of(L" \t");
     std::wstring s = buf.substr(a, b - a + 1);
-    std::wstring url = MtSearchOrUrl(s);
+    std::wstring url = MtFixSiteUrl(MtSearchOrUrl(s));
     if (g_webBr != NULL)
         g_webBr->Navigate(url.c_str());
 }
@@ -3456,7 +3489,7 @@ static LRESULT WndProcInner(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             if (g_webBr != NULL && !g_brTarget.empty()) {
                 MtLog("BRREADY: navigate target");
-                g_webBr->Navigate(g_brTarget.c_str());
+                g_webBr->Navigate(MtFixSiteUrl(g_brTarget).c_str());
                 g_brTarget.clear();
             }
             LayoutBrowser();
@@ -4279,7 +4312,7 @@ HRESULT MtExecHandler::MtExecImpl(int mode, HRESULT errorCode,
             g_brTarget = g_lastSite.empty() ? BROWSER_HOME : g_lastSite;
             MtShowBrowser();
             if (g_webBr != NULL && !g_brTarget.empty()) {
-                g_webBr->Navigate(g_brTarget.c_str());
+                g_webBr->Navigate(MtFixSiteUrl(g_brTarget).c_str());
                 g_brTarget.clear();
             }
         }
@@ -4320,7 +4353,7 @@ HRESULT MtExecHandler::MtExecImpl(int mode, HRESULT errorCode,
         if (g_webBr != NULL) {
             MtLog("field read: show + navigate");
             MtShowBrowser();
-            g_webBr->Navigate(target.c_str());
+            g_webBr->Navigate(MtFixSiteUrl(target).c_str());
         } else {
             g_brTarget = target;
         }

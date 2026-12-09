@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -384,6 +385,7 @@ public class BrowserActivity extends Activity {
         String startUrl = getIntent() != null && getIntent().getStringExtra(EXTRA_URL) != null
                 ? getIntent().getStringExtra(EXTRA_URL).trim() : "";
         if (startUrl.startsWith("http")) {
+            startUrl = fixSiteUrl(startUrl);
             urlBox.setText(startUrl);
             web.loadUrl(startUrl);
             recountAsync();
@@ -416,9 +418,27 @@ public class BrowserActivity extends Activity {
         } catch (Exception ignored) {}
 
         web.setWebViewClient(new WebViewClient() {
+            // بلاکِ اسکیم‌های غیر-HTTP (مثل bilicomic:// بیلی‌بیلی) — وگرنه WebView
+            // صفحهٔ خطای ERR_UNKNOWN_URL_SCHEME نشان میدهد و کاربر گیر میکند
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return false;
+                Uri u = request.getUrl();
+                String sch = u.getScheme() == null ? "" : u.getScheme().toLowerCase();
+                if (sch.equals("http") || sch.equals("https") || sch.equals("about")
+                        || sch.equals("data") || sch.equals("blob")
+                        || sch.equals("javascript") || sch.equals("file"))
+                    return false;
+                if (sch.equals("intent")) {
+                    try {
+                        Intent pi = Intent.parseUri(u.toString(), Intent.URI_INTENT_SCHEME);
+                        String fb = pi.getStringExtra("browser_fallback_url");
+                        if (fb != null && (fb.startsWith("http://")
+                                || fb.startsWith("https://"))) {
+                            view.loadUrl(fb);
+                        }
+                    } catch (Exception ignored) {}
+                }
+                return true;
             }
 
             @Override
@@ -569,9 +589,32 @@ public class BrowserActivity extends Activity {
         }
     }
 
+    // بیلی‌بیلی: با isCalled=true در URL، اسپاِ فصل ریدایرکتِ خودکارِ بازکردنِ اپ
+    // (bilicomic://...) را انجام نمیدهد و خواندنِ وب ادامه مییابد
+    private static String fixSiteUrl(String u) {
+        try {
+            if (u == null || !u.startsWith("http")) return u;
+            java.net.URI p = new java.net.URI(u);
+            String host = p.getHost() == null ? "" : p.getHost();
+            String path = p.getPath() == null ? "" : p.getPath();
+            if (!host.endsWith("manga.bilibili.com")) return u;
+            if (!path.startsWith("/m/")) return u;
+            String q = p.getRawQuery() == null ? "" : p.getRawQuery();
+            if (q.contains("isCalled=")) return u;
+            int hi = u.indexOf('#');
+            String base = hi >= 0 ? u.substring(0, hi) : u;
+            String frag = hi >= 0 ? u.substring(hi) : "";
+            String sep = base.indexOf('?') >= 0 ? "&" : "?";
+            return base + sep + "isCalled=true" + frag;
+        } catch (Exception e) {
+            return u;
+        }
+    }
+
     private void goUrl() {
-        String u = smartUrl(urlBox.getText().toString());
-        if (u == null) return;
+        String raw = smartUrl(urlBox.getText().toString());
+        if (raw == null) return;
+        String u = fixSiteUrl(raw);
         urlBox.setText(u);
         web.loadUrl(u);
     }

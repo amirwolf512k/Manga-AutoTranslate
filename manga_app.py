@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.553"
+APP_VER = "1.14.554"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 _APP_HTTP_BACKEND = "none"
@@ -1750,6 +1750,42 @@ def _ensure_webview() -> bool:
 
 _MT_BROWSER_WIN_JS = r"""(function(){
   if (window.__mtBwBtn) return; window.__mtBwBtn = 1;
+  try{
+    var _mtOW = window.open;
+    window.open = function(u){
+      try{ if(u && !/^https?:/i.test(String(u))) return null; }catch(e){}
+      return _mtOW.apply(window, arguments);
+    };
+  }catch(e){}
+  try{
+    var _mtPS = history.pushState, _mtRS = history.replaceState;
+    var _mtBiliFix = function(u){
+      try{
+        if(!u || typeof u !== 'string') return u;
+        if(u.indexOf('isCalled=') >= 0) return u;
+        var s = u, pre = '';
+        var mAbs = s.match(/^https?:\/\/[^\/]*manga\.bilibili\.com/i);
+        if(mAbs){ pre = mAbs[0]; s = s.slice(pre.length); }
+        if(s.indexOf('/m/') !== 0) return u;
+        var pe = s.search(/[?#]/);
+        var path = pe < 0 ? s : s.slice(0, pe);
+        if(!/^\/m\/mc\d+/.test(path)) return u;
+        var rest = pe < 0 ? '' : s.slice(pe), h = '';
+        var hi = rest.indexOf('#');
+        if(hi >= 0){ h = rest.slice(hi); rest = rest.slice(0, hi); }
+        return pre + path + rest +
+               (rest.charAt(0) === '?' ? '&' : '?') + 'isCalled=true' + h;
+      }catch(e){ return u }
+    };
+    history.pushState = function(st, t, u){
+      try{ u = _mtBiliFix(u) }catch(e){}
+      return _mtPS.call(history, st, t, u);
+    };
+    history.replaceState = function(st, t, u){
+      try{ u = _mtBiliFix(u) }catch(e){}
+      return _mtRS.call(history, st, t, u);
+    };
+  }catch(e){}
   var REC_KEY = 'mtRec', ACC_KEY = 'mtAcc';
   var rec = false;
   try { rec = sessionStorage.getItem(REC_KEY) === '1'; } catch (e) {}
@@ -3105,6 +3141,27 @@ _MT_BROWSER_WIN_JS = r"""(function(){
 """
 
 
+def _mt_fix_site_url(u):
+    try:
+        u = str(u or "").strip()
+        if not u.startswith("http"):
+            return u
+        p = urllib.parse.urlsplit(u)
+        host = (p.hostname or "").lower()
+        path = p.path or ""
+        if not host.endswith("manga.bilibili.com") or not path.startswith("/m/"):
+            return u
+        if "isCalled=" in (p.query or ""):
+            return u
+        hi = u.find("#")
+        base = u if hi < 0 else u[:hi]
+        frag = "" if hi < 0 else u[hi:]
+        sep = "&" if "?" in base else "?"
+        return base + sep + "isCalled=true" + frag
+    except Exception:
+        return u
+
+
 class _DesktopApi:
 
     def __init__(self):
@@ -3141,7 +3198,7 @@ class _DesktopApi:
     def openBrowser(self, raw):
         try:
             import webview
-            u = self._br_target(raw)
+            u = _mt_fix_site_url(self._br_target(raw))
             try:
                 if self._br_win is not None:
                     self._br_win.destroy()
@@ -3174,6 +3231,19 @@ class _DesktopApi:
                         u = None
                 if u and str(u).lower().startswith(("http://", "https://")):
                     self._last_site = str(u)
+                    self._br_recovers = 0
+                elif u:
+                    su = str(u).lower()
+                    if (not su.startswith(("about:", "data:", "blob:",
+                                            "javascript:"))
+                            and self._br_win is not None):
+                        self._br_recovers = getattr(self, "_br_recovers", 0) + 1
+                        if self._br_recovers <= 3:
+                            try:
+                                self._br_win.load_url(_mt_fix_site_url(
+                                    self._last_site or "https://www.google.com"))
+                            except Exception:
+                                pass
                 if self._br_fresh:
                     self._br_fresh = False
                     try:

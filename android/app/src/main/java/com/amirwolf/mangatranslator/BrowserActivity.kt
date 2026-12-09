@@ -622,8 +622,9 @@ tick()
 
         setContentView(root)
 
-        val startUrl = (intent?.getStringExtra(EXTRA_URL) ?: "").trim()
+        var startUrl = (intent?.getStringExtra(EXTRA_URL) ?: "").trim()
         if (startUrl.startsWith("http")) {
+            startUrl = fixSiteUrl(startUrl)
             urlBox.setText(startUrl)
             web.loadUrl(startUrl)
             recountAsync()
@@ -657,9 +658,26 @@ tick()
             }
         } catch (_: Exception) {}
         web.webViewClient = object : WebViewClient() {
+            // بلاکِ اسکیم‌های غیر-HTTP (مثل bilicomic:// بیلی‌بیلی) — وگرنه WebView
+            // صفحهٔ خطای ERR_UNKNOWN_URL_SCHEME نشان میدهد و کاربر گیر میکند
             override fun shouldOverrideUrlLoading(
                 view: WebView?, request: WebResourceRequest?): Boolean {
-                return false
+                val u = request?.url ?: return false
+                val sch = (u.scheme ?: "").lowercase()
+                if (sch == "http" || sch == "https" || sch == "about" ||
+                    sch == "data" || sch == "blob" || sch == "javascript" ||
+                    sch == "file") return false
+                if (sch == "intent") {
+                    try {
+                        val pi = Intent.parseUri(u.toString(), Intent.URI_INTENT_SCHEME)
+                        val fb = pi.getStringExtra("browser_fallback_url")
+                        if (fb != null && (fb.startsWith("http://") ||
+                                           fb.startsWith("https://"))) {
+                            view?.loadUrl(fb)
+                        }
+                    } catch (_: Exception) {}
+                }
+                return true
             }
 
             override fun shouldInterceptRequest(
@@ -792,8 +810,28 @@ tick()
                 java.net.URLEncoder.encode(u, "UTF-8")
     }
 
+    // بیلی‌بیلی: با isCalled=true در URL، اسپاِ فصل ریدایرکتِ خودکارِ بازکردنِ اپ
+    // (bilicomic://...) را انجام نمیدهد و خواندنِ وب ادامه مییابد
+    private fun fixSiteUrl(u: String): String {
+        try {
+            if (!u.startsWith("http")) return u
+            val p = java.net.URI(u)
+            if (!(p.host ?: "").endsWith("manga.bilibili.com")) return u
+            if (!(p.path ?: "").startsWith("/m/")) return u
+            if ((p.rawQuery ?: "").contains("isCalled=")) return u
+            val hi = u.indexOf('#')
+            val base = if (hi >= 0) u.substring(0, hi) else u
+            val frag = if (hi >= 0) u.substring(hi) else ""
+            val sep = if (base.contains('?')) "&" else "?"
+            return base + sep + "isCalled=true" + frag
+        } catch (_: Exception) {
+            return u
+        }
+    }
+
     private fun goUrl() {
-        val u = smartUrl(urlBox.text.toString()) ?: return
+        val raw = smartUrl(urlBox.text.toString()) ?: return
+        val u = fixSiteUrl(raw)
         urlBox.setText(u)
         web.loadUrl(u)
     }
