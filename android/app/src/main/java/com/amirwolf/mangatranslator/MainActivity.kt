@@ -2964,7 +2964,13 @@ class MainActivity : AppCompatActivity() {
                                 val p = JSONObject()
                                 val prov = settingVal("provider", "manga_provider")
                                     .ifBlank { "auto" }
-                                val keyVal = settingVal("manga_api_keys", "api_keys", "keys")
+                                // aistudio کوکی را از حسابهای ثبتشده/فیلدِ
+                                // کوکی میگیرد نه از فیلدِ کلیدِ API
+                                val keyVal = if (prov == "aistudio") {
+                                    try { aisKeysPayload() } catch (e: Exception) { "" }
+                                } else {
+                                    settingVal("manga_api_keys", "api_keys", "keys")
+                                }
                                 val baseVal = settingVal("manga_api_base", "api_base")
                                 val modelVal = settingVal("manga_model", "model")
                                 if (prov == "auto" || (prov != "gemini" && prov != "custom")) {

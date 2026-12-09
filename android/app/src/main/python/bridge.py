@@ -1176,7 +1176,15 @@ def _run(job):
         if _src1 != _src0:
             p["src"] = _src1
             _log(job, "پسوند ورودی اصلاح شد → %s" % os.path.basename(_src1))
-        keys = [k.strip() for k in str(p.get("keys") or "").split(",") if k.strip()]
+        # aistudio: کوکی خودش را دارد (JSON با کاما / هدر با سِمی‌کالِن /
+        # base64) — با کاما نباید شکسته شود؛ فقط کلیدهای API معمولی
+        # با کاما جدا میشوند.
+        _prov_keys = str(p.get("provider") or "").strip().lower()
+        if _prov_keys == "aistudio":
+            keys = [str(p.get("keys") or "").strip()]
+            keys = [k for k in keys if k]
+        else:
+            keys = [k.strip() for k in str(p.get("keys") or "").split(",") if k.strip()]
         keys = _resolve_auto_or_named(p, keys, lambda m: _log(job, str(m)))
         if not keys and not (bool(p.get("fake")) or bool(p.get("clean_only"))):
             _log(job, "[!] حداقل یک کلید API لازم است — کلید بده یا "
