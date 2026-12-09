@@ -60,11 +60,7 @@ jobs:
           # کوکی چند-حسابه → حالتِ auto (چرخشِ خودکار بین جیمیلها)
           AIS_AUTO="$(python3 scripts/ais_auto_cookie.py)"
           export AIS_AUTO
-          N_ACC="$(python3 -c 'import json,os
-try:
-    print(len(json.loads(os.environ.get("AIS_AUTO","")).get("accounts",[])))
-except Exception:
-    print(0)')"
+          N_ACC="$(python3 -c 'import json,os;d=json.loads(os.environ.get("AIS_AUTO","")or"{}");print(len(d.get("accounts",[])or[]))')"
           echo "[ais-test] model=$AIS_MODEL temp=$AIS_TEMP accounts=$N_ACC urls=$AIS_URLS"
           python -X utf8 -u manga.py \
             -i "$AIS_URLS" \
