@@ -21,9 +21,9 @@ on:
         required: false
         default: "https://api.unorouter.com/v1/chat/completions"
       temperature:
-        description: "Temperature (default 0.7)"
+        description: "Temperature — auto = مدلِ لایت 1.0 / غیر 0.7 (قاعدهٔ رجیستر)"
         required: false
-        default: "0.7"
+        default: "auto"
 
 permissions:
   contents: read

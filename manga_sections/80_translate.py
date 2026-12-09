@@ -1007,7 +1007,7 @@ class _MangaTranslatorBody_80:
         if not cookie:
             raise RuntimeError("کوکی AI Studio خالی است — از افزونهٔ مرورگر کوکی بگیر و در اپ وارد کن.")
         client = aistudio_client_for(cookie)
-        model = (self._thread_model() or "gemini-2.5-flash").strip()
+        model = (self._thread_model() or "gemini-3.5-flash-lite").strip()
         _mot = getattr(self, "max_output_tokens", None)
         try:
             _mot = int(_mot) if _mot else 65536

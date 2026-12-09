@@ -774,7 +774,77 @@ def _gemini_offline_models() -> list:
     ]
 
 def _gemini_default_models_str() -> str:
-    return ",".join(_gemini_offline_models())
+    # مدلِ پیش‌فرضِ تکی — Gemini و AI Studio (لیستِ مدل = دکمهٔ «➕ افزودن مدل»)
+    return "gemini-3.5-flash-lite"
+
+def _model_is_lite(name) -> bool:
+    return "lite" in str(name or "").lower()
+
+def _model_default_temp(name) -> float:
+    # قاعدهٔ رجیستر: مدلِ لایت → 1.0 (گفتاری) | غیرآن → 0.7
+    return 1.0 if _model_is_lite(name) else 0.7
+
+def _ml_sanitize(lst) -> list:
+    out, seen = [], set()
+    for it in (lst or []):
+        if not isinstance(it, dict):
+            continue
+        name = str(it.get("model") or "").strip()
+        if not name or name in seen or name == "auto":
+            continue
+        seen.add(name)
+        try:
+            temp = float(it.get("temp")) if it.get("temp") not in (None, "", "auto") else None
+        except Exception:
+            temp = None
+        try:
+            topp = float(it.get("top_p")) if it.get("top_p") not in (None, "", "auto") else None
+        except Exception:
+            topp = None
+        out.append({"model": name, "temp": temp, "top_p": topp})
+    return out
+
+def _ml_names(lst) -> list:
+    return [str(e.get("model") or "").strip() for e in (lst or [])]
+
+def _ml_choices(lst) -> list:
+    ch = ["auto"]
+    for n in _ml_names(lst):
+        if n not in ch:
+            ch.append(n)
+    if "gemini-3.5-flash-lite" not in ch:
+        ch.insert(1, "gemini-3.5-flash-lite")
+    return ch
+
+MODEL_LIST_PATH = os.path.join(WORK_DIR, "model_list.json")
+
+def load_model_list() -> list:
+    try:
+        with open(MODEL_LIST_PATH, encoding="utf-8") as f:
+            return _ml_sanitize(json.load(f))
+    except Exception:
+        return []
+
+def save_model_list(lst) -> bool:
+    try:
+        with open(MODEL_LIST_PATH, "w", encoding="utf-8") as f:
+            json.dump(_ml_sanitize(lst), f, ensure_ascii=False, indent=2)
+        return True
+    except Exception:
+        return False
+
+def _ml_pack(lst, pick_cur=None, label=None):
+    """→ (state, json_str, dropdown-update) — مثلِ _cm_pack برایِ لیستِ مدل‌ها."""
+    lst = _ml_sanitize(lst)
+    save_model_list(lst)
+    ch = _ml_choices(lst)
+    cur = str(pick_cur or "").strip()
+    val = cur if cur in ch else "auto"
+    if label:
+        upd = gr.update(choices=ch, value=val, label=str(label))
+    else:
+        upd = gr.update(choices=ch, value=val)
+    return (lst, json.dumps(lst, ensure_ascii=False), upd)
 
 def _models_join(models) -> str:
     try:
@@ -1530,8 +1600,8 @@ def run_cli_interactive():
            "--batch-workers", str(int(cfg.get("batch_workers", 3))),
            "--max-retries", str(int(cfg.get("max_retries", 8))),
            "--request-delay", str(float(cfg.get("request_delay", 0))),
-           "--temperature", str(float(cfg.get("temperature", 0.7))),
-           "--top-p", str(float(cfg.get("top_p", 0.9))),
+           "--temperature", "auto",
+           "--top-p", "auto",
            "--reading-order", str(cfg.get("reading_order", "rtl"))]
     cmd += font_args()
     if provider == "aistudio":
@@ -10056,22 +10126,57 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                                   elem_id="manga_api_base",
                                   visible=False,
                                   scale=3)
+            # --- لیستِ مدل‌ها (مثلِ منوی انتخاب AI) + انتخابِ مدل ---
+            _init_ml = load_model_list()
+            _init_mch = _ml_choices(_init_ml)
+            _init_mpick = str(cfg.get("model_pick", "auto") or "auto").strip()
+            if _init_mpick not in _init_mch:
+                _init_mpick = "auto"
             with gr.Row(visible=(_init_prov != "auto")) as api_row:
                 api_keys = gr.Textbox(label=TX("app.api_keys", "کلیدهای API شما (با کاما = چرخش خودکار)"),
                                       value=_saved_gk,
                                       type="password", scale=3,
                                       elem_id="manga_api_keys")
-
-                model = gr.Textbox(
-                    value=(_gemini_default_models_str()
-                           if _init_prov == "gemini" else ""),
-                    label=TX("app.model_gemini", "مدل (ها)"),
-                    placeholder=TX("app.model_ph", "gemini-3.5-flash-lite,gemini-3.8-flash"),
-                    scale=2, elem_id="manga_model")
+                model = gr.Dropdown(
+                    choices=_init_mch, value=_init_mpick,
+                    label=TX("app.model_pick",
+                             "مدل — auto = خودش انتخاب میکند"),
+                    scale=2, elem_id="manga_model",
+                    allow_custom_value=True)
                 model_ref_btn = gr.Button(
                     TX("app.refresh_models", "↻ مدل‌ها"), variant="secondary", scale=1,
                     elem_id="manga_model_ref",
                     visible=(_init_prov in ("gemini", "aistudio")))
+            # --- لیستِ مدل‌ها: افزودنِ تکی + temperature/TopPِ دستیِ هر مدل ---
+            ml_add_open_btn = gr.Button(
+                TX("app.ml_add", "➕ افزودن مدل"), variant="secondary", scale=1,
+                elem_id="manga_ml_add")
+            ml_del_btn = gr.Button(
+                TX("app.ml_del", "✖ حذف مدلِ انتخابی"), variant="secondary", scale=0,
+                elem_id="manga_ml_del",
+                visible=(_init_mpick in _ml_names(_init_ml)))
+            with gr.Row(visible=False, elem_id="manga_ml_row") as ml_add_row:
+                ml_name = gr.Textbox(
+                    label=TX("app.ml_name", "نامِ مدل"),
+                    placeholder="gemini-3.8-flash",
+                    scale=2, elem_id="manga_ml_name")
+                ml_temp = gr.Textbox(
+                    label="Temperature",
+                    placeholder=TX("app.ml_temp_ph",
+                                   "خودکار: لایت 1.0 / غیر 0.7"),
+                    value="", scale=1, elem_id="manga_ml_temp")
+                ml_topp = gr.Textbox(
+                    label="Top P",
+                    placeholder=TX("app.ml_topp_ph", "خودکار: 0.9"),
+                    value="", scale=1, elem_id="manga_ml_topp")
+                ml_save_btn = gr.Button(
+                    TX("app.ml_save", "💾 ذخیره در لیست مدل‌ها"),
+                    variant="primary", scale=1, elem_id="manga_ml_save")
+            model_list_state = gr.State(_init_ml)
+            ml_json_box = gr.Textbox(
+                value=json.dumps(_init_ml, ensure_ascii=False),
+                visible=True, elem_id="manga_ml_json", container=False,
+                elem_classes=["manga-hide-channel"])
             with gr.Row(visible=(_init_prov == "aistudio"),
                         elem_id="manga_aistudio_row") as aistudio_row:
                 ai_sys_btn = gr.Button(
@@ -10761,14 +10866,6 @@ window.__mangaAis = {
                                  step=0.5, label=TX("app.delay", "تأخیر بین درخواست‌ها (ثانیه)"),
                                  elem_id="manga_sl_delay")
             with gr.Row():
-                temp = _safe(gr.Slider, 0.0, 1.5,
-                             value=float(cfg.get("temperature", 0.7)),
-                             step=0.05, label=TX("app.temperature", "Temperature (خلاقیت)"),
-                             elem_id="manga_sl_temp")
-                top_p = _safe(gr.Slider, 0.1, 1.0,
-                              value=float(cfg.get("top_p", 0.9)),
-                              step=0.05, label=TX("app.top_p", "Top P"),
-                              elem_id="manga_sl_topp")
                 readord = gr.Radio(["rtl", "ltr"], value=str(cfg.get("reading_order", "rtl")),
                                    label=TX("app.order", "ترتیب خواندن حباب‌ها"),
                                    elem_id="manga_readord")
@@ -11642,7 +11739,7 @@ window.__mangaAis = {
         LS_KEY = "manga_autotranslate_form_v2"
         JOB_KEY = "manga_job_v1"
         save_form_js = f"""
-(sid, sidBox, inp, prov, keys, model, fmt, qual, workers, bubbles, timeout, batchw, maxre, reqdelay, temp, topp, readord, cleanm, device, twopass, fake, cleano, think, safety, mtmode, mtcust, glos, brief) => {{
+(sid, sidBox, inp, prov, keys, model, mlState, fmt, qual, workers, bubbles, timeout, batchw, maxre, reqdelay, readord, cleanm, device, twopass, fake, cleano, think, safety, mtmode, mtcust, glos, brief) => {{
   try {{
     const realSid = (sid || sidBox || "").toString().trim();
     const clean = (v) => {{
@@ -11654,7 +11751,8 @@ window.__mangaAis = {
       inp: clean(inp),
       prov: clean(prov),
       keys: clean(keys),
-      model: clean(model),
+      model: clean(model) || "auto",
+      ml: (() => {{ try {{ return (Array.isArray(mlState) ? mlState : JSON.parse(String(mlState || "[]"))); }} catch (e) {{ return []; }} }})(),
       fmt: clean(fmt),
       qual: qual,
       workers: workers,
@@ -11663,8 +11761,6 @@ window.__mangaAis = {
       batchw: batchw,
       maxre: maxre,
       reqdelay: reqdelay,
-      temp: (temp === null || temp === undefined) ? 0.7 : temp,
-      top_p: (topp === null || topp === undefined) ? 0.9 : topp,
       readord: readord || "",
       cleanm: clean(cleanm) || "lama-manga",
       device: (clean(device) || "auto"),
@@ -11994,16 +12090,9 @@ window.__mangaAis = {
               }}
             }}
             if (d.model && !window.__mangaModelDirty) {{
-              const mRaw = String(d.model || "");
-              const mClean = mRaw.replace(/[\\'\\"\\[\\]{{}}()<>]+/g, "")
-                                 .replace(/\\s+/g, " ").trim();
-              if (mClean) {{
-                const m = byId("manga_model");
-                if (m) setVal(m, mClean);
-                if (mClean !== mRaw) {{
-                  try {{ d.model = mClean; localStorage.setItem(KEY, JSON.stringify(d)); }} catch (e) {{}}
-                }}
-              }}
+              // مدل = دراپ‌داونِ لیستِ مدل‌ها؛ بازیابیاش سمتِ سرور
+              // (hidden_restore) انجام میشود تا انتخابها هم درست بیایند.
+              try {{ window.__mangaModelPickRestored = String(d.model || "auto"); }} catch (e) {{}}
             }}
           }}
         }} else {{
@@ -12303,7 +12392,7 @@ window.__mangaAis = {
                             ocr_lang_v,
                             out_fmt_v, quality_v, font_up,
                             workers_v, bubbles_v, timeout_v,
-                            batchw_v, maxre_v, reqdelay_v, temp_v, top_p_v, readord_v,
+                            batchw_v, maxre_v, reqdelay_v, ml_v, readord_v,
                             clean_method_v, device_v, two_pass_v,
                             fake_test_v, clean_only_v, web_debug_v, prompt_mode_v, prompt_body_v,
                             api_base_v,
@@ -12569,6 +12658,34 @@ window.__mangaAis = {
             except Exception:
                 pass
 
+            # --- لیستِ مدل‌ها → رشتهٔ مدل + مشخصاتِ نمونه‌برداری (جفتی) ---
+            _ml_lst = _ml_sanitize(ml_v if isinstance(ml_v, list) else [])
+            _mpick = str(model_v or "").strip()
+            if _mpick and _mpick != "auto":
+                _mstr = _mpick
+            else:
+                _mstr = _models_join(_ml_names(_ml_lst)
+                                     or ["gemini-3.5-flash-lite"])
+            _by_m = {str(x.get("model") or "").strip(): x for x in _ml_lst}
+
+            def _sv(nm, k, hi):
+                e = _by_m.get(str(nm or "").strip())
+                if not e:
+                    return "auto"
+                v = e.get(k)
+                if v is None or str(v).strip() == "":
+                    return "auto"
+                try:
+                    _f = min(hi, max(0.0, float(v)))
+                    return ("%g" % _f)
+                except Exception:
+                    return "auto"
+
+            _parts_m = [p.strip() for p in str(_mstr).replace(";", ",").split(",")
+                        if p.strip()]
+            _ts = ",".join(_sv(p, "temp", 2.0) for p in _parts_m) or "auto"
+            _ps = ",".join(_sv(p, "top_p", 1.0) for p in _parts_m) or "auto"
+
             _retranslate = False
             if not clean_only_v:
                 _instr_sig = str(prompt_body_v or "").strip()
@@ -12589,11 +12706,11 @@ window.__mangaAis = {
                 else:
                     _mt_eff_q = int(_mt_mode_q)
                 _sig_cur = _trans_sig_of(
-                    prov_s, _model_str(model_v), str(api_base_v or ""),
+                    prov_s, _model_str(_mstr), str(api_base_v or ""),
                     sanitize_prompt_mode(prompt_mode_v), _instr_sig,
                     bool(fake_test_v),
-                    (temp_v if temp_v not in (None, "") else 0.7),
-                    (top_p_v if top_p_v not in (None, "") else 0.9),
+                    _ts,
+                    _ps,
                     bool(thinking_v if thinking_v is not None else True),
                     bool(safety_v),
                     _mt_eff_q,
@@ -12651,8 +12768,8 @@ window.__mangaAis = {
                    "--batch-workers", str(int(batchw_v)),
                    "--max-retries", str(int(maxre_v)),
                    "--request-delay", str(float(reqdelay_v)),
-                   "--temperature", str(float(temp_v if temp_v not in (None, "") else 0.7)),
-                   "--top-p", str(float(top_p_v if top_p_v not in (None, "") else 0.9)),
+                   "--temperature", _ts,
+                   "--top-p", _ps,
                    "--reading-order", str(readord_v)]
             if prov_s == "custom" and str(api_base_v or "").strip():
                 cmd += ["--api-base", str(api_base_v).strip()]
@@ -12681,8 +12798,8 @@ window.__mangaAis = {
                 cmd += ["--api-key", ",".join(klist)]
             if ocr_lang_v and str(ocr_lang_v).strip() and str(ocr_lang_v).strip() != "en":
                 cmd += ["--ocr-lang"] + [p for p in str(ocr_lang_v).split() if p]
-            if model_v and _model_str(model_v):
-                cmd += ["--model", _model_str(model_v)]
+            if _mstr:
+                cmd += ["--model", _mstr]
             _cm_v = str(clean_method_v or "lama-manga").strip()
             if _cm_v not in ("lama-manga", "lama-big", "opencv"):
                 _cm_v = "lama-manga"
@@ -12916,7 +13033,6 @@ window.__mangaAis = {
             saved = saved if isinstance(saved, dict) else {}
             nb = str(saved.get("base") or "")
             nk = str(saved.get("key") or "")
-            nm = _model_str(saved.get("model"))
             if not is_custom:
                 nb = ""
             if on_auto or mine:
@@ -12924,25 +13040,14 @@ window.__mangaAis = {
                 _gb = _gb if isinstance(_gb, dict) else {}
                 _gk = str(_gb.get("key") or "").strip()
                 nk = str(cur_key or "").strip() or _gk
-                nm = ""
             info = _cm_info_html(models, v) if mine else ""
             row_vis = not on_auto and not mine
             key_vis = row_vis and not is_aistudio
-            if v == "gemini":
-                _keep_m = _model_str(cur_model)
-                mdl_upd = gr.update(visible=True,
-                                    value=(nm or _keep_m
-                                           or _gemini_default_models_str()),
-                                    label="مدل (ها)")
-            elif is_aistudio:
-                _keep_m = _model_str(cur_model)
-                mdl_upd = gr.update(visible=True,
-                                    value=(nm or _keep_m or "gemini-2.5-flash"),
-                                    label=("مدل (ها) — AI Studio — با ↻ فهرستِ"
-                                           " کاملِ رایگان (فلش + غیرفلش) را بگیر"))
-            else:
-                mdl_upd = gr.update(visible=row_vis, value=nm,
-                                    label="مدل (ها)")
+            # مدل: دراپ‌داونِ لیستِ مدل‌ها — مقدارش بینِ سرویس‌ها ثابت میماند
+            _lbl = ("مدل — auto = خودش انتخاب میکند — ↻ فهرستِ"
+                    " کاملِ رایگان را میگیرد") if is_aistudio else \
+                "مدل — auto = خودش انتخاب میکند"
+            mdl_upd = gr.update(visible=row_vis, label=_lbl)
             key_upd = gr.update(visible=key_vis, value=("" if is_aistudio else nk))
             if not nk and str(cur_key or "").strip() and not is_aistudio:
                 key_upd = gr.update(visible=key_vis)
@@ -13253,9 +13358,92 @@ window.__mangaAis = {
         except Exception:
             pass
 
+        def _ml_merge(ml_lst, fetched_names):
+            """مدلهایِ تازه را به لیستِ مدل‌ها میافزاید (موجودها اول)."""
+            out = [dict(x) for x in (ml_lst or [])]
+            have = _ml_names(out)
+            for n in (fetched_names or []):
+                n = str(n or "").strip()
+                if n and n not in have:
+                    out.append({"model": n, "temp": None, "top_p": None})
+                    have.append(n)
+            return out
+
+        def _ml_f(v):
+            """متنِ کادرِ عدد → float یا None (خودکار)."""
+            s = str(v or "").strip()
+            if not s or s.lower() in ("auto", "none", "null", "-"):
+                return None
+            try:
+                return float(s)
+            except Exception:
+                return None
+
+        def _ml_on_pick(pick, lst):
+            """انتخابِ مدل → ردیفِ ویرایشِ temp/topPِ همان مدل باز میشود."""
+            nm = str(pick or "").strip()
+            names = _ml_names(lst)
+            if nm and nm != "auto":
+                e = next((x for x in (lst or [])
+                          if str(x.get("model") or "").strip() == nm), None)
+                t = e.get("temp") if e else None
+                p = e.get("top_p") if e else None
+                return (gr.update(visible=True),
+                        gr.update(value=nm),
+                        gr.update(value=("" if t is None else str(t))),
+                        gr.update(value=("" if p is None else str(p))),
+                        gr.update(visible=(nm in names)))
+            return (gr.update(visible=False), gr.update(value=""),
+                    gr.update(value=""), gr.update(value=""),
+                    gr.update(visible=False))
+
+        def _ml_open(pick, lst):
+            """دکمهٔ «➕ افزودن مدل» → ردیفِ افزودنِ مدلِ تازه."""
+            nm = str(pick or "").strip()
+            names = _ml_names(lst)
+            if nm and nm != "auto" and nm in names:
+                e = next((x for x in (lst or [])
+                          if str(x.get("model") or "").strip() == nm), None)
+                t = e.get("temp") if e else None
+                p = e.get("top_p") if e else None
+                return (gr.update(visible=True), gr.update(value=nm),
+                        gr.update(value=("" if t is None else str(t))),
+                        gr.update(value=("" if p is None else str(p))))
+            return (gr.update(visible=True), gr.update(value=""),
+                    gr.update(value=""), gr.update(value=""))
+
+        def _ml_save(name, temp, topp, lst, pick):
+            """ذخیرهٔ مدل + temp/topP در لیست (ویرایشِ همان نام = جایگزینی)."""
+            nm = str(name or "").strip()
+            if not nm:
+                raise gr.Error("نامِ مدل خالی است — نامِ مدل را بنویس")
+            t = _ml_f(temp)
+            p = _ml_f(topp)
+            lst2 = [dict(x) for x in (lst or [])
+                    if str(x.get("model") or "").strip() != nm]
+            lst2.append({"model": nm, "temp": t, "top_p": p})
+            st, js, dd = _ml_pack(lst2, nm)
+            return (st, js, dd,
+                    gr.update(visible=(nm in _ml_names(lst2))),
+                    gr.update(visible=True), gr.update(value=nm),
+                    gr.update(value=("" if t is None else str(t))),
+                    gr.update(value=("" if p is None else str(p))))
+
+        def _ml_del(pick, lst):
+            """حذفِ مدلِ انتخابی از لیست."""
+            nm = str(pick or "").strip()
+            lst2 = [dict(x) for x in (lst or [])
+                    if str(x.get("model") or "").strip() != nm]
+            st, js, dd = _ml_pack(lst2, "auto")
+            return (st, js, dd, gr.update(visible=False),
+                    gr.update(visible=False), gr.update(value=""),
+                    gr.update(value=""), gr.update(value=""))
+
         def _refresh_model_list(provider_v, api_keys_v, api_base_v, model_v,
-                                aistudio_cookie_v=None):
+                                aistudio_cookie_v=None, ml_state=None):
             prov0 = str(provider_v or "").strip()
+            _ml0 = _ml_sanitize(ml_state or [])
+            _pick = str(model_v or "").strip()
 
             def _merge_models(cur, fetched):
                 out = []
@@ -13299,16 +13487,13 @@ window.__mangaAis = {
                         _pref.append((3, m))
                 _pref.sort(key=lambda t: (t[0], str(t[1]).lower()))
                 models = [m for _, m in _pref]
-                merged = _merge_models(model_v, models)
-                _added = len(merged) - len([m for m in
-                    re.split(r"[\s,;\n]+", str(model_v or "")) if m.strip()])
-                return gr.update(
-                    value=_models_join(merged),
-                    label=(f"مدل (ها) — {len(models)} مدلِ رایگانِ AI Studio "
+                merged = _ml_merge(_ml0, models)
+                _added = len(merged) - len(_ml0)
+                return _ml_pack(
+                    merged, _pick,
+                    label=(f"مدل — {len(models)} مدلِ رایگانِ AI Studio "
                            f"در {time.time() - _t0:.0f} ثانیه"
-                           + (f" (+{_added} تازه)" if _added else "")
-                           + " — فلش و غیرفلش (gemma/learnlm/pro)؛ "
-                             "چند مدل = فال‌بکِ خودکار"))
+                           + (f" (+{_added} تازه به لیست)" if _added else "")))
             try:
                 from manga import list_provider_models
             except Exception as e:
@@ -13332,12 +13517,11 @@ window.__mangaAis = {
                 if prov == "gemini":
                     offline = _gemini_offline_models()
                     _why = f" — {str(err or '')[:60]}" if err else ""
-                    _merged = _merge_models(model_v, offline)
-                    return gr.update(
-                        value=_models_join(_merged),
-                        label=(f"مدل (ها) — اتصال برقرار نشد{_why}؛ فهرستِ "
-                               f"آفلاینِ برنامه به مدل‌هایِ موجودِ شما "
-                               f"اضافه شد (مدل‌های شما اول‌اند)"))
+                    merged = _ml_merge(_ml0, offline)
+                    return _ml_pack(
+                        merged, _pick,
+                        label=(f"مدل — اتصال برقرار نشد{_why}؛ فهرستِ آفلاینِ "
+                               "برنامه به لیستِ مدل‌ها اضافه شد"))
                 raise gr.Error(err or "مدلی پیدا نشد — کلید/لینک را با «تست کلیدها / لینک» چک کنید.")
 
             _probe_note = ""
@@ -13373,28 +13557,62 @@ window.__mangaAis = {
                                            "جواب نداد (شبکه/سهمیه)؛ فهرستِ خام")
                         else:
                             offline = _gemini_offline_models()
-                            _merged = _merge_models(model_v, offline)
-                            return gr.update(
-                                value=_models_join(_merged),
-                                label=(f"مدل (ها) — هیچ مدلی جوابِ سالمِ محاوره‌ای "
-                                       f"نداد؛ فهرستِ آفلاینِ برنامه به "
-                                       f"مدل‌هایِ موجودِ شما اضافه شد"))
-            _merged = _merge_models(model_v, models)
-            _kept = len(_merged) - len([m for m in models if m in _merged])
-            return gr.update(
-                value=_models_join(_merged),
-                label=(f"مدل (ها) — {len(models)} مدلِ زنده پیدا شد{_probe_note}؛ "
-                       f"مدل‌هایِ خودتان اول ماندند"
-                       + (f" (+{_kept})" if _kept else "")
-                       + " (چند مدل = فال‌بکِ خودکار)"))
+                            merged = _ml_merge(_ml0, offline)
+                            return _ml_pack(
+                                merged, _pick,
+                                label=("مدل — هیچ مدلی جوابِ سالمِ محاوره‌ای "
+                                       "نداد؛ فهرستِ آفلاینِ برنامه به "
+                                       "لیستِ مدل‌ها اضافه شد"))
+            _merged = _ml_merge(_ml0, models)
+            _kept = len(_merged) - len(_ml0)
+            return _ml_pack(
+                _merged, _pick,
+                label=(f"مدل — {len(models)} مدلِ زنده پیدا شد{_probe_note}"
+                       + (f" (+{_kept} تازه به لیست)" if _kept else "")))
 
         try:
             model_ref_btn.click(
                 _refresh_model_list,
                 inputs=[provider, api_keys, api_base, model,
-                        aistudio_active],
-                outputs=[model],
+                        aistudio_active, model_list_state],
+                outputs=[model_list_state, ml_json_box, model],
                 api_name="refresh_models", show_progress="full")
+        except Exception:
+            pass
+
+        # --- لیستِ مدل‌ها: انتخاب / افزودن / ذخیره / حذف ---
+        try:
+            model.change(
+                _ml_on_pick,
+                inputs=[model, model_list_state],
+                outputs=[ml_add_row, ml_name, ml_temp, ml_topp, ml_del_btn],
+                queue=False)
+        except Exception:
+            pass
+        try:
+            ml_add_open_btn.click(
+                _ml_open,
+                inputs=[model, model_list_state],
+                outputs=[ml_add_row, ml_name, ml_temp, ml_topp],
+                queue=False)
+        except Exception:
+            pass
+        try:
+            ml_save_btn.click(
+                _ml_save,
+                inputs=[ml_name, ml_temp, ml_topp, model_list_state, model],
+                outputs=[model_list_state, ml_json_box, model, ml_del_btn,
+                         ml_add_row, ml_name, ml_temp, ml_topp],
+                queue=False)
+        except Exception:
+            pass
+        try:
+            ml_del_btn.click(
+                _ml_del,
+                inputs=[model, model_list_state],
+                outputs=[model_list_state, ml_json_box, model, ml_del_btn,
+                         ml_add_row, ml_name, ml_temp, ml_topp],
+                queue=False)
         except Exception:
             pass
 
@@ -13640,7 +13858,7 @@ window.__mangaAis = {
             ("quality", quality), ("workers", workers),
             ("bubbles", bubbles), ("timeout", timeout),
             ("batchw", batchw), ("maxre", maxre),
-            ("reqdelay", reqdelay), ("temp", temp), ("top_p", top_p), ("readord", readord),
+            ("reqdelay", reqdelay), ("model_list", model_list_state), ("readord", readord),
             ("clean_method", clean_method), ("two_pass", two_pass),
             ("fake_test", fake_test), ("clean_only", clean_only),
             ("web_debug", web_debug), ("prompt_mode", prompt_mode),
@@ -13857,7 +14075,7 @@ window.__mangaAis = {
                     ocr_lang,
                     out_fmt, quality, font_upload,
                     workers, bubbles, timeout,
-                    batchw, maxre, reqdelay, temp, top_p, readord,
+                    batchw, maxre, reqdelay, model_list_state, readord,
                     clean_method, device, two_pass,
                     fake_test, clean_only, web_debug, prompt_mode, prompt_preview_body,
                     api_base,
@@ -13956,8 +14174,9 @@ window.__mangaAis = {
             pass
 
         _save_inputs = [
-            session_id, sid_box, inp_path, provider, api_keys, model, out_fmt, quality,
-            workers, bubbles, timeout, batchw, maxre, reqdelay, temp, top_p, readord,
+            session_id, sid_box, inp_path, provider, api_keys, model, model_list_state,
+            out_fmt, quality,
+            workers, bubbles, timeout, batchw, maxre, reqdelay, readord,
             clean_method, device, two_pass, fake_test, clean_only,
             deep_thinking, safety_settings, max_tokens, max_tokens_custom,
             glossary_text, story_brief,
@@ -13990,7 +14209,7 @@ window.__mangaAis = {
                     _comp.blur(fn=None, inputs=_save_inputs, outputs=[], js=save_form_js)
                 except Exception:
                     pass
-        for _comp in (quality, workers, bubbles, timeout, batchw, maxre, reqdelay, temp, top_p, readord,
+        for _comp in (quality, workers, bubbles, timeout, batchw, maxre, reqdelay, readord,
                       clean_method, device, two_pass, fake_test, clean_only,
                       deep_thinking, safety_settings, max_tokens, max_tokens_custom,
                       story_brief):
@@ -14132,6 +14351,21 @@ window.__mangaAis = {
                     v = "auto"
                 return gr.update(value=v)
 
+            _ml_rest = _ml_sanitize(data.get("ml") or [])
+
+            def u_model_pick():
+                v = str(data.get("model") or "auto").strip() or "auto"
+                _ch = _ml_choices(_ml_rest)
+                if v not in _ch:
+                    v = "auto"
+                return gr.update(choices=_ch, value=v)
+
+            def u_ml_state():
+                return gr.update(value=_ml_rest)
+
+            def u_ml_json():
+                return gr.update(value=json.dumps(_ml_rest, ensure_ascii=False))
+
             _MT_OK = ("auto", "8192", "16384", "32768", "65536", "custom")
 
             def u_max_tokens():
@@ -14165,7 +14399,7 @@ window.__mangaAis = {
                 u_str("inp"),
                 u_prov(models_now),
                 u_str("keys"),
-                u_str("model"),
+                u_model_pick(),
                 u_str("fmt"),
                 u_num("qual"),
                 u_num("workers"),
@@ -14174,8 +14408,6 @@ window.__mangaAis = {
                 u_num("batchw"),
                 u_num("maxre"),
                 u_num("reqdelay"),
-                u_num("temp"),
-                u_num("top_p"),
                 u_str("readord"),
                 u_cleanm(),
                 u_dev(),
@@ -14188,15 +14420,18 @@ window.__mangaAis = {
                 u_max_tokens_custom(),
                 u_str("glossary_text"),
                 u_bool("story_brief"),
+                u_ml_state(),
+                u_ml_json(),
             )
 
         _restore_outputs = [
             session_id, sid_box, run_btn, log_box, dl_btn, btn_view, result_group, viewer_html, html_state,
             inp_path, provider, api_keys, model, out_fmt, quality,
-            workers, bubbles, timeout, batchw, maxre, reqdelay, temp, top_p, readord,
+            workers, bubbles, timeout, batchw, maxre, reqdelay, readord,
             clean_method, device, two_pass, fake_test, clean_only,
             deep_thinking, safety_settings, max_tokens, max_tokens_custom,
             glossary_text, story_brief,
+            model_list_state, ml_json_box,
         ]
 
         hidden_restore_tb = gr.Textbox(visible=False, elem_id="manga_hidden_restore", container=False)
@@ -15161,10 +15396,10 @@ window.__mangaAis = {
                                  "حداکثر تلاش مجدد برای هر ترجمه"),
             "manga_sl_delay": TX("app.delay_info",
                                  "تأخیر بین درخواست‌ها (ثانیه) — ضدِ محدودیتِ نرخ"),
-            "manga_sl_temp": TX("app.temperature_info",
-                                "خلاقیت — ۰.۳ تحت‌اللفظی، ۰.۷+ محاوره‌ای و روان"),
-            "manga_sl_topp": TX("app.topp_info",
-                                "تنوع واژگان — ۰.۹ بهترین تعادل"),
+            "manga_ml_temp": TX("app.ml_temp_info",
+                                "دمایِ همین مدل — خالی = خودکار (لایت 1.0 / غیر 0.7)"),
+            "manga_ml_topp": TX("app.ml_topp_info",
+                                "Top Pِ همین مدل — خالی = خودکار (0.9)"),
             "manga_readord": TX("app.order_info",
                                 "ترتیب خواندن حباب‌ها در صفحه — rtl برای مانگای راست‌به‌چپ"),
             "manga_clean_method": TX("app.cleanup_info",

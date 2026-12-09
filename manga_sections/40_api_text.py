@@ -8,7 +8,7 @@ PROVIDER_PRESETS = {
     },
     "aistudio": {
         "type": "aistudio",
-        "default_model": "gemini-2.5-flash",
+        "default_model": "gemini-3.5-flash-lite",
         "env_key": "AISTUDIO_COOKIE",
     },
     "gemini-openai": {

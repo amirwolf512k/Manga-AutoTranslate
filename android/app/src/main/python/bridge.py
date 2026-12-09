@@ -284,10 +284,29 @@ def _defaults(mf):
                 if f.get("default") not in ("lama-manga", "lama-big", "opencv"):
                     f["default"] = "lama-manga"
             elif _base == "model":
+                # مدل = دراپ‌داونِ «لیستِ مدل‌ها» (auto + مدلهایِ دستگاه)
                 cur = f.get("default")
                 cur = cur.get("default") if isinstance(cur, dict) else cur
                 if not (isinstance(cur, str) and cur.strip()):
-                    f["default"] = ",".join(_gemini_offline_models())
+                    f["default"] = "auto"
+                try:
+                    _ml_dev = manga_app.load_model_list() or []
+                except Exception:
+                    _ml_dev = []
+                _ml_names_dev = []
+                for _e in _ml_dev:
+                    _n = str((_e or {}).get("model") or "").strip()
+                    if _n and _n not in _ml_names_dev:
+                        _ml_names_dev.append(_n)
+                _ch = ["auto"]
+                for _n in _ml_names_dev:
+                    if _n not in _ch:
+                        _ch.append(_n)
+                if "gemini-3.5-flash-lite" not in _ch:
+                    _ch.insert(1, "gemini-3.5-flash-lite")
+                f["choices"] = [[p, p] for p in _ch]
+                f["label"] = "مدل — auto = خودش انتخاب میکند"
+                f.pop("choices_from", None)
 
 def _bundled_source(name):
 
@@ -716,6 +735,41 @@ def start_job(params_json, files_dir):
     return json.dumps({"ok": True}, ensure_ascii=False)
 
 
+def _ml_specs(p):
+    """رشتهٔ مدل + مشخصاتِ نمونه‌برداریِ جفتی (temp/top_p per model)
+    از پارامترهای job — «auto» = قاعدهٔ موتور (لایت 1.0 / غیر 0.7)."""
+    models_str = str(p.get("model") or "").strip()
+    by = {}
+    raw = p.get("ml")
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw or "[]")
+        except Exception:
+            raw = []
+    if not isinstance(raw, list):
+        raw = []
+    for it in raw:
+        if isinstance(it, dict):
+            by[str(it.get("model") or "").strip()] = it
+
+    def _one(nm, k, hi):
+        e = by.get(str(nm or "").strip())
+        if not e:
+            return "auto"
+        v = e.get(k)
+        if v is None or str(v).strip() in ("", "auto"):
+            return "auto"
+        try:
+            return "%g" % min(hi, max(0.0, float(v)))
+        except Exception:
+            return "auto"
+
+    parts = [x.strip() for x in models_str.replace(";", ",").split(",")
+             if x.strip()]
+    ts = ",".join(_one(nm, "temp", 2.0) for nm in parts) if parts else "auto"
+    ps = ",".join(_one(nm, "top_p", 1.0) for nm in parts) if parts else "auto"
+    return ts, ps
+
 def trans_sig_check(params_json, files_dir):
     try:
         p = json.loads(params_json)
@@ -759,19 +813,12 @@ def trans_sig_check(params_json, files_dir):
         if not _sigf:
             return json.dumps({"ask": False}, ensure_ascii=False)
         _pm, _instr = _prompt_params(p)
-        try:
-            _temp = float(p.get("temp") or 0.7)
-        except Exception:
-            _temp = 0.7
-        try:
-            _topp = float(p.get("top_p") or 0.9)
-        except Exception:
-            _topp = 0.9
+        _ts, _ps = _ml_specs(p)
         _sig_cur = _sigf(
             str(p.get("provider") or "gemini"),
             str(p.get("model") or ""),
             (str(p.get("api_base") or "").strip() or _cfg("api_base") or ""),
-            _pm, _instr or "", bool(p.get("fake")), _temp, _topp)
+            _pm, _instr or "", bool(p.get("fake")), _ts, _ps)
         _sig_prev = ""
         _fake_prev = None
         try:
@@ -1214,6 +1261,10 @@ def _run(job):
             except Exception:
                 return dflt
 
+        # --- لیستِ مدل‌ها → مشخصاتِ نمونه‌برداریِ جفتی (temp/top_p per model) ---
+        # «auto» = قاعدهٔ موتور: مدلِ لایت → 1.0 (گفتاری) | غیرآن → 0.7
+        _ts_spec, _ps_spec = _ml_specs(p)
+
         tee = _TeeStream(job)
         hb = threading.Thread(target=_heartbeat, args=(job,), daemon=True)
         hb.start()
@@ -1321,8 +1372,8 @@ def _run(job):
                     api_timeout=_f("timeout", 40.0),
                     max_retries=_i("maxre", 8),
                     request_delay=_f("reqdelay", 0.0),
-                    translation_temperature=_f("temp", 0.7),
-                    translation_top_p=_f("top_p", 0.9),
+                    translation_temperature=_ts_spec,
+                    translation_top_p=_ps_spec,
                     img_quality=_i("quality", 92),
                     img_format=_resolve_img_format(p),
                     style_fonts=bool(active),

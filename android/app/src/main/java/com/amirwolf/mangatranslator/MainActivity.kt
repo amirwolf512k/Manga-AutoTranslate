@@ -109,10 +109,173 @@ class MainActivity : AppCompatActivity() {
     private var modelFieldRoot: LinearLayout? = null
     private var modelLabelTv: TextView? = null
     private var modelRefBtn: Button? = null
+    private var modelPickBtn: Button? = null
+    private var modelAddBtn: Button? = null
     private var backupStatusView: TextView? = null
     private var manifestAppVer: String = ""
     private var formReady: Boolean = false
     private val selectMaps = HashMap<String, List<Pair<String, String>>>()
+
+    // --- لیستِ مدل‌ها (مثلِ منویِ AI) — افزودنِ تکی + temp/topP دستیِ هر مدل ---
+    private fun mlLoad(): MutableList<JSONObject> {
+        val out = mutableListOf<JSONObject>()
+        try {
+            val s = prefs.getString("manga_ml", null)
+            if (!s.isNullOrBlank()) {
+                val arr = org.json.JSONArray(s)
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val nm = o.optString("model").trim()
+                    if (nm.isEmpty()) continue
+                    out.add(JSONObject().apply {
+                        put("model", nm)
+                        if (o.has("temp") && !o.isNull("temp")) put("temp", o.opt("temp"))
+                        if (o.has("top_p") && !o.isNull("top_p")) put("top_p", o.opt("top_p"))
+                    })
+                }
+            }
+        } catch (_: Exception) {}
+        return out
+    }
+
+    private fun mlSave(list: List<JSONObject>) {
+        try {
+            prefs.edit().putString("manga_ml", org.json.JSONArray(list).toString()).apply()
+        } catch (_: Exception) {}
+    }
+
+    private fun mlJson(): String {
+        return try { org.json.JSONArray(mlLoad()).toString() } catch (_: Exception) { "[]" }
+    }
+
+    private fun mlNames(): List<String> =
+        mlLoad().map { it.optString("model").trim() }.filter { it.isNotEmpty() }
+
+    private fun currentModelPick(): String {
+        val v = (values["manga_model"] ?: values["model"])
+            ?: (prefs.getString("manga_model", null))
+        return v?.toString()?.trim() ?: "auto"
+    }
+
+    private fun setModelPick(pick: String) {
+        saveVal("manga_model", pick)
+        modelPickBtn?.let { b -> b.text = (pick.ifBlank { "auto" }) + "  ▾" }
+    }
+
+    private fun showModelPickDialog() {
+        val cur = currentModelPick()
+        val names = mlNames().toMutableList()
+        if ("gemini-3.5-flash-lite" !in names) names.add(0, "gemini-3.5-flash-lite")
+        val items = ArrayList<String>()
+        items.add("auto — خودش انتخاب میکند")
+        for (n in names) items.add((if (n == cur) "✓ " else "") + n)
+        items.add("➕ افزودن مدل…")
+        items.add("✖ حذفِ مدلِ انتخابی")
+        AlertDialog.Builder(this)
+            .setTitle("مدل (auto = خودش انتخاب میکند)")
+            .setItems(items.toTypedArray()) { _, w ->
+                when (w) {
+                    0 -> setModelPick("auto")
+                    items.size - 2 -> showModelAddDialog("")
+                    items.size - 1 -> {
+                        if (cur != "auto" && cur.isNotBlank()) {
+                            mlSave(mlLoad().filter { it.optString("model").trim() != cur })
+                            setModelPick("auto")
+                            Toast.makeText(this, "✔ «$cur» از لیستِ مدلها حذف شد",
+                                Toast.LENGTH_SHORT).show()
+                        } else Toast.makeText(this,
+                            "اول یک مدل از لیست انتخاب کن بعد ✖ را بزن",
+                            Toast.LENGTH_SHORT).show()
+                    }
+                    else -> {
+                        val nm = names[w - 1]
+                        setModelPick(nm)
+                        showModelTempDialog(nm)
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun showModelTempDialog(nm: String) {
+        val e = mlLoad().firstOrNull { it.optString("model").trim() == nm }
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        fun mkEt(label: String, hint: String, init: String): EditText {
+            wrap.addView(TextView(this@MainActivity).apply {
+                text = label; setTextColor(MUT); textSize = 12f
+                setPadding(dp(4), 0, dp(4), dp(4))
+            })
+            return EditText(this@MainActivity).apply {
+                setText(init)
+                setTextColor(TXT); setHintTextColor(MUT); textSize = 14f
+                setSingleLine(true)
+                hint = hint
+                background = rounded(CARD2, 10, 1)
+                setPadding(dp(12), dp(11), dp(12), dp(11))
+            }.also { wrap.addView(it) }
+        }
+        val tV = e?.optString("temp") ?: ""
+        val pV = e?.optString("top_p") ?: ""
+        val tempEt = mkEt("Temperature (خودکار: لایت 1.0 / غیر 0.7)", "مثلاً 1.0 — خالی = خودکار", tV)
+        val toppEt = mkEt("Top P (خودکار: 0.9)", "مثلاً 0.9 — خالی = خودکار", pV)
+        AlertDialog.Builder(this)
+            .setTitle("تنظیمِ «$nm»")
+            .setView(wrap)
+            .setPositiveButton("💾 ذخیره") { _, _ ->
+                val t = tempEt.text.toString().trim()
+                val pp = toppEt.text.toString().trim()
+                val list = mlLoad().filter { it.optString("model").trim() != nm }
+                    .toMutableList()
+                list.add(JSONObject().apply {
+                    put("model", nm)
+                    if (t.isNotEmpty()) put("temp", t.toDoubleOrNull() ?: t)
+                    if (pp.isNotEmpty()) put("top_p", pp.toDoubleOrNull() ?: pp)
+                })
+                mlSave(list)
+                Toast.makeText(this, "✔ «$nm» با Temperature/TopP ذخیره شد",
+                    Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("بی‌خیال", null)
+            .show()
+    }
+
+    private fun showModelAddDialog(pre: String) {
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        wrap.addView(TextView(this@MainActivity).apply {
+            text = "نامِ مدل (مثلاً gemini-3.8-flash):"
+            setTextColor(MUT); textSize = 12f
+            setPadding(dp(4), 0, dp(4), dp(6))
+        })
+        val input = EditText(this).apply {
+            setText(pre)
+            setTextColor(TXT); setHintTextColor(MUT); textSize = 14f
+            setSingleLine(true)
+            background = rounded(CARD2, 10, 1)
+            setPadding(dp(12), dp(11), dp(12), dp(11))
+        }
+        wrap.addView(input)
+        AlertDialog.Builder(this)
+            .setTitle("افزودن مدل به لیست")
+            .setView(wrap)
+            .setPositiveButton("افزودن") { _, _ ->
+                val nm = input.text.toString().trim()
+                if (nm.isEmpty()) {
+                    Toast.makeText(this, "نامِ مدل خالی است", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                showModelTempDialog(nm)
+                Toast.makeText(this, "حالا Temperature/TopP را بگذار و ذخیره کن",
+                    Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("بی‌خیال", null)
+            .show()
+    }
 
     private fun cmLoad(): MutableList<JSONObject> {
         val out = mutableListOf<JSONObject>()
@@ -2101,12 +2264,11 @@ class MainActivity : AppCompatActivity() {
             if (onAuto || (mine && !editing)) View.GONE else View.VISIBLE
         modelRefBtn?.visibility =
             if (cur == "gemini" || isAis) View.VISIBLE else View.GONE
-        modelLabelTv?.text = if (cur == "gemini")
-            "مدل — Gemini (↻ فهرستِ مدل‌ها | خالی = پیش‌فرض)"
-        else if (isAis)
-            "مدل — AI Studio (↻ فهرستِ مدل‌ها | خالی = پیش‌فرض)"
+        modelAddBtn?.visibility = View.VISIBLE
+        modelLabelTv?.text = if (isAis)
+            "مدل — auto = خودش انتخاب میکند (↻ فهرستِ رایگانِ AI Studio)"
         else
-            "مدل — شناسهٔ مدل را دستی بنویس | خالی = پیش‌فرض"
+            "مدل — auto = خودش انتخاب میکند"
         for (id in arrayOf("manga_api_base", "api_base")) {
             fieldRows[id]?.visibility =
                 if (isCustom || editing) View.VISIBLE else View.GONE
@@ -2213,7 +2375,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun fetchModelList(et: EditText) {
+    private fun fetchModelListIntoMl() {
         val prov = (values[providerFieldId]
             ?: prefs.getString(providerFieldId, null))?.toString()?.trim() ?: "gemini"
         val isAis = prov == "aistudio"
@@ -2271,25 +2433,25 @@ class MainActivity : AppCompatActivity() {
                         Toast.LENGTH_LONG).show()
                     return@runOnUiThread
                 }
-                val picked = LinkedHashSet<String>()
-                val curSet = et.text.toString().split(",")
-                    .map { it.trim() }.filter { it.isNotBlank() }
-                curSet.forEach { if (list.contains(it)) picked.add(it) }
-                val names = list.map { m ->
-                    (if (picked.contains(m)) "✓ " else "") + m
+                // فهرستِ زنده به «لیستِ مدل‌ها» اضافه میشود (بدونِ تکرار؛
+                // temp/topPِ مدلهایِ ثبتشده دست‌نخورده میماند)
+                val curList = mlLoad()
+                val have = curList.map { it.optString("model").trim() }.toMutableList()
+                for (m in list) if (m !in have) {
+                    have.add(m)
+                    curList.add(JSONObject().apply { put("model", m) })
+                }
+                mlSave(curList)
+                val cur = currentModelPick()
+                val names = have.map { m ->
+                    (if (m == cur) "✓ " else "") + m
                 }.toTypedArray()
                 AlertDialog.Builder(this)
-                    .setTitle("مدلها (${list.size})" +
+                    .setTitle("مدلها (${list.size} زنده — ${have.size} در لیست)" +
                         (if (offline) " — آفلاین (اتصال/کلید برقرار نشد)" else "") +
-                        (if (probeNote.isNotBlank()) " — $probeNote" else "") +
-                        " — یکی یا چند مدل (فال‌بکِ خودکار)")
-                    .setMultiChoiceItems(names, list.map { picked.contains(it) }.toBooleanArray()) { _, w, isChecked ->
-                        val m = list[w]
-                        if (isChecked) picked.add(m) else picked.remove(m)
-                    }
-                    .setPositiveButton("باشه") { _, _ ->
-                        et.setText(picked.joinToString(","))
-                    }
+                        (if (probeNote.isNotBlank()) " — $probeNote" : "") +
+                        " — یکی را انتخاب کن (auto = خودش)")
+                    .setItems(names) { _, w -> setModelPick(have[w]) }
                     .setNegativeButton("بی‌خیال", null)
                     .show()
             }
@@ -2303,7 +2465,7 @@ class MainActivity : AppCompatActivity() {
         cmEditing = true
         setFieldFor(arrayOf("manga_api_base", "api_base"), m.optString("api_base"))
         setFieldFor(arrayOf("manga_api_keys", "api_keys"), m.optString("api_key"))
-        setFieldFor(arrayOf("manga_model", "model"), m.optString("model"))
+        setModelPick(m.optString("model").ifBlank { "auto" })
         applyProviderGate()
         Toast.makeText(this,
             "ویرایشِ «$cur» — بعد از تغییرها «💾 ذخیرهٔ ویرایش» را بزن",
@@ -2330,7 +2492,7 @@ class MainActivity : AppCompatActivity() {
         cmEditing = false
         setFieldFor(arrayOf("manga_api_base", "api_base"), "")
         setFieldFor(arrayOf("manga_api_keys", "api_keys"), "")
-        setFieldFor(arrayOf("manga_model", "model"), "")
+        setModelPick("auto")
         refreshProviderBtn()
         val linkTxt = if (base.isNotBlank()) " — لینک: $base"
                       else " — لینک: Gemini رسمی"
@@ -2395,7 +2557,7 @@ class MainActivity : AppCompatActivity() {
             val o = try { JSONObject(raw) } catch (e: Exception) { return }
             setFieldFor(arrayOf("manga_api_base", "api_base"), o.optString("base"))
             setFieldFor(arrayOf("manga_api_keys", "api_keys"), o.optString("key"))
-            setFieldFor(arrayOf("manga_model", "model"), o.optString("model"))
+            setModelPick(o.optString("model").ifBlank { "auto" })
         }
     }
 
@@ -2476,7 +2638,7 @@ class MainActivity : AppCompatActivity() {
     private fun backupKeys(): List<String> = listOf(
         "provider", "api_base", "api_keys", "model", "ocr_lang", "out_fmt",
         "quality", "workers", "bubbles", "timeout", "batchw", "maxre",
-        "reqdelay", "temp", "top_p", "readord", "clean_method", "two_pass",
+        "reqdelay", "readord", "clean_method", "two_pass",
         "fake_test", "clean_only", "web_debug", "prompt_mode",
         "prompt_body", "thinking", "safety", "max_tokens", "max_tokens_custom")
 
@@ -2488,8 +2650,6 @@ class MainActivity : AppCompatActivity() {
         "timeout" -> listOf("manga_sl_timeout", "timeout")
         "maxre" -> listOf("manga_sl_maxre", "maxre")
         "reqdelay" -> listOf("manga_sl_delay", "reqdelay")
-        "temp" -> listOf("manga_sl_temp", "temp")
-        "top_p" -> listOf("manga_sl_topp", "top_p")
         "two_pass" -> listOf("manga_cb_twopass", "two_pass", "manga_two_pass")
         "thinking", "deep_thinking" -> listOf("manga_cb_thinking", "thinking", "manga_deep_thinking")
         "safety", "safety_settings" -> listOf("manga_cb_safety", "safety", "manga_safety_settings")
@@ -2546,6 +2706,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 val arr = org.json.JSONArray()
                 for (m in cmLoad()) arr.put(m)
+                val mlArr = org.json.JSONArray()
+                for (m in mlLoad()) mlArr.put(m)
                 val payload = JSONObject()
                 payload.put("_type", "manga_autotranslate_backup")
                 payload.put("app_ver", manifestAppVer.ifBlank { installedVersionName() })
@@ -2553,6 +2715,7 @@ class MainActivity : AppCompatActivity() {
                     java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)
                         .format(java.util.Date()))
                 payload.put("custom_models", arr)
+                payload.put("model_list", mlArr)
                 payload.put("settings", settings)
                 val f = File(cacheDir, "manga_backup_${stampNow()}.json")
                 cacheFile = f
@@ -2659,6 +2822,24 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             cmSave(list)
+            // لیستِ مدل‌ها (model_list) هم بازیابی میشود
+            try {
+                val mlArr = payload.optJSONArray("model_list")
+                if (mlArr != null) {
+                    val mlList = mutableListOf<JSONObject>()
+                    for (i in 0 until mlArr.length()) {
+                        val mo = mlArr.optJSONObject(i) ?: continue
+                        val mn = mo.optString("model").trim()
+                        if (mn.isEmpty()) continue
+                        mlList.add(JSONObject().apply {
+                            put("model", mn)
+                            if (mo.has("temp") && !mo.isNull("temp")) put("temp", mo.opt("temp"))
+                            if (mo.has("top_p") && !mo.isNull("top_p")) put("top_p", mo.opt("top_p"))
+                        })
+                    }
+                    mlSave(mlList)
+                }
+            } catch (_: Exception) {}
             refreshProviderBtn()
             setBackupStatus("✅ بازیابیِ کامل شد: ${list.size} مدل + $n تنظیم (از فایلِ بکاپ).")
             Toast.makeText(this,
@@ -2972,7 +3153,10 @@ class MainActivity : AppCompatActivity() {
                                     settingVal("manga_api_keys", "api_keys", "keys")
                                 }
                                 val baseVal = settingVal("manga_api_base", "api_base")
-                                val modelVal = settingVal("manga_model", "model")
+                                val modelVal0 = settingVal("manga_model", "model")
+                                val modelVal = if (modelVal0.isBlank() || modelVal0 == "auto")
+                                    mlNames().joinToString(",").ifBlank { "" }
+                                else modelVal0
                                 if (prov == "auto" || (prov != "gemini" && prov != "custom")) {
                                     val cm = cmLoad()
                                     val cands = mutableListOf<Array<String>>()
@@ -3074,6 +3258,8 @@ class MainActivity : AppCompatActivity() {
                     return
                 }
                 if (id.equals("manga_model", true) || id.equals("model", true)) {
+                    // مدل = منویِ «لیستِ مدل‌ها» (auto + مدلهایِ ثبتشده +
+                    // افزودنِ تکی + temp/topP دستیِ هر مدل)
                     modelLabelTv = null
                     if (lbl.isNotEmpty() && row.childCount > 0) {
                         val lastV = row.getChildAt(row.childCount - 1)
@@ -3093,31 +3279,18 @@ class MainActivity : AppCompatActivity() {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
                     }
-                    val et = EditText(this).apply {
-                        setSingleLine(true)
-                        setTextColor(TXT); setHintTextColor(MUT); textSize = 14f
+                    val savedPick = savedOr(id, "auto")?.toString()?.trim() ?: "auto"
+                    val pick0 = savedPick.ifBlank { "auto" }
+                    val btn = Button(this).apply {
+                        text = pick0 + "  ▾"
+                        setTextColor(TXT); textSize = 14f
                         background = rounded(CARD2, 10, 1)
+                        gravity = Gravity.START or Gravity.CENTER_VERTICAL
                         setPadding(dp(12), dp(11), dp(12), dp(11))
-                        hint = "چند مدل با کاما = فال‌بکِ خودکار | خالی = پیش‌فرض"
-                        val dfltStr: String = when {
-                            dflt == null || dflt === org.json.JSONObject.NULL -> ""
-                            else -> {
-                                val s = dflt.toString()
-                                if (s.equals("null", true) || s.equals("undefined", true)) "" else s
-                            }
-                        }
-                        val saved = savedOr(id, dflt)
-                        if (saved is String) setText(saved.ifBlank { dfltStr })
-                        addTextChangedListener(object : android.text.TextWatcher {
-                            override fun afterTextChanged(s: android.text.Editable?) {
-                                values[id] = s?.toString() ?: ""
-                                prefs.edit().putString(id, s?.toString() ?: "").apply()
-                            }
-                            override fun beforeTextChanged(p0: CharSequence?, p1: Int, p2: Int, p3: Int) {}
-                            override fun onTextChanged(p0: CharSequence?, p1: Int, p2: Int, p3: Int) {}
-                        })
+                        stateListAnimator = null
                     }
-                    mrow.addView(et, LinearLayout.LayoutParams(
+                    btn.setOnClickListener { showModelPickDialog() }
+                    mrow.addView(btn, LinearLayout.LayoutParams(
                         0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                     val ref = Button(this).apply {
                         text = "↻"
@@ -3127,13 +3300,29 @@ class MainActivity : AppCompatActivity() {
                         stateListAnimator = null
                         minWidth = 0; minimumWidth = 0
                     }
-                    ref.setOnClickListener { fetchModelList(et) }
+                    ref.setOnClickListener { fetchModelListIntoMl() }
                     mrow.addView(ref, LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) })
+                    val addB = Button(this).apply {
+                        text = "➕"
+                        setTextColor(TXT); textSize = 15f
+                        background = rounded(CARD2, 10, 1)
+                        setPadding(dp(14), dp(9), dp(14), dp(9))
+                        stateListAnimator = null
+                        minWidth = 0; minimumWidth = 0
+                    }
+                    addB.setOnClickListener { showModelAddDialog("") }
+                    mrow.addView(addB, LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) })
                     row.addView(mrow)
                     infoView()?.let { row.addView(it) }
-                    fieldViews[id] = et
+                    values[id] = pick0
+                    prefs.edit().putString(id, pick0).apply()
+                    fieldViews[id] = btn
+                    modelPickBtn = btn
+                    modelAddBtn = addB
                     modelRefBtn = ref
                     modelFieldRoot = row
                     flushPendingTest(card)
@@ -3503,7 +3692,12 @@ class MainActivity : AppCompatActivity() {
         } else {
             firstNonEmpty(o, "manga_api_keys", "api_keys", "keys") ?: ""
         })
-        map.put("model", firstNonEmpty(o, "manga_model", "model") ?: "")
+        val modelPickRaw = firstNonEmpty(o, "manga_model", "model") ?: "auto"
+        // "auto" = خودش انتخاب میکند → رشتهٔ مدلهایِ ثبتشده (فال‌بک) یا خالی (پیش‌فرض)
+        map.put("model", if (modelPickRaw.isBlank() || modelPickRaw == "auto") {
+            mlNames().joinToString(",").ifBlank { "" }
+        } else modelPickRaw)
+        map.put("ml", mlJson())
         map.put("api_base", firstNonEmpty(o, "manga_api_base", "api_base") ?: "")
         map.put("ocr_lang", firstNonEmpty(o, "manga_ocr_lang", "ocr_lang") ?: "en")
         map.put("ocr_engine", firstNonEmpty(o, "ocr_engine")
@@ -3534,8 +3728,7 @@ class MainActivity : AppCompatActivity() {
         val sliderMap = mapOf(
             "workers" to "manga_sl_workers", "bubbles" to "manga_sl_bubbles",
             "batchw" to "manga_sl_batchw", "timeout" to "manga_sl_timeout",
-            "maxre" to "manga_sl_maxre", "reqdelay" to "manga_sl_delay",
-            "temp" to "manga_sl_temp", "top_p" to "manga_sl_topp")
+            "maxre" to "manga_sl_maxre", "reqdelay" to "manga_sl_delay")
         for ((k, mid) in sliderMap) {
             for (kk in listOf(mid, k)) {
                 if (o.has(kk) && !o.isNull(kk)) {

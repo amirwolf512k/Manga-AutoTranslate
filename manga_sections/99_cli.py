@@ -143,8 +143,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
                         "(پیشفرض — حرفهای انگلیسی؛ مدلهای Lite خودکار سبکِ "
                         "lite میگیرند)، lite (سبک انگلیسی). مقدارِ کهنهٔ auto "
                         "= همان رفتارِ خودکارِ professional/lite")
-    p.add_argument("--temperature", type=float, default=0.7)
-    p.add_argument("--top-p", type=float, default=0.9)
+    p.add_argument("--temperature", type=str, default="auto",
+                   help="auto = مدلِ لایت 1.0 / غیرآن 0.7 | عددِ تکی | لیستِ جفتی مثل 1.0,0.7")
+    p.add_argument("--top-p", type=str, default="auto",
+                   help="auto = 0.9 | عددِ تکی | لیستِ جفتی مثل 0.9,0.8")
     p.add_argument(
         "--deep-thinking", dest="deep_thinking", action="store_true", default=True,
         help="حالت تفکر عمیق (پیش‌فرض روشن): جمینای → thinkingLevel=high؛ "
@@ -311,7 +313,7 @@ def main():
         mag_ratio=args.mag_ratio,
         two_pass_ocr=not args.no_two_pass_ocr,
         translation_temperature=args.temperature,
-        translation_top_p=getattr(args, "top_p", 0.9),
+        translation_top_p=getattr(args, "top_p", "auto"),
         max_output_width=(args.max_width or None),
         stitch_max_height=(8000 if getattr(args, "stitch_max_height", None) is None
                            else int(args.stitch_max_height)),

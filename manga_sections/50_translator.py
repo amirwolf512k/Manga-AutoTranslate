@@ -1,5 +1,36 @@
 # BUILD-STRIP-START
 # BUILD-STRIP-END
+# --- نمونه‌برداری (temperature/top_p) بر اساسِ مدل ---
+# قاعدهٔ رجیستر (ریشهٔ کتابیشدنِ خروجیِ API رسمی در دمای ۰.۷):
+#   مدلِ «lite» → 1.0 (گفتاری) | هر مدلِ دیگر → 0.7
+# فرمتِ ورودی: عددِ تکی (میانگینِ همهٔ مدلها) | رشتهٔ جفتی با مدل‌ها مثل "1.0,0.7"
+# | None/"auto" → قاعدهٔ خودکارِ بالا برای هر مدلِ درِ حالِ کار.
+def model_is_lite(name) -> bool:
+    return "lite" in str(name or "").lower()
+
+def default_temperature_for(model) -> float:
+    return 1.0 if model_is_lite(model) else 0.7
+
+def _parse_sampling_spec(raw):
+    """→ (uniform, spec_list): مقدارِ تکی یا لیستِ جفتی با مدل‌ها یا None=خودکار."""
+    if raw is None:
+        return None, None
+    if isinstance(raw, (int, float)):
+        try:
+            return min(2.0, max(0.0, float(raw))), None
+        except Exception:
+            return None, None
+    s = str(raw).strip()
+    if not s or s.lower() in ("auto", "none", "null", "default", "-"):
+        return None, None
+    if "," in s:
+        return None, [p.strip() for p in s.split(",")]
+    try:
+        return min(2.0, max(0.0, float(s))), None
+    except Exception:
+        return None, None
+
+
 class MangaTranslator:
     _LAMA_MIN_VRAM_GB = 3.5
     _ANDROID_LAMA_MIN_TOTAL_GB = 4.0
@@ -673,14 +704,15 @@ class MangaTranslator:
         self.img_quality = img_quality
         self.max_workers = max(1, int(max_workers))
         self.mag_ratio = mag_ratio
-        try:
-            self.translation_temperature = min(2.0, max(0.0, float(translation_temperature)))
-        except Exception:
-            self.translation_temperature = 0.7
-        try:
-            self.translation_top_p = min(1.0, max(0.0, float(translation_top_p)))
-        except Exception:
-            self.translation_top_p = 0.9
+        # نمونه‌برداری: uniform / جفت‌به‌مدل / خودکار (قاعدهٔ لایت)
+        self._temp_uniform, self._temp_spec_list = _parse_sampling_spec(
+            translation_temperature)
+        self._topp_uniform, self._topp_spec_list = _parse_sampling_spec(
+            translation_top_p)
+        self._temp_by_model: Dict[str, float] = {}
+        self._topp_by_model: Dict[str, float] = {}
+        # رشته‌های جفتیِ "1.0,0.7" ←→ مدل‌هایِ لیست
+        self._bind_sampling_specs()
         self.two_pass_ocr = bool(two_pass_ocr)
         if os.environ.get(
                 "MANGA_TWO_PASS_OFF", "").strip().lower() in (
@@ -1982,6 +2014,72 @@ class MangaTranslator:
         if tls is not None and getattr(tls, "model_name", None):
             return tls.model_name
         return self.model_name
+
+    # --- نمونه‌برداریِ پویا: دما/تاپ‌پی بر اساسِ مدلِ درِ حالِ کار ---
+    # explicit (کاربر یا اپ) > uniform > قاعدهٔ خودکارِ لایت (lite→1.0 / غیرآن→0.7)
+    @property
+    def translation_temperature(self) -> float:
+        m = ""
+        try:
+            m = (self._thread_model() or "").strip()
+        except Exception:
+            m = ""
+        if not m:
+            m = str(getattr(self, "model_name", "") or "").strip()
+        ov = getattr(self, "_temp_by_model", {}).get(m)
+        if ov is not None:
+            return ov
+        u = getattr(self, "_temp_uniform", None)
+        if u is not None:
+            return u
+        return default_temperature_for(m)
+
+    @translation_temperature.setter
+    def translation_temperature(self, v) -> None:
+        u, _ = _parse_sampling_spec(v)
+        self._temp_uniform = u
+
+    @property
+    def translation_top_p(self) -> float:
+        m = ""
+        try:
+            m = (self._thread_model() or "").strip()
+        except Exception:
+            m = ""
+        if not m:
+            m = str(getattr(self, "model_name", "") or "").strip()
+        ov = getattr(self, "_topp_by_model", {}).get(m)
+        if ov is not None:
+            return ov
+        u = getattr(self, "_topp_uniform", None)
+        if u is not None:
+            return u
+        return 0.9
+
+    @translation_top_p.setter
+    def translation_top_p(self, v) -> None:
+        u, _ = _parse_sampling_spec(v)
+        self._topp_uniform = u
+
+    def _bind_sampling_specs(self) -> None:
+        """رشته‌های جفتیِ "1.0,0.7" را به مدل‌هایِ لیست می‌چسباند."""
+        ms = list(self.model_list or []) or [self.model_name]
+        for attr, store, hi in (("_temp_spec_list", "_temp_by_model", 2.0),
+                                ("_topp_spec_list", "_topp_by_model", 1.0)):
+            spec = getattr(self, attr, None)
+            if not spec:
+                continue
+            d = getattr(self, store)
+            for i, m in enumerate(ms):
+                if i >= len(spec):
+                    break
+                v = str(spec[i] or "").strip()
+                if not v or v.lower() in ("auto", "none", "null", "-"):
+                    continue
+                try:
+                    d[m] = min(hi, max(0.0, float(v)))
+                except Exception:
+                    pass
 
     def _set_thread_model(self, name: str, index: int | None = None) -> None:
         tls = getattr(self, "_tls", None)
