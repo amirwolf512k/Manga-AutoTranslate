@@ -26,12 +26,14 @@ _AIS_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:159.0) "
             "Gecko/20100101 Firefox/159.0")
 _AIS_SAFETY = [[None, None, 7, 5], [None, None, 8, 5],
                [None, None, 9, 5], [None, None, 10, 5]]
-# SAPISID در هر حالتی (افزونه، بوکمارکلت، مرورگرِ خودِ اپ) خوانده میشود؛
-# __Secure-1PSID/__Secure-3PSID فقط HttpOnly هستند — یعنی از
-# document.cookie و بوکمارکلت نمیآیند، ولی افزونهٔ کروم و مرورگرِ خودِ اپ
-# آنها را دارند. برای اینکه خروجیِ بوکمارکلت رد نشود، اینجا فقط SAPISID
-# الزامی است؛ پیامِ هشدار، غیبتِ بقیه را صادقانه توضیح میدهد.
-_AIS_COOKIE_REQUIRED = ("SAPISID",)
+# کوکیهایِ __Secure-1PSID/__Secure-3PSID فقط HttpOnly هستند — یعنی از
+# document.cookie و بوکمارکلت نمیآیند؛ waasolver بدونِ __Secure-1PSID
+# کوکی را رد میکند («Cookies missing sign-in cookies __Secure-1PSID»).
+# پس همان کوکیِ HttpOnly را اینجا هم الزامی میکنیم تا خروجیِ ناقص
+# (مثلاً از بوکمارکلتِ قدیمی) همان‌جا با پیامِ روشن رد شود، نه وسطِ
+# ترجمه با خطای مبهم. منبعِ سالم: افزونهٔ کوکی، مرورگرِ خودِ اپ (گوشی
+# و PC) و «خودکار — از مرورگرهای همین سیستم».
+_AIS_COOKIE_REQUIRED = ("SAPISID", "__Secure-1PSID")
 _AIS_COOKIE_HTTPONLY = ("__Secure-1PSID", "__Secure-3PSID")
 
 _WAA_ASSET_MIRRORS = (
@@ -308,18 +310,34 @@ def aistudio_normalize_cookie(value: str) -> str:
     return s
 
 
+def _ais_missing_help(missing) -> str:
+    """پیامِ راهنما برای کوکیِ ناقص — اگر کوکیِ HttpOnly غایب است،
+    یعنی از document.cookie (نشانکِ مرورگر) آمده که ذاتاً نمیتواند
+    اینها را بدهد؛ راهِ درست را میگوییم."""
+    names = ", ".join(missing)
+    if any(n in _AIS_COOKIE_HTTPONLY for n in missing):
+        return ("کوکی ناقص است — این موارد پیدا نشد: " + names
+                + ". کوکیهایِ لاگینِ اصلی (__Secure-1PSID و __Secure-3PSID) "
+                "HttpOnly هستند و مرورگر هیچ‌وقت به نشانک/جاوااسکریپتِ "
+                "صفحه نمیدهد؛ برای همین این خروجی همیشه ناقص میماند و "
+                "waasolver آن را رد میکند. به‌جای نشانک: در گوشی دکمهٔ "
+                "«جیمیلهایِ AI Studio» را بزن و داخلِ خودِ اپ وارد شو؛ "
+                "در PC دکمهٔ «🖥 خودکار» یا «🌐 حالت مرورگر»؛ در وب "
+                "افزونهٔ کوکی را نصب کن و خروجی‌اش را بچسبان.")
+    return "کوکی ناقص است — این موارد پیدا نشد: " + names
+
+
 def _ais_httponly_note(cookie_text: str) -> str:
     """اگر کوکیهایِ HttpOnly (__Secure-1PSID/__Secure-3PSID) در متن نیستند،
     یک یادداشتِ صادقانه به پیامِ وضعیت اضافه کن — یعنی کوکی از
-    بوکمارکلت/document.cookie آمده است نه از افزونهٔ کروم."""
+    document.cookie/نشانک آمده است و برای waasolver کافی نیست."""
     cookies = _ais_parse_cookie_text(str(cookie_text or ""))
     lacking = [n for n in _AIS_COOKIE_HTTPONLY if not cookies.get(n)]
     if not lacking:
         return ""
-    return (" (نکته: کوکیهایِ %s در متن نیست — از نشانک/افزونهٔ غیرِ کروم "
-            "میآید؛ waasolver هنگامِ اتصال، مرورگرِ خودش را با همین کوکیها "
-            "باز میکند و لاگین را همان‌جا تازه میکند."
-            % "، ".join(lacking))
+    return (" (هشدار: کوکیهایِ %s در متن نیست — این خروجی از نشانکِ مرورگر "
+            "آمده و برایِ waasolver کافی نیست؛ با افزونهٔ کوکی یا ورودِ "
+            "داخلِ خودِ اپ دوباره بگیر.)" % "، ".join(lacking))
 
 
 def aistudio_cookie_status(value: str):
@@ -333,7 +351,10 @@ def aistudio_cookie_status(value: str):
             if [n for n in _AIS_COOKIE_REQUIRED if not cookies.get(n)]:
                 bad.append(a["label"] or str(a["authuser"]))
         if bad:
-            return False, ("کوکی این حسابها ناقص است: " + "، ".join(bad))
+            first = _ais_parse_cookie_text(auto_accs[0]["cookie"])
+            miss0 = [n for n in _AIS_COOKIE_REQUIRED if not first.get(n)]
+            return False, ("کوکی این حسابها ناقص است: " + "، ".join(bad)
+                           + " — " + _ais_missing_help(miss0))
         if not aistudio_supported():
             return False, ("این سیستم waasolver را پشتیبانی نمی‌کند "
                            "(arm ۳۲بیتی / ۳۲بیتی / مک) — از گزینهٔ Gemini یا custom استفاده کنید.")
@@ -349,8 +370,7 @@ def aistudio_cookie_status(value: str):
         cookies = _ais_parse_cookie_text(accs[0]["cookie"])
         missing = [n for n in _AIS_COOKIE_REQUIRED if not cookies.get(n)]
         if missing:
-            return False, ("کوکی حساب «%s» ناقص است — این موارد پیدا نشد: " % names[0]
-                           + ", ".join(missing))
+            return False, _ais_missing_help(missing)
         if not aistudio_supported():
             return False, ("این سیستم waasolver را پشتیبانی نمی‌کند "
                            "(arm ۳۲بیتی / ۳۲بیتی / مک) — از گزینهٔ Gemini یا custom استفاده کنید.")
@@ -364,8 +384,7 @@ def aistudio_cookie_status(value: str):
     cookies = _ais_parse_cookie_text(raw)
     missing = [n for n in _AIS_COOKIE_REQUIRED if not cookies.get(n)]
     if missing:
-        return False, ("کوکی ناقص است — این موارد پیدا نشد: "
-                       + ", ".join(missing))
+        return False, _ais_missing_help(missing)
     if not aistudio_supported():
         return False, ("این سیستم waasolver را پشتیبانی نمی‌کند "
                        "(arm ۳۲بیتی / ۳۲بیتی / مک) — از گزینهٔ Gemini یا custom استفاده کنید.")

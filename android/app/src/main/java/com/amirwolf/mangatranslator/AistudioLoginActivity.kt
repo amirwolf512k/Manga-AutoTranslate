@@ -182,6 +182,9 @@ class AistudioLoginActivity : Activity() {
                 super.onPageFinished(view, url)
                 val u = url ?: return
                 if (u.contains("accounts.google.com")) sawLoginPage = true
+                // کوکیهایِ تازهٔ لاگین گاهی هنوز به دیسک فلوش نشده‌اند؛
+                // قبل از هر خواندن، فلوش میکنیم تا «وارد نشده» نگیریم.
+                try { CookieManager.getInstance().flush() } catch (_: Exception) {}
                 maybeAutoCapture(u)
             }
         }
@@ -358,6 +361,9 @@ class AistudioLoginActivity : Activity() {
         }
         ui.postDelayed({
             if (scanStop) return@postDelayed
+            // قبل از خواندنِ ایمیل، کوکیهایِ صفحهٔ تازه فلوش میشوند تا
+            // getCookie درستِ همانِ authuser را برگرداند.
+            try { CookieManager.getInstance().flush() } catch (_: Exception) {}
             readEmailFromPage { email ->
                 ui.postDelayed({
                     if (scanStop) return@postDelayed
@@ -398,6 +404,9 @@ class AistudioLoginActivity : Activity() {
     }
 
     private fun probeAccount(n: Int, email: String?, found: MutableList<JSONObject>) {
+        // flush قبل از getCookie — کوکیهایِ HttpOnly (SID، __Secure-1PSID و…)
+        // گاهی فقط در رمِ WebViewاند و بدونِ فلوش از RAM خوانده نمیشوند.
+        try { CookieManager.getInstance().flush() } catch (_: Exception) {}
         val cookies = try {
             CookieManager.getInstance().getCookie(AI_URL) ?: ""
         } catch (e: Exception) {
@@ -426,6 +435,7 @@ class AistudioLoginActivity : Activity() {
         } else if (n == 0) {
             setStatus("هنوز لاگین نشده — اول با جیمیل وارد شو", error = true)
             scanning = false
+            scanStop = true
             return
         }
         scanIndex += 1

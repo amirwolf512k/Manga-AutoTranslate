@@ -1764,12 +1764,15 @@ class MainActivity : AppCompatActivity() {
                     Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
+            val check = aisCookieCheck(t)
+            if (!check.first) {
+                Toast.makeText(this, check.second, Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
             prefs.edit().putString("manga_aistudio_cookie", t).apply()
             values["manga_aistudio_cookie"] = t
-            val ok = try { aisCookieValid(t) } catch (_: Exception) { false }
             Toast.makeText(this,
-                if (ok) "✔ کوکی ثبت شد و به پایتون رفت"
-                else "ثبت شد، اما فرمت معلوم نیست — اگر از افزونه/نشانک نگرفتی‌اش، دوباره بگیر",
+                "✔ کوکی ثبت شد و به پایتون رفت",
                 Toast.LENGTH_LONG).show()
         }
         aisCookieLl.addView(aisCookieSave, LinearLayout.LayoutParams(
@@ -1781,42 +1784,20 @@ class MainActivity : AppCompatActivity() {
         fieldViews["manga_aistudio_cookie"] = aisCookieEt
         aisCookieEt.setText(prefs.getString("manga_aistudio_cookie", "") ?: "")
 
-        // آموزشِ بوکمارکلتِ کوکی‌گیر — همان کاری که افزونهٔ کوکی میکند:
-        // همهٔ جیمیلهایِ مرورگر را میکاود و خروجیِ base64 خام میدهد.
+        // کوکی فقط از افزونهٔ کروم یا «جیمیلهایِ AI Studio» داخلِ خودِ اپ —
+        // نشانکِ مرورگر کوکیهایِ HttpOnly (__Secure-1PSID) را ندارد و
+        // waasolver آن را رد میکند؛ برای همین حذف شد.
         val aisBmTv = TextView(this).apply {
-            text = ("🥠 بدونِ افزونه — نشانکِ «🍪 گرفتنِ کوکی»:\n"
-                + "۱) در مرورگرِ گوشی به aistudio.google.com برو و وارد شو.\n"
-                + "۲) روی خودِ سایتِ AI Studio، کدِ زیر را در نوارِ آدرس "
-                + "بچسبان، «/» را به «:» تبدیل کن (javascript/ ➔ javascript:) "
-                + "و اینتر بزن — همهٔ جیمیلهایِ مرورگر خودکار پیدا و "
-                + "کوکیهایشان (base64 خام مثلِ افزونه) کپی میشود.\n"
-                + "۳) به اپ برگرد، در فیلدِ «کوکی (base64)» بچسبان و "
-                + "«ثبت» را بزن.")
+            text = ("کوکی (base64) فقط از دو راهِ سالم: ۱) دکمهٔ «جیمیلهایِ "
+                + "AI Studio» بالای همین صفحه — داخلِ خودِ اپ وارد شو و "
+                + "خودکار ثبت میشود (کوکیهایِ کاملِ لاگین). ۲) افزونهٔ کوکی "
+                + "در کرومِ دسکتاپ/کاناری — خروجی‌اش را اینجا بچسبان. "
+                + "نشانکِ مرورگر کار نمیکند چون کوکیهایِ اصلیِ لاگین "
+                + "HttpOnly هستند و به جاوااسکریپتِ صفحه داده نمیشوند.")
             setTextColor(MUT); textSize = 11f
             setPadding(dp(2), dp(4), dp(2), dp(2))
         }
         aisBox.addView(aisBmTv)
-        val aisBmCopy = Button(this).apply {
-            text = "📋 کپی کدِ نشانک (برای نوارِ آدرس)"
-            setTextColor(Color.parseColor("#ffd28a")); textSize = 12.5f
-            background = rounded(Color.parseColor("#141210"), 12, 1,
-                Color.parseColor("#66ffd28a"))
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            stateListAnimator = null
-        }
-        aisBmCopy.setOnClickListener {
-            // با پیشوندِ javascript: کپی میشود؛ کاربر فقط / را به :
-            // تبدیل میکند (مرورگرها javascript: را از کلیپبورد میپذارند).
-            val code = "javascript:" + AIS_BOOKMARKLET
-            val cm = getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-            cm?.setPrimaryClip(android.content.ClipData.newPlainText("ais-bm", code))
-            Toast.makeText(this,
-                "کپی شد — در نوارِ آدرسِ مرورگر بچسبان، / را به : تبدیل کن و اینتر بزن",
-                Toast.LENGTH_LONG).show()
-        }
-        aisBox.addView(aisBmCopy, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
         row.addView(aisBox, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
@@ -1962,30 +1943,93 @@ class MainActivity : AppCompatActivity() {
             org.json.JSONArray()
         }
         val n = arr.length()
-        val items = ArrayList<String>()
-        if (n > 1) items.add("🔄 auto — چرخش خودکار بینِ همهٔ جیمیلها")
+        if (n < 1) {
+            openAisLogin()
+            return
+        }
+        // آیتمها: [auto؟][جیمیلها…][🗑 حذفِ جیمیل…][🌐 ورود/بروزرسانی…]
+        val labels = ArrayList<String>()
         for (i in 0 until n) {
             val o = arr.optJSONObject(i) ?: continue
-            items.add("✉ " + o.optString("email").ifBlank { "حساب ${i + 1}" })
+            labels.add(o.optString("email").ifBlank { "حساب ${i + 1}" })
         }
+        val hasAuto = n > 1
+        val items = ArrayList<String>()
+        if (hasAuto) items.add("🔄 auto — چرخش خودکار بینِ همهٔ جیمیلها")
+        for (l in labels) items.add("✉ $l")
+        val delIdx = items.size
+        items.add("🗑 حذفِ یک جیمیل…")
+        val loginIdx = items.size
         items.add("🌐 ورود / بروزرسانی جیمیلها…")
         val active = prefs.getString("manga_aistudio_active", "")?.trim() ?: ""
         AlertDialog.Builder(this)
             .setTitle("جیمیلهایِ AI Studio")
             .setItems(items.toTypedArray()) { _, w ->
                 when {
-                    w == items.size - 1 -> openAisLogin()
-                    n > 1 && w == 0 -> {
+                    w == loginIdx -> openAisLogin()
+                    w == delIdx -> showAisDelete(labels)
+                    hasAuto && w == 0 -> {
                         prefs.edit().putString(
                             "manga_aistudio_active", "__auto__").apply()
                     }
                     else -> {
-                        val o = arr.optJSONObject(if (n > 1) w - 1 else w) ?: return@setItems
-                        prefs.edit().putString(
-                            "manga_aistudio_active",
-                            o.optString("email")).apply()
+                        val idx = if (hasAuto) w - 1 else w
+                        if (idx in labels.indices) {
+                            prefs.edit().putString(
+                                "manga_aistudio_active", labels[idx]).apply()
+                        }
                     }
                 }
+                refreshAisRow()
+            }
+            .setNegativeButton("بی‌خیال", null)
+            .show()
+    }
+
+    /** حذفِ تک‌تکِ جیمیلها — بعد از حذف، انتخابِ فعال اگر بود همانِ حذف‌شده،
+     *  روی اولینِ باقی‌مانده (یا auto در حالتِ چندحسابی) میافتد. */
+    private fun showAisDelete(labels: ArrayList<String>) {
+        if (labels.isEmpty()) return
+        val marked = labels.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("کدام جیمیل حذف شود؟")
+            .setItems(marked) { _, w ->
+                val name = marked.getOrNull(w) ?: return@setItems
+                try {
+                    val arr = AistudioLoginActivity.loadAccounts(this)
+                    val out = org.json.JSONArray()
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val lab = o.optString("email")
+                            .ifBlank { "حساب ${i + 1}" }
+                        if (lab == name) continue
+                        out.put(o)
+                    }
+                    val prefsEditor = prefs.edit()
+                    prefsEditor.putString(
+                        "manga_aistudio_accounts", out.toString()).apply()
+                    val active = prefs.getString("manga_aistudio_active", "")
+                        ?.trim() ?: ""
+                    if (active == name || active.isBlank()) {
+                        prefsEditor.putString(
+                            "manga_aistudio_active",
+                            if (out.length() > 1) "__auto__"
+                            else (0 until out.length())
+                                .mapNotNull { out.optJSONObject(it)
+                                    ?.optString("email")
+                                    ?.ifBlank { "" } }
+                                .firstOrNull() ?: "").apply()
+                    }
+                    if (out.length() < 2 &&
+                        prefs.getString("manga_aistudio_active", "")
+                            ?.contains("__auto__") == true) {
+                        prefsEditor.putString(
+                            "manga_aistudio_active", "").apply()
+                    }
+                } catch (_: Exception) {
+                }
+                Toast.makeText(this, "🗑 «$name» حذف شد",
+                    Toast.LENGTH_SHORT).show()
                 refreshAisRow()
             }
             .setNegativeButton("بی‌خیال", null)
@@ -2097,11 +2141,21 @@ class MainActivity : AppCompatActivity() {
         return fieldText("manga_aistudio_cookie", "aistudio_cookie")
     }
 
-    /** آیا کوکیِ دستی (base64 خام مثلِ افزونه / JSON) قابلِ پارس است؟
-     *  خروجیِ بوکمارکلت و افزونه هر دو base64 خامِ
-     *  {v:3,accounts:[{email,authuser,cookies:[…]}]} هستند. */
-    private fun aisCookieValid(raw: String): Boolean {
-        return try {
+    /** بررسیِ کوکیِ دستی: خروجیِ افزونه (base64 خامِ
+     *  {v:3,accounts:[…]} یا {accounts:[…]})، تک‌حسابیِ {authuser,cookie}
+     *  یا هدرِ خام — در همهٔ حالتها باید هم SAPISID باشد هم
+     *  __Secure-1PSID؛ کوکیهایِ HttpOnly از نشانکِ مرورگر نمیآیند و
+     *  waasolver بدونِ آنها کوکی را رد میکند؛ همان‌جا با پیامِ روشن
+     *  جلوی ثبتِ خروجیِ ناقص را میگیریم. */
+    private fun aisCookieCheck(raw: String): Pair<Boolean, String> {
+        val msgNo1psid = ("این خروجی کوکیِ اصلیِ لاگین (__Secure-1PSID) را "
+            + "ندارد — از نشانکِ مرورگر آمده و waasolver آن را رد میکند. "
+            + "به‌جای نشانک: دکمهٔ «جیمیلهایِ AI Studio» را بزن و داخلِ "
+            + "خودِ اپ وارد شو، یا در کرومِ دسکتاپ/کاناری افزونهٔ کوکی را "
+            + "نصب کن و خروجی‌اش را بچسبان.")
+        val msgNoSapisid = ("SAPISID در کوکی پیدا نشد — اول واردِ aistudio."
+            + "google.com شو و دوباره بگیر")
+        try {
             var s = raw.trim()
             if (s.startsWith("base64:")) s = s.removePrefix("base64:").trim()
             val txt = if (s.startsWith("{") || s.startsWith("[")) s else {
@@ -2110,22 +2164,52 @@ class MainActivity : AppCompatActivity() {
                 String(b, Charsets.UTF_8)
             }
             val o = org.json.JSONObject(txt)
+            // تک‌حسابی: {authuser, cookie:"A=1; B=2"} یا {label,cookie}
+            if (!o.has("accounts") && o.has("cookie")) {
+                val ck = o.optString("cookie")
+                val okS = ck.contains("SAPISID=")
+                val okP = ck.contains("__Secure-1PSID=")
+                return when {
+                    okS && okP -> Pair(true, "")
+                    okS -> Pair(false, msgNo1psid)
+                    else -> Pair(false, msgNoSapisid)
+                }
+            }
             val acc = o.optJSONArray("accounts")
-                ?: return false
+                ?: return Pair(false,
+                    "«accounts» در متن نیست — خروجیِ افزونهٔ کوکی را کامل کپی کن")
             for (i in 0 until acc.length()) {
                 val it = acc.optJSONObject(i) ?: continue
-                val cs = it.optJSONArray("cookies") ?: continue
                 var hasSapisid = false
-                for (j in 0 until cs.length()) {
-                    if (cs.optJSONObject(j)?.optString("name") == "SAPISID") {
-                        hasSapisid = true; break
+                var has1psid = false
+                val cs = it.optJSONArray("cookies")
+                if (cs != null) {
+                    for (j in 0 until cs.length()) {
+                        val nm = cs.optJSONObject(j)?.optString("name")
+                        if (nm == "SAPISID") hasSapisid = true
+                        if (nm == "__Secure-1PSID") has1psid = true
                     }
+                } else {
+                    val ck = it.optString("cookie")
+                    hasSapisid = ck.contains("SAPISID=")
+                    has1psid = ck.contains("__Secure-1PSID=")
                 }
-                if (hasSapisid) return true
+                if (hasSapisid && has1psid) return Pair(true, "")
+                if (hasSapisid && !has1psid) return Pair(false, msgNo1psid)
             }
-            false
+            return Pair(false, msgNoSapisid)
         } catch (_: Exception) {
-            false
+            // شاید هدرِ خام باشد: "SID=…; SAPISID=…; __Secure-1PSID=…"
+            val s = raw.trim()
+            val okS = s.contains("SAPISID=")
+            val okP = s.contains("__Secure-1PSID=")
+            return when {
+                okS && okP -> Pair(true, "")
+                okS -> Pair(false, msgNo1psid)
+                else -> Pair(false,
+                    ("فرمتِ کوکی خوانده نشد — خروجیِ base64ِ افزونهٔ کوکی را "
+                        + "کامل کپی کن و دوباره بچسبان"))
+            }
         }
     }
 
@@ -5358,59 +5442,5 @@ override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) 
         const val REQ_IMPORT = 1003
         const val REQ_BROWSER = 1004
         const val REQ_AIS_LOGIN = 1005
-
-        // بوکمارکلتِ کوکی‌گیرِ AI Studio — همان کاری که افزونهٔ کوکی
-        // میکند: در خودِ سایتِ AI Studio اجرا میشود، همهٔ جیمیلهایِ
-        // مرورگر را با fetch(?authuser=N) میکاود و خروجیِ base64ِ خام
-        // (بدون پیشوند) مثلِ افزونه کپی میکند.
-        // کد JS با نسخهٔ پی‌سی (manga_app.py::_AIS_BM_CODE) یکی است.
-        const val AIS_BOOKMARKLET =
-            "(function(){" +
-            "var on=location.href.indexOf('https://aistudio.google.com')===0;" +
-            "if(!on){alert('این نشانک را روی خودِ سایتِ AI Studio بزن — اول به aistudio.google.com برو و وارد شو، بعد روی نشانک کلیک کن.');return}" +
-            "var s=document.cookie||'';" +
-            "if(s.indexOf('SAPISID')<0&&s.indexOf('SID')<0){alert('کوکیِ لاگین پیدا نشد — اول در همین مرورگر وارد aistudio.google.com شو و دوباره بزن.');return}" +
-            "var jar=[];" +
-            "var parts=s.split(/;\\s*/);" +
-            "for(var i=0;i<parts.length;i++){var p=parts[i].trim();var eq=p.indexOf('=');if(eq<1)continue;" +
-            "var n=p.slice(0,eq),v=p.slice(eq+1);" +
-            "try{n=decodeURIComponent(n)}catch(e){}" +
-            "try{v=decodeURIComponent(v)}catch(e){}" +
-            "jar.push({name:n,value:v,domain:'.google.com',path:'/'})" +
-            "}" +
-            "if(!jar.length){alert('کوکی‌ای خوانده نشد.');return}" +
-            "var seen={};" +
-            "function emailOf(h){var t=String(h||'');var m=t.match(/\"oPEP7c\":\"([^\"]+)\"/);" +
-            "if(m&&m[1]&&m[1].indexOf('@')>=0)return m[1];" +
-            "var f=t.match(/[a-zA-Z0-9._%+\\-]+@(gmail|googlemail|google)\\.com/g);" +
-            "return f&&f[0]?f[0]:'';}" +
-            "function probe(n){" +
-            "return fetch('/?authuser='+n,{credentials:'include',redirect:'follow'})" +
-            ".then(function(r){return r.text()}).then(function(h){return emailOf(h)})" +
-            ".catch(function(){return ''})" +
-            "}" +
-            "function chain(){" +
-            "var out=[];var step=function(n){" +
-            "if(n>9)return Promise.resolve(out);" +
-            "return probe(n).then(function(em){" +
-            "if(!em||seen[em])return out;" +
-            "seen[em]=1;out.push({authuser:n,email:em});" +
-            "return step(n+1)" +
-            "})" +
-            "};" +
-            "return step(0)" +
-            "}" +
-            "chain().then(function(found){" +
-            "var accs=(found&&found.length)?found:[{authuser:0,email:''}];" +
-            "var payload={v:3,accounts:accs.map(function(a){" +
-            "return {email:a.email,authuser:a.authuser,cookies:jar}})};" +
-            "var bin=btoa(unescape(encodeURIComponent(JSON.stringify(payload))));" +
-            "var msg=accs.length+' جیمیل گرفتم ('+jar.length+' کوکی — base64 خام مثلِ افزونه). حالا به اپ برگرد، در فیلدِ کوکی بچسبان و ثبت را بزن.';" +
-            "var names=accs.map(function(a){return a.email}).filter(Boolean).join('، ');" +
-            "if(names)msg=accs.length+' جیمیل: '+names+' — کپی شد. حالا به اپ برگرد و در فیلدِ کوکی بچسبان.';" +
-            "var fb=function(){prompt('کپی خودکار نشد — این متن را دستی کپی کن و در اپ بچسبان:',bin)};" +
-            "try{navigator.clipboard.writeText(bin).then(function(){alert(msg)},fb)}catch(e){fb()}" +
-            "})" +
-            "})();"
     }
 }
