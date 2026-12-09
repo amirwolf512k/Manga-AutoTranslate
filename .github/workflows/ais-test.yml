@@ -8,10 +8,18 @@ on:
         required: false
         default: >-
           https://asurascans.com/comics/invincible-mumu-c3ec229b/chapter/1,https://asurascans.com/comics/invincible-mumu-c3ec229b/chapter/2
+      provider:
+        description: "Provider: aistudio (cookie) | gemini (API keys) | custom (OpenAI-compatible endpoint)"
+        required: false
+        default: "aistudio"
       model:
         description: "Model (default gemini-3.5-flash-lite)"
         required: false
         default: "gemini-3.5-flash-lite"
+      api_base:
+        description: "API base URL for provider=custom (default unorouter)"
+        required: false
+        default: "https://api.unorouter.com/v1/chat/completions"
       temperature:
         description: "Temperature (default 0.7)"
         required: false
@@ -51,22 +59,42 @@ jobs:
       - name: Run full manga (ONE streaming request — all URLs together)
         env:
           AIS_COOKIE: ${{ secrets.QA_AISTUDIO_COOKIES_B64 }}
+          AIS_GEMINI_KEYS: ${{ secrets.GEMINI_AQ_KEYS }}
+          AIS_CUSTOM_KEY: ${{ secrets.UNOROUTER_API_KEY }}
           AIS_URLS: ${{ inputs.urls }}
           AIS_MODEL: ${{ inputs.model }}
           AIS_TEMP: ${{ inputs.temperature }}
+          AIS_PROVIDER: ${{ inputs.provider }}
+          AIS_API_BASE: ${{ inputs.api_base }}
         run: |
           set -o pipefail
           mkdir -p /tmp/ais_test
-          # کوکی چند-حسابه → حالتِ auto (چرخشِ خودکار بین جیمیلها)
-          AIS_AUTO="$(python3 scripts/ais_auto_cookie.py)"
-          export AIS_AUTO
-          N_ACC="$(python3 -c 'import json,os;d=json.loads(os.environ.get("AIS_AUTO","")or"{}");print(len(d.get("accounts",[])or[]))')"
-          echo "[ais-test] model=$AIS_MODEL temp=$AIS_TEMP accounts=$N_ACC urls=$AIS_URLS"
+          KEY_ARGS=()
+          case "$AIS_PROVIDER" in
+            gemini)
+              echo "[ais-test] provider=gemini (official API keys)"
+              python3 scripts/ais_provider_probe.py gemini || true
+              KEY_ARGS=(--provider gemini --api-key "$AIS_GEMINI_KEYS")
+              ;;
+            custom)
+              echo "[ais-test] provider=custom base=$AIS_API_BASE"
+              python3 scripts/ais_provider_probe.py custom "$AIS_MODEL" || true
+              KEY_ARGS=(--provider custom --api-base "$AIS_API_BASE" --api-key "$AIS_CUSTOM_KEY")
+              ;;
+            *)
+              # کوکی چند-حسابه → حالتِ auto (چرخشِ خودکار بین جیمیلها)
+              AIS_AUTO="$(python3 scripts/ais_auto_cookie.py)"
+              export AIS_AUTO
+              N_ACC="$(python3 -c 'import json,os;d=json.loads(os.environ.get("AIS_AUTO","")or"{}");print(len(d.get("accounts",[])or[]))')"
+              echo "[ais-test] provider=aistudio accounts=$N_ACC"
+              KEY_ARGS=(--provider aistudio --api-key "$AIS_AUTO")
+              ;;
+          esac
+          echo "[ais-test] model=$AIS_MODEL temp=$AIS_TEMP urls=$AIS_URLS"
           python -X utf8 -u manga.py \
             -i "$AIS_URLS" \
             -o /tmp/ais_test/out.pdf \
-            --provider aistudio \
-            --api-key "$AIS_AUTO" \
+            "${KEY_ARGS[@]}" \
             --model "$AIS_MODEL" \
             --temperature "$AIS_TEMP" \
             --font fonts/Vazirmatn-Bold.ttf \
