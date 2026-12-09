@@ -768,6 +768,8 @@ def _gemini_offline_models() -> list:
         "gemini-3.1-flash-lite",
         "gemini-4-hydrogen",
         "gemini-3.8-flash",
+        "gemini-3.7-flash",
+        "gemini-3.6-flash",
         "gemini-3-flash-preview",
         "gemini-flash-lite-latest",
         "gemini-flash-latest",
@@ -783,6 +785,18 @@ def _model_is_lite(name) -> bool:
 def _model_default_temp(name) -> float:
     # قاعدهٔ رجیستر: مدلِ لایت → 1.0 (گفتاری) | غیرآن → 0.7
     return 1.0 if _model_is_lite(name) else 0.7
+
+def _model_default_topp(_name=None) -> float:
+    return 0.9
+
+_ML_DEFAULT_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-4-hydrogen",
+    "gemini-3.8-flash",
+    "gemini-3.7-flash",
+    "gemini-3.6-flash",
+]
 
 def _ml_sanitize(lst) -> list:
     out, seen = [], set()
@@ -809,11 +823,12 @@ def _ml_names(lst) -> list:
 
 def _ml_choices(lst) -> list:
     ch = ["auto"]
+    for m in _ML_DEFAULT_MODELS:
+        if m not in ch:
+            ch.append(m)
     for n in _ml_names(lst):
         if n not in ch:
             ch.append(n)
-    if "gemini-3.5-flash-lite" not in ch:
-        ch.insert(1, "gemini-3.5-flash-lite")
     return ch
 
 MODEL_LIST_PATH = os.path.join(WORK_DIR, "model_list.json")
@@ -835,6 +850,7 @@ def save_model_list(lst) -> bool:
 
 def _ml_pack(lst, pick_cur=None, label=None):
     """→ (state, json_str, dropdown-update) — مثلِ _cm_pack برایِ لیستِ مدل‌ها."""
+    import gradio as gr
     lst = _ml_sanitize(lst)
     save_model_list(lst)
     ch = _ml_choices(lst)
@@ -10210,6 +10226,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                 elem_classes=["manga-hide-channel"], container=False)
 
             _AIS_ACCOUNTS_JS = r"""
+() => {
 window.__mangaAis = {
   KEY: 'manga_aistudio_accounts',
   ACTIVE: 'manga_aistudio_active_label',
@@ -10486,7 +10503,6 @@ window.__mangaAis = {
   }
 };
 
-(function () {
   const wire = () => {
     try {
       const host = document.getElementById('manga_ais_accounts');
@@ -10729,7 +10745,7 @@ window.__mangaAis = {
   const loop = () => { if (wire()) { tick(); cloudAis(); deskAis(); } autoSys(); cloudPing(); };
   [100, 400, 1000, 2000, 3500, 6000, 10000, 15000].forEach(t => setTimeout(loop, t));
   setInterval(loop, 4000);
-})();
+}
 """
             _AIS_SAVE_JS = r"""
 (v) => {
@@ -13388,10 +13404,14 @@ window.__mangaAis = {
                           if str(x.get("model") or "").strip() == nm), None)
                 t = e.get("temp") if e else None
                 p = e.get("top_p") if e else None
+                if t is None:
+                    t = _model_default_temp(nm)
+                if p is None:
+                    p = _model_default_topp(nm)
                 return (gr.update(visible=True),
                         gr.update(value=nm),
-                        gr.update(value=("" if t is None else str(t))),
-                        gr.update(value=("" if p is None else str(p))),
+                        gr.update(value=str(t)),
+                        gr.update(value=str(p)),
                         gr.update(visible=(nm in names)))
             return (gr.update(visible=False), gr.update(value=""),
                     gr.update(value=""), gr.update(value=""),
@@ -13406,9 +13426,12 @@ window.__mangaAis = {
                           if str(x.get("model") or "").strip() == nm), None)
                 t = e.get("temp") if e else None
                 p = e.get("top_p") if e else None
+                if t is None:
+                    t = _model_default_temp(nm)
+                if p is None:
+                    p = _model_default_topp(nm)
                 return (gr.update(visible=True), gr.update(value=nm),
-                        gr.update(value=("" if t is None else str(t))),
-                        gr.update(value=("" if p is None else str(p))))
+                        gr.update(value=str(t)), gr.update(value=str(p)))
             return (gr.update(visible=True), gr.update(value=""),
                     gr.update(value=""), gr.update(value=""))
 
@@ -13419,6 +13442,10 @@ window.__mangaAis = {
                 raise gr.Error("نامِ مدل خالی است — نامِ مدل را بنویس")
             t = _ml_f(temp)
             p = _ml_f(topp)
+            if t is None:
+                t = _model_default_temp(nm)
+            if p is None:
+                p = _model_default_topp(nm)
             lst2 = [dict(x) for x in (lst or [])
                     if str(x.get("model") or "").strip() != nm]
             lst2.append({"model": nm, "temp": t, "top_p": p})
@@ -13426,8 +13453,8 @@ window.__mangaAis = {
             return (st, js, dd,
                     gr.update(visible=(nm in _ml_names(lst2))),
                     gr.update(visible=True), gr.update(value=nm),
-                    gr.update(value=("" if t is None else str(t))),
-                    gr.update(value=("" if p is None else str(p))))
+                    gr.update(value=str(t)),
+                    gr.update(value=str(p)))
 
         def _ml_del(pick, lst):
             """حذفِ مدلِ انتخابی از لیست."""

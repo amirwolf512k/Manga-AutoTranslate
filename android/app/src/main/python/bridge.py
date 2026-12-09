@@ -302,8 +302,11 @@ def _defaults(mf):
                 for _n in _ml_names_dev:
                     if _n not in _ch:
                         _ch.append(_n)
-                if "gemini-3.5-flash-lite" not in _ch:
-                    _ch.insert(1, "gemini-3.5-flash-lite")
+                for _d in ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
+                           "gemini-4-hydrogen", "gemini-3.8-flash",
+                           "gemini-3.7-flash", "gemini-3.6-flash"):
+                    if _d not in _ch:
+                        _ch.append(_d)
                 f["choices"] = [[p, p] for p in _ch]
                 f["label"] = "مدل — auto = خودش انتخاب میکند"
                 f.pop("choices_from", None)

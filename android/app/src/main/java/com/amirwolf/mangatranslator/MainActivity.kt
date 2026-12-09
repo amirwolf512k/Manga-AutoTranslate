@@ -165,7 +165,11 @@ class MainActivity : AppCompatActivity() {
     private fun showModelPickDialog() {
         val cur = currentModelPick()
         val names = mlNames().toMutableList()
-        if ("gemini-3.5-flash-lite" !in names) names.add(0, "gemini-3.5-flash-lite")
+        for (d in listOf("gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
+                        "gemini-4-hydrogen", "gemini-3.8-flash",
+                        "gemini-3.7-flash", "gemini-3.6-flash")) {
+            if (d !in names) names.add(0, d)
+        }
         val items = ArrayList<String>()
         items.add("auto — خودش انتخاب میکند")
         for (n in names) items.add((if (n == cur) "✓ " else "") + n)
@@ -219,8 +223,11 @@ class MainActivity : AppCompatActivity() {
         }
         val tV = e?.optString("temp") ?: ""
         val pV = e?.optString("top_p") ?: ""
-        val tempEt = mkEt("Temperature (خودکار: لایت 1.0 / غیر 0.7)", "مثلاً 1.0 — خالی = خودکار", tV)
-        val toppEt = mkEt("Top P (خودکار: 0.9)", "مثلاً 0.9 — خالی = خودکار", pV)
+        val lite = nm.lowercase().contains("lite")
+        val tempInit = if (tV.isNotEmpty()) tV else if (lite) "1.0" else "0.7"
+        val toppInit = if (pV.isNotEmpty()) pV else "0.9"
+        val tempEt = mkEt("Temperature (خودکار: لایت 1.0 / غیر 0.7)", "مثلاً 1.0 — خالی = خودکار", tempInit)
+        val toppEt = mkEt("Top P (خودکار: 0.9)", "مثلاً 0.9 — خالی = خودکار", toppInit)
         AlertDialog.Builder(this)
             .setTitle("تنظیمِ «$nm»")
             .setView(wrap)
@@ -231,8 +238,9 @@ class MainActivity : AppCompatActivity() {
                     .toMutableList()
                 list.add(JSONObject().apply {
                     put("model", nm)
-                    if (t.isNotEmpty()) put("temp", t.toDoubleOrNull() ?: t)
-                    if (pp.isNotEmpty()) put("top_p", pp.toDoubleOrNull() ?: pp)
+                    put("temp", (t.toDoubleOrNull()
+                        ?: if (nm.lowercase().contains("lite")) 1.0 else 0.7))
+                    put("top_p", pp.toDoubleOrNull() ?: 0.9)
                 })
                 mlSave(list)
                 Toast.makeText(this, "✔ «$nm» با Temperature/TopP ذخیره شد",
