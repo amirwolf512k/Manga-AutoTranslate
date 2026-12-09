@@ -203,7 +203,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), 0)
         }
-        fun mkEt(label: String, hint: String, init: String): EditText {
+        fun mkEt(label: String, hintTxt: String, init: String): EditText {
             wrap.addView(TextView(this@MainActivity).apply {
                 text = label; setTextColor(MUT); textSize = 12f
                 setPadding(dp(4), 0, dp(4), dp(4))
@@ -212,7 +212,7 @@ class MainActivity : AppCompatActivity() {
                 setText(init)
                 setTextColor(TXT); setHintTextColor(MUT); textSize = 14f
                 setSingleLine(true)
-                hint = hint
+                hint = hintTxt
                 background = rounded(CARD2, 10, 1)
                 setPadding(dp(12), dp(11), dp(12), dp(11))
             }.also { wrap.addView(it) }
@@ -2449,7 +2449,7 @@ class MainActivity : AppCompatActivity() {
                 AlertDialog.Builder(this)
                     .setTitle("مدلها (${list.size} زنده — ${have.size} در لیست)" +
                         (if (offline) " — آفلاین (اتصال/کلید برقرار نشد)" else "") +
-                        (if (probeNote.isNotBlank()) " — $probeNote" : "") +
+                        (if (probeNote.isNotBlank()) " — $probeNote" else "") +
                         " — یکی را انتخاب کن (auto = خودش)")
                     .setItems(names) { _, w -> setModelPick(have[w]) }
                     .setNegativeButton("بی‌خیال", null)
