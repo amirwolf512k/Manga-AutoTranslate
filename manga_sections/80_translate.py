@@ -1672,6 +1672,41 @@ class _MangaTranslatorBody_80:
               f"دوباره با لنگرِ محاوره‌ای پرسیده میشوند.")
         return True
 
+    @staticmethod
+    def _print_style_halves(regions) -> None:
+        """آشکارسازِ انحرافِ رجیستر در پاسخِ واحد — نیمهٔ اول در برابرِ
+        نیمهٔ دوم. نشانگرِ «کتابیشدنِ دنبالهٔ پاسخ» (فراموشیِ موقعیتیِ
+        دستورِ گفتاری در تولیدِ بلند) بدونِ هیچ درخواستِ اضافه."""
+        done = [r for r in (regions or [])
+                if str(getattr(r, "translated_text", "") or "").strip()]
+        if len(done) < 20:
+            return
+        half = len(done) // 2
+        parts = []
+        for part in (done[:half], done[half:]):
+            _b = _c = 0
+            for r in part:
+                try:
+                    _v, _bk, _cs = _gemini_probe_score(
+                        str(r.translated_text))
+                    if _v == "bookish":
+                        _b += 1
+                    if _cs:
+                        _c += 1
+                except Exception:
+                    pass
+            parts.append((_c, _b, len(part)))
+        (c1, b1, n1), (c2, b2, n2) = parts
+        note = ""
+        if b2 >= b1 + 3 and b2 > c2:
+            note = (" — [!] دنبالهٔ پاسخ به زبانِ نوشتاری رانده: "
+                    "انحرافِ موقعیتیِ رجیستر در تولیدِ بلندِ تک‌درخواستی")
+        elif b1 == 0 and b2 == 0:
+            note = " — رجیستر یکدست"
+        print(f"    [سبک] نیمهٔ اولِ پاسخ: {c1} گفتاری / {b1} کتابی "
+              f"(از {n1}) | نیمهٔ دوم: {c2} گفتاری / {b2} کتابی "
+              f"(از {n2}){note}")
+
     _DUB_REVIEW_SYSTEM = (
         "تو کارگردانِ دوبلاژِ فارسیِ این فصل هستی. خطوط نهاییِ فارسیِ "
         "دیالوگها را می‌بینی (id + src=متن مبدأ + fa=ترجمهٔ نهایی). برای "
@@ -2471,6 +2506,12 @@ class _MangaTranslatorBody_80:
                         st = (getattr(r, "bubble_style", None) or "").strip()
                         extra = f" ({st})" if st else ""
                         print(f"    ← بالن[{r.id}]{extra}: {r.translated_text}")
+                # آشکارسازِ انحرافِ رجیستر: نیمهٔ اول در برابرِ نیمهٔ دومِ
+                # همان پاسخِ واحد — بدونِ هیچ درخواستِ اضافه.
+                try:
+                    self._print_style_halves(regions)
+                except Exception:
+                    pass
                 try:
                     self._force_translate_missing(regions)
                 except Exception as _e:

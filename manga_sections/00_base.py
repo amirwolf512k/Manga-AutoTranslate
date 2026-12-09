@@ -3,7 +3,7 @@
 from __future__ import annotations
 import time as _time_t0
 _T0_IMPORT = _time_t0.time()
-APP_VER = "1.14.547"
+APP_VER = "1.14.548"
 
 
 FLASH_PROMPT = """تو نویسندهٔ دیالوگ دوبلهٔ فارسی مانگا و مانهوا هستی — نه مترجم کتاب. هدف تنها یک چیز است: خوانندهٔ فارسی‌زبان وقتی فصل را می‌خواند، فراموش کند این متن ترجمه است؛ حس کند همین دیالوگ را یک ایرانیِ اهلِ دوبله، همان لحظه، برای همین صحنه نوشته.
@@ -147,6 +147,20 @@ def append_hidden_id_rule(rules: str) -> str:
         return rules
     return t + "\n" + HIDDEN_ID_RULE_TEXT + "\n"
 
+# لنگرِ دنبالهٔ پرامپت — قواعدِ ترجمه دست‌نخورده میمانند (قانونِ سازنده)؛
+# این فقط چسبِ درجِ کد است که «حفظِ رجیسترِ گفتاری» را در نزدیک‌ترین نقطه به
+# شروعِ تولید (انتهای بارِ صفحات) تکرار میکند. ریشهٔ «کتابیشدنِ نیمهٔ دومِ
+# پاسخ‌های بلند» فراموشیِ موقعیتیِ دستور در دنبالهٔ تولید است، نه پرامپت.
+_MT_TAIL_GUARD = (
+    "\r\n\r\nREGISTER GUARD — applies to EVERY page above, from the first "
+    "to the very last: these are spoken comic dialogues, so every `fa` "
+    "must be natural SPOKEN modern Persian — the exact words a real "
+    "Persian speaker would say out loud in that scene, with that emotion. "
+    "Hold this spoken register uniformly across the ENTIRE output: the "
+    "last pages must sound exactly like the first. Never drift toward "
+    "written or bookish Persian anywhere in the response.\r\n"
+)
+
 def mt_user_prompt(rules: str, pages, japanese: bool = False,
                    style_ref=None, context: str = "") -> str:
     import json as _json
@@ -172,7 +186,7 @@ def mt_user_prompt(rules: str, pages, japanese: bool = False,
             + (context or "")
             + _style
             + "\r\n\r\nPAGES (JSON):\r\n"
-            + pages_json + "\r\n")
+            + pages_json + "\r\n" + _MT_TAIL_GUARD)
 
 PROMPT_PRESETS = {
     "professional": FLASH_PROMPT,
