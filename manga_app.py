@@ -3649,6 +3649,16 @@ div.styler{background:transparent !important;border:none !important;
   transition:all .15s ease}
 #manga_cm_del_btn:hover{background:rgba(255,70,70,.18) !important;color:#ff4d4d !important}
 #manga_cm_del_btn:active{transform:scale(.94)}
+#manga_ml_del{max-width:30px !important;min-width:30px !important;
+  width:30px !important;height:30px !important;min-height:30px !important;
+  max-height:30px !important;
+  flex:none !important;align-self:flex-end !important;
+  background:transparent !important;border:1px solid rgba(255,90,90,.4) !important;
+  border-radius:999px !important;color:#ff7b7b !important;font-size:.8rem !important;
+  line-height:1 !important;padding:0 !important;margin:0 0 16px 0 !important;
+  transition:all .15s ease}
+#manga_ml_del:hover{background:rgba(255,70,70,.18) !important;color:#ff4d4d !important}
+#manga_ml_del:active{transform:scale(.94)}
 #manga_provider_row{flex-wrap:nowrap !important}
 #manga_provider_row > *{min-width:0 !important}
 #manga_token_btn{max-width:30px !important;min-width:30px !important;
@@ -10227,6 +10237,10 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                              "مدل — auto = خودش انتخاب میکند"),
                     scale=2, elem_id="manga_model",
                     allow_custom_value=True)
+                ml_del_btn = gr.Button(
+                    TX("app.ml_del", "✖"), variant="secondary", scale=0,
+                    elem_id="manga_ml_del",
+                    visible=(_init_mpick in _ml_names(_init_ml)))
                 model_ref_btn = gr.Button(
                     TX("app.refresh_models", "↻ مدل‌ها"), variant="secondary", scale=1,
                     elem_id="manga_model_ref",
@@ -10235,10 +10249,6 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
             ml_add_open_btn = gr.Button(
                 TX("app.ml_add", "➕ افزودن مدل"), variant="secondary", scale=1,
                 elem_id="manga_ml_add")
-            ml_del_btn = gr.Button(
-                TX("app.ml_del", "✖ حذف مدلِ انتخابی"), variant="secondary", scale=0,
-                elem_id="manga_ml_del",
-                visible=(_init_mpick in _ml_names(_init_ml)))
             with gr.Row(visible=False, elem_id="manga_ml_row") as ml_add_row:
                 ml_name = gr.Textbox(
                     label=TX("app.ml_name", "نامِ مدل"),
@@ -15604,7 +15614,7 @@ window.__mangaAis = {
             "manga_api_keys": TX("app.api_keys_info",
                                  "چند کلید با کاما = چرخش خودکار. کلید فقط در localStorage مرورگر شما می‌ماند — نه روی سرور. با 👁 دیده میشود. از aistudio.google.com (Gemini) یا سرویس دلخواه خودتان بگیرید."),
             "manga_model": TX("app.model_info",
-                              "منویِ انتخابِ مدل — لیستِ مدلها برایِ هر سرویس جدا ذخیره میشود (Gemini / AI Studio / Custom). «➕ افزودن مدل» مدلِ تازه را با temperature/TopPِ خودش به لیستِ همین سرویس میافزاید. ✖ مدلِ انتخابی را حذف میکند. ↻ فهرستِ زندهٔ رایگان را میگیرد. Custom از اول خالی است."),
+                              "منویِ انتخابِ مدل — لیستِ مدلها برایِ هر سرویس جدا ذخیره میشود (Gemini / AI Studio / Custom). «➕ افزودن مدل» مدلِ تازه را با temperature/TopPِ خودش به لیستِ همین سرویس میافزاید. ✖ کنارِ مدل، همان مدلِ انتخابی را از لیست حذف میکند. ↻ فهرستِ زندهٔ رایگان را میگیرد. Custom از اول خالی است."),
             "manga_ocr_lang": TX("app.ocr_lang_info",
                                  "زبانهای حباب‌ها را تیک بزن (مثلاً فقط ژاپنی، یا ژاپنی+انگلیسی، یا همه). مانهوای فارسی/انگلیسی → فقط انگلیسی کافی است."),
             "manga_quality": TX("app.quality_info",

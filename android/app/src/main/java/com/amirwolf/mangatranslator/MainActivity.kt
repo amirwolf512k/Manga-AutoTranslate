@@ -221,39 +221,85 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showModelPickDialog() {
-        val cur = currentModelPick()
         // لیستِ همین سرویس — بدونِ چسباندنِ دوبارهٔ مدلهایِ پیش‌فرض:
-        // هر چه ذخیره شده همان نشان داده میشود (custom از اول خالی است)
+        // هر چه ذخیره شده همان نشان داده میشود (custom از اول خالی است).
+        // هر مدل ✖ کنارِ خودش دارد — همان یک مدل حذف میشود.
+        val dlgRef = arrayOfNulls<AlertDialog>(1)
+        val cur = currentModelPick()
         val names = mlNames().toMutableList()
-        val items = ArrayList<String>()
-        items.add("auto — خودش انتخاب میکند")
-        for (n in names) items.add((if (n == cur) "✓ " else "") + n)
-        items.add("➕ افزودن مدل…")
-        items.add("✖ حذفِ مدلِ انتخابی")
-        AlertDialog.Builder(this)
-            .setTitle("مدل (auto = خودش انتخاب میکند)")
-            .setItems(items.toTypedArray()) { _, w ->
-                when (w) {
-                    0 -> setModelPick("auto")
-                    items.size - 2 -> showModelAddDialog("")
-                    items.size - 1 -> {
-                        if (cur != "auto" && cur.isNotBlank()) {
-                            mlSave(mlEngine(), mlLoad().filter {
-                                it.optString("model").trim() != cur })
-                            setModelPick("auto")
-                            Toast.makeText(this, "✔ «$cur» از لیستِ مدلها حذف شد",
-                                Toast.LENGTH_SHORT).show()
-                        } else Toast.makeText(this,
-                            "اول یک مدل از لیست انتخاب کن بعد ✖ را بزن",
-                            Toast.LENGTH_SHORT).show()
-                    }
-                    else -> {
-                        val nm = names[w - 1]
-                        setModelPick(nm)
-                        showModelTempDialog(nm)
-                    }
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(6), dp(8), dp(6), dp(2))
+        }
+        fun actRow(label: String, onClick: () -> Unit) {
+            wrap.addView(TextView(this).apply {
+                text = label; setTextColor(TXT); textSize = 15f
+                setPadding(dp(14), dp(13), dp(14), dp(13))
+                background = rounded(CARD, 10)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(6)
+                }
+                setOnClickListener {
+                    dlgRef[0]?.dismiss()
+                    onClick()
+                }
+            })
+        }
+        actRow("auto — خودش انتخاب میکند") { setModelPick("auto") }
+        actRow("➕ افزودن مدل…") { showModelAddDialog("") }
+        if (names.isEmpty()) {
+            wrap.addView(TextView(this).apply {
+                text = "لیستِ این سرویس خالی است — «➕ افزودن مدل» را بزن"
+                setTextColor(MUT); textSize = 13f
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+            })
+        }
+        for (n in names) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = rounded(CARD2, 10, 1)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(6)
                 }
             }
+            row.addView(TextView(this).apply {
+                text = (if (n == cur) "✓ " else "") + n
+                setTextColor(TXT); textSize = 14f
+                setSingleLine(true)
+                layoutParams = LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            row.addView(TextView(this).apply {
+                text = "✖"
+                setTextColor(Color.parseColor("#ff7b7b")); textSize = 15f
+                setPadding(dp(14), dp(13), dp(14), dp(13))
+                setOnClickListener {
+                    mlSave(mlEngine(), mlLoad().filter {
+                        it.optString("model").trim() != n })
+                    if (cur == n) setModelPick("auto")
+                    Toast.makeText(this@MainActivity,
+                        "✔ «$n» از لیستِ مدلها حذف شد",
+                        Toast.LENGTH_SHORT).show()
+                    dlgRef[0]?.dismiss()
+                    showModelPickDialog()
+                }
+            })
+            row.setOnClickListener {
+                dlgRef[0]?.dismiss()
+                setModelPick(n)
+                showModelTempDialog(n)
+            }
+            wrap.addView(row)
+        }
+        dlgRef[0] = AlertDialog.Builder(this)
+            .setTitle("مدل (auto = خودش انتخاب میکند)")
+            .setView(ScrollView(this).apply { addView(wrap) })
+            .setNegativeButton("بی‌خیال", null)
             .show()
     }
 
@@ -3420,6 +3466,34 @@ class MainActivity : AppCompatActivity() {
                     }
                     addB.setOnClickListener { showModelAddDialog("") }
                     mrow.addView(addB, LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) })
+                    // ✖ کنارِ مدل — مدلِ انتخابیِ فعلی را از لیست حذف میکند
+                    val delB = Button(this).apply {
+                        text = "✖"
+                        setTextColor(Color.parseColor("#ff7b7b")); textSize = 13f
+                        background = rounded(Color.TRANSPARENT, 999, 1,
+                            Color.parseColor("#66ff5a5a"))
+                        setPadding(dp(10), dp(2), dp(10), dp(2))
+                        stateListAnimator = null
+                        minWidth = 0; minimumWidth = 0
+                    }
+                    delB.setOnClickListener {
+                        val cur = currentModelPick()
+                        if (cur == "auto" || cur.isBlank()) {
+                            Toast.makeText(this,
+                                "اول یک مدل از منو انتخاب کن بعد ✖ را بزن",
+                                Toast.LENGTH_SHORT).show()
+                        } else {
+                            mlSave(mlEngine(), mlLoad().filter {
+                                it.optString("model").trim() != cur })
+                            setModelPick("auto")
+                            Toast.makeText(this,
+                                "✔ «$cur» از لیستِ مدلها حذف شد",
+                                Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    mrow.addView(delB, LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) })
                     row.addView(mrow)
