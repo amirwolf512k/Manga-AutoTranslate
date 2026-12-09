@@ -798,6 +798,16 @@ _ML_DEFAULT_MODELS = [
     "gemini-3.6-flash",
 ]
 
+_ML_ENGINES = ("gemini", "aistudio", "custom")
+
+def _ml_engine_of(provider) -> str:
+    p = str(provider or "").strip()
+    if p == "aistudio":
+        return "aistudio"
+    if p and p not in ("auto", "gemini"):
+        return "custom"
+    return "gemini"
+
 def _ml_sanitize(lst) -> list:
     out, seen = [], set()
     for it in (lst or []):
@@ -823,9 +833,6 @@ def _ml_names(lst) -> list:
 
 def _ml_choices(lst) -> list:
     ch = ["auto"]
-    for m in _ML_DEFAULT_MODELS:
-        if m not in ch:
-            ch.append(m)
     for n in _ml_names(lst):
         if n not in ch:
             ch.append(n)
@@ -833,34 +840,91 @@ def _ml_choices(lst) -> list:
 
 MODEL_LIST_PATH = os.path.join(WORK_DIR, "model_list.json")
 
-def load_model_list() -> list:
-    try:
-        with open(MODEL_LIST_PATH, encoding="utf-8") as f:
-            return _ml_sanitize(json.load(f))
-    except Exception:
-        return []
+def _ml_seed_list() -> list:
+    return _ml_sanitize([{"model": m} for m in _ML_DEFAULT_MODELS])
 
-def save_model_list(lst) -> bool:
+def _ml_map_sanitize(m) -> dict:
+    out = {"gemini": [], "aistudio": [], "custom": [], "pick": {}}
+    if isinstance(m, dict):
+        for e in _ML_ENGINES:
+            out[e] = _ml_sanitize(m.get(e))
+        pk = m.get("pick")
+        pk = pk if isinstance(pk, dict) else {}
+        for e in _ML_ENGINES:
+            out["pick"][e] = str(pk.get(e) or "").strip() or "auto"
+    else:
+        out["gemini"] = _ml_seed_list()
+        out["aistudio"] = _ml_seed_list()
+    return out
+
+def load_model_map() -> dict:
+    seed = _ml_seed_list()
+    raw = None
+    if _keys_disk_allowed():
+        try:
+            with open(MODEL_LIST_PATH, encoding="utf-8") as f:
+                raw = json.load(f)
+        except Exception:
+            raw = None
+    if isinstance(raw, list):
+        old = _ml_sanitize(raw)
+        m = {"gemini": _ml_sanitize(old + seed),
+             "aistudio": _ml_sanitize(old + seed),
+             "custom": [], "pick": {}}
+        save_model_map(m)
+        return _ml_map_sanitize(m)
+    if isinstance(raw, dict):
+        m = _ml_map_sanitize(raw)
+        missing = any(not isinstance(raw.get(e), list) for e in _ML_ENGINES)
+        if missing:
+            m["gemini"] = m["gemini"] or list(seed)
+            m["aistudio"] = m["aistudio"] or list(seed)
+            m["custom"] = m.get("custom") or []
+            save_model_map(m)
+        return m
+    return {"gemini": list(seed), "aistudio": list(seed),
+            "custom": [], "pick": {}}
+
+def save_model_map(m) -> bool:
     try:
+        if not _keys_disk_allowed():
+            return False
         with open(MODEL_LIST_PATH, "w", encoding="utf-8") as f:
-            json.dump(_ml_sanitize(lst), f, ensure_ascii=False, indent=2)
+            json.dump(_ml_map_sanitize(m), f, ensure_ascii=False, indent=2)
         return True
     except Exception:
         return False
 
-def _ml_pack(lst, pick_cur=None, label=None):
-    """→ (state, json_str, dropdown-update) — مثلِ _cm_pack برایِ لیستِ مدل‌ها."""
+def load_model_list(engine=None) -> list:
+    m = load_model_map()
+    e = _ml_engine_of(engine)
+    return list(m.get(e) or [])
+
+def save_model_list(engine, lst=None) -> bool:
+    if lst is None:
+        engine, lst = None, engine
+    m = load_model_map()
+    if engine is None:
+        m["gemini"] = _ml_sanitize(lst)
+    else:
+        m[_ml_engine_of(engine)] = _ml_sanitize(lst)
+    return save_model_map(m)
+
+def _ml_pack(m, engine, pick_cur=None, label=None):
     import gradio as gr
-    lst = _ml_sanitize(lst)
-    save_model_list(lst)
-    ch = _ml_choices(lst)
+    m = _ml_map_sanitize(m)
+    engine = _ml_engine_of(engine)
+    lst = list(m.get(engine) or [])
     cur = str(pick_cur or "").strip()
-    val = cur if cur in ch else "auto"
+    ch = _ml_choices(lst)
+    val = cur if (cur and (cur in ch)) else "auto"
+    m["pick"][engine] = val
+    save_model_map(m)
     if label:
         upd = gr.update(choices=ch, value=val, label=str(label))
     else:
         upd = gr.update(choices=ch, value=val)
-    return (lst, json.dumps(lst, ensure_ascii=False), upd)
+    return (m, json.dumps(m, ensure_ascii=False), upd)
 
 def _models_join(models) -> str:
     try:
@@ -10143,9 +10207,13 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                                   visible=False,
                                   scale=3)
             # --- لیستِ مدل‌ها (مثلِ منوی انتخاب AI) + انتخابِ مدل ---
-            _init_ml = load_model_list()
+            _init_map = load_model_map()
+            _init_eng = _ml_engine_of(_init_prov)
+            _init_ml = list(_init_map.get(_init_eng) or [])
             _init_mch = _ml_choices(_init_ml)
-            _init_mpick = str(cfg.get("model_pick", "auto") or "auto").strip()
+            _init_mpick = str(_init_map.get("pick", {}).get(_init_eng)
+                             or "").strip() \
+                or str(cfg.get("model_pick", "auto") or "auto").strip()
             if _init_mpick not in _init_mch:
                 _init_mpick = "auto"
             with gr.Row(visible=(_init_prov != "auto")) as api_row:
@@ -10188,9 +10256,9 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                 ml_save_btn = gr.Button(
                     TX("app.ml_save", "💾 ذخیره در لیست مدل‌ها"),
                     variant="primary", scale=1, elem_id="manga_ml_save")
-            model_list_state = gr.State(_init_ml)
+            model_list_state = gr.State(_init_map)
             ml_json_box = gr.Textbox(
-                value=json.dumps(_init_ml, ensure_ascii=False),
+                value=json.dumps(_init_map, ensure_ascii=False),
                 visible=True, elem_id="manga_ml_json", container=False,
                 elem_classes=["manga-hide-channel"])
             with gr.Row(visible=(_init_prov == "aistudio"),
@@ -10542,90 +10610,103 @@ window.__mangaAis = {
         host.dataset.cloudBtn = '1';
         const wrap = document.createElement('div');
         wrap.className = 'ais-cloud';
-        const btn = document.createElement('div');
-        btn.className = 'ais-cloud-btn';
-        btn.textContent = '📥 خودکار — جیمیلها را از مرورگرهای همین سیستم بخوان';
-        btn.addEventListener('click', () => {
-          try {
-            const home = '📥 خودکار — جیمیلها را از مرورگرهای همین سیستم بخوان';
-            btn.textContent = '⏳ در حال خواندن از مرورگرهای سیستم…';
-            window.__mangaAisCloudReply = (b64) => {
-              try {
-                btn.textContent = home;
-                const s = String(b64 || '').trim();
-                if (!s) {
-                  alert('جیمیلی از مرورگرهای سیستم پیدا نشد — اول با دکمهٔ «ورود به AI Studio» وارد شو و دوباره بزن.');
-                  return;
-                }
-                window.__mangaAis.saveFromBox(s);
-              } catch (e) {}
-            };
-            if (hasBridge) {
-              if (typeof window.MangaCloudAis.aisSystem === 'function') {
-                window.MangaCloudAis.aisSystem();
-              } else {
-                const sync = window.MangaCloudAis.aisAccounts();
-                if (sync && String(sync).trim()) {
-                  window.__mangaAisCloudReply(String(sync));
-                  return;
-                }
-              }
-            } else {
-              window.parent.postMessage({ type: 'mangaAisGet' }, '*');
-            }
-            setTimeout(() => {
-              try { if (btn.textContent.indexOf('…') >= 0) btn.textContent = home; } catch (e) {}
-            }, 25000);
-          } catch (e) {}
-        });
-        wrap.appendChild(btn);
-        // به‌روزرسانیِ کوکیِ حسابهایِ ذخیرهشده — فقط شلهایِ PC
-        // (win32: پلِ aisSystem؛ Neutralino: postMessage). اندروید این
-        // پل را ندارد → دکمه نمیآید.
-        const shellSys = hasBridge
-          ? (typeof window.MangaCloudAis.aisSystem === 'function')
-          : true;
-        if (shellSys) {
-          const upd = document.createElement('div');
-          upd.className = 'ais-cloud-btn';
-          upd.textContent = '🔄 به‌روزرسانی کوکی‌ها از مرورگرهای همین سیستم';
-          upd.addEventListener('click', () => {
+        const androidApp = hasBridge
+          && !(typeof window.MangaCloudAis.aisSystem === 'function');
+        if (!androidApp) {
+          const btn = document.createElement('div');
+          btn.className = 'ais-cloud-btn';
+          btn.textContent = '📥 خودکار — جیمیلها را از مرورگرهای همین سیستم بخوان';
+          btn.addEventListener('click', () => {
             try {
-              const home = '🔄 به‌روزرسانی کوکی‌ها از مرورگرهای همین سیستم';
-              upd.textContent = '⏳ در حال به‌روزرسانیِ کوکی‌ها…';
+              const home = '📥 خودکار — جیمیلها را از مرورگرهای همین سیستم بخوان';
+              btn.textContent = '⏳ در حال خواندن از مرورگرهای سیستم…';
               window.__mangaAisCloudReply = (b64) => {
                 try {
-                  upd.textContent = home;
+                  btn.textContent = home;
                   const s = String(b64 || '').trim();
                   if (!s) {
                     alert('جیمیلی از مرورگرهای سیستم پیدا نشد — اول با دکمهٔ «ورود به AI Studio» وارد شو و دوباره بزن.');
                     return;
                   }
-                  const res = window.__mangaAis.updateFromBox(s);
-                  alert('✔ به‌روزرسانی شد: ' + (res.fresh || 0) + ' کوکی تازه شد، '
-                        + (res.added || 0) + ' جیمیلِ جدید اضافه شد.');
+                  window.__mangaAis.saveFromBox(s);
                 } catch (e) {}
               };
               if (hasBridge) {
-                window.MangaCloudAis.aisSystem();
+                if (typeof window.MangaCloudAis.aisSystem === 'function') {
+                  window.MangaCloudAis.aisSystem();
+                } else {
+                  const sync = window.MangaCloudAis.aisAccounts();
+                  if (sync && String(sync).trim()) {
+                    window.__mangaAisCloudReply(String(sync));
+                    return;
+                  }
+                }
               } else {
                 window.parent.postMessage({ type: 'mangaAisGet' }, '*');
               }
               setTimeout(() => {
-                try { if (upd.textContent.indexOf('…') >= 0) upd.textContent = home; } catch (e) {}
+                try { if (btn.textContent.indexOf('…') >= 0) btn.textContent = home; } catch (e) {}
               }, 25000);
             } catch (e) {}
           });
-          wrap.appendChild(upd);
+          wrap.appendChild(btn);
+          // به‌روزرسانیِ کوکیِ حسابهایِ ذخیرهشده — فقط شلهایِ PC
+          // (win32: پلِ aisSystem؛ Neutralino: postMessage). اندروید این
+          // پل را ندارد → دکمه نمیآید.
+          const shellSys = hasBridge
+            ? (typeof window.MangaCloudAis.aisSystem === 'function')
+            : true;
+          if (shellSys) {
+            const upd = document.createElement('div');
+            upd.className = 'ais-cloud-btn';
+            upd.textContent = '🔄 به‌روزرسانی کوکی‌ها از مرورگرهای همین سیستم';
+            upd.addEventListener('click', () => {
+              try {
+                const home = '🔄 به‌روزرسانی کوکی‌ها از مرورگرهای همین سیستم';
+                upd.textContent = '⏳ در حال به‌روزرسانیِ کوکی‌ها…';
+                window.__mangaAisCloudReply = (b64) => {
+                  try {
+                    upd.textContent = home;
+                    const s = String(b64 || '').trim();
+                    if (!s) {
+                      alert('جیمیلی از مرورگرهای سیستم پیدا نشد — اول با دکمهٔ «ورود به AI Studio» وارد شو و دوباره بزن.');
+                      return;
+                    }
+                    const res = window.__mangaAis.updateFromBox(s);
+                    alert('✔ به‌روزرسانی شد: ' + (res.fresh || 0) + ' کوکی تازه شد، '
+                          + (res.added || 0) + ' جیمیلِ جدید اضافه شد.');
+                  } catch (e) {}
+                };
+                if (hasBridge) {
+                  window.MangaCloudAis.aisSystem();
+                } else {
+                  window.parent.postMessage({ type: 'mangaAisGet' }, '*');
+                }
+                setTimeout(() => {
+                  try { if (upd.textContent.indexOf('…') >= 0) upd.textContent = home; } catch (e) {}
+                }, 25000);
+              } catch (e) {}
+            });
+            wrap.appendChild(upd);
+          }
         }
         if (hasBridge && typeof window.MangaCloudAis.aisLogin === 'function') {
           const login = document.createElement('div');
           login.className = 'ais-cloud-login';
-          login.textContent = '🌐 ورود به AI Studio در مرورگرِ اپ';
+          login.textContent = '➕ ورود جیمیل جدید';
           login.addEventListener('click', () => {
             try { window.MangaCloudAis.aisLogin(); } catch (e) {}
           });
           wrap.appendChild(login);
+        }
+        if (hasBridge && typeof window.MangaCloudAis.aisSignup === 'function') {
+          const su = document.createElement('div');
+          su.className = 'ais-cloud-login';
+          su.textContent = '📱 ثبت‌نام جیمیل جدید';
+          su.addEventListener('click', () => {
+            try { window.MangaCloudAis.aisSignup(); } catch (e) {}
+          });
+          wrap.appendChild(su);
         }
         host.parentNode.insertBefore(wrap, host);
       }
@@ -11755,7 +11836,7 @@ window.__mangaAis = {
         LS_KEY = "manga_autotranslate_form_v2"
         JOB_KEY = "manga_job_v1"
         save_form_js = f"""
-(sid, sidBox, inp, prov, keys, model, mlState, fmt, qual, workers, bubbles, timeout, batchw, maxre, reqdelay, readord, cleanm, device, twopass, fake, cleano, think, safety, mtmode, mtcust, glos, brief) => {{
+(sid, sidBox, inp, prov, keys, model, mlJson, fmt, qual, workers, bubbles, timeout, batchw, maxre, reqdelay, readord, cleanm, device, twopass, fake, cleano, think, safety, mtmode, mtcust, glos, brief) => {{
   try {{
     const realSid = (sid || sidBox || "").toString().trim();
     const clean = (v) => {{
@@ -11768,7 +11849,7 @@ window.__mangaAis = {
       prov: clean(prov),
       keys: clean(keys),
       model: clean(model) || "auto",
-      ml: (() => {{ try {{ return (Array.isArray(mlState) ? mlState : JSON.parse(String(mlState || "[]"))); }} catch (e) {{ return []; }} }})(),
+      ml: (() => {{ try {{ const s = String(mlJson || "").trim(); if (s.startsWith("{{")) return JSON.parse(s); if (s.startsWith("[")) return JSON.parse(s); return []; }} catch (e) {{ return []; }} }})(),
       fmt: clean(fmt),
       qual: qual,
       workers: workers,
@@ -11896,8 +11977,6 @@ window.__mangaAis = {
           try {{ localStorage.setItem("manga_keys_v1",
             JSON.stringify({{ k: ck, ts: Date.now() }})); }} catch (e) {{}}
         }}
-        const cm = gv("manga_model");
-        if (cm && cm !== String(dj.model || "")) {{ dj.model = cm; ch = true; }}
         if (ch) {{
           dj.ts = Date.now();
           const nj = JSON.stringify(dj);
@@ -12675,7 +12754,13 @@ window.__mangaAis = {
                 pass
 
             # --- لیستِ مدل‌ها → رشتهٔ مدل + مشخصاتِ نمونه‌برداری (جفتی) ---
-            _ml_lst = _ml_sanitize(ml_v if isinstance(ml_v, list) else [])
+            # لیستِ مدلها برایِ هر سرویس جداست — لیستِ سرویسِ همین
+            # اجرا خوانده میشود (برگردانِ قدیمی: لیستِ تخت)
+            if isinstance(ml_v, dict):
+                _ml_lst = _ml_sanitize(
+                    ml_v.get(_ml_engine_of(provider_v)) or [])
+            else:
+                _ml_lst = _ml_sanitize(ml_v if isinstance(ml_v, list) else [])
             _mpick = str(model_v or "").strip()
             if _mpick and _mpick != "auto":
                 _mstr = _mpick
@@ -13032,7 +13117,8 @@ window.__mangaAis = {
                 dbg_row=gr.update(visible=False),
             )
 
-        def _on_provider_change(p, models, bank, cur_base, cur_key, cur_model):
+        def _on_provider_change(p, models, bank, cur_base, cur_key,
+                                 cur_model, ml_map):
             bank = dict(bank or {})
             v = str(p or "").strip()
             on_auto = (v == "auto")
@@ -13044,6 +13130,21 @@ window.__mangaAis = {
                 bank[last] = {"base": str(cur_base or ""),
                               "key": str(cur_key or ""),
                               "model": _model_str(cur_model)}
+            # لیستِ مدلها برایِ هر سرویس جداست — انتخابِ سرویسِ قبلی
+            # در لیستِ خودش ذخیره میشود و سرویسِ تازه لیستِ خودش را میآورد
+            ml_map = _ml_map_sanitize(ml_map)
+            new_eng = _ml_engine_of(v)
+            last_eng = _ml_engine_of(last) if last else ""
+            if last_eng and last_eng != new_eng:
+                _pk = _model_str(cur_model)
+                if _pk:
+                    ml_map["pick"][last_eng] = _pk
+                save_model_map(ml_map)
+            _lst_new = list(ml_map.get(new_eng) or [])
+            _ch_new = _ml_choices(_lst_new)
+            _pv = str(ml_map.get("pick", {}).get(new_eng) or "").strip()
+            if not _pv or _pv not in _ch_new:
+                _pv = "auto"
             bank["_last"] = v
             saved = bank.get(v) if v in ("gemini", "custom") else {}
             saved = saved if isinstance(saved, dict) else {}
@@ -13059,11 +13160,11 @@ window.__mangaAis = {
             info = _cm_info_html(models, v) if mine else ""
             row_vis = not on_auto and not mine
             key_vis = row_vis and not is_aistudio
-            # مدل: دراپ‌داونِ لیستِ مدل‌ها — مقدارش بینِ سرویس‌ها ثابت میماند
             _lbl = ("مدل — auto = خودش انتخاب میکند — ↻ فهرستِ"
                     " کاملِ رایگان را میگیرد") if is_aistudio else \
                 "مدل — auto = خودش انتخاب میکند"
-            mdl_upd = gr.update(visible=row_vis, label=_lbl)
+            mdl_upd = gr.update(visible=row_vis, label=_lbl,
+                                choices=_ch_new, value=_pv)
             key_upd = gr.update(visible=key_vis, value=("" if is_aistudio else nk))
             if not nk and str(cur_key or "").strip() and not is_aistudio:
                 key_upd = gr.update(visible=key_vis)
@@ -13081,7 +13182,8 @@ window.__mangaAis = {
                     gr.update(visible=(v == "gemini" or v == "aistudio")),
                     gr.update(visible=is_aistudio),
                     gr.update(visible=is_aistudio),
-                    gr.update(visible=is_aistudio))
+                    ml_map,
+                    json.dumps(ml_map, ensure_ascii=False))
 
         def _cm_edit_start(prov, models):
             nm = str(prov or "").strip()
@@ -13138,12 +13240,13 @@ window.__mangaAis = {
             provider.change(
                 _on_provider_change,
                 inputs=[provider, custom_models_state, fields_bank,
-                        api_base, api_keys, model],
+                        api_base, api_keys, model, model_list_state],
                 outputs=[api_base, api_row, api_keys, model,
                          add_model_btn, cm_hint_md, cm_info_md,
                          cm_del_btn, fields_bank,
                          cm_edit_btn, cm_save_btn, model_ref_btn,
-                         aistudio_row, aistudio_accounts_html],
+                         aistudio_row, aistudio_accounts_html,
+                         model_list_state, ml_json_box],
                 api_name="toggle_custom_base",
             )
         except Exception:
@@ -13395,9 +13498,15 @@ window.__mangaAis = {
             except Exception:
                 return None
 
-        def _ml_on_pick(pick, lst):
-            """انتخابِ مدل → ردیفِ ویرایشِ temp/topPِ همان مدل باز میشود."""
+        def _ml_on_pick(pick, prov, m):
+            """انتخابِ مدل → ذخیرهٔ انتخابش برایِ همین سرویس +
+            باز شدنِ ردیفِ ویرایشِ temp/topPِ همان مدل."""
             nm = str(pick or "").strip()
+            eng = _ml_engine_of(prov)
+            m = _ml_map_sanitize(m)
+            lst = list(m.get(eng) or [])
+            m["pick"][eng] = nm or "auto"
+            save_model_map(m)
             names = _ml_names(lst)
             if nm and nm != "auto":
                 e = next((x for x in (lst or [])
@@ -13412,14 +13521,18 @@ window.__mangaAis = {
                         gr.update(value=nm),
                         gr.update(value=str(t)),
                         gr.update(value=str(p)),
-                        gr.update(visible=(nm in names)))
+                        gr.update(visible=(nm in names)),
+                        m, json.dumps(m, ensure_ascii=False))
             return (gr.update(visible=False), gr.update(value=""),
                     gr.update(value=""), gr.update(value=""),
-                    gr.update(visible=False))
+                    gr.update(visible=False), m,
+                    json.dumps(m, ensure_ascii=False))
 
-        def _ml_open(pick, lst):
+        def _ml_open(pick, prov, m):
             """دکمهٔ «➕ افزودن مدل» → ردیفِ افزودنِ مدلِ تازه."""
             nm = str(pick or "").strip()
+            eng = _ml_engine_of(prov)
+            lst = list((m or {}).get(eng) or [])
             names = _ml_names(lst)
             if nm and nm != "auto" and nm in names:
                 e = next((x for x in (lst or [])
@@ -13435,8 +13548,9 @@ window.__mangaAis = {
             return (gr.update(visible=True), gr.update(value=""),
                     gr.update(value=""), gr.update(value=""))
 
-        def _ml_save(name, temp, topp, lst, pick):
-            """ذخیرهٔ مدل + temp/topP در لیست (ویرایشِ همان نام = جایگزینی)."""
+        def _ml_save(name, temp, topp, prov, m, pick):
+            """ذخیرهٔ مدل + temp/topP در لیستِ همین سرویس
+            (ویرایشِ همان نام = جایگزینی)."""
             nm = str(name or "").strip()
             if not nm:
                 raise gr.Error("نامِ مدل خالی است — نامِ مدل را بنویس")
@@ -13446,22 +13560,29 @@ window.__mangaAis = {
                 t = _model_default_temp(nm)
             if p is None:
                 p = _model_default_topp(nm)
-            lst2 = [dict(x) for x in (lst or [])
+            eng = _ml_engine_of(prov)
+            m = _ml_map_sanitize(m)
+            lst = list(m.get(eng) or [])
+            lst2 = [dict(x) for x in lst
                     if str(x.get("model") or "").strip() != nm]
             lst2.append({"model": nm, "temp": t, "top_p": p})
-            st, js, dd = _ml_pack(lst2, nm)
+            m[eng] = lst2
+            st, js, dd = _ml_pack(m, eng, nm)
             return (st, js, dd,
                     gr.update(visible=(nm in _ml_names(lst2))),
                     gr.update(visible=True), gr.update(value=nm),
                     gr.update(value=str(t)),
                     gr.update(value=str(p)))
 
-        def _ml_del(pick, lst):
-            """حذفِ مدلِ انتخابی از لیست."""
+        def _ml_del(pick, prov, m):
+            """حذفِ مدلِ انتخابی از لیستِ همین سرویس."""
             nm = str(pick or "").strip()
-            lst2 = [dict(x) for x in (lst or [])
-                    if str(x.get("model") or "").strip() != nm]
-            st, js, dd = _ml_pack(lst2, "auto")
+            eng = _ml_engine_of(prov)
+            m = _ml_map_sanitize(m)
+            lst = list(m.get(eng) or [])
+            m[eng] = [dict(x) for x in lst
+                      if str(x.get("model") or "").strip() != nm]
+            st, js, dd = _ml_pack(m, eng, "auto")
             return (st, js, dd, gr.update(visible=False),
                     gr.update(visible=False), gr.update(value=""),
                     gr.update(value=""), gr.update(value=""))
@@ -13469,7 +13590,9 @@ window.__mangaAis = {
         def _refresh_model_list(provider_v, api_keys_v, api_base_v, model_v,
                                 aistudio_cookie_v=None, ml_state=None):
             prov0 = str(provider_v or "").strip()
-            _ml0 = _ml_sanitize(ml_state or [])
+            _mlm = _ml_map_sanitize(ml_state or {})
+            _eng = _ml_engine_of(prov0)
+            _ml0 = list(_mlm.get(_eng) or [])
             _pick = str(model_v or "").strip()
 
             def _merge_models(cur, fetched):
@@ -13516,8 +13639,9 @@ window.__mangaAis = {
                 models = [m for _, m in _pref]
                 merged = _ml_merge(_ml0, models)
                 _added = len(merged) - len(_ml0)
+                _mlm[_eng] = merged
                 return _ml_pack(
-                    merged, _pick,
+                    _mlm, _eng, _pick,
                     label=(f"مدل — {len(models)} مدلِ رایگانِ AI Studio "
                            f"در {time.time() - _t0:.0f} ثانیه"
                            + (f" (+{_added} تازه به لیست)" if _added else "")))
@@ -13545,8 +13669,9 @@ window.__mangaAis = {
                     offline = _gemini_offline_models()
                     _why = f" — {str(err or '')[:60]}" if err else ""
                     merged = _ml_merge(_ml0, offline)
+                    _mlm[_eng] = merged
                     return _ml_pack(
-                        merged, _pick,
+                        _mlm, _eng, _pick,
                         label=(f"مدل — اتصال برقرار نشد{_why}؛ فهرستِ آفلاینِ "
                                "برنامه به لیستِ مدل‌ها اضافه شد"))
                 raise gr.Error(err or "مدلی پیدا نشد — کلید/لینک را با «تست کلیدها / لینک» چک کنید.")
@@ -13585,15 +13710,17 @@ window.__mangaAis = {
                         else:
                             offline = _gemini_offline_models()
                             merged = _ml_merge(_ml0, offline)
+                            _mlm[_eng] = merged
                             return _ml_pack(
-                                merged, _pick,
+                                _mlm, _eng, _pick,
                                 label=("مدل — هیچ مدلی جوابِ سالمِ محاوره‌ای "
                                        "نداد؛ فهرستِ آفلاینِ برنامه به "
                                        "لیستِ مدل‌ها اضافه شد"))
             _merged = _ml_merge(_ml0, models)
             _kept = len(_merged) - len(_ml0)
+            _mlm[_eng] = _merged
             return _ml_pack(
-                _merged, _pick,
+                _mlm, _eng, _pick,
                 label=(f"مدل — {len(models)} مدلِ زنده پیدا شد{_probe_note}"
                        + (f" (+{_kept} تازه به لیست)" if _kept else "")))
 
@@ -13611,15 +13738,16 @@ window.__mangaAis = {
         try:
             model.change(
                 _ml_on_pick,
-                inputs=[model, model_list_state],
-                outputs=[ml_add_row, ml_name, ml_temp, ml_topp, ml_del_btn],
+                inputs=[model, provider, model_list_state],
+                outputs=[ml_add_row, ml_name, ml_temp, ml_topp, ml_del_btn,
+                         model_list_state, ml_json_box],
                 queue=False)
         except Exception:
             pass
         try:
             ml_add_open_btn.click(
                 _ml_open,
-                inputs=[model, model_list_state],
+                inputs=[model, provider, model_list_state],
                 outputs=[ml_add_row, ml_name, ml_temp, ml_topp],
                 queue=False)
         except Exception:
@@ -13627,7 +13755,8 @@ window.__mangaAis = {
         try:
             ml_save_btn.click(
                 _ml_save,
-                inputs=[ml_name, ml_temp, ml_topp, model_list_state, model],
+                inputs=[ml_name, ml_temp, ml_topp, provider,
+                        model_list_state, model],
                 outputs=[model_list_state, ml_json_box, model, ml_del_btn,
                          ml_add_row, ml_name, ml_temp, ml_topp],
                 queue=False)
@@ -13636,7 +13765,7 @@ window.__mangaAis = {
         try:
             ml_del_btn.click(
                 _ml_del,
-                inputs=[model, model_list_state],
+                inputs=[model, provider, model_list_state],
                 outputs=[model_list_state, ml_json_box, model, ml_del_btn,
                          ml_add_row, ml_name, ml_temp, ml_topp],
                 queue=False)
@@ -13904,7 +14033,11 @@ window.__mangaAis = {
                 for (k, _), v in zip(_BACKUP_FIELDS, args[:n]):
                     if k == "ocr_lang":
                         v = _ocr_lang_norm(v)
-                    settings[k] = (v if isinstance(v, (int, float, bool))
+                    if k == "model_list":
+                        # نقشهٔ لیستِ مدلها (سه سرویس) باید dict بماند
+                        v = _ml_map_sanitize(v if isinstance(v, dict) else {})
+                    settings[k] = (v if isinstance(v, (int, float, bool,
+                                                        dict, list))
                                    else str(v or ""))
                 if "model" in settings:
                     settings["model"] = _model_str(settings.get("model"))
@@ -13974,6 +14107,47 @@ window.__mangaAis = {
                 for i, (k, _comp) in enumerate(_BACKUP_FIELDS):
                     if k in st and st[k] is not None:
                         ups[i] = gr.update(value=st[k])
+                # نقشهٔ لیستِ مدلها: بکاپِ قدیمی ممکن است رشتهٔ repr یا
+                # لیستِ تخت باشد — به نقشهٔ سه‌گانه برمی‌گردانیم
+                try:
+                    _mi = next(i for i, (k, _) in enumerate(_BACKUP_FIELDS)
+                               if k == "model_list")
+                except StopIteration:
+                    _mi = -1
+                if _mi >= 0:
+                    _mv = st.get("model_list")
+                    if isinstance(_mv, str) and _mv.strip():
+                        try:
+                            import ast as _ast
+                            _mv = _ast.literal_eval(_mv)
+                        except Exception:
+                            _mv = None
+                    if isinstance(_mv, list):
+                        _seed_ml = _ml_seed_list()
+                        _mv = {"gemini": _ml_sanitize(
+                                   _ml_sanitize(_mv) + _seed_ml),
+                               "aistudio": _ml_sanitize(
+                                   _ml_sanitize(_mv) + _seed_ml),
+                               "custom": [], "pick": {}}
+                    if isinstance(_mv, dict):
+                        _mv = _ml_map_sanitize(_mv)
+                        ups[_mi] = gr.update(value=_mv)
+                        save_model_map(_mv)
+                        _imp_eng = _ml_engine_of(
+                            str(st.get("provider") or "").strip())
+                        _imp_lst = list(_mv.get(_imp_eng) or [])
+                        _imp_ch = _ml_choices(_imp_lst)
+                        _imp_pk = str(st.get("model") or "").strip()
+                        if _imp_pk not in _imp_ch:
+                            _imp_pk = str(_mv.get("pick", {})
+                                          .get(_imp_eng) or "").strip()
+                        if _imp_pk not in _imp_ch:
+                            _imp_pk = "auto"
+                        _mp_i = next((i for i, (k, _) in enumerate(
+                            _BACKUP_FIELDS) if k == "model"), -1)
+                        if _mp_i >= 0:
+                            ups[_mp_i] = gr.update(choices=_imp_ch,
+                                                   value=_imp_pk)
                 merged = []
                 for it in (payload.get("custom_models") or []):
                     if isinstance(it, dict) and str(it.get("name") or "").strip():
@@ -14201,7 +14375,7 @@ window.__mangaAis = {
             pass
 
         _save_inputs = [
-            session_id, sid_box, inp_path, provider, api_keys, model, model_list_state,
+            session_id, sid_box, inp_path, provider, api_keys, model, ml_json_box,
             out_fmt, quality,
             workers, bubbles, timeout, batchw, maxre, reqdelay, readord,
             clean_method, device, two_pass, fake_test, clean_only,
@@ -14254,61 +14428,64 @@ window.__mangaAis = {
                     data = {}
 
             preferred = (data.get("sid") or "").strip()
-            
+
             if preferred:
                 sid = _find_active_sid(preferred) or preferred
             else:
                 sid = ""
+            default_log = "— لاگ بعد از شروع ترجمه اینجا می‌آید —"
+            still_running = False
             if not sid:
-                _ks = str(data.get("keys") or "").strip()
-                if _ks:
-                    _outs = [gr.update()] * 35
-                    _outs[11] = gr.update(value=_ks)
-                    return tuple(_outs)
-                return (gr.update(),) * 35
-            job = _get_job(sid)
-            meta = _load_job_meta(sid) if sid else {}
+                # بدونِ job — مقادیرِ فرم (سرویس/مدل/لیستِ مدلها/
+                # تنظیمها) همچنان بازگردانده میشوند؛ وضعیتِ کار خالی میماند
+                log = default_log
+                vis = False
+                dl = None
+                html = ""
+                btn = "🚀  شروع ترجمه"
+            else:
+                job = _get_job(sid)
+                meta = _load_job_meta(sid) if sid else {}
 
-            client_log = (data.get("_jobLog") or "").strip()
-            client_running = bool(data.get("_jobRunning"))
+                client_log = (data.get("_jobLog") or "").strip()
+                client_running = bool(data.get("_jobRunning"))
 
-            with job["lock"]:
-                mem_log = job.get("log") or ""
-                meta_log = meta.get("log") or ""
-                default_log = "— لاگ بعد از شروع ترجمه اینجا می‌آید —"
-                still_running = _job_running(job) or client_running
+                with job["lock"]:
+                    mem_log = job.get("log") or ""
+                    meta_log = meta.get("log") or ""
+                    still_running = _job_running(job) or client_running
+
+                    if still_running:
+                        if (not mem_log or mem_log.startswith("—")) and meta_log:
+                            job["log"] = meta_log
+                    else:
+                        if not (job.get("result_visible")
+                                or job.get("download_path")
+                                or meta.get("result_visible")
+                                or meta.get("download_path")):
+                            job["log"] = ""
+                            job["buf"] = []
+
+                    if meta.get("download_path") and not job.get("download_path"):
+                        job["download_path"] = meta.get("download_path")
+                    if meta.get("result_visible"):
+                        job["result_visible"] = True
+                    if meta.get("html_state") and not job.get("html_state"):
+                        job["html_state"] = meta.get("html_state")
+                    if meta.get("reader_path") and not job.get("reader_path"):
+                        job["reader_path"] = meta.get("reader_path")
+                    if meta.get("out_v") and not job.get("out_v"):
+                        job["out_v"] = meta.get("out_v")
+                    log = job.get("log") or default_log
+                    vis = bool(job.get("result_visible")
+                               or job.get("download_path"))
+                    dl = job.get("download_path")
+                    html = job.get("html_state") or ""
 
                 if still_running:
-                    if (not mem_log or mem_log.startswith("—")) and meta_log:
-                        job["log"] = meta_log
+                    btn = "⏹  متوقف ترجمه"
                 else:
-                    if not (job.get("result_visible")
-                            or job.get("download_path")
-                            or meta.get("result_visible")
-                            or meta.get("download_path")):
-                        job["log"] = ""
-                        job["buf"] = []
-
-                if meta.get("download_path") and not job.get("download_path"):
-                    job["download_path"] = meta.get("download_path")
-                if meta.get("result_visible"):
-                    job["result_visible"] = True
-                if meta.get("html_state") and not job.get("html_state"):
-                    job["html_state"] = meta.get("html_state")
-                if meta.get("reader_path") and not job.get("reader_path"):
-                    job["reader_path"] = meta.get("reader_path")
-                if meta.get("out_v") and not job.get("out_v"):
-                    job["out_v"] = meta.get("out_v")
-                log = job.get("log") or default_log
-                vis = bool(job.get("result_visible")
-                           or job.get("download_path"))
-                dl = job.get("download_path")
-                html = job.get("html_state") or ""
-            
-            if still_running:
-                btn = "⏹  متوقف ترجمه"
-            else:
-                btn = "🚀  شروع ترجمه"
+                    btn = "🚀  شروع ترجمه"
 
             def u_str(key):
                 if key not in data:
@@ -14378,19 +14555,42 @@ window.__mangaAis = {
                     v = "auto"
                 return gr.update(value=v)
 
-            _ml_rest = _ml_sanitize(data.get("ml") or [])
+            # لیستِ مدلها برایِ هر سرویس — برگردانِ قدیمی (لیستِ تخت)
+            # به لیستِ سه‌گانهٔ سرویسها تبدیل میشود. «ml» خالی/گمشده
+            # = چیزی برایِ بازیابی نیست → وضعیتِ دیسک دست‌نخورده میماند
+            _raw_ml = data.get("ml")
+            _ml_rest = None
+            if isinstance(_raw_ml, dict):
+                _ml_rest = _ml_map_sanitize(_raw_ml)
+            elif isinstance(_raw_ml, list) and _ml_sanitize(_raw_ml):
+                _old_ml = _ml_sanitize(_raw_ml)
+                _seed_ml = _ml_seed_list()
+                _ml_rest = _ml_map_sanitize(
+                    {"gemini": _ml_sanitize(_old_ml + _seed_ml),
+                     "aistudio": _ml_sanitize(_old_ml + _seed_ml),
+                     "custom": [], "pick": {}})
+            _rest_eng = _ml_engine_of(str(data.get("prov") or "").strip())
 
             def u_model_pick():
+                if _ml_rest is None:
+                    return gr.update()
                 v = str(data.get("model") or "auto").strip() or "auto"
-                _ch = _ml_choices(_ml_rest)
+                _ch = _ml_choices(_ml_rest.get(_rest_eng) or [])
+                if v not in _ch:
+                    v = str(_ml_rest.get("pick", {}).get(_rest_eng)
+                            or "").strip()
                 if v not in _ch:
                     v = "auto"
                 return gr.update(choices=_ch, value=v)
 
             def u_ml_state():
+                if _ml_rest is None:
+                    return gr.update()
                 return gr.update(value=_ml_rest)
 
             def u_ml_json():
+                if _ml_rest is None:
+                    return gr.update()
                 return gr.update(value=json.dumps(_ml_rest, ensure_ascii=False))
 
             _MT_OK = ("auto", "8192", "16384", "32768", "65536", "custom")
@@ -15404,7 +15604,7 @@ window.__mangaAis = {
             "manga_api_keys": TX("app.api_keys_info",
                                  "چند کلید با کاما = چرخش خودکار. کلید فقط در localStorage مرورگر شما می‌ماند — نه روی سرور. با 👁 دیده میشود. از aistudio.google.com (Gemini) یا سرویس دلخواه خودتان بگیرید."),
             "manga_model": TX("app.model_info",
-                              "چند مدل با کاما = فال‌بکِ خودکار (مثال: gemini-3.5-flash-lite,gemini-3.8-flash). ↻ همهٔ مدلهایِ رایگان را داخلِ فیلد می‌نویسد. خالی = پیش‌فرض."),
+                              "منویِ انتخابِ مدل — لیستِ مدلها برایِ هر سرویس جدا ذخیره میشود (Gemini / AI Studio / Custom). «➕ افزودن مدل» مدلِ تازه را با temperature/TopPِ خودش به لیستِ همین سرویس میافزاید. ✖ مدلِ انتخابی را حذف میکند. ↻ فهرستِ زندهٔ رایگان را میگیرد. Custom از اول خالی است."),
             "manga_ocr_lang": TX("app.ocr_lang_info",
                                  "زبانهای حباب‌ها را تیک بزن (مثلاً فقط ژاپنی، یا ژاپنی+انگلیسی، یا همه). مانهوای فارسی/انگلیسی → فقط انگلیسی کافی است."),
             "manga_quality": TX("app.quality_info",

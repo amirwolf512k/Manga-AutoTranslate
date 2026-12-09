@@ -122,6 +122,14 @@ public class MainActivity extends Activity {
                     } catch (Exception ignored) {
                     }
                 }
+
+                @android.webkit.JavascriptInterface
+                public void aisSignup() {
+                    try {
+                        runOnUiThread(() -> openAisSignup());
+                    } catch (Exception ignored) {
+                    }
+                }
             }, "MangaCloudAis");
         } catch (Exception ignored) {
         }
@@ -517,7 +525,24 @@ public class MainActivity extends Activity {
     private void openAisLogin() {
         try {
             Intent it = new Intent(MainActivity.this, BrowserActivity.class);
-            it.putExtra(BrowserActivity.EXTRA_URL, "https://aistudio.google.com/");
+            it.putExtra(BrowserActivity.EXTRA_URL,
+                    "https://accounts.google.com/AddSession?continue="
+                            + java.net.URLEncoder.encode(
+                                    "https://aistudio.google.com/", "UTF-8")
+                            + "&hl=en");
+            startActivityForResult(it, REQ_BROWSER);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void openAisSignup() {
+        try {
+            Intent it = new Intent(MainActivity.this, BrowserActivity.class);
+            it.putExtra(BrowserActivity.EXTRA_URL,
+                    "https://accounts.google.com/signup?continue="
+                            + java.net.URLEncoder.encode(
+                                    "https://aistudio.google.com/", "UTF-8")
+                            + "&hl=en");
             startActivityForResult(it, REQ_BROWSER);
         } catch (Exception ignored) {
         }

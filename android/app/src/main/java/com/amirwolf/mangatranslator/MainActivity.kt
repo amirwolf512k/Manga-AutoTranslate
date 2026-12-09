@@ -116,11 +116,61 @@ class MainActivity : AppCompatActivity() {
     private var formReady: Boolean = false
     private val selectMaps = HashMap<String, List<Pair<String, String>>>()
 
-    // --- لیستِ مدل‌ها (مثلِ منویِ AI) — افزودنِ تکی + temp/topP دستیِ هر مدل ---
-    private fun mlLoad(): MutableList<JSONObject> {
+    // --- لیستِ مدل‌ها — برایِ هر سرویس جداست (gemini/aistudio/custom؛
+    // custom از اول خالی است) + انتخابِ مدل برایِ هر سرویس جدا ذخیره میشود ---
+    private fun mlEngine(): String {
+        val p = (values[providerFieldId]
+            ?: prefs.getString(providerFieldId, null))?.toString()?.trim() ?: ""
+        return when {
+            p == "aistudio" -> "aistudio"
+            p.isNotEmpty() && p != "auto" && p != "gemini" -> "custom"
+            else -> "gemini"
+        }
+    }
+
+    private fun mlDefaults(): List<JSONObject> = listOf(
+        "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
+        "gemini-4-hydrogen", "gemini-3.8-flash",
+        "gemini-3.7-flash", "gemini-3.6-flash"
+    ).map { JSONObject().put("model", it) }
+
+    private fun mlMigrate() {
+        try {
+            if (prefs.contains("manga_ml_gemini")) return
+            val old = try {
+                val s = prefs.getString("manga_ml", null)
+                if (s.isNullOrBlank()) mutableListOf() else {
+                    val arr = org.json.JSONArray(s)
+                    val out = mutableListOf<JSONObject>()
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        if (o.optString("model").trim().isNotEmpty()) out.add(o)
+                    }
+                    out
+                }
+            } catch (_: Exception) { mutableListOf() }
+            fun seeded(): MutableList<JSONObject> {
+                val out = mutableListOf<JSONObject>()
+                for (o in old) out.add(JSONObject(o.toString()))
+                for (d in mlDefaults()) {
+                    if (out.none { it.optString("model") == d.optString("model") })
+                        out.add(d)
+                }
+                return out
+            }
+            prefs.edit()
+                .putString("manga_ml_gemini", org.json.JSONArray(seeded()).toString())
+                .putString("manga_ml_aistudio", org.json.JSONArray(seeded()).toString())
+                .putString("manga_ml_custom", "[]")
+                .apply()
+        } catch (_: Exception) {}
+    }
+
+    private fun mlLoad(engine: String = mlEngine()): MutableList<JSONObject> {
+        mlMigrate()
         val out = mutableListOf<JSONObject>()
         try {
-            val s = prefs.getString("manga_ml", null)
+            val s = prefs.getString("manga_ml_" + engine, null)
             if (!s.isNullOrBlank()) {
                 val arr = org.json.JSONArray(s)
                 for (i in 0 until arr.length()) {
@@ -138,9 +188,10 @@ class MainActivity : AppCompatActivity() {
         return out
     }
 
-    private fun mlSave(list: List<JSONObject>) {
+    private fun mlSave(engine: String, list: List<JSONObject>) {
         try {
-            prefs.edit().putString("manga_ml", org.json.JSONArray(list).toString()).apply()
+            prefs.edit().putString("manga_ml_" + engine,
+                org.json.JSONArray(list).toString()).apply()
         } catch (_: Exception) {}
     }
 
@@ -151,25 +202,29 @@ class MainActivity : AppCompatActivity() {
     private fun mlNames(): List<String> =
         mlLoad().map { it.optString("model").trim() }.filter { it.isNotEmpty() }
 
+    private fun mlPickKey(engine: String = mlEngine()): String =
+        "manga_model_" + engine
+
     private fun currentModelPick(): String {
         val v = (values["manga_model"] ?: values["model"])
-            ?: (prefs.getString("manga_model", null))
+            ?: (prefs.getString(mlPickKey(), null)
+                ?: prefs.getString("manga_model", null))
         return v?.toString()?.trim() ?: "auto"
     }
 
     private fun setModelPick(pick: String) {
         saveVal("manga_model", pick)
+        try {
+            prefs.edit().putString(mlPickKey(), pick).apply()
+        } catch (_: Exception) {}
         modelPickBtn?.let { b -> b.text = (pick.ifBlank { "auto" }) + "  ▾" }
     }
 
     private fun showModelPickDialog() {
         val cur = currentModelPick()
+        // لیستِ همین سرویس — بدونِ چسباندنِ دوبارهٔ مدلهایِ پیش‌فرض:
+        // هر چه ذخیره شده همان نشان داده میشود (custom از اول خالی است)
         val names = mlNames().toMutableList()
-        for (d in listOf("gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
-                        "gemini-4-hydrogen", "gemini-3.8-flash",
-                        "gemini-3.7-flash", "gemini-3.6-flash")) {
-            if (d !in names) names.add(0, d)
-        }
         val items = ArrayList<String>()
         items.add("auto — خودش انتخاب میکند")
         for (n in names) items.add((if (n == cur) "✓ " else "") + n)
@@ -183,7 +238,8 @@ class MainActivity : AppCompatActivity() {
                     items.size - 2 -> showModelAddDialog("")
                     items.size - 1 -> {
                         if (cur != "auto" && cur.isNotBlank()) {
-                            mlSave(mlLoad().filter { it.optString("model").trim() != cur })
+                            mlSave(mlEngine(), mlLoad().filter {
+                                it.optString("model").trim() != cur })
                             setModelPick("auto")
                             Toast.makeText(this, "✔ «$cur» از لیستِ مدلها حذف شد",
                                 Toast.LENGTH_SHORT).show()
@@ -242,7 +298,7 @@ class MainActivity : AppCompatActivity() {
                         ?: if (nm.lowercase().contains("lite")) 1.0 else 0.7))
                     put("top_p", pp.toDoubleOrNull() ?: 0.9)
                 })
-                mlSave(list)
+                mlSave(mlEngine(), list)
                 Toast.makeText(this, "✔ «$nm» با Temperature/TopP ذخیره شد",
                     Toast.LENGTH_SHORT).show()
             }
@@ -2268,6 +2324,20 @@ class MainActivity : AppCompatActivity() {
         val isAis = (cur == "aistudio")
         val mine = cmLoad().any { it.optString("name") == cur }
         val editing = cmEditing && mine
+        // سرویس عوض شد → مدل، انتخابِ ذخیره‌شدهٔ همین سرویس را میآورد
+        // (برایِ هر سرویس انتخابش جدا ذخیره میشود و ریست نمیشود)
+        try {
+            val eng = mlEngine()
+            val pk = prefs.getString("manga_model_" + eng, null)
+            if (!pk.isNullOrBlank()) {
+                val vNow = (values["manga_model"] ?: values["model"])
+                    ?.toString()?.trim() ?: ""
+                if (vNow != pk) {
+                    values["manga_model"] = pk
+                    modelPickBtn?.let { b -> b.text = "$pk  ▾" }
+                }
+            }
+        } catch (_: Exception) {}
         modelFieldRoot?.visibility =
             if (onAuto || (mine && !editing)) View.GONE else View.VISIBLE
         modelRefBtn?.visibility =
@@ -2449,7 +2519,7 @@ class MainActivity : AppCompatActivity() {
                     have.add(m)
                     curList.add(JSONObject().apply { put("model", m) })
                 }
-                mlSave(curList)
+                mlSave(mlEngine(), curList)
                 val cur = currentModelPick()
                 val names = have.map { m ->
                     (if (m == cur) "✓ " else "") + m
@@ -2714,6 +2784,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 val arr = org.json.JSONArray()
                 for (m in cmLoad()) arr.put(m)
+                val mlMap = JSONObject()
+                mlMap.put("gemini", org.json.JSONArray(mlLoad("gemini")))
+                mlMap.put("aistudio", org.json.JSONArray(mlLoad("aistudio")))
+                mlMap.put("custom", org.json.JSONArray(mlLoad("custom")))
                 val mlArr = org.json.JSONArray()
                 for (m in mlLoad()) mlArr.put(m)
                 val payload = JSONObject()
@@ -2723,6 +2797,7 @@ class MainActivity : AppCompatActivity() {
                     java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)
                         .format(java.util.Date()))
                 payload.put("custom_models", arr)
+                payload.put("model_map", mlMap)
                 payload.put("model_list", mlArr)
                 payload.put("settings", settings)
                 val f = File(cacheDir, "manga_backup_${stampNow()}.json")
@@ -2830,22 +2905,45 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             cmSave(list)
-            // لیستِ مدل‌ها (model_list) هم بازیابی میشود
+            // لیستِ مدل‌ها هم بازیابی میشود — نقشهٔ سه‌گانهٔ سرویسها
+            // (model_map) یا برگردانِ قدیمی (model_list تخت)
             try {
-                val mlArr = payload.optJSONArray("model_list")
-                if (mlArr != null) {
-                    val mlList = mutableListOf<JSONObject>()
-                    for (i in 0 until mlArr.length()) {
-                        val mo = mlArr.optJSONObject(i) ?: continue
+                fun parseArr(a: org.json.JSONArray?): MutableList<JSONObject> {
+                    val out = mutableListOf<JSONObject>()
+                    a ?: return out
+                    for (i in 0 until a.length()) {
+                        val mo = a.optJSONObject(i) ?: continue
                         val mn = mo.optString("model").trim()
                         if (mn.isEmpty()) continue
-                        mlList.add(JSONObject().apply {
+                        out.add(JSONObject().apply {
                             put("model", mn)
                             if (mo.has("temp") && !mo.isNull("temp")) put("temp", mo.opt("temp"))
                             if (mo.has("top_p") && !mo.isNull("top_p")) put("top_p", mo.opt("top_p"))
                         })
                     }
-                    mlSave(mlList)
+                    return out
+                }
+                val mmap = payload.optJSONObject("model_map")
+                    ?: payload.optJSONObject("settings")
+                        ?.optJSONObject("model_list")
+                if (mmap != null) {
+                    for (e in listOf("gemini", "aistudio", "custom")) {
+                        mlSave(e, parseArr(mmap.optJSONArray(e)))
+                    }
+                } else {
+                    val mlArr = payload.optJSONArray("model_list")
+                        ?: payload.optJSONObject("settings")
+                            ?.optJSONArray("model_list")
+                    if (mlArr != null) {
+                        val seeded = parseArr(mlArr).toMutableList()
+                        for (d in mlDefaults()) {
+                            if (seeded.none { it.optString("model") == d.optString("model") })
+                                seeded.add(d)
+                        }
+                        mlSave("gemini", seeded)
+                        mlSave("aistudio", seeded)
+                        mlSave("custom", mutableListOf())
+                    }
                 }
             } catch (_: Exception) {}
             refreshProviderBtn()

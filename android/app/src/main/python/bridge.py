@@ -284,29 +284,27 @@ def _defaults(mf):
                 if f.get("default") not in ("lama-manga", "lama-big", "opencv"):
                     f["default"] = "lama-manga"
             elif _base == "model":
-                # مدل = دراپ‌داونِ «لیستِ مدل‌ها» (auto + مدلهایِ دستگاه)
+                # مدل = منویِ «لیستِ مدل‌ها» — لیستِ مدلها برایِ هر
+                # سرویس جداست (gemini/aistudio/custom؛ custom خالی)
                 cur = f.get("default")
                 cur = cur.get("default") if isinstance(cur, dict) else cur
                 if not (isinstance(cur, str) and cur.strip()):
                     f["default"] = "auto"
-                try:
-                    _ml_dev = manga_app.load_model_list() or []
-                except Exception:
-                    _ml_dev = []
-                _ml_names_dev = []
-                for _e in _ml_dev:
-                    _n = str((_e or {}).get("model") or "").strip()
-                    if _n and _n not in _ml_names_dev:
-                        _ml_names_dev.append(_n)
                 _ch = ["auto"]
-                for _n in _ml_names_dev:
-                    if _n not in _ch:
-                        _ch.append(_n)
-                for _d in ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
-                           "gemini-4-hydrogen", "gemini-3.8-flash",
-                           "gemini-3.7-flash", "gemini-3.6-flash"):
-                    if _d not in _ch:
-                        _ch.append(_d)
+                try:
+                    _prov_dev = str(_cfgd.get("provider") or "gemini")
+                    _ml_dev = manga_app.load_model_map() or {}
+                    _ml_lst_dev = (_ml_dev.get("aistudio")
+                                   if _prov_dev == "aistudio"
+                                   else _ml_dev.get("custom")
+                                   if _prov_dev == "custom"
+                                   else _ml_dev.get("gemini")) or []
+                    for _e in _ml_lst_dev:
+                        _n = str((_e or {}).get("model") or "").strip()
+                        if _n and _n not in _ch:
+                            _ch.append(_n)
+                except Exception:
+                    _ch = ["auto"]
                 f["choices"] = [[p, p] for p in _ch]
                 f["label"] = "مدل — auto = خودش انتخاب میکند"
                 f.pop("choices_from", None)
