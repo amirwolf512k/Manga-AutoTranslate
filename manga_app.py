@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.552"
+APP_VER = "1.14.553"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 _APP_HTTP_BACKEND = "none"
@@ -3659,6 +3659,9 @@ div.styler{background:transparent !important;border:none !important;
   transition:all .15s ease}
 #manga_ml_del:hover{background:rgba(255,70,70,.18) !important;color:#ff4d4d !important}
 #manga_ml_del:active{transform:scale(.94)}
+#manga_model_wrap{flex-wrap:nowrap !important;flex:2 1 230px !important;
+  gap:6px !important;min-width:0 !important}
+#manga_model_wrap > *{min-width:0 !important}
 #manga_provider_row{flex-wrap:nowrap !important}
 #manga_provider_row > *{min-width:0 !important}
 #manga_token_btn{max-width:30px !important;min-width:30px !important;
@@ -10231,16 +10234,19 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                                       value=_saved_gk,
                                       type="password", scale=3,
                                       elem_id="manga_api_keys")
-                model = gr.Dropdown(
-                    choices=_init_mch, value=_init_mpick,
-                    label=TX("app.model_pick",
-                             "مدل — auto = خودش انتخاب میکند"),
-                    scale=2, elem_id="manga_model",
-                    allow_custom_value=True)
-                ml_del_btn = gr.Button(
-                    TX("app.ml_del", "✖"), variant="secondary", scale=0,
-                    elem_id="manga_ml_del",
-                    visible=(_init_mpick in _ml_names(_init_ml)))
+                # ردیفِ تودرتو: منوی مدل + ✖ همیشه چسبیده به هم میمانند
+                # (در موبایل ردیفِ بیرونی میشکند ولی ✖ از کنارِ مدل جدا نمیشود)
+                with gr.Row(scale=2, elem_id="manga_model_wrap") as model_row:
+                    model = gr.Dropdown(
+                        choices=_init_mch, value=_init_mpick,
+                        label=TX("app.model_pick",
+                                 "مدل — auto = خودش انتخاب میکند"),
+                        scale=1, min_width=120, elem_id="manga_model",
+                        allow_custom_value=True)
+                    ml_del_btn = gr.Button(
+                        TX("app.ml_del", "✖"), variant="secondary", scale=0,
+                        elem_id="manga_ml_del",
+                        visible=(_init_mpick in _ml_names(_init_ml)))
                 model_ref_btn = gr.Button(
                     TX("app.refresh_models", "↻ مدل‌ها"), variant="secondary", scale=1,
                     elem_id="manga_model_ref",
