@@ -4081,6 +4081,37 @@ _MT_BM_CODE = (
 )
 
 
+# بوکمارکلتِ کوکی‌گیرِ AI Studio — همان کاری که افزونهٔ کوکی میکند:
+# کوکیهایِ aistudio.google.com را از مرورگر میخواند و به base64 درمیآورد.
+# کاربر آن را در نوار آدرس با javascript: اجرا میکند؛ برای همین با
+# «javascript/» شروع میشود که به «javascript:» تبدیل شود (سیاستِ مرورگر:
+# ستکردنِ href جاوااسکریپتی فقط از طریقِ نشانک/نوارِ آدرس مجاز است).
+# پیامها فارسیِ مستقیماند چون بوکمارکلت روی سایتِ AI Studio اجرا میشود
+# و ترجمانِ پیامِ اپِ ما در دسترس نیست.
+_AIS_BM_CODE = (
+    "(function(){var s=document.cookie;"
+    "if(!s){alert('کوکی‌ای پیدا نشد — اول به aistudio.google.com برو و وارد شو، بعد روی نشانک کلیک کن.');return}"
+    "var parts=s.split(/;\\s*/).map(function(x){return x.trim()}).filter(Boolean);"
+    "var arr=[];"
+    "for(var i=0;i<parts.length;i++){"
+    "var eq=parts[i].indexOf('=');"
+    "if(eq<1)continue;"
+    "var n=parts[i].slice(0,eq),v=parts[i].slice(eq+1);"
+    "try{n=decodeURIComponent(n)}catch(e){}"
+    "try{v=decodeURIComponent(v)}catch(e){}"
+    "arr.push({name:n,value:v,domain:'.google.com',path:'/'})"
+    "}"
+    "var payload=btoa(unescape(encodeURIComponent(JSON.stringify({v:3,accounts:[{email:'',authuser:0,cookies:arr}]}))));"
+    "var out='base64:'+payload;"
+    "var msg='کوکی‌ها کپی شد ('+arr.length+' عدد — base64). حالا به اپ برگرد، در فیلدِ «خروجی افزونه» بچسبان و «ثبت و ذخیرهٔ همهٔ جیمیل‌ها» را بزن.';"
+    "var fallback=function(){prompt('کپی خودکار نشد — این متن را دستی کپی کن و در اپ بچسبان:',out)};"
+    "try{"
+    "navigator.clipboard.writeText(out).then(function(){alert(msg)},fallback)"
+    "}catch(e){fallback()}"
+    "})();"
+)
+
+
 def _browser_extract_js() -> str:
     import json as _json
     tpl = """() => {
@@ -4195,6 +4226,33 @@ def _browser_extract_js() -> str:
                 }
               } catch (e) {
                 try { prompt("__MT_COPY2__", code); } catch (e2) {}
+              }
+            });
+          }
+        } catch (e) {}
+        try {
+          const ab = document.getElementById("mt_ais_bm");
+          if (ab && !ab._aisBound) {
+            ab._aisBound = true;
+            ab.setAttribute("href", "javascript:" + encodeURIComponent(__AIS_BM_CODE__));
+            ab.addEventListener("click", (ev) => { ev.preventDefault(); });
+          }
+          const cbtn = document.getElementById("mt_ais_bm_copy");
+          const cdone = document.getElementById("mt_ais_bm_done");
+          if (cbtn && !cbtn._aisBound) {
+            cbtn._aisBound = true;
+            cbtn.addEventListener("click", async () => {
+              try {
+                const a = document.getElementById("mt_ais_bm");
+                const code = (a && a.getAttribute("href") || "").trim();
+                if (!code) return;
+                await navigator.clipboard.writeText(code);
+                if (cdone) {
+                  cdone.style.display = "inline";
+                  setTimeout(() => { cdone.style.display = "none"; }, 2200);
+                }
+              } catch (e) {
+                try { prompt("کپی خودکار نشد — این متن را دستی کپی کن و در نشانک‌ها استفاده کن:", code); } catch (e2) {}
               }
             });
           }
@@ -5182,6 +5240,7 @@ def _browser_extract_js() -> str:
 """
     return (tpl
             .replace("__BM_CODE__", _json.dumps(_MT_BM_CODE))
+            .replace("__AIS_BM_CODE__", _json.dumps(_AIS_BM_CODE))
             .replace("__WEB_HOST__",
                      "true" if _web_host() else "false")
             .replace("__MT_COLAB__",
@@ -10068,6 +10127,64 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
                 ai_save_btn = gr.Button(
                     TX("app.aistudio_save", "ثبت و ذخیرهٔ همهٔ جیمیل‌ها"),
                     variant="primary", scale=1, elem_id="manga_ai_save_btn")
+            with gr.Column(visible=(_init_prov == "aistudio"),
+                           elem_id="manga_aistudio_bm_col") as aistudio_bm_col:
+                gr.HTML(
+                    '<details class="mt-ais-bm" style="margin-top:8px;'
+                    'border:1px solid rgba(148,163,184,.28);border-radius:12px;'
+                    'background:rgba(127,127,152,.07);padding:8px 12px 10px">'
+                    '<summary style="cursor:pointer;font-weight:700;'
+                    'font-size:.95em;color:inherit">'
+                    + TX("app.aistudio_bm_title",
+                         "🥠 کوکی‌گیرِ نشانک — مثلِ افزونه، بدونِ افزونه")
+                    + '</summary>'
+                    '<div style="font-size:.86em;line-height:2;margin-top:8px;'
+                    'opacity:.92">'
+                    '<div>' + TX("app.aistudio_bm_s1",
+                                 "۱) اول در مرورگر به aistudio.google.com برو و "
+                                 "واردِ جیمیلت شو.") + '</div>'
+                    '<div>' + TX("app.aistudio_bm_s2",
+                                 "۲) دکمهٔ نارنجیِ «🍪 گرفتنِ کوکی» را با ماوس "
+                                 "بگیر و در نوارِ نشانک‌های مرورگرت رها کن "
+                                 "(موبایل: دکمهٔ «کپی نشانک» را بزن و در "
+                                 "نشانک‌ها دستی بساز و متن را بچسبان).")
+                    + '</div>'
+                    '<div>' + TX("app.aistudio_bm_s3",
+                                 "۳) علامت / را به : تبدیل و اینتر بزنید — "
+                                 "javascript/ ➔ javascript:") + '</div>'
+                    '<div>' + TX("app.aistudio_bm_s4",
+                                 "۴) به aistudio.google.com/prompts/new_chat "
+                                 "برگرد، روی نشانکِ «🍪 گرفتنِ کوکی» کلیک کن — "
+                                 "بلافاصله کوکیهایِ همهٔ جیمیلهایِ واردشده "
+                                 "به‌صورتِ base64 کپی میشود.") + '</div>'
+                    '<div>' + TX("app.aistudio_bm_s5",
+                                 "۵) خروجی (base64) را در فیلدِ «خروجی افزونه» "
+                                 "بچسبان و «ثبت و ذخیرهٔ همهٔ جیمیل‌ها» را "
+                                 "بزن.") + '</div>'
+                    '<div style="margin:10px 0 2px;display:flex;gap:8px;'
+                    'flex-wrap:wrap;align-items:center">'
+                    '<a id="mt_ais_bm" href="#" draggable="true" rel="noopener" '
+                    'style="display:inline-block;background:linear-gradient('
+                    '135deg,#f59e0b,#ea580c);color:#fff;font-weight:800;'
+                    'font-size:.95em;padding:8px 16px;border-radius:10px;'
+                    'text-decoration:none;cursor:grab;box-shadow:0 2px 8px '
+                    'rgba(234,88,12,.35)">'
+                    + TX("app.aistudio_bm_btn", "🍪 گرفتنِ کوکی") + '</a>'
+                    '<button id="mt_ais_bm_copy" type="button" '
+                    'style="background:transparent;border:1px solid rgba(148,'
+                    '163,184,.4);color:inherit;border-radius:10px;'
+                    'padding:7px 14px;font-size:.88em;cursor:pointer">📋 '
+                    + TX("app.aistudio_bm_copy", "کپی نشانک")
+                    + '</button><span id="mt_ais_bm_done" style="color:#7fd18a;'
+                    'display:none;font-size:.85em">✔ '
+                    + TX("app.aistudio_bm_done", "کپی شد")
+                    + '</span></div>'
+                    '<div style="opacity:.7;font-size:.88em">'
+                    + TX("app.aistudio_bm_note",
+                         "نشانک فقط در مرورگرِ خودِ تو اجرا میشود و فقط "
+                         "کوکیهایِ همانِ سایتِ AI Studio را میخواند؛ پسورد و "
+                         "کوکیِ هیچ سایتِ دیگری به این اپ نمیرسد.")
+                    + '</div></div></details>')
             aistudio_accounts_html = gr.HTML("", elem_id="manga_ais_accounts",
                                              visible=(_init_prov == "aistudio"))
             aistudio_active = gr.Textbox(
@@ -10476,6 +10593,66 @@ window.__mangaAis = {
           });
           wrap.appendChild(login);
         }
+        // 🥠 نشانکِ کوکی‌گیر — همان کاری که افزونهٔ کوکی میکند؛
+        // برای همهٔ شلهایِ کلود (win32 / neutralino / اندرویدِ کلود) و وب.
+        const bmk = document.createElement('details');
+        bmk.className = 'ais-cloud-bmk';
+        try {
+          bmk.style.cssText = 'margin-top:8px;border:1px solid rgba(148,163,184,.28);border-radius:12px;background:rgba(127,127,152,.07);padding:8px 12px 10px';
+          const sum = document.createElement('summary');
+          sum.style.cssText = 'cursor:pointer;font-weight:700;font-size:.95em';
+          sum.textContent = '🥠 کوکی‌گیرِ نشانک — مثلِ افزونه، بدونِ افزونه';
+          bmk.appendChild(sum);
+          const body = document.createElement('div');
+          body.style.cssText = 'font-size:.86em;line-height:2;margin-top:8px;opacity:.92';
+          const p1 = document.createElement('div');
+          p1.textContent = '۱) اول در مرورگر به aistudio.google.com برو و واردِ جیمیلت شو.';
+          const p2 = document.createElement('div');
+          p2.textContent = '۲) دکمهٔ نارنجیِ «🍪 گرفتنِ کوکی» را با ماوس بگیر و در نوارِ نشانک‌های مرورگرت رها کن (موبایل: «کپی نشانک» را بزن و در نشانک‌ها دستی بساز و متن را بچسبان).';
+          const p3 = document.createElement('div');
+          p3.textContent = '۳) علامت / را به : تبدیل و اینتر بزنید — javascript/ ➔ javascript:';
+          const p4 = document.createElement('div');
+          p4.textContent = '۴) به aistudio.google.com/prompts/new_chat برگرد، روی نشانکِ «🍪 گرفتنِ کوکی» کلیک کن — کوکیها به‌صورتِ base64 کپی میشود.';
+          const p5 = document.createElement('div');
+          p5.textContent = '۵) خروجی (base64) را در فیلدِ «خروجی افزونه» بچسبان و «ثبت و ذخیرهٔ همهٔ جیمیل‌ها» را بزن.';
+          body.appendChild(p1); body.appendChild(p2); body.appendChild(p3);
+          body.appendChild(p4); body.appendChild(p5);
+          const rowEl = document.createElement('div');
+          rowEl.style.cssText = 'margin:10px 0 2px;display:flex;gap:8px;flex-wrap:wrap;align-items:center';
+          const aEl = document.createElement('a');
+          aEl.id = 'mt_ais_bm2';
+          aEl.href = '#';
+          aEl.rel = 'noopener';
+          aEl.draggable = true;
+          aEl.style.cssText = 'display:inline-block;background:linear-gradient(135deg,#f59e0b,#ea580c);color:#fff;font-weight:800;font-size:.95em;padding:8px 16px;border-radius:10px;text-decoration:none;cursor:grab;box-shadow:0 2px 8px rgba(234,88,12,.35)';
+          aEl.textContent = '🍪 گرفتنِ کوکی';
+          aEl.addEventListener('click', (ev) => { ev.preventDefault(); });
+          try { aEl.setAttribute('href', 'javascript:' + encodeURIComponent(__AIS_BM_CODE__)); } catch (e) {}
+          const cpEl = document.createElement('button');
+          cpEl.type = 'button';
+          cpEl.style.cssText = 'background:transparent;border:1px solid rgba(148,163,184,.4);color:inherit;border-radius:10px;padding:7px 14px;font-size:.88em;cursor:pointer';
+          cpEl.textContent = '📋 کپی نشانک';
+          cpEl.addEventListener('click', async () => {
+            try {
+              const code = (document.getElementById('mt_ais_bm2')
+                && document.getElementById('mt_ais_bm2').getAttribute('href')) || '';
+              if (!code) return;
+              await navigator.clipboard.writeText(code);
+              alert('کپی شد — در نوارِ آدرسِ مرورگر بچسبان، / را به : تبدیل کن و اینتر بزن');
+            } catch (e) {
+              try { prompt('کپی خودکار نشد — این متن را دستی کپی کن:', code); } catch (e2) {}
+            }
+          });
+          rowEl.appendChild(aEl);
+          rowEl.appendChild(cpEl);
+          body.appendChild(rowEl);
+          const note = document.createElement('div');
+          note.style.cssText = 'opacity:.7;font-size:.88em';
+          note.textContent = 'نشانک فقط در مرورگرِ خودِ تو اجرا میشود و فقط کوکیهایِ همانِ سایتِ AI Studio را میخواند؛ پسورد و کوکیِ هیچ سایتِ دیگری به این اپ نمیرسد.';
+          body.appendChild(note);
+          bmk.appendChild(body);
+        } catch (e) {}
+        wrap.appendChild(bmk);
         host.parentNode.insertBefore(wrap, host);
       }
       // در نسخهٔ اپ (کلود) افزونه لازم نیست — جیمیلها از خودِ اپ میآیند؛
@@ -14195,10 +14372,14 @@ window.__mangaAis = {
             except Exception:
                 pass
         try:
-            demo.load(None, None, None, js=_AIS_ACCOUNTS_JS)
+            demo.load(None, None, None, js=_AIS_ACCOUNTS_JS.replace(
+                "__AIS_BM_CODE__", json.dumps(_AIS_BM_CODE, ensure_ascii=False)))
         except Exception:
             try:
-                demo.load(fn=None, inputs=None, outputs=None, js=_AIS_ACCOUNTS_JS)
+                demo.load(fn=None, inputs=None, outputs=None,
+                          js=_AIS_ACCOUNTS_JS.replace(
+                              "__AIS_BM_CODE__",
+                              json.dumps(_AIS_BM_CODE, ensure_ascii=False)))
             except Exception:
                 pass
         try:

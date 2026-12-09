@@ -1733,6 +1733,86 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
         }
         aisBox.addView(aisTv)
+
+        // ورودیِ دستیِ کوکی (base64) — مثلِ نسخهٔ PC؛ برای وقتی که کاربر
+        // با بوکمارکلتِ مرورگر یا افزونه، کوکی را گرفته باشد.
+        val aisCookieLl = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val aisCookieEt = EditText(this).apply {
+            hint = "کوکی (base64) — خروجیِ افزونه یا نشانکِ «🍪 گرفتنِ کوکی» را اینجا بچسبان"
+            setSingleLine(true)
+            textSize = 12.5f
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+            background = rounded(Color.parseColor("#101014"), 12, 1,
+                Color.parseColor("#3a3a45"))
+        }
+        aisCookieLl.addView(aisCookieEt, LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val aisCookieSave = Button(this).apply {
+            text = "ثبت"
+            setTextColor(Color.WHITE); textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            background = rounded(Color.parseColor("#b3261e"), 12, 0)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            stateListAnimator = null
+        }
+        aisCookieSave.setOnClickListener {
+            val t = aisCookieEt.text.toString().trim()
+            if (t.isEmpty()) {
+                Toast.makeText(this, "کوکی‌ای ننوشتی — خروجیِ base64 را بچسبان",
+                    Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            prefs.edit().putString("manga_aistudio_cookie", t).apply()
+            values["manga_aistudio_cookie"] = t
+            val ok = try { aisCookieValid(t) } catch (_: Exception) { false }
+            Toast.makeText(this,
+                if (ok) "✔ کوکی ثبت شد و به پایتون رفت"
+                else "ثبت شد، اما فرمت معلوم نیست — اگر از افزونه/نشانک نگرفتی‌اش، دوباره بگیر",
+                Toast.LENGTH_LONG).show()
+        }
+        aisCookieLl.addView(aisCookieSave, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) })
+        aisBox.addView(aisCookieLl, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        fieldViews["manga_aistudio_cookie"] = aisCookieEt
+        aisCookieEt.setText(prefs.getString("manga_aistudio_cookie", "") ?: "")
+
+        // آموزشِ بوکمارکلتِ کوکی‌گیر — همان کاری که افزونهٔ کوکی میکند.
+        val aisBmTv = TextView(this).apply {
+            text = ("🥠 بدونِ افزونه — نشانکِ «🍪 گرفتنِ کوکی»:\n"
+                + "۱) در مرورگرِ گوشی به aistudio.google.com برو و وارد شو.\n"
+                + "۲) آدرسِ aistudio.google.com/prompts/new_chat را باز کن؛ "
+                + "کدِ زیر را در نوارِ آدرس بچسبان، «/» را به «:» تبدیل کن "
+                + "(javascript/ ➔ javascript:) و اینتر بزن.\n"
+                + "۳) خروجیِ base64 کپی میشود — در فیلدِ «کوکی (base64)» "
+                + "بچسبان و «ثبت» را بزن.")
+            setTextColor(MUT); textSize = 11f
+            setPadding(dp(2), dp(4), dp(2), dp(2))
+        }
+        aisBox.addView(aisBmTv)
+        val aisBmCopy = Button(this).apply {
+            text = "📋 کپی کدِ نشانک (برای نوارِ آدرس)"
+            setTextColor(Color.parseColor("#ffd28a")); textSize = 12.5f
+            background = rounded(Color.parseColor("#141210"), 12, 1,
+                Color.parseColor("#66ffd28a"))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            stateListAnimator = null
+        }
+        aisBmCopy.setOnClickListener {
+            val code = AIS_BOOKMARKLET
+            val cm = getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            cm?.setPrimaryClip(android.content.ClipData.newPlainText("ais-bm", code))
+            Toast.makeText(this,
+                "کپی شد — در نوارِ آدرسِ مرورگر بچسبان، / را به : تبدیل کن و اینتر بزن",
+                Toast.LENGTH_LONG).show()
+        }
+        aisBox.addView(aisBmCopy, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
         row.addView(aisBox, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
@@ -2011,6 +2091,36 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {
         }
         return fieldText("manga_aistudio_cookie", "aistudio_cookie")
+    }
+
+    /** آیا کوکیِ دستی (base64/JSON) قابلِ پارس است و کوکیهایِ لازم را دارد؟ */
+    private fun aisCookieValid(raw: String): Boolean {
+        return try {
+            var s = raw.trim()
+            if (s.startsWith("base64:")) s = s.removePrefix("base64:").trim()
+            val txt = if (s.startsWith("{") || s.startsWith("[")) s else {
+                val b = android.util.Base64.decode(
+                    s, android.util.Base64.DEFAULT)
+                String(b, Charsets.UTF_8)
+            }
+            val o = org.json.JSONObject(txt)
+            val acc = o.optJSONArray("accounts")
+                ?: return false
+            for (i in 0 until acc.length()) {
+                val it = acc.optJSONObject(i) ?: continue
+                val cs = it.optJSONArray("cookies") ?: continue
+                var hasSapisid = false
+                for (j in 0 until cs.length()) {
+                    if (cs.optJSONObject(j)?.optString("name") == "SAPISID") {
+                        hasSapisid = true; break
+                    }
+                }
+                if (hasSapisid) return true
+            }
+            false
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun fetchModelList(et: EditText) {
@@ -5242,5 +5352,30 @@ override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) 
         const val REQ_IMPORT = 1003
         const val REQ_BROWSER = 1004
         const val REQ_AIS_LOGIN = 1005
+
+        // بوکمارکلتِ کوکی‌گیرِ AI Studio — همان کاری که افزونهٔ کوکی
+        // میکند؛ در نوارِ آدرس با javascript: اجرا میشود. کد JS با
+        // نسخهٔ پی‌سی (manga_app.py::_AIS_BM_CODE) یکی است.
+        const val AIS_BOOKMARKLET =
+            "(function(){var s=document.cookie;" +
+            "if(!s){alert('کوکی‌ای پیدا نشد — اول به aistudio.google.com برو و وارد شو، بعد روی نشانک کلیک کن.');return}" +
+            "var parts=s.split(/;\\s*/).map(function(x){return x.trim()}).filter(Boolean);" +
+            "var arr=[];" +
+            "for(var i=0;i<parts.length;i++){" +
+            "var eq=parts[i].indexOf('=');" +
+            "if(eq<1)continue;" +
+            "var n=parts[i].slice(0,eq),v=parts[i].slice(eq+1);" +
+            "try{n=decodeURIComponent(n)}catch(e){}" +
+            "try{v=decodeURIComponent(v)}catch(e){}" +
+            "arr.push({name:n,value:v,domain:'.google.com',path:'/'})" +
+            "}" +
+            "var payload=btoa(unescape(encodeURIComponent(JSON.stringify({v:3,accounts:[{email:'',authuser:0,cookies:arr}]}))));" +
+            "var out='base64:'+payload;" +
+            "var msg='کوکی‌ها کپی شد ('+arr.length+' عدد — base64). حالا به اپ برگرد، در فیلدِ «کوکی (base64)» بچسبان و «ثبت» را بزن.';" +
+            "var fallback=function(){prompt('کپی خودکار نشد — این متن را دستی کپی کن و در اپ بچسبان:',out)};" +
+            "try{" +
+            "navigator.clipboard.writeText(out).then(function(){alert(msg)},fallback)" +
+            "}catch(e){fallback()}" +
+            "})();"
     }
 }
