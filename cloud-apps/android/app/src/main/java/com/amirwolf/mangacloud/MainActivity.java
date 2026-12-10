@@ -477,12 +477,12 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ------------------------------------------------------------------
-    // AI Studio accounts bridge (window.MangaCloudAis on the web page).
-    // Accounts are captured passively by BrowserActivity while the user
-    // is logged in on aistudio.google.com and stored in the shared
-    // SharedPreferences "manga_settings" under "manga_aistudio_accounts".
-    // ------------------------------------------------------------------
+    
+    
+    
+    
+    
+    
 
     private String aisAccountsB64() {
         org.json.JSONArray accounts = null;
