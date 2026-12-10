@@ -1791,6 +1791,168 @@ _MT_BROWSER_WIN_JS = r"""(function(){
   try { rec = sessionStorage.getItem(REC_KEY) === '1'; } catch (e) {}
 
   if (!window.__MT_BLOBS) window.__MT_BLOBS = {};
+  if (!window.__MT_CV_URLS) window.__MT_CV_URLS = [];
+  if (!window.__MT_CV_HASHES) window.__MT_CV_HASHES = {};
+  var _mtCleanW = null;
+  function cleanWin(){
+    try{ if(_mtCleanW && _mtCleanW.HTMLCanvasElement) return _mtCleanW; }catch(e){}
+    try{
+      var par = document.head || document.documentElement || document.body;
+      if(!par) return null;
+      var ifr = document.createElement('iframe');
+      ifr.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none';
+      ifr.setAttribute('aria-hidden', 'true');
+      par.appendChild(ifr);
+      if(ifr.contentWindow && ifr.contentWindow.HTMLCanvasElement){
+        _mtCleanW = ifr.contentWindow;
+        return _mtCleanW;
+      }
+      ifr.remove();
+    }catch(e){}
+    return null;
+  }
+  function cleanCreateUrl(b){
+    try{
+      if(URL.createObjectURL && URL.createObjectURL.toString().indexOf('[native code]') >= 0)
+        return URL.createObjectURL(b);
+    }catch(e){}
+    try{ var cw = cleanWin(); if(cw && cw.URL && cw.URL.createObjectURL) return cw.URL.createObjectURL(b); }catch(e){}
+    try{ return _co.apply(URL, [b]); }catch(e){}
+    return '';
+  }
+  function cleanToData(cv, mime, q){
+    try{
+      var cw = cleanWin();
+      if(cw && cw.HTMLCanvasElement)
+        return cw.HTMLCanvasElement.prototype.toDataURL.call(cv, mime || 'image/jpeg', q || 0.92);
+    }catch(e){}
+    return cv.toDataURL(mime || 'image/jpeg', q || 0.92);
+  }
+  function cleanToBlob(cv, cb, mime, q){
+    try{
+      var cw = cleanWin();
+      if(cw && cw.HTMLCanvasElement){
+        cw.HTMLCanvasElement.prototype.toBlob.call(cv, cb, mime || 'image/jpeg', q || 0.92);
+        return;
+      }
+    }catch(e){}
+    if(cv.toBlob) cv.toBlob(cb, mime || 'image/jpeg', q || 0.92);
+    else cb(null);
+  }
+  function cleanDraw(ctx){
+    var args = Array.prototype.slice.call(arguments, 1);
+    try{
+      var cw = cleanWin();
+      if(cw && cw.CanvasRenderingContext2D)
+        return cw.CanvasRenderingContext2D.prototype.drawImage.apply(ctx, args);
+    }catch(e){}
+    return ctx.drawImage.apply(ctx, args);
+  }
+  function cleanGetImgData(ctx, sx, sy, sw, sh){
+    try{
+      var cw = cleanWin();
+      if(cw && cw.CanvasRenderingContext2D)
+        return cw.CanvasRenderingContext2D.prototype.getImageData.call(ctx, sx, sy, sw, sh);
+    }catch(e){}
+    return ctx.getImageData(sx, sy, sw, sh);
+  }
+  function sniffMimeU8(u8){
+    if(!u8 || u8.length < 12) return '';
+    if(u8[0]===0xFF && u8[1]===0xD8 && u8[2]===0xFF) return 'image/jpeg';
+    if(u8[0]===0x89 && u8[1]===0x50 && u8[2]===0x4E && u8[3]===0x47) return 'image/png';
+    if(u8[0]===0x52 && u8[1]===0x49 && u8[2]===0x46 && u8[8]===0x57 && u8[9]===0x45 && u8[10]===0x42 && u8[11]===0x50) return 'image/webp';
+    if(u8[4]===0x66 && u8[5]===0x74 && u8[6]===0x79 && u8[7]===0x70){
+      var br = String.fromCharCode(u8[8],u8[9],u8[10],u8[11]).toLowerCase();
+      if(br==='avif'||br==='avis'||br==='heic'||br==='mif1') return 'image/' + (br.indexOf('he')===0 ? 'heic' : 'avif');
+    }
+    if(u8[0]===0x42 && u8[1]===0x4D) return 'image/bmp';
+    if(u8[0]===0x00 && u8[1]===0x00 && u8[2]===0x00 && u8[3]===0x0C && u8[8]===0x6A && u8[9]===0x50) return 'image/jp2';
+    return '';
+  }
+  function fixUntypedBlob(b){
+    return new Promise(function(res){
+      try{
+        if(!b){ res(null); return; }
+        var tp = String(b.type || '').trim();
+        if(tp.indexOf('image/') === 0){ res(b); return; }
+        if(b.slice && b.arrayBuffer){
+          b.slice(0, 16).arrayBuffer().then(function(ab){
+            var m = sniffMimeU8(new Uint8Array(ab));
+            res(m ? new Blob([b], {type: m}) : b);
+          }).catch(function(){ res(b); });
+          return;
+        }
+        res(b);
+      }catch(e){ res(b); }
+    });
+  }
+  function dataUrlToBlob(du){
+    try{
+      var idx = du.indexOf(',');
+      if(idx < 0) return null;
+      var head = du.slice(0, idx);
+      var m = head.match(/data:([^;]+)/i);
+      var mime = (m && m[1]) ? m[1] : 'image/jpeg';
+      var bin = atob(du.slice(idx + 1));
+      var u8 = new Uint8Array(bin.length);
+      for(var i=0;i<bin.length;i++) u8[i] = bin.charCodeAt(i);
+      return new Blob([u8], {type: mime});
+    }catch(e){ return null; }
+  }
+  var _probeCv = null, _probeCtx = null;
+  function canvasFp(cv){
+    try{
+      var w = cv.width | 0, h = cv.height | 0;
+      if(w < 250 || h < 250) return '';
+      if(!_probeCv){
+        _probeCv = document.createElement('canvas');
+        _probeCv.width = 16; _probeCv.height = 16;
+        _probeCv.__mtInternal = 1;
+        _probeCtx = _probeCv.getContext('2d');
+      }
+      if(!_probeCtx) return '';
+      _probeCtx.clearRect(0, 0, 16, 16);
+      cleanDraw(_probeCtx, cv, 0, 0, 16, 16);
+      var d = cleanGetImgData(_probeCtx, 0, 0, 16, 16).data;
+      var h1 = 2166136261 >>> 0, h2 = 5381 >>> 0, minL = 255, maxL = 0, nz = 0;
+      for(var i=0;i<d.length;i+=4){
+        var r=d[i], g=d[i+1], b=d[i+2], a=d[i+3];
+        if(a > 10) nz++;
+        var lum = (r*3 + g*6 + b) >> 3;
+        if(lum < minL) minL = lum;
+        if(lum > maxL) maxL = lum;
+        h1 = Math.imul(h1 ^ r ^ (g << 8) ^ (b << 16), 16777619) >>> 0;
+        h2 = (((h2 << 5) + h2) ^ (r + g*3 + b*7 + a*11)) >>> 0;
+      }
+      if(nz < 8 || (maxL - minL) < 6) return '';
+      return w + 'x' + h + ':' + h1.toString(36) + ':' + h2.toString(36);
+    }catch(e){ return ''; }
+  }
+  function scanCanvases(){
+    try{
+      var cvs = document.querySelectorAll('canvas');
+      for(var i=0;i<cvs.length;i++){
+        var cv = cvs[i];
+        if(!cv || cv.__mtInternal) continue;
+        if(cv.closest && (cv.closest('#mtbw') || cv.closest('.mtfold') || cv.closest('#mtFullOv'))) continue;
+        var w = cv.width | 0, h = cv.height | 0;
+        if(w < 250 || h < 250) continue;
+        var fp = canvasFp(cv);
+        if(!fp || window.__MT_CV_HASHES[fp]) continue;
+        var du = '';
+        try{ du = cleanToData(cv, 'image/jpeg', 0.93); }catch(e){}
+        if(!du || du.indexOf('data:image/') !== 0) continue;
+        var bl = dataUrlToBlob(du);
+        if(!bl || bl.size < 4096) continue;
+        var u = cleanCreateUrl(bl);
+        if(!u) continue;
+        window.__MT_CV_HASHES[fp] = 1;
+        hold(String(u).split('#')[0], bl);
+        window.__MT_CV_URLS.push(u);
+        if(window.__MT_CV_URLS.length > 260) window.__MT_CV_URLS.shift();
+      }
+    }catch(e){}
+  }
   function hold(k, b){
     try{
       if(!b) return;
@@ -1820,11 +1982,10 @@ _MT_BROWSER_WIN_JS = r"""(function(){
       if(el && el.complete && el.naturalWidth > 0){
         try{
           var cv0 = document.createElement('canvas');
+          cv0.__mtInternal = 1;
           cv0.width = el.naturalWidth; cv0.height = el.naturalHeight;
-          cv0.getContext('2d').drawImage(el, 0, 0);
-          if(cv0.toBlob){
-            cv0.toBlob(function(b){ if(b) hold(k, b); }, 'image/jpeg', 0.92);
-          }
+          cleanDraw(cv0.getContext('2d'), el, 0, 0);
+          cleanToBlob(cv0, function(b){ if(b) hold(k, b); }, 'image/jpeg', 0.92);
           return;
         }catch(e){}
       }
@@ -1832,13 +1993,12 @@ _MT_BROWSER_WIN_JS = r"""(function(){
       im.onload = function(){
         try{
           var cv = document.createElement('canvas');
+          cv.__mtInternal = 1;
           cv.width = im.naturalWidth || 1;
           cv.height = im.naturalHeight || 1;
           var ctx = cv.getContext('2d');
-          ctx.drawImage(im, 0, 0);
-          if(cv.toBlob){
-            cv.toBlob(function(b){ if(b) hold(k, b); }, 'image/jpeg', 0.92);
-          }
+          cleanDraw(ctx, im, 0, 0);
+          cleanToBlob(cv, function(b){ if(b) hold(k, b); }, 'image/jpeg', 0.92);
         }catch(e){}
       };
       im.src = u;
@@ -1855,8 +2015,9 @@ _MT_BROWSER_WIN_JS = r"""(function(){
       try{
         fetch(u).then(function(r){ return r.ok ? r.blob() : null; })
           .then(function(b){
-            if(b) hold(k, b);
-            else{
+            if(b){
+              fixUntypedBlob(b).then(function(tb){ hold(k, tb || b); });
+            } else{
               try{ delete window.__MT_BLOBS[k]; }catch(e){}
               imgHold(u, k);
             }
@@ -1879,10 +2040,17 @@ _MT_BROWSER_WIN_JS = r"""(function(){
         try{ u = _co.apply(this, arguments); }
         catch(e){ return _co.apply(this, arguments); }
         try{
-          if(b && typeof Blob !== 'undefined' && b instanceof Blob &&
-             String(b.type || '').indexOf('image/') === 0 &&
-             (b.size || 0) > 12000)
-            hold(String(u).split('#')[0], b);
+          if(b && typeof Blob !== 'undefined' && b instanceof Blob && (b.size || 0) > 12000){
+            var tp = String(b.type || '').trim();
+            var k0 = String(u).split('#')[0];
+            if(tp.indexOf('image/') === 0 && tp.indexOf('image/gif') !== 0){
+              hold(k0, b);
+            }else if(!tp || /^(?:application|binary)\/octet-stream$/i.test(tp)){
+              fixUntypedBlob(b).then(function(tb){
+                if(tb && String(tb.type||'').indexOf('image/') === 0) hold(k0, tb);
+              });
+            }
+          }
         }catch(e){}
         return u;
       };
@@ -2018,6 +2186,7 @@ _MT_BROWSER_WIN_JS = r"""(function(){
     if(/(?:^|[^a-z0-9])ads?[._\/-]/i.test(b)) return 1;
     if(/\/(covers?|thumbs?|thumbnails?|avatars?|banners?|creatives?|gifs?|decorations?|emojis?|smileys?|stickers?)\//i.test(b)) return 1;
     if(/(default|anon|guest|blank)[-_]?(pp|avatar|user|profile|image)/i.test(b)) return 1;
+    if(/[?&]cpx=/i.test(u)) return 1;
     if(/(pubadx|adservice|adserver|doubleclick|adnxs|propellerads?|onclck|adcash|adsterra|hilltopads?|clickadu|sovrn|taboola|outbrain|zedo|buysellads?|sharethrough|smartadserver|openx|rubicon|criteo|pubmatic|media\.net|jumpg-assets)/i.test(b)) return 1;
     return 0;
   }
@@ -2125,6 +2294,10 @@ _MT_BROWSER_WIN_JS = r"""(function(){
     }
     domPass();
     perfPass();
+    scanCanvases();
+    try{
+      for(var ci=0;ci<window.__MT_CV_URLS.length;ci++) add(window.__MT_CV_URLS[ci]);
+    }catch(e){}
     if(picked.length) return picked;
     try{
       var sc = document.querySelectorAll('script');
@@ -2379,6 +2552,7 @@ _MT_BROWSER_WIN_JS = r"""(function(){
   function clearRec(){
     rec = false;
     try{ sessionStorage.removeItem(REC_KEY); }catch(e){}
+    try{ window.__MT_CV_URLS = []; window.__MT_CV_HASHES = {}; }catch(e){}
     accClear();
   }
 
@@ -2388,36 +2562,59 @@ _MT_BROWSER_WIN_JS = r"""(function(){
     }
     return false;
   }
+  function findScroller(){
+    try{
+      var all = document.querySelectorAll('div,main,section,article');
+      var best = null, bestH = 0;
+      for(var i=0;i<all.length;i++){
+        var el = all[i];
+        if(el.id==='mtbw'||(el.closest&&el.closest('#mtbw'))) continue;
+        var st = getComputedStyle(el);
+        if((st.overflowY==='auto'||st.overflowY==='scroll'||st.overflowY==='overlay') &&
+           el.scrollHeight > el.clientHeight + 120 && el.clientHeight > 240){
+          if(el.scrollHeight > bestH){ bestH = el.scrollHeight; best = el; }
+        }
+      }
+      return best;
+    }catch(e){ return null; }
+  }
   function autoScroll(cb){
     try{
       if(window.__MT_SCROLLING){ cb(); return; }
       window.__MT_SCROLLING = 1;
       window.__MT_SCROLL_DONE = 0;
+      var scEl = findScroller();
       var step = Math.max(500, Math.floor(window.innerHeight * 0.85));
       var y = 0, n = 0, stable = 0, lastH = 0;
       function H(){
         try{
-          return Math.max(
+          var wh = Math.max(
             document.body ? document.body.scrollHeight : 0,
             document.documentElement ?
               document.documentElement.scrollHeight : 0);
+          return scEl ? Math.max(wh, scEl.scrollHeight || 0) : wh;
         }catch(e){ return 0; }
       }
       lastH = H();
       function tick(){
         try{
-          y += step; window.scrollTo(0, y); n++;
+          y += step;
+          window.scrollTo(0, y);
+          if(scEl) try{ scEl.scrollTop = y; }catch(e){}
+          try{ scanCanvases(); }catch(e){}
+          n++;
           var h = H();
           if(h === lastH) stable++; else { stable = 0; lastH = h; }
           var atBottom = (y + window.innerHeight >= h - 8);
           if((atBottom && stable >= 3) || n > 200){
-            try{ window.scrollTo(0, 0); }catch(e){}
+            try{ window.scrollTo(0, 0); if(scEl) scEl.scrollTop = 0; }catch(e){}
             window.__MT_SCROLL_DONE = 1;
+            window.__MT_SCROLLING = 0;
             cb(); return;
           }
           setTimeout(tick, 280);
         }catch(e){
-          try{ window.__MT_SCROLL_DONE = 1; }catch(e2){}
+          try{ window.__MT_SCROLL_DONE = 1; window.__MT_SCROLLING = 0; }catch(e2){}
           cb();
         }
       }
@@ -2516,12 +2713,13 @@ _MT_BROWSER_WIN_JS = r"""(function(){
                     im2.onload = function(){
                       try{
                         var cv = document.createElement('canvas');
+                        cv.__mtInternal = 1;
                         var mw = im2.naturalWidth || 1, mh = im2.naturalHeight || 1;
                         var sc = Math.min(1, 240 / Math.max(mw, mh));
                         cv.width = Math.max(1, Math.round(mw * sc));
                         cv.height = Math.max(1, Math.round(mh * sc));
-                        cv.getContext('2d').drawImage(im2, 0, 0, cv.width, cv.height);
-                        im.src = cv.toDataURL('image/jpeg', 0.72);
+                        cleanDraw(cv.getContext('2d'), im2, 0, 0, cv.width, cv.height);
+                        im.src = cleanToData(cv, 'image/jpeg', 0.72);
                       }catch(e3){}
                     };
                     im2.onerror = function(){ try{ im.src = s; }catch(e4){} };
@@ -2920,32 +3118,34 @@ _MT_BROWSER_WIN_JS = r"""(function(){
   function blobToData(b){
     return new Promise(function(res){
       try{
-        var go = function(bb){
-          try{
-            var f = new FileReader();
-            f.onload = function(){ res(String(f.result || '')); };
-            f.onerror = function(){ res(''); };
-            f.readAsDataURL(bb);
-          }catch(e){ res(''); }
-        };
-        if(b && String(b.type || '').indexOf('avif') !== -1){
-          try{
-            createImageBitmap(b).then(function(bp){
-              try{
-                var cv = document.createElement('canvas');
-                cv.width = bp.width || 1; cv.height = bp.height || 1;
-                cv.getContext('2d').drawImage(bp, 0, 0);
-                if(cv.toBlob){
-                  cv.toBlob(function(jb){ go(jb || b); }, 'image/jpeg', 0.92);
+        fixUntypedBlob(b).then(function(fb){
+          b = fb || b;
+          var go = function(bb){
+            try{
+              var f = new FileReader();
+              f.onload = function(){ res(String(f.result || '')); };
+              f.onerror = function(){ res(''); };
+              f.readAsDataURL(bb);
+            }catch(e){ res(''); }
+          };
+          if(b && String(b.type || '').indexOf('avif') !== -1){
+            try{
+              createImageBitmap(b).then(function(bp){
+                try{
+                  var cv = document.createElement('canvas');
+                  cv.__mtInternal = 1;
+                  cv.width = bp.width || 1; cv.height = bp.height || 1;
+                  cleanDraw(cv.getContext('2d'), bp, 0, 0);
+                  cleanToBlob(cv, function(jb){ go(jb || b); }, 'image/jpeg', 0.92);
                   return;
-                }
-              }catch(e2){}
-              go(b);
-            }).catch(function(){ go(b); });
-            return;
-          }catch(e3){}
-        }
-        go(b);
+                }catch(e2){}
+                go(b);
+              }).catch(function(){ go(b); });
+              return;
+            }catch(e3){}
+          }
+          go(b);
+        });
       }catch(e){ res(''); }
     });
   }
@@ -2967,10 +3167,11 @@ _MT_BROWSER_WIN_JS = r"""(function(){
               im.onload = function(){
                 try{
                   var cv = document.createElement('canvas');
+                  cv.__mtInternal = 1;
                   cv.width = im.naturalWidth || 1;
                   cv.height = im.naturalHeight || 1;
-                  cv.getContext('2d').drawImage(im, 0, 0);
-                  var dd = cv.toDataURL('image/jpeg', 0.92);
+                  cleanDraw(cv.getContext('2d'), im, 0, 0);
+                  var dd = cleanToData(cv, 'image/jpeg', 0.92);
                   res(dd && dd.indexOf('data:image') === 0 ? dd : d);
                 }catch(e){ res(d); }
               };
@@ -2989,11 +3190,12 @@ _MT_BROWSER_WIN_JS = r"""(function(){
         function draw(im){
           try{
             var cv = document.createElement('canvas');
+            cv.__mtInternal = 1;
             cv.width = im.naturalWidth || 1;
             cv.height = im.naturalHeight || 1;
             var ctx = cv.getContext('2d');
-            ctx.drawImage(im, 0, 0);
-            var d = cv.toDataURL('image/jpeg', 0.92);
+            cleanDraw(ctx, im, 0, 0);
+            var d = cleanToData(cv, 'image/jpeg', 0.92);
             res(d && d.indexOf('data:image') === 0 ? d : '');
           }catch(e){ res(''); }
         }
@@ -3137,6 +3339,7 @@ _MT_BROWSER_WIN_JS = r"""(function(){
   }
   setTimeout(upd, 400); setTimeout(upd, 1600);
   setInterval(upd, 5000);
+  setInterval(function(){ try{ if(rec && document.querySelector('canvas')) scanCanvases(); }catch(e){} }, 900);
 })();
 """
 
@@ -4205,6 +4408,7 @@ _MT_BM_CODE = (
     "if(q>0&&q<=400)return 1;"
     "if(/(logo|icon|avatar|banner|sprite|favicon|badge|flag|button|emoji|thumb(nail)?s?|placeholder|blank|spacer|transparen|loading|spinner|pixel|profile|rating|share|follow|comment|credits)/i.test(b))return 1;"
     "if(/(?:^|[^a-z0-9])ads?[._\\/-]/i.test(b))return 1;"
+    "if(/[?&]cpx=/i.test(u))return 1;"
     "return 0}"
     "function keyOf(u){"
     "var b=String(u).split(/[?#]/)[0];"
@@ -4302,6 +4506,18 @@ _MT_BM_CODE = (
     "var res=dd(good);"
     "if(!res.length)res=dd(all);"
     "for(var q3=0;q3<res.length;q3++)picked.push(res[q3]);"
+    "}"
+    "if(!picked.length){"
+    "try{"
+    "var cvs=document.querySelectorAll('canvas'),cw=null;"
+    "for(var ci=0;ci<cvs.length;ci++){"
+    "var cv=cvs[ci];if(!cv||(cv.width|0)<250||(cv.height|0)<250)continue;"
+    "if(!cw){var ifr=document.createElement('iframe');ifr.style.display='none';document.documentElement.appendChild(ifr);cw=ifr.contentWindow;}"
+    "var fn=(cw&&cw.HTMLCanvasElement)?cw.HTMLCanvasElement.prototype.toDataURL:cv.toDataURL;"
+    "var du=fn.call(cv,'image/jpeg',0.88);"
+    "if(du&&du.indexOf('data:image/')===0&&du.length>4000)picked.push(du);"
+    "}"
+    "}catch(e){}"
     "}"
     "if(!picked.length){alert('__MT_NOLINKS__');return}"
     "var payload=picked.join('\\n');"
@@ -4829,6 +5045,7 @@ def _browser_extract_js() -> str:
                 if (q > 0 && q <= 400) return 1;
                 if (/(logo|icon|avatar|banner|sprite|favicon|badge|flag|button|emoji|thumb(nail)?s?|placeholder|blank|spacer|transparen|loading|spinner|pixel|profile|rating|share|follow|comment|credits)/i.test(b)) return 1;
                 if (/(?:^|[^a-z0-9])ads?[._/-]/i.test(b)) return 1;
+                if (/[?&]cpx=/i.test(u)) return 1;
                 if (/jumpg-assets/i.test(b)) return 1;
                 return 0;
               };
@@ -4957,6 +5174,27 @@ def _browser_extract_js() -> str:
               };
               let out = dd(good);
               if (!out.length) out = dd(all);
+              if (!out.length) {
+                try {
+                  const cvs = d.querySelectorAll("canvas");
+                  let cw = null;
+                  for (let ci = 0; ci < cvs.length; ci++) {
+                    const cv = cvs[ci];
+                    if (!cv || (cv.width | 0) < 250 || (cv.height | 0) < 250) continue;
+                    if (!cw) {
+                      const ifr = d.createElement("iframe");
+                      ifr.style.display = "none";
+                      d.documentElement.appendChild(ifr);
+                      cw = ifr.contentWindow;
+                    }
+                    const fn = (cw && cw.HTMLCanvasElement)
+                      ? cw.HTMLCanvasElement.prototype.toDataURL : cv.toDataURL;
+                    const du = fn.call(cv, "image/jpeg", 0.9);
+                    if (du && du.indexOf("data:image/") === 0 && du.length > 4000)
+                      out.push(du);
+                  }
+                } catch (e) {}
+              }
               return out;
             };
 
