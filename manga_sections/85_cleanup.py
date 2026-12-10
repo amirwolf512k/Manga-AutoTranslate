@@ -540,7 +540,8 @@ class _MangaTranslatorBody_85:
                         continue
                 if _kd == "sfx" and not _sfx_on:
                     continue
-                rx, ry, rw, rh = [int(v) for v in r.rect[:4]]
+                _drect = getattr(r, "_det_rect", None) or r.rect
+                rx, ry, rw, rh = [int(v) for v in _drect[:4]]
             except Exception:
                 continue
             if rw < 8 or rh < 8:
@@ -592,10 +593,10 @@ class _MangaTranslatorBody_85:
                     _cut_extra = 0
             for pp in polys:
                 try:
-                    _px1 = int(np.floor(pp[:, 0].min())) - 2
-                    _py1 = int(np.floor(pp[:, 1].min())) - 2
-                    _px2 = int(np.ceil(pp[:, 0].max())) + 3
-                    _py2 = int(np.ceil(pp[:, 1].max())) + 3
+                    _px1 = int(np.floor(pp[:, 0].min())) - 5
+                    _py1 = int(np.floor(pp[:, 1].min())) - 5
+                    _px2 = int(np.ceil(pp[:, 0].max())) + 6
+                    _py2 = int(np.ceil(pp[:, 1].max())) + 6
                     x1 = min(x1, max(0, _px1))
                     y1 = min(y1, max(0, _py1))
                     x2 = max(x2, min(w, _px2))
@@ -609,12 +610,15 @@ class _MangaTranslatorBody_85:
                          "rx1": int(rx), "ry1": int(ry),
                          "rx2": int(rx + rw), "ry2": int(ry + rh),
                          "polys": polys, "rid": int(getattr(r, "id", -1)),
-                         "kind": _kd, "cut_extra": int(_cut_extra)})
+                         "kind": _kd,
+                         "det_class": str(getattr(r, "det_class", "") or ""),
+                         "sys_split": bool(getattr(r, "sys_split", False)),
+                         "cut_extra": int(_cut_extra)})
         return jobs
 
     @staticmethod
-    def _cc_merge_jobs(jobs: List[dict], gap: int = 10,
-                       max_side: int = 180) -> List[dict]:
+    def _cc_merge_jobs(jobs: List[dict], gap: int = 14,
+                       max_side: int = 680) -> List[dict]:
         if len(jobs) <= 1:
             return jobs
         jobs = sorted(jobs, key=lambda j: (j["y1"], j["x1"]))
@@ -623,9 +627,8 @@ class _MangaTranslatorBody_85:
         for i, j in enumerate(jobs):
             if used[i]:
                 continue
-            cur = {"x1": j["x1"], "y1": j["y1"], "x2": j["x2"],
-                   "y2": j["y2"], "polys": list(j["polys"]),
-                   "rid": j["rid"]}
+            cur = dict(j)
+            cur["polys"] = list(j["polys"])
             used[i] = True
             if (cur["x2"] - cur["x1"] > max_side
                     or cur["y2"] - cur["y1"] > max_side):
@@ -652,6 +655,10 @@ class _MangaTranslatorBody_85:
                             and j2["y2"] + gap >= cur["y1"]):
                         cur["x1"], cur["y1"] = nx1, ny1
                         cur["x2"], cur["y2"] = nx2, ny2
+                        cur["rx1"] = min(cur.get("rx1", nx1), j2.get("rx1", nx1))
+                        cur["ry1"] = min(cur.get("ry1", ny1), j2.get("ry1", ny1))
+                        cur["rx2"] = max(cur.get("rx2", nx2), j2.get("rx2", nx2))
+                        cur["ry2"] = max(cur.get("ry2", ny2), j2.get("ry2", ny2))
                         cur["polys"] = cur["polys"] + list(j2["polys"])
                         used[k] = True
                         again = True
@@ -687,9 +694,10 @@ class _MangaTranslatorBody_85:
 
     @staticmethod
     def _cc_barrier(gray: np.ndarray, text_core: np.ndarray,
-                    min_area: int = 60, grow: int = 2) -> np.ndarray:
+                    min_area: int = 240, grow: int = 2,
+                    bx: Optional[tuple] = None) -> np.ndarray:
         try:
-            ink = (gray < 110).astype(np.uint8)
+            ink = (gray < 105).astype(np.uint8)
             n, lab, st, _ = cv2.connectedComponentsWithStats(
                 ink, connectivity=8)
             if n <= 1:
@@ -698,28 +706,154 @@ class _MangaTranslatorBody_85:
                                   minlength=n).astype(np.float32)
             areas = st[:, cv2.CC_STAT_AREA].astype(np.float32)
             structure = (areas >= min_area) \
-                & ((text_px / np.maximum(areas, 1.0)) < 0.5)
+                & ((text_px / np.maximum(areas, 1.0)) < 0.45)
             structure[0] = False
+            # Never treat isolated dark strokes completely inside bx (e.g. '——') as structural barriers
+            if bx is not None:
+                bx0, by0, bx1, by1 = [int(v) for v in bx]
+                for _k in range(1, n):
+                    if not structure[_k]:
+                        continue
+                    lx = int(st[_k, cv2.CC_STAT_LEFT])
+                    ly = int(st[_k, cv2.CC_STAT_TOP])
+                    lw = int(st[_k, cv2.CC_STAT_WIDTH])
+                    lh = int(st[_k, cv2.CC_STAT_HEIGHT])
+                    if lx > bx0 + 2 and ly > by0 + 2 and (lx + lw) < bx1 - 2 and (ly + lh) < by1 - 2:
+                        structure[_k] = False
             struct_px = structure[lab] & (text_core == 0)
             barrier = struct_px.astype(np.uint8) * 255
             if grow > 0:
                 k = 2 * int(grow) + 1
                 barrier = cv2.dilate(barrier, cv2.getStructuringElement(
                     cv2.MORPH_ELLIPSE, (k, k)))
+            # Never dilate barrier back into text_core so letters touching panel lines still erase
+            barrier[text_core > 0] = 0
             return barrier
         except Exception:
             return np.zeros_like(gray, dtype=np.uint8)
 
     @staticmethod
+    def _cc_glow_expand(crop: np.ndarray, m: np.ndarray) -> np.ndarray:
+        try:
+            if crop is None or m is None or not m.any():
+                return m
+            cur = m
+            for _step in range(2):
+                ring1 = cv2.subtract(
+                    cv2.dilate(cur, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))),
+                    cur)
+                ring_bg = cv2.subtract(
+                    cv2.dilate(cur, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (37, 37))),
+                    cv2.dilate(cur, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (23, 23))))
+                n1 = int((ring1 > 0).sum())
+                nbg = int((ring_bg > 0).sum())
+                if n1 < 20 or nbg < 40:
+                    break
+                bg_px = crop[ring_bg > 0].astype(np.float32)
+                r1_px = crop[ring1 > 0].astype(np.float32)
+                bg_med = np.median(bg_px, axis=0)
+                diff = np.max(np.abs(r1_px - bg_med[None, :]), axis=1)
+                glow_frac = float((diff >= 26.0).mean())
+                if glow_frac >= 0.14 and float(np.percentile(diff, 80)) >= 32.0:
+                    _ksz = 15 if _step == 0 else 9
+                    cur = cv2.dilate(cur, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (_ksz, _ksz)))
+                else:
+                    break
+            return cur
+        except Exception:
+            return m
+
+    @staticmethod
+    def _cc_interior_ink_addon(gray: np.ndarray, m: np.ndarray,
+                               bx: tuple, det_class: str = "") -> np.ndarray:
+        try:
+            ch, cw = gray.shape[:2]
+            x0, y0, x1, y1 = [int(v) for v in bx]
+            ix0, iy0 = max(2, x0 + 2), max(2, y0 + 2)
+            ix1, iy1 = min(cw - 2, x1 - 2), min(ch - 2, y1 - 2)
+            if ix1 - ix0 < 12 or iy1 - iy0 < 12:
+                return m
+            sub_g = gray[iy0:iy1, ix0:ix1]
+            sub_m = m[iy0:iy1, ix0:ix1]
+            bg_vals = sub_g[sub_m == 0]
+            if bg_vals.size < 30:
+                bg_vals = sub_g.ravel()
+            hist = np.bincount(bg_vals // 16, minlength=16)
+            mode_bin = int(np.argmax(hist))
+            bg_lum = float(mode_bin * 16 + 8)
+            if not (bg_lum >= 165.0 or bg_lum <= 85.0):
+                return m
+            sh, sw = sub_g.shape
+            # Also check inner core (central 70% of bubble) so translucent bubbles with textured corners still qualify
+            cy0, cy1 = int(sh * 0.15), max(int(sh * 0.15) + 1, int(sh * 0.85))
+            cx0, cx1 = int(sw * 0.15), max(int(sw * 0.15) + 1, int(sw * 0.85))
+            core_g = sub_g[cy0:cy1, cx0:cx1]
+            core_m = sub_m[cy0:cy1, cx0:cx1]
+            core_vals = core_g[core_m == 0]
+            if bg_lum >= 165.0:
+                thr_lo = max(140.0, bg_lum - 35.0)
+                inlier_frac = float((bg_vals >= thr_lo).mean())
+                if core_vals.size >= 30:
+                    inlier_frac = max(inlier_frac, float((core_vals >= thr_lo).mean()))
+                ink = (sub_g < max(80.0, bg_lum - 46.0)).astype(np.uint8)
+            else:
+                thr_hi = min(115.0, bg_lum + 35.0)
+                inlier_frac = float((bg_vals <= thr_hi).mean())
+                if core_vals.size >= 30:
+                    inlier_frac = max(inlier_frac, float((core_vals <= thr_hi).mean()))
+                ink = (sub_g > min(195.0, bg_lum + 46.0)).astype(np.uint8)
+            req_in = 0.85 if det_class == "text_free" else 0.68
+            if inlier_frac < req_in:
+                return m
+            nlab, lab, st, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
+            if nlab <= 1:
+                return m
+            addon = np.zeros_like(sub_m)
+            max_area = max(2400, int(0.12 * sh * sw))
+            for k in range(1, nlab):
+                area = int(st[k, cv2.CC_STAT_AREA])
+                if area < 4 or area > max_area:
+                    continue
+                lx = int(st[k, cv2.CC_STAT_LEFT])
+                ly = int(st[k, cv2.CC_STAT_TOP])
+                lw = int(st[k, cv2.CC_STAT_WIDTH])
+                lh = int(st[k, cv2.CC_STAT_HEIGHT])
+                # Skip components touching the border of the interior (bubble outline / panel art)
+                if lx <= 0 or ly <= 0 or (lx + lw) >= sw or (ly + lh) >= sh:
+                    continue
+                if lw > int(0.90 * sw) and lh > int(0.90 * sh):
+                    continue
+                comp = (lab == k)
+                if (comp & (sub_m == 0)).any():
+                    addon[comp] = 255
+            out_m = m.copy()
+            if addon.any():
+                addon = cv2.dilate(addon, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+                out_m[iy0:iy1, ix0:ix1] = cv2.bitwise_or(out_m[iy0:iy1, ix0:ix1], addon)
+            # Swallow 2px gray JPEG/antialiasing halo right outside m on bright bubbles
+            if bg_lum >= 175.0:
+                halo_ring = cv2.subtract(
+                    cv2.dilate(sub_m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))),
+                    sub_m)
+                halo_px = (halo_ring > 0) & (sub_g < bg_lum - 24.0)
+                if int(halo_px.sum()) >= 8:
+                    h_dil = cv2.dilate(halo_px.astype(np.uint8) * 255,
+                                       cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+                    out_m[iy0:iy1, ix0:ix1] = cv2.bitwise_or(out_m[iy0:iy1, ix0:ix1], h_dil)
+            return out_m
+        except Exception:
+            return m
+
+    @staticmethod
     def _cc_flat_fill(crop: np.ndarray, erase: np.ndarray,
-                      box: tuple, margin: int = 14,
-                      paper_min: int = 200, max_std: float = 6.0) -> \
+                      box: tuple, margin: int = 14) -> \
             Optional[np.ndarray]:
         try:
             h, w = crop.shape[:2]
             gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
-            X1, Y1 = max(0, int(box[0]) - margin), max(0, int(box[1]) - margin)
-            X2, Y2 = min(w, int(box[2]) + margin + 1), min(h, int(box[3]) + margin + 1)
+            bx0, by0, bx1, by1 = [int(v) for v in box]
+            X1, Y1 = max(0, bx0 - margin), max(0, by0 - margin)
+            X2, Y2 = min(w, bx1 + margin + 1), min(h, by1 + margin + 1)
             m = erase[Y1:Y2, X1:X2]
             if not m.any():
                 return None
@@ -728,14 +862,50 @@ class _MangaTranslatorBody_85:
                     cv2.MORPH_ELLIPSE, (17, 17))),
                 cv2.bitwise_not(cv2.dilate(m, cv2.getStructuringElement(
                     cv2.MORPH_ELLIPSE, (5, 5)))))
-            ok = (ring > 0) & (gray[Y1:Y2, X1:X2] >= paper_min)
-            if int(ok.sum()) < 60:
-                return None
+            in_box = np.zeros_like(ring)
+            in_box[max(0, by0 - Y1):max(0, by1 - Y1),
+                   max(0, bx0 - X1):max(0, bx1 - X1)] = 255
+            ring_box = cv2.bitwise_and(ring, in_box)
+            if int((ring_box > 0).sum()) >= 45:
+                use_ring = ring_box
+            else:
+                # For tight boxes where text fills most of bx (e.g. GLENDA HOLLY), sample all unmasked pixels inside bx
+                in_unmasked = cv2.bitwise_and(in_box, cv2.bitwise_not(m))
+                use_ring = in_unmasked if int((in_unmasked > 0).sum()) >= 20 else ring
             g = gray[Y1:Y2, X1:X2]
-            if float(g[ring > 0].astype(np.float32).std()) > max_std:
+            r_vals = g[use_ring > 0]
+            if r_vals.size < 20:
                 return None
-            med = np.median(crop[Y1:Y2, X1:X2][ring > 0].reshape(-1, 3),
-                            axis=0)
+            hist = np.bincount(r_vals // 16, minlength=16)
+            mode_bin = int(np.argmax(hist))
+            bg_est = float(mode_bin * 16 + 8)
+            # Exclude outline pixels when evaluating interior uniformity
+            inliers_m = (use_ring > 0) & (np.abs(g.astype(np.int16) - int(round(bg_est))) <= 20)
+            n_in = int(inliers_m.sum())
+            if n_in < max(40, int(0.72 * r_vals.size)):
+                return None
+            g_in = g[inliers_m].astype(np.float32)
+            if float(g_in.std()) > 5.0:
+                return None
+            bgr_in = crop[Y1:Y2, X1:X2][inliers_m].reshape(-1, 3).astype(np.float32)
+            if float(bgr_in.std(axis=0).max()) > 6.5:
+                return None
+            # Reject smooth gradients (let LaMa reconstruct gradients cleanly)
+            ys_in, xs_in = np.nonzero(inliers_m)
+            if ys_in.size >= 40:
+                ymid = (ys_in.min() + ys_in.max()) * 0.5
+                xmid = (xs_in.min() + xs_in.max()) * 0.5
+                top_v = g_in[ys_in <= ymid]
+                bot_v = g_in[ys_in > ymid]
+                lft_v = g_in[xs_in <= xmid]
+                rgt_v = g_in[xs_in > xmid]
+                if (top_v.size >= 10 and bot_v.size >= 10
+                        and abs(float(np.median(top_v)) - float(np.median(bot_v))) > 6.0):
+                    return None
+                if (lft_v.size >= 10 and rgt_v.size >= 10
+                        and abs(float(np.median(lft_v)) - float(np.median(rgt_v))) > 6.0):
+                    return None
+            med = np.median(bgr_in, axis=0)
             out = crop.copy()
             sel = m > 0
             out[Y1:Y2, X1:X2][sel] = np.rint(med).astype(np.uint8)
@@ -796,19 +966,35 @@ class _MangaTranslatorBody_85:
             polys = list(job.get("polys") or [])
             if not polys:
                 return "skip"
-            m = self._cc_polys_mask(ch, cw, polys, x1, y1, grow=4)
+            m_tight = self._cc_polys_mask(ch, cw, polys, x1, y1, grow=2)
+            m = self._cc_polys_mask(ch, cw, polys, x1, y1, grow=5)
             if int(cv2.countNonZero(m)) < 12:
                 return "skip"
+            bx = (max(0, rx1 - x1), max(0, ry1 - y1),
+                  min(cw, rx2 - x1), min(ch, ry2 - y1))
             gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
-            if float(np.median(gray)) < 80.0:
+            m = self._cc_glow_expand(crop, m)
+            m = self._cc_interior_ink_addon(
+                gray, m, bx, det_class=str(job.get("det_class") or ""))
+            # Estimate interior background brightness inside job box (not dark outer art)
+            _bg_sub = gray[bx[1]:bx[3], bx[0]:bx[2]]
+            _bg_med = float(np.median(_bg_sub)) if _bg_sub.size else float(np.median(gray))
+            if _bg_med < 85.0:
                 barrier = np.zeros_like(gray, dtype=np.uint8)
             else:
-                barrier = self._cc_barrier(
-                    gray, cv2.dilate(m, cv2.getStructuringElement(
-                        cv2.MORPH_ELLIPSE, (5, 5))))
+                text_core = cv2.dilate(m_tight, cv2.getStructuringElement(
+                    cv2.MORPH_ELLIPSE, (7, 7)))
+                barrier = self._cc_barrier(gray, text_core, bx=bx)
+                if _bg_med >= 150.0:
+                    _b_dark = (gray < 75).astype(np.uint8)
+                    _nb, _lb, _sb, _ = cv2.connectedComponentsWithStats(_b_dark, connectivity=8)
+                    _bguard = np.zeros_like(gray, dtype=np.uint8)
+                    for _k in range(1, _nb):
+                        if int(_sb[_k, cv2.CC_STAT_AREA]) >= 120:
+                            _bguard[_lb == _k] = 255
+                    _bguard[text_core > 0] = 0
+                    barrier = cv2.bitwise_or(barrier, _bguard)
             erase = cv2.bitwise_and(m, cv2.bitwise_not(barrier))
-            bx = (max(0, rx1 - x1 + 4), max(0, ry1 - y1 + 4),
-                  min(cw, rx2 - x1 + 5), min(ch, ry2 - y1 + 5))
             _limit = np.zeros((ch, cw), np.uint8)
             _limit[bx[1]:bx[3], bx[0]:bx[2]] = 255
             erase = cv2.bitwise_and(erase, _limit)
@@ -819,7 +1005,16 @@ class _MangaTranslatorBody_85:
                 sel = erase > 0
                 out[y1:y2, x1:x2][sel] = flat[sel]
                 return "bgfill"
-            cleaned = self._cc_lama_call(crop, erase)
+            # Mask out ALL neighboring text lines in crop so LaMa never smears neighbor letters into this job
+            lama_msk = erase
+            _g_all = self.__dict__.get("_cc_all_text_mask")
+            if _g_all is not None:
+                try:
+                    _other_m = cv2.bitwise_and(_g_all[y1:y2, x1:x2], cv2.bitwise_not(barrier))
+                    lama_msk = cv2.bitwise_or(erase, _other_m)
+                except Exception:
+                    lama_msk = erase
+            cleaned = self._cc_lama_call(crop, lama_msk)
             if cleaned is None:
                 return "skip"
             sel = erase > 0
@@ -869,10 +1064,25 @@ class _MangaTranslatorBody_85:
         _tc = time.time()
         h, w = image.shape[:2]
         jobs = self._cc_build_jobs(image, regions)
-        jobs = self._cc_merge_jobs(jobs, gap=8)
+        jobs = self._cc_merge_jobs(jobs, gap=14, max_side=680)
         if not jobs:
             return image.copy()
         self._cc_page_image = image
+        try:
+            _all_tm = np.zeros((h, w), dtype=np.uint8)
+            for _jb in jobs:
+                for _pp in (_jb.get("polys") or []):
+                    try:
+                        _pts = np.asarray(_pp, dtype=np.float32).reshape(-1, 2)
+                        if _pts.shape[0] >= 3:
+                            cv2.fillPoly(_all_tm, [np.round(_pts).astype(np.int32)], 255)
+                    except Exception:
+                        continue
+            if _all_tm.any():
+                _all_tm = cv2.dilate(_all_tm, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11)))
+            self._cc_all_text_mask = _all_tm
+        except Exception:
+            self._cc_all_text_mask = None
         _cm = str(getattr(self, "clean_method", "") or "").strip().lower()
         self._cc_lama_obj = None
         if _cm != "opencv" and getattr(self, "use_lama", False):

@@ -510,20 +510,23 @@ class _MangaTranslatorBody_70:
             if tot < 40:
                 return -1.0
             ox, oy = float(origin[0]), float(origin[1])
-            covered = np.zeros(rows.shape[0], dtype=bool)
+            ih_i, iw_i = ink.shape[:2]
+            cov2d = np.zeros((ih_i, iw_i), dtype=np.uint8)
+            drew = False
             for poly in (line_polys or []):
                 try:
-                    p = np.asarray(poly, dtype=np.float32).reshape(-1, 2)
-                    y1 = int(np.floor(float(p[:, 1].min()) - oy - 3.0))
-                    y2 = int(np.ceil(float(p[:, 1].max()) - oy + 3.0))
-                    if y2 < 0 or y1 >= rows.shape[0]:
-                        continue
-                    covered[max(0, y1):min(rows.shape[0], y2 + 1)] = True
+                    p = np.asarray(poly, dtype=np.float32).reshape(-1, 2).copy()
+                    p[:, 0] -= ox
+                    p[:, 1] -= oy
+                    if p.shape[0] >= 3:
+                        cv2.fillPoly(cov2d, [np.rint(p).astype(np.int32)], 255)
+                        drew = True
                 except Exception:
                     continue
-            if not covered.any():
+            if not drew:
                 return 0.0
-            _hit = int(valid[on][covered[on]].sum())
+            cov2d = cv2.dilate(cov2d, np.ones((7, 7), np.uint8), iterations=1)
+            _hit = int((valid & (cov2d > 0)).sum())
             if _hit <= 0:
                 return 0.0
             return float(_hit) / float(tot)
@@ -1015,10 +1018,15 @@ class _MangaTranslatorBody_70:
         except Exception:
             pass
 
-        inset = int(min(ch0, cw0) * 0.06)
-        if min(ch0, cw0) >= 160 and ch0 > 2 * inset + 20 and cw0 > 2 * inset + 20:
+        # Never inset deeper than (pad - 2) so crop edges inside rect are never clipped
+        inset = min(max(0, pad - 2), int(min(ch0, cw0) * 0.04)) if not _tilted0 else 0
+        if (inset > 0 and min(ch0, cw0) >= 160
+                and int(rect[0]) > 4 and int(rect[1]) > 4
+                and int(rect[2]) < w - 4 and int(rect[3]) < h - 4
+                and ch0 > 2 * inset + 20 and cw0 > 2 * inset + 20):
             core = crop0[inset:ch0 - inset, inset:cw0 - inset]
         else:
+            inset = 0
             core = crop0
 
         if not _tilted0 and not os.environ.get("MANGA_REC_FAST_OFF"):
@@ -1092,18 +1100,25 @@ class _MangaTranslatorBody_70:
         early_stop = False
 
         _ink_rows = None
+        _ink_cols = None
         try:
             _g2 = _gc if _gc is not None else cv2.cvtColor(core, cv2.COLOR_BGR2GRAY)
             _med2 = float(np.median(_g2))
             if _med2 < 110.0:
-                _rowink = ((_g2 > min(200.0, _med2 + 45.0)).mean(axis=1))
+                _ink2 = (_g2 > min(200.0, _med2 + 45.0))
             else:
-                _rowink = ((_g2 < max(60.0, _med2 - 45.0)).mean(axis=1))
+                _ink2 = (_g2 < max(60.0, _med2 - 45.0))
+            _rowink = _ink2.mean(axis=1)
             _rows = np.flatnonzero((_rowink > 0.02) & (_rowink <= 0.60))
             if len(_rows) >= 4:
                 _ink_rows = (int(_rows[0]), int(_rows[-1]))
+            _colink = _ink2.mean(axis=0)
+            _cols = np.flatnonzero((_colink > 0.02) & (_colink <= 0.60))
+            if len(_cols) >= 4:
+                _ink_cols = (int(_cols[0]), int(_cols[-1]))
         except Exception:
             _ink_rows = None
+            _ink_cols = None
 
         _vi = -1
         for name, crop_v, sc in variants:
@@ -1196,17 +1211,23 @@ class _MangaTranslatorBody_70:
                           f"latin={_latin_n} entries={len(entries)} "
                           f"ink={_ink_rows}", flush=True)
                 _cover_ok = True
-                if _ink_rows is not None and merged:
+                if (_ink_rows is not None or _ink_cols is not None) and merged:
                     _ys = [_bb_of(m[2]) for m in merged
                               if m[2] is not None]
                     _ys = [b for b in _ys if b is not None]
                     if _ys:
-                        _fy0 = min(b[1] for b in _ys)
-                        _fy1 = max(b[3] for b in _ys)
-                        _span = max(1.0, float(
-                            _ink_rows[1] - _ink_rows[0]))
-                        _cov = (_fy1 - _fy0) / _span
-                        _cover_ok = _cov >= 0.60
+                        if _ink_rows is not None:
+                            _fy0 = min(b[1] for b in _ys)
+                            _fy1 = max(b[3] for b in _ys)
+                            _span = max(1.0, float(_ink_rows[1] - _ink_rows[0]))
+                            if (_fy1 - _fy0) / _span < 0.60:
+                                _cover_ok = False
+                        if _cover_ok and _ink_cols is not None:
+                            _fx0 = min(b[0] for b in _ys)
+                            _fx1 = max(b[2] for b in _ys)
+                            _xspan = max(1.0, float(_ink_cols[1] - _ink_cols[0]))
+                            if (_fx1 - _fx0) / _xspan < 0.60:
+                                _cover_ok = False
                 if _cover_ok:
                     early_stop = True
                     break
@@ -5092,7 +5113,10 @@ class _MangaTranslatorBody_70:
                 unique_regions = _kept
 
         for _r in unique_regions:
+            _r._det_rect = _r.rect
             if getattr(_r, "sys_split", False):
+                continue
+            if str(getattr(_r, "det_class", "") or "") != "text_free":
                 continue
             _pl = getattr(_r, "ocr_polys", None) or []
             if len(_pl) != 1 or _r.kind != "dialogue":

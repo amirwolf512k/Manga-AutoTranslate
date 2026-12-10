@@ -1423,10 +1423,11 @@ class LamaMangaONNX:
             use_threads = max(1, int(threads or 1))
         self.thr_used = int(use_threads)
         self.ep_used = None
-        try:
-            self.ep_used = _resolve_lama_ep()
-        except Exception:
-            self.ep_used = None
+        if prefer_gpu:
+            try:
+                self.ep_used = _resolve_lama_ep()
+            except Exception:
+                self.ep_used = None
         self.session = _make_ort_session(model_path, prefer_gpu=prefer_gpu,
                                          threads=use_threads, ep=self.ep_used,
                                          ep_ab=_is_auto_ep())
@@ -1534,6 +1535,22 @@ class LamaMangaONNX:
             if not head.lower().startswith(
                     ("cuda", "dml", "tensorrt", "rocm", "migraphx")):
                 return False
+            _pkey = ""
+            _ppath = ""
+            try:
+                if self.model_path and isinstance(self.model_path, str):
+                    _ppath = str(self.model_path) + ".parityok"
+                    _pkey = "%s|%s|%d" % (
+                        head.lower(),
+                        str(getattr(ort, "__version__", "?")),
+                        int(os.path.getsize(self.model_path)))
+                    if os.path.isfile(_ppath) and os.environ.get("MANGA_ORT_EP_REPROBE", "0") != "1":
+                        with open(_ppath, "r", encoding="utf-8") as _pf:
+                            _pv = (_pf.read() or "").strip()
+                        if _pv == _pkey + "|ok":
+                            return False
+            except Exception:
+                _pkey = ""
             h, w = 128, 160
             img = np.zeros((h, w, 3), np.uint8)
             img[:, :] = (250, 250, 250)
@@ -1586,6 +1603,12 @@ class LamaMangaONNX:
                 except Exception:
                     pass
                 return True
+            try:
+                if _pkey and _ppath:
+                    with open(_ppath, "w", encoding="utf-8") as _pf:
+                        _pf.write(_pkey + "|ok")
+            except Exception:
+                pass
             try:
                 print(f"[✓] سنجشِ تطبیقِ رنگِ LaMa — {head}: اختلافِ "
                       f"{d:.2f} ≤ ۶ ({_dt:.1f}s) → GPU سالم",
