@@ -114,6 +114,7 @@
     if (/(?:^|[^a-z0-9])ads?[._\/-]/i.test(b)) return true
     if (/\/(covers?|thumbs?|thumbnails?|avatars?|banners?|creatives?|gifs?|decorations?|emojis?|smileys?|stickers?)\//i.test(b)) return true
     if (/(default|anon|guest|blank)[-_]?(pp|avatar|user|profile|image)/i.test(b)) return true
+    if (/[?&]cpx=/i.test(u)) return true
     if (/(pubadx|adservice|adserver|doubleclick|adnxs|propellerads?|onclck|adcash|adsterra|hilltopads?|clickadu|sovrn|taboola|outbrain|zedo|buysellads?|sharethrough|smartadserver|openx|rubicon|criteo|pubmatic|media\.net)/i.test(b)) return true
     return false
   }
@@ -273,7 +274,7 @@
 
   async function hookBlobKeys() {
     try {
-      const p = waitPage('blobKeys', null, 1500)
+      const p = waitPage('blobKeys', null, 4500)
       window.postMessage({ MT_CMD: 'blobKeys' }, '*')
       const d = await p
       return d ? (d.keys || []) : []
