@@ -685,6 +685,40 @@ class _MangaTranslatorBody_90:
         except Exception:
             _lh = (getattr(font, "size", 16) or 16) + 8
         total_h = _lh * len(lines)
+        try:
+            _ang = MangaTranslator._normalize_angle_deg(
+                float(getattr(region, "angle", 0.0) or 0.0))
+        except Exception:
+            _ang = 0.0
+        if abs(_ang) >= 3.0:
+            _tmp_w = max(24, max(
+                (draw.textbbox((0, 0), _ln, font=font, stroke_width=sw)[2]
+                 for _ln in lines), default=24) + 20)
+            _tmp_h = max(24, total_h + 20)
+            _tmp = Image.new("RGBA", (_tmp_w, _tmp_h), (0, 0, 0, 0))
+            _td = ImageDraw.Draw(_tmp)
+            _ty_l = 10
+            for _ln in lines:
+                _tw = _td.textbbox((0, 0), _ln, font=font, stroke_width=sw)[2]
+                _tx_l = (_tmp_w - _tw) // 2
+                _td.text((_tx_l, _ty_l), _ln, font=font,
+                         fill=tuple(text_rgb)[:3] + (255,),
+                         stroke_width=sw,
+                         stroke_fill=tuple(stroke_rgb)[:3] + (255,))
+                _ty_l += _lh
+            _rot = _tmp.rotate(-_ang, expand=True, resample=Image.BICUBIC)
+            _rw, _rh = _rot.size
+            _sc = min(1.0, max(24, int(w * 1.04)) / max(1, _rw),
+                      max(24, int(h * 1.04)) / max(1, _rh))
+            if _sc < 0.99:
+                _rot = _rot.resize(
+                    (max(8, int(_rw * _sc)), max(8, int(_rh * _sc))),
+                    Image.LANCZOS)
+                _rw, _rh = _rot.size
+            _px = max(0, x + (w - _rw) // 2)
+            _py = max(0, y + (h - _rh) // 2)
+            pil_img.paste(_rot, (_px, _py), _rot)
+            return
         _ty = max(0, y + max(0, (h - total_h) // 2))
         for _ln in lines:
             try:
@@ -906,8 +940,6 @@ class _MangaTranslatorBody_90:
                 a -= 180.0
             elif a < -90:
                 a += 180.0
-            if abs(a) > 45:
-                return 0.0
             return a
         except Exception:
             return 0.0

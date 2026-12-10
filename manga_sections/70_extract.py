@@ -2,6 +2,19 @@
 class _MangaTranslatorBody_70:
 # BUILD-STRIP-END
     @staticmethod
+    def _normalize_angle_deg(a: float) -> float:
+        try:
+            v = float(a)
+            if v != v or v in (float("inf"), float("-inf")):
+                return 0.0
+            v = ((v + 180.0) % 360.0) - 180.0
+            if v <= -180.0:
+                v += 360.0
+            return v
+        except Exception:
+            return 0.0
+
+    @staticmethod
     def _estimate_skew_angle(crop_bgr: np.ndarray) -> float:
 
         try:
@@ -18,13 +31,13 @@ class _MangaTranslatorBody_70:
                 bh = int(st[i, cv2.CC_STAT_HEIGHT])
                 if a < 150 or max(bw, bh) < 40:
                     continue
-
-                if max(bw, bh) < 2.0 * max(1, min(bw, bh)):
-                    continue
                 if a > 0.5 * crop_area:
                     continue
                 pts = np.column_stack(np.where(lab == i))[:, ::-1].astype(np.float32)
                 rect = cv2.minAreaRect(pts)
+                rw_m, rh_m = float(rect[1][0]), float(rect[1][1])
+                if max(rw_m, rh_m) < 1.8 * max(1.0, min(rw_m, rh_m)):
+                    continue
                 box = cv2.boxPoints(rect)
                 best_a, best_len = 0.0, 0.0
                 for k in range(4):
@@ -33,18 +46,20 @@ class _MangaTranslatorBody_70:
                     ln = float(np.hypot(dx, dy))
                     if ln > best_len:
                         best_len = ln
-                        if dx < 0.0:
+                        if dx < 0.0 or (dx == 0.0 and dy < 0.0):
                             dx, dy = -dx, -dy
                         best_a = float(np.degrees(np.arctan2(dy, dx)))
-                if best_a > 90:
+                if best_a > 90.0:
                     best_a -= 180.0
-                elif best_a < -90:
+                elif best_a < -90.0:
                     best_a += 180.0
-                if abs(best_a) <= 45:
-                    angs.append(best_a)
+                angs.append(best_a)
             if not angs:
                 return 0.0
-            return float(np.median(angs))
+            # Doubled-angle circular median handles wrap-around near +/-90 deg
+            r2 = np.deg2rad(np.asarray(angs, dtype=np.float64) * 2.0)
+            mean_2 = float(np.arctan2(np.median(np.sin(r2)), np.median(np.cos(r2))))
+            return float(np.degrees(mean_2) * 0.5)
         except Exception:
             return 0.0
 
@@ -939,11 +954,7 @@ class _MangaTranslatorBody_70:
                         conf = float(pair[1]) if len(pair) > 1 else 1.0
                         if len(pair) > 2:
                             try:
-                                eng_ang = float(pair[2])
-                                if eng_ang > 180.0:
-                                    eng_ang -= 360.0
-                                if abs(eng_ang) > 45.0:
-                                    eng_ang = 0.0
+                                eng_ang = MangaTranslator._normalize_angle_deg(float(pair[2]))
                             except (TypeError, ValueError):
                                 eng_ang = 0.0
                     else:
@@ -974,7 +985,8 @@ class _MangaTranslatorBody_70:
                             polys.append(poly.astype(np.int32))
                             entry_poly = poly.astype(np.float32)
                     entries.append((text, conf, entry_poly,
-                                    float(eng_ang) + float(ang_corr),
+                                    MangaTranslator._normalize_angle_deg(
+                                        float(eng_ang) + float(ang_corr)),
                                     int(_blk_id)))
                 except Exception:
                     continue
@@ -1199,9 +1211,17 @@ class _MangaTranslatorBody_70:
                 print(f"    [DBG] vi0 name={name} conf={conf:.3f} "
                       f"latin={_latin_n} entries={len(entries)} "
                       f"tilt={_tilted0} ink={_ink_rows}", flush=True)
-            if ((_vi == 0 and conf >= 0.80) or (_vi >= 1 and conf >= 0.84)) \
-                    and not _tilted0 and entries \
-                    and (_latin_n >= 3
+            _any_poly_tilt = False
+            try:
+                for _e_t in entries:
+                    if _e_t[2] is not None and abs(MangaTranslator._poly_long_side_angle(_e_t[2])) >= 10.0:
+                        _any_poly_tilt = True
+                        break
+            except Exception:
+                _any_poly_tilt = False
+            if ((_vi == 0 and conf >= 0.84) or (_vi >= 1 and conf >= 0.86)) \
+                    and not _tilted0 and not _any_poly_tilt and entries \
+                    and (_latin_n >= 4
                          or sum(1 for _ch in (txt or "")
                                 if 0x3040 <= ord(_ch) <= 0x30FF
                                 or 0x3400 <= ord(_ch) <= 0x9FFF
@@ -1575,11 +1595,17 @@ class _MangaTranslatorBody_70:
 
         best_txt = best[0] or ""
         latin_n = len(re.sub(r"[^A-Za-z]", "", best_txt))
+        best_conf = 0.0
+        try:
+            if merged:
+                best_conf = float(np.mean([float(m[1]) for m in merged]))
+        except Exception:
+            best_conf = 0.0
 
         skew = self._skew_from_quads(core, best[1], x1, y1, inset_used)
         if skew == 0.0:
             skew = _sk if _sk != 0.0 else self._estimate_skew_angle(core)
-        if (not early_stop) and skew != 0.0 and 4.0 <= abs(skew) <= 40.0 and (latin_n < 3 or abs(skew) >= 5.0):
+        if (not early_stop) and skew != 0.0 and 4.0 <= abs(skew) <= 90.0 and (latin_n < 3 or abs(skew) >= 5.0):
             try:
                 hc, wc = core.shape[:2]
                 M = cv2.getRotationMatrix2D((wc / 2.0, hc / 2.0), skew, 1.0)
@@ -1598,14 +1624,42 @@ class _MangaTranslatorBody_70:
                 txt, polys, conf, _entries = _run(desk, base_scale,
                                                   apply_offset=False,
                                                   ang_corr=float(skew))
+                _desk_is_180 = False
+                _sc_desk = _score(txt, conf) if (txt and polys) else -1.0
+                _ld_desk = len(re.sub(r"[^A-Za-z]", "", txt or ""))
+                if conf < 0.96 or _ld_desk < 10:
+                    try:
+                        desk180 = cv2.rotate(desk, cv2.ROTATE_180)
+                        _ang180 = MangaTranslator._normalize_angle_deg(float(skew) + 180.0)
+                        t180, p180, c180, e180 = _run(desk180, base_scale,
+                                                      apply_offset=False,
+                                                      ang_corr=_ang180)
+                        _sc_180 = _score(t180, c180) if (t180 and p180) else -1.0
+                        _ld_180 = len(re.sub(r"[^A-Za-z]", "", t180 or ""))
+                        if _sc_180 > _sc_desk + 0.8 and c180 >= 0.68 and (_ld_180 > _ld_desk or c180 > conf + 0.08):
+                            _desk_is_180 = True
+                            txt, polys, conf, _entries = t180, p180, c180, e180
+                    except Exception:
+                        pass
                 if txt and polys:
                     M_inv = cv2.getRotationMatrix2D((wc / 2.0, hc / 2.0), -skew, 1.0)
                     M_inv[0, 2] += wc / 2.0 - nw / 2.0
                     M_inv[1, 2] += hc / 2.0 - nh / 2.0
                     off = np.array([x1, y1], dtype=np.float32)
                     back_polys = []
+                    _res_angs = []
                     for p in polys:
                         pp = p.astype(np.float32).reshape(-1, 2)
+                        try:
+                            _ra_d = MangaTranslator._poly_long_side_angle(pp)
+                            if abs(_ra_d) > 25.0:
+                                _ra_d = 0.0
+                        except Exception:
+                            _ra_d = 0.0
+                        _res_angs.append(_ra_d)
+                        if _desk_is_180:
+                            pp = np.stack([(nw - 1.0) - pp[:, 0],
+                                           (nh - 1.0) - pp[:, 1]], axis=1)
                         ones = np.hstack([pp, np.ones((pp.shape[0], 1), dtype=np.float32)])
                         backp = (M_inv @ ones.T).T + off[None, :]
                         back_polys.append(np.rint(backp).astype(np.int32))
@@ -1616,19 +1670,20 @@ class _MangaTranslatorBody_70:
                     scv = _score(txt, conf)
                     latin_d = len(re.sub(r"[^A-Za-z]", "", txt or ""))
                     if scv > best[2] and latin_d >= latin_n:
-                        _desk_angs = []
-                        for _bp in back_polys:
-                            try:
-                                _desk_angs.append(float(
-                                    MangaTranslator._poly_long_side_angle(_bp)))
-                            except Exception:
-                                _desk_angs.append(0.0)
+                        _base_ang = MangaTranslator._normalize_angle_deg(
+                            float(skew) + (180.0 if _desk_is_180 else 0.0))
+                        _desk_angs = [
+                            MangaTranslator._normalize_angle_deg(_base_ang + _ra_d)
+                            for _ra_d in _res_angs
+                        ]
                         _desk_texts = [str(e[0] or "") for e in _entries
                                        if e[2] is not None]
                         _desk_blks = [(int(e[4]) if len(e) > 4 else -1)
                                       for e in _entries if e[2] is not None]
                         best = (txt, back_polys, scv, _desk_angs, _desk_texts,
                                 _desk_blks)
+                        best_conf = float(conf)
+                        latin_n = latin_d
             except Exception:
                 pass
 
@@ -1645,25 +1700,38 @@ class _MangaTranslatorBody_70:
                     _mh = float(np.median([b[0] for b in _hb]))
                     _mw = float(np.median([b[1] for b in _hb]))
                     _tall = _mh > max(1.3 * _mw, 1.15 * cw0)
-            _need = (
-                cw0 >= 40 and ch0 >= 1.2 * cw0
-                and ((not merged) or _tall
-                     or (_latin_b < 4 and bool(merged))))
-            if _need and merged:
-                _cjk_b = sum(
-                    1 for _ch in (best[0] or "")
-                    if 0x3040 <= ord(_ch) <= 0x30FF
-                    or 0x3400 <= ord(_ch) <= 0x9FFF
-                    or 0xAC00 <= ord(_ch) <= 0xD7AF)
-                if _cjk_b >= 2:
-                    _need = False
-            if _need:
-                for _rotk in (cv2.ROTATE_90_CLOCKWISE,
-                                 cv2.ROTATE_90_COUNTERCLOCKWISE):
+            _cjk_b = sum(
+                1 for _ch in (best[0] or "")
+                if 0x3040 <= ord(_ch) <= 0x30FF
+                or 0x3400 <= ord(_ch) <= 0x9FFF
+                or 0xAC00 <= ord(_ch) <= 0xD7AF)
+            _weak = (not best[0]) or (_latin_b < 4 and _cjk_b < 2) or (best_conf < 0.88)
+            _orig_h = int(rect[3]) - int(rect[1])
+            _orig_w = int(rect[2]) - int(rect[0])
+            _need_rot = (not early_stop) and (_weak or _tall or (_orig_h >= 1.2 * max(1, _orig_w) and best_conf < 0.90))
+            if _need_rot and _cjk_b >= 2 and best_conf >= 0.78:
+                _need_rot = False
+            _rot_tries = []
+            if _need_rot and min(ch0, cw0) >= 20:
+                if _orig_h > 1.15 * max(1, _orig_w):
+                    _rot_tries = [
+                        (cv2.ROTATE_90_CLOCKWISE, -90.0),
+                        (cv2.ROTATE_90_COUNTERCLOCKWISE, 90.0),
+                        (cv2.ROTATE_180, 180.0),
+                    ]
+                else:
+                    _rot_tries = [
+                        (cv2.ROTATE_180, 180.0),
+                        (cv2.ROTATE_90_CLOCKWISE, -90.0),
+                        (cv2.ROTATE_90_COUNTERCLOCKWISE, 90.0),
+                    ]
+            if _rot_tries:
+                for _rotk, _ang_c in _rot_tries:
                     try:
                         _rot_img = cv2.rotate(crop0, _rotk)
                         _rt, _rp, _rc, _re = _run(
-                            _rot_img, base_scale, apply_offset=False)
+                            _rot_img, base_scale, apply_offset=False,
+                            ang_corr=_ang_c)
                         if not _re:
                             continue
                         _keep2 = []
@@ -1686,15 +1754,37 @@ class _MangaTranslatorBody_70:
                             _keep2.append(_e4)
                         if not _keep2:
                             continue
-                        _back = []
+                        # Verify polygons in the rotated image are actually horizontal (not DBNet-rotated vertical!)
+                        _horiz_ok = 0
                         for _e4 in _keep2:
                             _pp = np.asarray(_e4[2], np.float32).reshape(-1, 2)
+                            _pw_r = float(_pp[:, 0].max() - _pp[:, 0].min())
+                            _ph_r = float(_pp[:, 1].max() - _pp[:, 1].min())
+                            if _pw_r >= _ph_r * 0.90:
+                                _horiz_ok += 1
+                        if _horiz_ok == 0:
+                            continue
+                        _back = []
+                        _bangs = []
+                        for _e4 in _keep2:
+                            _pp = np.asarray(_e4[2], np.float32).reshape(-1, 2)
+                            try:
+                                _res_a = MangaTranslator._poly_long_side_angle(_pp)
+                                if abs(_res_a) > 25.0:
+                                    _res_a = 0.0
+                            except Exception:
+                                _res_a = 0.0
+                            _bangs.append(MangaTranslator._normalize_angle_deg(
+                                _ang_c + _res_a))
                             if _rotk == cv2.ROTATE_90_CLOCKWISE:
                                 _bx = _pp[:, 1].copy()
                                 _by = (ch0 - 1.0) - _pp[:, 0]
-                            else:
+                            elif _rotk == cv2.ROTATE_90_COUNTERCLOCKWISE:
                                 _bx = (cw0 - 1.0) - _pp[:, 1]
                                 _by = _pp[:, 0].copy()
+                            else:
+                                _bx = (cw0 - 1.0) - _pp[:, 0]
+                                _by = (ch0 - 1.0) - _pp[:, 1]
                             _bp2 = np.stack(
                                 [_bx + x1, _by + y1], axis=1)
                             if inset_used:
@@ -1704,22 +1794,19 @@ class _MangaTranslatorBody_70:
                         _bconf = float(np.mean([e[1] for e in _keep2]))
                         _scv = _score(_btxt, _bconf)
                         _bl = len(re.sub(r"[^A-Za-z]", "", _btxt))
-                        if _scv > best[2] and _bl >= _latin_b:
-                            _bangs = []
-                            for _bp2 in _back:
-                                try:
-                                    _bangs.append(float(
-                                        MangaTranslator._poly_long_side_angle(_bp2)))
-                                except Exception:
-                                    _bangs.append(0.0)
+                        _margin = 1.0 if _rotk == cv2.ROTATE_180 else 0.0
+                        if _scv > best[2] + _margin and (_bl >= _latin_b or _bconf > best_conf + 0.10):
                             best = (_btxt, _back, _scv, _bangs,
                                     [str(e[0]) for e in _keep2],
                                     [(int(e[4]) if len(e) > 4 else -1)
                                      for e in _keep2])
+                            best_conf = _bconf
+                            _latin_b = _bl
                             if self.debug:
-                                print(f"    [🔍چرخش] نجاتِ ±۹۰°: "
+                                print(f"    [🔍چرخش] نجاتِ {_ang_c:+.0f}°: "
                                       f"{_btxt[:60]!r}")
-                            break
+                            if _bconf >= 0.85 and _bl >= 4:
+                                break
                     except Exception:
                         continue
         except Exception:
@@ -2159,7 +2246,7 @@ class _MangaTranslatorBody_70:
         return merged
 
     @staticmethod
-    def _poly_long_side_angle(pts) -> float:
+    def _poly_long_side_angle(pts, allow_steep: bool = False) -> float:
         try:
             pts = np.asarray(pts, dtype=np.float32).reshape(-1, 2)
         except Exception:
@@ -2171,16 +2258,25 @@ class _MangaTranslatorBody_70:
         except Exception:
             return 0.0
         best_a, best_len = 0.0, 0.0
+        short_len = float("inf")
         for k in range(4):
             p0, p1 = box[k], box[(k + 1) % 4]
             dx, dy = float(p1[0] - p0[0]), float(p1[1] - p0[1])
             ln = float(np.hypot(dx, dy))
+            if ln > 0.0 and ln < short_len:
+                short_len = ln
             if ln > best_len:
                 best_len = ln
-                if dx < 0.0:
+                if dx < 0.0 or (dx == 0.0 and dy < 0.0):
                     dx, dy = -dx, -dy
                 best_a = float(np.degrees(np.arctan2(dy, dx)))
-        if abs(best_a) > 45:
+        if best_a > 90.0:
+            best_a -= 180.0
+        elif best_a < -90.0:
+            best_a += 180.0
+        if abs(best_a) > 45.0:
+            if allow_steep or (short_len < float("inf") and best_len >= 1.75 * max(1.0, short_len)):
+                return best_a
             return 0.0
         return best_a
 
@@ -2253,8 +2349,8 @@ class _MangaTranslatorBody_70:
                     xs_f = xs_.astype(np.float64)
 
                     def _score(theta_deg: float) -> float:
-                        t = float(np.tan(np.radians(theta_deg)))
-                        rows = ys_f - t * xs_f
+                        r = np.radians(theta_deg)
+                        rows = ys_f * float(np.cos(r)) - xs_f * float(np.sin(r))
                         idx = (rows - rows.min()).astype(np.int32)
                         hist = np.bincount(idx)
                         hf = hist.astype(np.float64)
@@ -2361,15 +2457,15 @@ class _MangaTranslatorBody_70:
             xs_f = xs_.astype(np.float64)
 
             def _score(theta_deg: float) -> float:
-                t = float(np.tan(np.radians(theta_deg)))
-                rows = ys_f - t * xs_f
+                r = np.radians(theta_deg)
+                rows = ys_f * float(np.cos(r)) - xs_f * float(np.sin(r))
                 idx = (rows - rows.min()).astype(np.int32)
                 hist = np.bincount(idx)
                 hf = hist.astype(np.float64)
                 return float(np.dot(hf, hf))
 
             best_t, best_s = 0.0, -1.0
-            for td in range(-45, 46, 5):
+            for td in range(-85, 91, 5):
                 s_ = _score(float(td))
                 if s_ > best_s:
                     best_s, best_t = s_, float(td)
@@ -2377,20 +2473,19 @@ class _MangaTranslatorBody_70:
                 s_ = _score(float(td))
                 if s_ > best_s:
                     best_s, best_t = s_, float(td)
+            a = float(best_t)
+            if a > 90.0:
+                a -= 180.0
+            elif a < -90.0:
+                a += 180.0
+            _min_ratio = 1.22 if abs(a) > 45.0 else 1.12
             try:
-                if best_s < 1.12 * max(1.0, _score(0.0)):
+                if best_s < _min_ratio * max(1.0, _score(0.0)):
                     return (0.0, True)
             except Exception:
                 pass
-            a = float(best_t)
-            if abs(a) > 45.0:
-                return None
             if abs(a) < 5.0:
                 return (0.0, True)
-            if len(comp_ang) >= 3:
-                _med = float(np.median(comp_ang))
-                if abs(_med) >= 5.0 and (_med > 0.0) != (a > 0.0):
-                    return (_med, True)
             return (a, True)
         except Exception:
             return None
@@ -3298,26 +3393,38 @@ class _MangaTranslatorBody_70:
             eng_angs = []
             for _a in (line_angs or []):
                 try:
-                    _af = float(_a)
+                    _af = MangaTranslator._normalize_angle_deg(float(_a))
                 except (TypeError, ValueError):
-                    continue
-                if _af > 180.0:
-                    _af -= 360.0
-                if abs(_af) > 45.0:
                     continue
                 if abs(_af) >= 1.0:
                     eng_angs.append(_af)
+            _is_vert = self._polys_vertical(line_polys)
+            _has_cjk = any(
+                (0x3040 <= ord(_ch) <= 0x30FF)
+                or (0x3400 <= ord(_ch) <= 0x9FFF)
+                or (0xAC00 <= ord(_ch) <= 0xD7AF)
+                for _ch in (text or ""))
             ang_src = "ink"
+            _eng_med = 0.0
+            if eng_angs:
+                _r2e = np.deg2rad(np.asarray(eng_angs, dtype=np.float64))
+                _eng_med = MangaTranslator._normalize_angle_deg(float(
+                    np.degrees(np.arctan2(np.median(np.sin(_r2e)), np.median(np.cos(_r2e))))))
             poly_ang = self._estimate_angle_from_polys(line_polys)
-            if abs(poly_ang) >= 3.0:
+            if eng_angs and abs(_eng_med) >= 44.0:
+                ang_ = _eng_med
+                ang_src = "rot"
+            elif _is_vert and _has_cjk and abs(poly_ang) > 45.0:
+                ang_ = 0.0
+                ang_src = "ink"
+            elif abs(poly_ang) >= 3.0:
                 ang_ = poly_ang
                 ang_src = "poly"
             elif eng_angs:
-                ang_ = float(np.median(eng_angs))
+                ang_ = _eng_med
                 ang_src = "engine"
             else:
                 ang_ = poly_ang
-            _is_vert = self._polys_vertical(line_polys)
             if abs(ang_) < 5.0:
                 try:
                     if _is_vert:
@@ -3344,6 +3451,8 @@ class _MangaTranslatorBody_70:
                         a_ink2 = MangaTranslator._ink_slant_angle(
                             image[_iy1:_iy2, _ix1:_ix2], _lmk)
                         _thr_ink = 7.0 if _is_vert else 5.0
+                        if (_is_vert and _has_cjk) and abs(a_ink2) > 45.0:
+                            a_ink2 = 0.0
                         if abs(a_ink2) >= _thr_ink and abs(a_ink2) > abs(ang_) + 1.0:
                             ang_ = a_ink2
                             ang_src = "ink"
@@ -3998,13 +4107,21 @@ class _MangaTranslatorBody_70:
     def _verify_angle_signs(self, image: np.ndarray,
                             regions: List["TextRegion"]) -> None:
         for r in regions:
-            ang = float(getattr(r, "angle", 0.0) or 0.0)
-            if abs(ang) > 45.0:
-                r.angle = 0.0
+            ang = MangaTranslator._normalize_angle_deg(
+                float(getattr(r, "angle", 0.0) or 0.0))
+            r.angle = ang
+            _src = str(getattr(r, "angle_src", "") or "")
+            if _src == "rot" or abs(ang) >= 85.0:
                 continue
             if abs(ang) < 6.0:
                 _px = getattr(r, "ocr_polys", None) or []
                 _is_vert = self._polys_vertical(_px)
+                _txt_v = str(getattr(r, "source_text", "") or "")
+                _has_cjk_v = any(
+                    (0x3040 <= ord(_c) <= 0x30FF)
+                    or (0x3400 <= ord(_c) <= 0x9FFF)
+                    or (0xAC00 <= ord(_c) <= 0xD7AF)
+                    for _c in _txt_v)
                 if _px and not _is_vert and abs(ang) < 3.0:
                     if all(abs(MangaTranslator._poly_long_side_angle(_q)) < 3.0
                            for _q in _px):
@@ -4033,6 +4150,8 @@ class _MangaTranslatorBody_70:
                             _ux1, _uy1)
                         _ai = MangaTranslator._ink_slant_angle(
                             image[_uy1:_uy2, _ux1:_ux2], _umk)
+                        if (_is_vert and _has_cjk_v) and abs(_ai) > 45.0:
+                            _ai = 0.0
                         if abs(_ai) >= (7.0 if _is_vert else 6.0):
                             _keep_poly = False
                             try:
@@ -4048,6 +4167,7 @@ class _MangaTranslatorBody_70:
                                             _pangs.append(_va)
                                     if (_pangs
                                             and len(_pangs) >= max(1, len(_px) - 1)
+                                            and abs(_ai) <= 45.0
                                             and float(np.median(_pangs)) * _ai < 0.0):
                                         _sup_ai = MangaTranslator._ink_slant_support(
                                             image[_uy1:_uy2, _ux1:_ux2], _ai, _umk)
@@ -4066,6 +4186,18 @@ class _MangaTranslatorBody_70:
                 except Exception:
                     pass
                 continue
+            if abs(ang) > 45.0:
+                continue
+            if str(getattr(r, "angle_src", "") or "") == "poly" \
+                    and (getattr(r, "ocr_polys", None) or []):
+                try:
+                    _p0 = np.asarray(r.ocr_polys[0], dtype=np.float32).reshape(-1, 2)
+                    _mr0 = cv2.minAreaRect(_p0)
+                    _lmax, _lmin = max(_mr0[1][0], _mr0[1][1]), min(_mr0[1][0], _mr0[1][1])
+                    if _lmax >= 2.0 * max(1.0, _lmin):
+                        continue
+                except Exception:
+                    pass
             try:
                 x1 = y1 = None
                 polys = list(getattr(r, "ocr_polys", None) or [])
@@ -4613,10 +4745,16 @@ class _MangaTranslatorBody_70:
                         flags=cv2.INTER_CUBIC, borderValue=(255, 255, 255))
                     best = None
                     _tries = [strip]
-                    if _rh < 56:
+                    if _rh < 56 and _rw >= _rh:
                         _tries.append(cv2.resize(
                             strip, None, fx=2.0, fy=2.0,
                             interpolation=cv2.INTER_CUBIC))
+                    if _rh > 1.35 * _rw:
+                        _tries = [
+                            cv2.rotate(strip, cv2.ROTATE_90_CLOCKWISE),
+                            cv2.rotate(strip, cv2.ROTATE_90_COUNTERCLOCKWISE),
+                            strip,
+                        ]
                     for _st in _tries:
                         _rr = _fn_rec(_st)
                         if _rr is None:
@@ -5454,12 +5592,15 @@ class _MangaTranslatorBody_70:
         if clf is None:
             clf = BalloonToneClassifier()
             self._tone_clf = clf
+        active = getattr(self, "active_tones", None)
         for r in regions:
             if getattr(r, "style_locked", False):
                 continue
             try:
                 tone = clf.classify_region(image, r)
                 if tone and tone in BalloonToneClassifier.TONES:
+                    if active and tone not in active:
+                        tone = "normal"
                     r.bubble_style = tone
             except Exception:
                 continue

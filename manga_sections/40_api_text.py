@@ -733,11 +733,13 @@ class BalloonToneClassifier:
     def _shape_features(cnt, bw_: int, bh_: int):
         area = float(cv2.contourArea(cnt))
         peri = float(cv2.arcLength(cnt, True))
-        if area < 80.0 or peri < 4.0:
+        if area < 40.0 or peri < 4.0:
             return None
         hull = cv2.convexHull(cnt)
         hull_area = float(cv2.contourArea(hull))
+        hull_peri = float(cv2.arcLength(hull, True))
         solidity = area / hull_area if hull_area > 0.0 else 1.0
+        peri_ratio = peri / hull_peri if hull_peri > 0.0 else 1.0
         circularity = 4.0 * 3.14159265 * area / (peri * peri)
         mrect = cv2.minAreaRect(cnt)
         rect_area = float(mrect[1][0] * mrect[1][1])
@@ -747,21 +749,243 @@ class BalloonToneClassifier:
         min_dim = max(8.0, float(min(bw_, bh_)))
         n_deep = 0
         n_mod = 0
+        n_micro = 0
+        max_rd = 0.0
         try:
-            hull_idx = cv2.convexHull(cnt, returnPoints=False)
+            cnt_d = cv2.approxPolyDP(cnt, max(0.8, 0.003 * peri), True)
+            hull_idx = cv2.convexHull(cnt_d, returnPoints=False)
             if hull_idx is not None and len(hull_idx) > 3:
-                d = cv2.convexityDefects(cnt, hull_idx)
-                if d is not None:
-                    for i in range(d.shape[0]):
-                        rd = (float(d[i, 0][3]) / 256.0) / min_dim
-                        if rd >= 0.055:
-                            n_deep += 1
-                        elif rd >= 0.018:
-                            n_mod += 1
+                d = cv2.convexityDefects(cnt_d, hull_idx)
+                if d is not None and d.size >= 4:
+                    d2 = np.asarray(d).reshape(-1, 4)
+                    rds = (d2[:, 3].astype(np.float64) / 256.0) / min_dim
+                    max_rd = float(rds.max()) if rds.size else 0.0
+                    n_deep = int((rds >= 0.052).sum())
+                    n_mod = int(((rds >= 0.016) & (rds < 0.052)).sum())
+                    n_micro = int(((rds >= 0.006) & (rds < 0.016)).sum())
         except Exception:
             pass
         return (area, peri, solidity, circularity, rectangularity,
-                n_vert, n_deep, n_mod)
+                n_vert, n_deep, n_mod, n_micro, peri_ratio, max_rd)
+
+    @staticmethod
+    def _contour_turn_stats(cnt):
+        """Fast vectorized turning-angle & radial oscillation signature."""
+        try:
+            pts = cnt.reshape(-1, 2).astype(np.float32)
+            m = len(pts)
+            if m < 16:
+                return None
+            idx = np.linspace(0, m - 1, 72, endpoint=False, dtype=np.int32)
+            p = pts[idx]
+            v1 = p - np.roll(p, 3, axis=0)
+            v2 = np.roll(p, -3, axis=0) - p
+            n1 = np.hypot(v1[:, 0], v1[:, 1])
+            n2 = np.hypot(v2[:, 0], v2[:, 1])
+            valid = (n1 > 1e-3) & (n2 > 1e-3)
+            if int(valid.sum()) < 16:
+                return None
+            cross = v1[:, 0] * v2[:, 1] - v1[:, 1] * v2[:, 0]
+            dot = v1[:, 0] * v2[:, 0] + v1[:, 1] * v2[:, 1]
+            ang = np.arctan2(cross, dot)
+            if float(ang.sum()) < 0.0:
+                ang = -ang
+            pos_sharp = int((ang > 0.68).sum())
+            pos_vsharp = int((ang > 1.02).sum())
+            neg_cusp = int((ang < -0.38).sum())
+            neg_deep = int((ang < -0.68).sum())
+            s = np.where(np.abs(ang) > 0.12, np.sign(ang), 0.0)
+            nz = s[s != 0.0]
+            sign_changes = int((nz[1:] != nz[:-1]).sum()) if len(nz) > 2 else 0
+            cen = p.mean(axis=0)
+            rad = np.hypot(p[:, 0] - cen[0], p[:, 1] - cen[1])
+            rmean = float(rad.mean()) or 1.0
+            rnorm = rad / rmean
+            rad_std = float(np.std(rnorm))
+            rad_diff_std = float(np.std(np.diff(np.append(rnorm, rnorm[0]))))
+            return {
+                "pos_sharp": pos_sharp,
+                "pos_vsharp": pos_vsharp,
+                "neg_cusp": neg_cusp,
+                "neg_deep": neg_deep,
+                "sign_changes": sign_changes,
+                "rad_std": rad_std,
+                "rad_diff_std": rad_diff_std,
+                "max_ang": float(ang.max()),
+                "min_ang": float(ang.min()),
+            }
+        except Exception:
+            return None
+
+    @staticmethod
+    def _quadrant_spread(st, labels_n: int, min_a: int, max_a: int,
+                         sx: int, sy: int) -> Tuple[int, int]:
+        cnt = 0
+        qmask = 0
+        for k in range(1, labels_n):
+            a = int(st[k, cv2.CC_STAT_AREA])
+            if not (min_a <= a <= max_a):
+                continue
+            cx = float(st[k, cv2.CC_STAT_LEFT]) + float(st[k, cv2.CC_STAT_WIDTH]) * 0.5
+            cy = float(st[k, cv2.CC_STAT_TOP]) + float(st[k, cv2.CC_STAT_HEIGHT]) * 0.5
+            cnt += 1
+            q = (0 if cx < sx else 1) + (0 if cy < sy else 2)
+            qmask |= (1 << q)
+        quads = bin(qmask).count("1")
+        return cnt, quads
+
+    @staticmethod
+    def _radial_vs_tangential(gray_clean: np.ndarray, thr: int,
+                              mask: np.ndarray, sx: int, sy: int,
+                              min_a: int, max_a: int) -> Tuple[int, int, int]:
+        """Count components, quadrant spread, and radial-vs-tangential dominance."""
+        dark = ((gray_clean < thr) & (mask > 0)).astype(np.uint8)
+        if int(dark.sum()) < 20:
+            return 0, 0, 0
+        nc, lab, st, _ = cv2.connectedComponentsWithStats(dark, connectivity=8)
+        cnt = 0
+        radial_hits = 0
+        tang_hits = 0
+        qmask = 0
+        for k in range(1, nc):
+            a = int(st[k, cv2.CC_STAT_AREA])
+            if not (min_a <= a <= max_a):
+                continue
+            x = int(st[k, cv2.CC_STAT_LEFT])
+            y = int(st[k, cv2.CC_STAT_TOP])
+            bw = int(st[k, cv2.CC_STAT_WIDTH])
+            bh = int(st[k, cv2.CC_STAT_HEIGHT])
+            cx = x + bw * 0.5
+            cy = y + bh * 0.5
+            cnt += 1
+            q = (0 if cx < sx else 1) + (0 if cy < sy else 2)
+            qmask |= (1 << q)
+            if max(bw, bh) >= 1.25 * max(1, min(bw, bh)):
+                sub = (lab[y:y + bh, x:x + bw] == k)
+                ys_l, xs_l = np.nonzero(sub)
+                if len(xs_l) >= 4:
+                    dx_p = xs_l.astype(np.float32) - xs_l.mean()
+                    dy_p = ys_l.astype(np.float32) - ys_l.mean()
+                    cov00 = float(np.dot(dx_p, dx_p))
+                    cov11 = float(np.dot(dy_p, dy_p))
+                    cov01 = float(np.dot(dx_p, dy_p))
+                    tr = cov00 + cov11
+                    det = cov00 * cov11 - cov01 * cov01
+                    disc = max(0.0, tr * tr * 0.25 - det) ** 0.5
+                    lam = tr * 0.5 + disc
+                    vx = cov01 if abs(cov01) > 1e-4 else (lam - cov11)
+                    vy = (lam - cov00) if abs(cov01) > 1e-4 else cov01
+                    vn = float(np.hypot(vx, vy))
+                    rn = float(np.hypot(cx - sx, cy - sy))
+                    if vn > 1e-3 and rn > 1e-3:
+                        cos_a = abs((vx * (cx - sx) + vy * (cy - sy)) / (vn * rn))
+                        if cos_a >= 0.65:
+                            radial_hits += 1
+                        elif cos_a <= 0.45:
+                            tang_hits += 1
+        quads = bin(qmask).count("1")
+        return cnt, quads, (radial_hits - tang_hits)
+
+    def _is_dashed_ring(self, gray_clean: np.ndarray, bg_lum: float,
+                        ch: int, cw: int, sx: int, sy: int,
+                        comp_mask: Optional[np.ndarray],
+                        rx0_l: int, ry0_l: int, rx1_l: int, ry1_l: int) -> bool:
+        ring = np.zeros((ch, cw), dtype=np.uint8)
+        if comp_mask is not None:
+            d_out = cv2.dilate(comp_mask, np.ones((9, 9), np.uint8), iterations=1)
+            d_in = cv2.erode(comp_mask, np.ones((7, 7), np.uint8), iterations=1)
+            ring = cv2.subtract(d_out, d_in)
+        else:
+            cx_e = (rx0_l + rx1_l) // 2
+            cy_e = (ry0_l + ry1_l) // 2
+            ax_x = max(8, int((rx1_l - rx0_l) * 0.58))
+            ax_y = max(8, int((ry1_l - ry0_l) * 0.58))
+            cv2.ellipse(ring, (cx_e, cy_e), (ax_x, ax_y), 0, 0, 360, 255, 10)
+            cv2.rectangle(ring, (max(0, rx0_l - 10), max(0, ry0_l - 10)),
+                          (min(cw - 1, rx1_l + 10), min(ch - 1, ry1_l + 10)), 255, 6)
+        thr = max(100, int(round(bg_lum)) - 42)
+        max_a = max(60, int(0.015 * ch * cw))
+        dashes, quads, rad_bal = self._radial_vs_tangential(
+            gray_clean, thr, ring, sx, sy, 4, max_a)
+        return dashes >= 7 and quads >= 3 and rad_bal <= 2
+
+    def _has_sun_rays(self, gray_clean: np.ndarray, bg_lum: float,
+                      ch: int, cw: int, sx: int, sy: int,
+                      comp_mask: Optional[np.ndarray],
+                      rx0_l: int, ry0_l: int, rx1_l: int, ry1_l: int) -> bool:
+        if comp_mask is not None:
+            k_out = max(13, min(25, int(round(min(ch, cw) * 0.11)) | 1))
+            dil = cv2.dilate(comp_mask, np.ones((k_out, k_out), np.uint8), iterations=1)
+            inner = cv2.dilate(comp_mask, np.ones((5, 5), np.uint8), iterations=1)
+            outer = cv2.subtract(dil, inner)
+        else:
+            outer = np.zeros((ch, cw), dtype=np.uint8)
+            cx_e = (rx0_l + rx1_l) // 2
+            cy_e = (ry0_l + ry1_l) // 2
+            ax_x = max(10, int((rx1_l - rx0_l) * 0.64))
+            ax_y = max(10, int((ry1_l - ry0_l) * 0.64))
+            cv2.ellipse(outer, (cx_e, cy_e), (ax_x, ax_y), 0, 0, 360, 255,
+                        max(12, min(24, min(ch, cw) // 7)))
+        thr = max(105, int(round(bg_lum)) - 42)
+        max_a = max(80, int(0.014 * ch * cw))
+        rays, quads, rad_bal = self._radial_vs_tangential(
+            gray_clean, thr, outer, sx, sy, 4, max_a)
+        return rays >= 10 and quads >= 3 and rad_bal >= 3
+
+    @staticmethod
+    def _has_thought_dots(gray_clean: np.ndarray, bg_lum: float,
+                          comp_mask: np.ndarray, ch: int, cw: int) -> bool:
+        try:
+            dil = cv2.dilate(comp_mask, np.ones((9, 9), np.uint8), iterations=1)
+            dark = ((gray_clean < max(105, int(round(bg_lum)) - 50))
+                    & (dil == 0)).astype(np.uint8)
+            if int(dark.sum()) < 24:
+                return False
+            nc, _, st, _ = cv2.connectedComponentsWithStats(dark, connectivity=8)
+            dots = 0
+            min_a = max(18, int(0.0009 * ch * cw))
+            max_a = max(140, int(0.012 * ch * cw))
+            for k in range(1, nc):
+                a = int(st[k, cv2.CC_STAT_AREA])
+                if not (min_a <= a <= max_a):
+                    continue
+                bw = int(st[k, cv2.CC_STAT_WIDTH])
+                bh = int(st[k, cv2.CC_STAT_HEIGHT])
+                if bw < 5 or bh < 5:
+                    continue
+                ar = max(bw, bh) / max(1.0, float(min(bw, bh)))
+                fill = a / float(bw * bh)
+                if ar <= 1.40 and 0.35 <= fill <= 0.88:
+                    dots += 1
+            return dots >= 2
+        except Exception:
+            return False
+
+    @staticmethod
+    def _has_double_rect_frame(gray_clean: np.ndarray, bg_lum: float,
+                               comp_mask: np.ndarray, ch: int, cw: int) -> bool:
+        try:
+            d_out = cv2.dilate(comp_mask, np.ones((13, 13), np.uint8), iterations=1)
+            d_in = cv2.dilate(comp_mask, np.ones((5, 5), np.uint8), iterations=1)
+            band = cv2.subtract(d_out, d_in)
+            thr = max(100, int(round(bg_lum)) - 40)
+            dark_band = ((gray_clean < thr) & (band > 0)).astype(np.uint8)
+            band_px = int((band > 0).sum())
+            if band_px < 40:
+                return False
+            # Count dark border lines around the rectangle
+            frac = float(dark_band.sum()) / float(band_px)
+            if frac >= 0.22:
+                nc, _, st, _ = cv2.connectedComponentsWithStats(dark_band, connectivity=8)
+                long_segs = sum(
+                    1 for k in range(1, nc)
+                    if max(int(st[k, cv2.CC_STAT_WIDTH]),
+                           int(st[k, cv2.CC_STAT_HEIGHT])) >= min(ch, cw) * 0.35
+                )
+                return long_segs >= 2
+            return False
+        except Exception:
+            return False
 
     def classify_region(self, image_bgr: np.ndarray, region) -> str:
         try:
@@ -784,16 +1008,25 @@ class BalloonToneClassifier:
             cx1 = min(w_img, x1 + pad)
             cy1 = min(h_img, y1 + pad)
             crop = image_bgr[cy0:cy1, cx0:cx1]
-            ch, cw = crop.shape[:2]
-            if ch < 12 or cw < 12:
+            ch0, cw0 = crop.shape[:2]
+            if ch0 < 12 or cw0 < 12:
                 return "normal"
             if crop.ndim == 3 and crop.shape[2] == 4:
                 alpha = crop[:, :, 3:4].astype(np.float32) / 255.0
                 rgb = crop[:, :, :3].astype(np.float32)
                 crop = (rgb * alpha + 255.0 * (1.0 - alpha)).astype(np.uint8)
+
+            # Fast downsample for large crops (keeps all shape geometry, 10x+ faster)
+            sc = 1.0
+            max_dim = max(ch0, cw0)
+            if max_dim > 192:
+                sc = 192.0 / float(max_dim)
+                nw = max(16, int(round(cw0 * sc)))
+                nh = max(16, int(round(ch0 * sc)))
+                crop = cv2.resize(crop, (nw, nh), interpolation=cv2.INTER_AREA)
+            ch, cw = crop.shape[:2]
             gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
 
-            # Build mask of OCR text polygons inside crop
             text_mask = np.zeros((ch, cw), dtype=np.uint8)
             pts_list = []
             for p in (getattr(region, "ocr_polys", None) or []):
@@ -801,11 +1034,16 @@ class BalloonToneClassifier:
                     pa = np.asarray(p, dtype=np.float32).reshape(-1, 2)
                     if pa.shape[0] < 3:
                         continue
-                    pa_loc = pa - np.array([cx0, cy0], dtype=np.float32)
+                    pa_loc = (pa - np.array([cx0, cy0], dtype=np.float32)) * sc
                     cv2.fillPoly(text_mask, [np.rint(pa_loc).astype(np.int32)], 255)
                     pts_list.append(pa_loc)
                 except Exception:
                     continue
+            rx0_l = max(0, int(round((x0 - cx0) * sc)))
+            ry0_l = max(0, int(round((y0 - cy0) * sc)))
+            rx1_l = min(cw, int(round((x1 - cx0) * sc)))
+            ry1_l = min(ch, int(round((y1 - cy0) * sc)))
+
             if pts_list:
                 text_mask = cv2.dilate(text_mask, np.ones((3, 3), np.uint8), iterations=1)
                 all_p = np.concatenate(pts_list, axis=0)
@@ -816,14 +1054,10 @@ class BalloonToneClassifier:
                 seed_x = int(np.clip((ix0 + ix1) // 2, 0, cw - 1))
                 seed_y = int(np.clip((iy0 + iy1) // 2, 0, ch - 1))
             else:
-                ix0, iy0 = x0 - cx0, y0 - cy0
-                ix1, iy1 = x1 - cx0, y1 - cy0
+                ix0, iy0, ix1, iy1 = rx0_l, ry0_l, rx1_l, ry1_l
                 seed_x = int(np.clip((ix0 + ix1) // 2, 0, cw - 1))
                 seed_y = int(np.clip((iy0 + iy1) // 2, 0, ch - 1))
 
-            # Sample interior background excluding text strokes
-            rx0_l, ry0_l = max(0, x0 - cx0), max(0, y0 - cy0)
-            rx1_l, ry1_l = min(cw, x1 - cx0), min(ch, y1 - cy0)
             ins_x = max(1, (rx1_l - rx0_l) // 10)
             ins_y = max(1, (ry1_l - ry0_l) // 10)
             in_y0, in_y1 = ry0_l + ins_y, max(ry0_l + ins_y + 1, ry1_l - ins_y)
@@ -853,16 +1087,15 @@ class BalloonToneClassifier:
                 b_ = g_ = r_ = bg_lum
             sat = max(r_, g_, b_) - min(r_, g_, b_)
 
-            # Paint over text inside ocr_polys so letters don't split interior or create fake contour vertices
             gray_clean = gray.copy()
             if pts_list:
                 gray_clean[text_mask > 0] = int(np.clip(round(bg_lum), 0, 255))
 
             det_cls = str(getattr(region, "det_class", "") or "")
 
-            # Dark / black / monster bubbles
-            if bg_lum < 92.0:
-                fg = (gray_clean < min(140, int(round(bg_lum)) + 48)).astype(np.uint8)
+            # --- 1) Dark / black / monster / dark-system / dark-narrator ---
+            if bg_lum < 95.0:
+                fg = (gray_clean < min(145, int(round(bg_lum)) + 48)).astype(np.uint8)
                 nlab, lab, st, _ = cv2.connectedComponentsWithStats(fg, connectivity=8)
                 lbl = int(lab[seed_y, seed_x])
                 if lbl == 0:
@@ -879,20 +1112,24 @@ class BalloonToneClassifier:
                         cnt = max(cnts, key=cv2.contourArea)
                         feat = self._shape_features(cnt, cw, ch)
                         if feat is not None:
-                            area, _, solidity, circularity, rectangularity, n_vert, n_deep, _ = feat
-                            if area < 0.78 * float(ch * cw):
-                                if (n_deep >= 4 and solidity < 0.86) or (n_vert >= 14 and solidity < 0.83):
+                            (area, _, solidity, circularity, rectangularity,
+                             n_vert, n_deep, n_mod, n_micro, peri_ratio, _) = feat
+                            if area < 0.80 * float(ch * cw):
+                                if ((n_deep >= 4 and solidity < 0.87)
+                                        or (n_vert >= 14 and solidity < 0.84)
+                                        or (peri_ratio >= 1.24 and solidity < 0.88)):
                                     return "monster"
-                                if rectangularity >= 0.87 and solidity >= 0.91 and sat >= 24:
+                                if rectangularity >= 0.86 and solidity >= 0.90 and sat >= 22:
                                     return "system"
+                                if rectangularity >= 0.91 and solidity >= 0.94 and n_vert <= 6:
+                                    return "narrator"
                                 return "black"
                 if det_cls == "text_free":
-                    # Check if background outside rect matches interior
                     return "black" if float((sub_g < 95).mean()) > 0.60 else "free_text"
                 return "black"
 
-            # Light / colored bubbles: segment interior blob bounded by dark outline / background change
-            tol = 42 if sat < 24 else 52
+            # --- 2) Light / colored bubbles: segment interior blob ---
+            tol = 40 if sat < 22 else 52
             fg = (np.abs(gray_clean.astype(np.int16) - int(round(bg_lum))) <= tol).astype(np.uint8)
             nlab, lab, st, _ = cv2.connectedComponentsWithStats(fg, connectivity=8)
             lbl = int(lab[seed_y, seed_x])
@@ -907,69 +1144,138 @@ class BalloonToneClassifier:
 
             comp_area = float(st[lbl, cv2.CC_STAT_AREA])
             comp_mask = (lab == lbl).astype(np.uint8) * 255
-            # Check how much of the crop perimeter this blob touches
             perim_px = (
                 int((comp_mask[0, :] > 0).sum()) + int((comp_mask[-1, :] > 0).sum())
                 + int((comp_mask[:, 0] > 0).sum()) + int((comp_mask[:, -1] > 0).sum())
             )
             touch_frac = float(perim_px) / float(max(1, 2 * (ch + cw)))
 
+            # --- 3) Open / borderless / dashed / radial-burst blobs ---
             if comp_area > 0.74 * float(ch * cw) or touch_frac >= 0.55:
-                # Open/leaked blob: either borderless white bubble on white margin, whisper dashed, or free_text
-                # Check for dashed border around rect
-                ring = np.zeros((ch, cw), dtype=np.uint8)
-                cv2.rectangle(ring, (max(0, rx0_l - 12), max(0, ry0_l - 12)),
-                              (min(cw - 1, rx1_l + 12), min(ch - 1, ry1_l + 12)), 255, 10)
-                dark_ring = ((gray_clean < max(110, int(round(bg_lum)) - 45)) & (ring > 0)).astype(np.uint8)
-                if int(dark_ring.sum()) >= 40:
-                    nc, _, stc, _ = cv2.connectedComponentsWithStats(dark_ring, connectivity=8)
-                    dashes = sum(1 for k in range(1, nc)
-                                 if 14 <= int(stc[k, cv2.CC_STAT_AREA]) <= max(180, int(0.015 * ch * cw)))
-                    if dashes >= 8:
-                        return "whisper"
+                if self._is_dashed_ring(gray_clean, bg_lum, ch, cw,
+                                        seed_x, seed_y, None,
+                                        ix0, iy0, ix1, iy1):
+                    return "whisper"
+                if self._has_sun_rays(gray_clean, bg_lum, ch, cw,
+                                      seed_x, seed_y, None,
+                                      ix0, iy0, ix1, iy1):
+                    return "sun_thought"
                 if det_cls == "text_free":
+                    return "free_text"
+                # Check if open background actually has artwork/halftone texture vs clean white bubble
+                if float(np.std(bg_vals)) > 22.0:
                     return "free_text"
                 return "normal"
 
             cnts, _ = cv2.findContours(comp_mask, cv2.RETR_EXTERNAL,
-                                       cv2.CHAIN_APPROX_SIMPLE)
+                                       cv2.CHAIN_APPROX_NONE)
             if not cnts:
                 return "normal"
             cnt = max(cnts, key=cv2.contourArea)
             feat = self._shape_features(cnt, cw, ch)
             if feat is None:
                 return "normal"
-            area, peri, solidity, circularity, rectangularity, n_vert, n_deep, n_mod = feat
+            (area, peri, solidity, circularity, rectangularity,
+             n_vert, n_deep, n_mod, n_micro, peri_ratio, max_rd) = feat
+            tstats = self._contour_turn_stats(cnt)
 
-            if rectangularity >= 0.87 and solidity >= 0.91:
-                if sat >= 24 or (5 <= n_vert <= 8 and rectangularity < 0.96 and solidity >= 0.93):
-                    return "system"
-                if (r_ - b_) >= 18.0 and sat >= 16.0:
+            # --- 4) Rectangular / Boxy family (system, letter, broadcast, square_thought, narrator) ---
+            if rectangularity >= 0.83 and solidity >= 0.87:
+                # Warm parchment / cream letter or note
+                if (r_ - b_) >= 15.0 and sat >= 14.0 and r_ >= 175.0:
                     return "letter"
-                return "narrator"
+                # Colored / beveled UI system window
+                if sat >= 22.0 or (5 <= n_vert <= 10 and rectangularity < 0.96
+                                   and solidity >= 0.92 and sat >= 10.0):
+                    return "system"
+                # Broadcast / electronic box (zigzag notch or stepped/jagged corners on a box)
+                if (1 <= n_deep <= 3 and max_rd >= 0.08
+                        and tstats is not None and tstats["pos_vsharp"] >= 5):
+                    return "broadcast"
+                # Double-framed, gray-shaded, or soft rounded square monologue box -> square_thought
+                if self._has_double_rect_frame(gray_clean, bg_lum, comp_mask, ch, cw):
+                    return "square_thought"
+                if 100.0 <= bg_lum <= 228.0 and sat < 18.0:
+                    return "square_thought"
+                if rectangularity < 0.91 and n_vert >= 6 and n_deep == 0:
+                    return "square_thought"
+                if rectangularity >= 0.89 and solidity >= 0.93:
+                    return "narrator"
+                return "square_thought"
 
-            if (n_deep >= 4 and solidity < 0.87) or (n_vert >= 14 and solidity < 0.82 and circularity < 0.55):
-                if solidity >= 0.78 and circularity >= 0.42:
+            # --- 5) Broadcast (non-rectangular oval/pill/box with lightning/zigzag tail) ---
+            if (1 <= n_deep <= 3 and max_rd >= 0.11 and solidity >= 0.78
+                    and n_vert <= 11
+                    and tstats is not None and tstats["neg_deep"] >= 1
+                    and tstats["sign_changes"] <= 10):
+                return "broadcast"
+
+            # --- 6) Spiky bursts vs Cloud thought vs Trembling fear ---
+            # High-frequency trembling border (high solidity >= 0.82, very jagged perimeter)
+            if (solidity >= 0.81 and peri_ratio >= 1.30
+                    and tstats is not None and tstats["sign_changes"] >= 18
+                    and n_deep <= 3):
+                return "fear"
+
+            if (n_deep >= 4 and solidity < 0.88) or (
+                    n_vert >= 13 and solidity < 0.84 and circularity < 0.65):
+                # Distinguish cloud thought (rounded lobes + inward cusps) from spiky shout!
+                is_cloud = False
+                if tstats is not None:
+                    if (tstats["neg_cusp"] >= 4
+                            and tstats["pos_vsharp"] <= 4
+                            and solidity >= 0.76):
+                        is_cloud = True
+                if is_cloud or (solidity >= 0.78 and (tstats is None or tstats["pos_vsharp"] <= 6)
+                                and self._has_thought_dots(gray_clean, bg_lum, comp_mask, ch, cw)):
+                    return "thought"
+                if solidity >= 0.76 and circularity >= 0.36:
                     return "comedy_shout"
                 return "shout"
 
-            if (n_mod >= 4 and 0.78 <= solidity < 0.96 and circularity < 0.82) or (
-                    n_vert >= 10 and n_mod >= 3 and solidity >= 0.84 and circularity < 0.75):
+            # --- 7) Scalloped / cloud thought bubble (inward cusps sharper than outward peaks, or thought dots) ---
+            _has_dots = self._has_thought_dots(gray_clean, bg_lum, comp_mask, ch, cw)
+            _cusp_dom = (
+                tstats is not None
+                and tstats["neg_cusp"] >= 4
+                and tstats["pos_vsharp"] <= 3
+                and abs(tstats["min_ang"]) > tstats["max_ang"] * 1.02
+            )
+            if _has_dots or _cusp_dom or (
+                    n_mod >= 4 and 0.78 <= solidity < 0.96 and circularity < 0.85
+                    and (tstats is None or abs(tstats["min_ang"]) >= tstats["max_ang"] * 0.90)):
                 return "thought"
 
-            # Check for radiating sun lines / whisper dashes just outside the bubble boundary
-            if solidity >= 0.86 and circularity >= 0.62:
-                dil = cv2.dilate(comp_mask, np.ones((17, 17), np.uint8), iterations=1)
-                outer = cv2.subtract(dil, cv2.dilate(comp_mask, np.ones((5, 5), np.uint8), iterations=1))
-                ticks = ((gray_clean < max(110, int(round(bg_lum)) - 45)) & (outer > 0)).astype(np.uint8)
-                if int(ticks.sum()) >= 50:
-                    nt, _, stt, _ = cv2.connectedComponentsWithStats(ticks, connectivity=8)
-                    small_segs = sum(1 for k in range(1, nt)
-                                     if 10 <= int(stt[k, cv2.CC_STAT_AREA]) <= max(160, int(0.012 * ch * cw)))
-                    if small_segs >= 10:
-                        return "sun_thought"
+            # --- 8) Trembling (fear) vs Wobbly/Melting (cry) ---
+            if tstats is not None and peri_ratio >= 1.06 and solidity >= 0.76:
+                sc_n = tstats["sign_changes"]
+                # High-frequency jagged trembling outline -> fear
+                if peri_ratio >= 1.24 or sc_n >= 20 or (n_micro >= 6 and tstats["pos_sharp"] >= 12):
+                    return "fear"
+                # Smoothly undulating / wavy / dripping outline -> cry
+                if sc_n >= 6 or n_mod >= 2 or (0.80 <= solidity <= 0.95 and circularity < 0.78):
+                    return "cry"
+            elif (0.80 <= solidity <= 0.95 and peri_ratio >= 1.07
+                  and (n_mod >= 3 or n_micro >= 5)):
+                return "cry"
 
-            if sat >= 26 and 5 <= n_vert <= 10 and solidity >= 0.92 and rectangularity >= 0.78:
+            # --- 9) Sun-thought (radial lines) & Whisper (dashed outline) on closed bubble ---
+            if solidity >= 0.82 and circularity >= 0.55:
+                if self._is_dashed_ring(gray_clean, bg_lum, ch, cw,
+                                        seed_x, seed_y, comp_mask,
+                                        rx0_l, ry0_l, rx1_l, ry1_l):
+                    return "whisper"
+                if self._has_sun_rays(gray_clean, bg_lum, ch, cw,
+                                      seed_x, seed_y, comp_mask,
+                                      rx0_l, ry0_l, rx1_l, ry1_l):
+                    return "sun_thought"
+
+            # --- 10) Thought dots around smooth bubble ---
+            if circularity >= 0.55 and self._has_thought_dots(
+                    gray_clean, bg_lum, comp_mask, ch, cw):
+                return "thought"
+
+            if sat >= 24 and 5 <= n_vert <= 10 and solidity >= 0.90 and rectangularity >= 0.76:
                 return "system"
 
             return "normal"

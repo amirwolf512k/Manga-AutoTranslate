@@ -2934,15 +2934,13 @@ class _MangaTranslatorBody_95:
         text_rgb, stroke_rgb = self._pick_text_and_stroke(image, original_image, region)
 
         try:
-            angle = float(getattr(region, "angle", 0.0) or 0.0)
+            angle = self._normalize_angle_deg(float(getattr(region, "angle", 0.0) or 0.0))
         except (TypeError, ValueError):
             angle = 0.0
-        if angle != angle or angle in (float("inf"), float("-inf")):
-            angle = 0.0
-        if abs(angle) > 45.0:
-            angle = 0.0
 
-        if not bool(getattr(region, "angle_flat_veto", False)):
+        _ang_src = str(getattr(region, "angle_src", "") or "")
+        if not bool(getattr(region, "angle_flat_veto", False)) \
+                and _ang_src != "rot" and abs(angle) < 45.0:
             try:
                 _angs = []
                 for _p in (getattr(region, "ocr_polys", None) or []):
@@ -2958,7 +2956,7 @@ class _MangaTranslatorBody_95:
                 pass
 
         try:
-            if abs(angle) >= 3.0 and original_image is not None:
+            if 3.0 <= abs(angle) <= 45.0 and _ang_src != "rot" and original_image is not None:
                 _vpts = None
                 for _p in (getattr(region, "ocr_polys", None) or []):
                     try:
@@ -3016,8 +3014,7 @@ class _MangaTranslatorBody_95:
                             angle = _a_ink
         except Exception:
             pass
-        if abs(angle) > 45.0:
-            angle = 0.0
+        angle = self._normalize_angle_deg(angle)
 
         if original_image is not None:
             try:
@@ -3167,51 +3164,53 @@ class _MangaTranslatorBody_95:
                     )
         else:
 
-            try:
-                _pln = MangaTranslator._group_polys_to_lines(
-                    getattr(region, "ocr_polys", None) or [])
-                if os.environ.get("MANGA_DEBUG_ROT"):
-                    _pang = [round(self._poly_long_side_angle(p), 1)
-                             for p in (getattr(region, "ocr_polys", None) or [])]
-                    print(f"    [dbg-lines] r{region.id} "
-                          f"polys={len(_pang)} pangs={_pang} "
-                          f"lines={len(_pln)}")
-                if _pln and len(_pln) >= 2:
-                    _allp = [np.asarray(p, dtype=np.float32).reshape(-1, 2)
-                             for p in (getattr(region, "ocr_polys", None) or [])
-                             if np.asarray(p).size >= 6]
-                    _ln_ang = []
-                    for _lb in _pln:
-                        _cx0, _cy0, _cx1, _cy1 = _lb
-                        _cxs = (_cx0 + _cx1) / 2.0
-                        _cys = (_cy0 + _cy1) / 2.0
-                        _pw = max(8.0, float(_cx1 - _cx0))
-                        _ph = max(8.0, float(_cy1 - _cy0))
-                        _aa = []
-                        for _pp in _allp:
-                            _px = float(_pp[:, 0].mean())
-                            _py = float(_pp[:, 1].mean())
-                            if abs(_px - _cxs) <= _pw * 0.75 \
-                                    and abs(_py - _cys) <= _ph * 0.9:
-                                _va = float(self._poly_long_side_angle(_pp))
-                                if abs(_va) >= 1.0:
-                                    _aa.append(_va)
-                        _ln_ang.append(float(np.median(_aa)) if _aa else 0.0)
-                    _spr = float(np.max(_ln_ang) - np.min(_ln_ang))
+            if abs(angle) < 75.0 and _ang_src != "rot":
+                try:
+                    _pln = MangaTranslator._group_polys_to_lines(
+                        getattr(region, "ocr_polys", None) or [])
                     if os.environ.get("MANGA_DEBUG_ROT"):
-                        print(f"    [dbg-curve] r{region.id} "
-                              f"lines={len(_pln)} "
-                              f"angs={[round(a, 1) for a in _ln_ang]} "
-                              f"spr={_spr:.1f}")
-                    if _spr >= 8.0 and all(abs(a) <= 45.0 for a in _ln_ang):
-                        self._render_curved_lines(
-                            pil_img, draw, region, _pln, _ln_ang,
-                            text_rgb, stroke_rgb, style, max_font)
-                        return
-            except Exception:
-                pass
+                        _pang = [round(self._poly_long_side_angle(p), 1)
+                                 for p in (getattr(region, "ocr_polys", None) or [])]
+                        print(f"    [dbg-lines] r{region.id} "
+                              f"polys={len(_pang)} pangs={_pang} "
+                              f"lines={len(_pln)}")
+                    if _pln and len(_pln) >= 2:
+                        _allp = [np.asarray(p, dtype=np.float32).reshape(-1, 2)
+                                 for p in (getattr(region, "ocr_polys", None) or [])
+                                 if np.asarray(p).size >= 6]
+                        _ln_ang = []
+                        for _lb in _pln:
+                            _cx0, _cy0, _cx1, _cy1 = _lb
+                            _cxs = (_cx0 + _cx1) / 2.0
+                            _cys = (_cy0 + _cy1) / 2.0
+                            _pw = max(8.0, float(_cx1 - _cx0))
+                            _ph = max(8.0, float(_cy1 - _cy0))
+                            _aa = []
+                            for _pp in _allp:
+                                _px = float(_pp[:, 0].mean())
+                                _py = float(_pp[:, 1].mean())
+                                if abs(_px - _cxs) <= _pw * 0.75 \
+                                        and abs(_py - _cys) <= _ph * 0.9:
+                                    _va = float(self._poly_long_side_angle(_pp))
+                                    if abs(_va) >= 1.0:
+                                        _aa.append(_va)
+                            _ln_ang.append(float(np.median(_aa)) if _aa else 0.0)
+                        _spr = float(np.max(_ln_ang) - np.min(_ln_ang))
+                        if os.environ.get("MANGA_DEBUG_ROT"):
+                            print(f"    [dbg-curve] r{region.id} "
+                                  f"lines={len(_pln)} "
+                                  f"angs={[round(a, 1) for a in _ln_ang]} "
+                                  f"spr={_spr:.1f}")
+                        if _spr >= 8.0 and all(abs(a) <= 85.0 for a in _ln_ang):
+                            self._render_curved_lines(
+                                pil_img, draw, region, _pln, _ln_ang,
+                                text_rgb, stroke_rgb, style, max_font)
+                            return
+                except Exception:
+                    pass
 
             rx, ry, rw_box, rh_box = x, y, w, h
+            poly_u_w, poly_v_h = 0.0, 0.0
             try:
                 _rpoly = [np.asarray(p, dtype=np.float32).reshape(-1, 2)
                           for p in (getattr(region, "ocr_polys", None) or [])
@@ -3222,30 +3221,66 @@ class _MangaTranslatorBody_95:
                     _qy0 = float(_rpt[:, 1].min()) - 3.0
                     _qx1 = float(_rpt[:, 0].max()) + 3.0
                     _qy1 = float(_rpt[:, 1].max()) + 3.0
-                    if (_qx1 - _qx0) >= 24 and (_qy1 - _qy0) >= 14:
+                    if (_qx1 - _qx0) >= 12 and (_qy1 - _qy0) >= 12:
                         rx = max(0, int(_qx0))
                         ry = max(0, int(_qy0))
                         rw_box = int(_qx1 - _qx0)
                         rh_box = int(_qy1 - _qy0)
+                    _rad_p = np.radians(angle)
+                    _cp, _sp = float(np.cos(_rad_p)), float(np.sin(_rad_p))
+                    _up = _rpt[:, 0] * _cp + _rpt[:, 1] * _sp
+                    _vp = -_rpt[:, 0] * _sp + _rpt[:, 1] * _cp
+                    poly_u_w = float(_up.max() - _up.min())
+                    poly_v_h = float(_vp.max() - _vp.min())
             except Exception:
                 pass
 
-            th = np.radians(abs(angle))
-            c_, s_ = float(np.cos(th)), float(np.sin(th))
-            denom = c_ * c_ - s_ * s_
-            fit_w, fit_h = rw_box, rh_box
-            if denom > 0.05:
-                _t_w = (rw_box * c_ - rh_box * s_) / denom
-                _t_h = (rh_box * c_ - rw_box * s_) / denom
-                _b_w = (w * c_ - h * s_) / denom
-                _b_h = (h * c_ - w * s_) / denom
-                if 24 < _t_w <= (rw_box + rh_box) * 0.95 \
-                        and 10 < _t_h <= (rw_box + rh_box) * 0.95:
-                    fit_w, fit_h = int(_t_w * 0.94), int(_t_h * 0.94)
-                if 24 < _b_w <= (w + h) * 0.95 \
-                        and 10 < _b_h <= (w + h) * 0.95:
-                    fit_w = max(fit_w, int(_b_w * 0.94))
-                    fit_h = max(fit_h, int(_b_h * 0.94))
+            def _inscribed_wh(W: float, H: float, ang_deg: float,
+                              pu: float, pv: float) -> Tuple[int, int]:
+                rad = np.radians(ang_deg)
+                c, s = abs(float(np.cos(rad))), abs(float(np.sin(rad)))
+                if c - s > 0.15:
+                    den = c * c - s * s
+                    tw_ = (W * c - H * s) / den
+                    th_ = (H * c - W * s) / den
+                elif s - c > 0.15:
+                    den = s * s - c * c
+                    tw_ = (H * s - W * c) / den
+                    th_ = (W * s - H * c) / den
+                else:
+                    diag = 1.38 * min(W, H)
+                    if pu >= 16.0 and pv >= 10.0:
+                        tot = pu + pv
+                        tw_ = diag * max(0.45, min(0.75, pu / max(1.0, tot)))
+                        th_ = max(14.0, diag - tw_)
+                    else:
+                        tw_, th_ = 0.68 * diag, 0.32 * diag
+                if tw_ < 16.0 or th_ < 12.0:
+                    if s > c:
+                        tw_, th_ = H * 0.90, W * 0.90
+                    else:
+                        tw_, th_ = W * 0.90, H * 0.90
+                cap = float(np.hypot(W, H)) * 0.96
+                tw_ = float(np.clip(tw_ * 0.94, 18.0, cap))
+                th_ = float(np.clip(th_ * 0.94, 14.0, cap))
+                return int(tw_), int(th_)
+
+            fit_w, fit_h = _inscribed_wh(float(w), float(h), angle,
+                                         poly_u_w, poly_v_h)
+            _rw2, _rh2 = _inscribed_wh(float(rw_box), float(rh_box), angle,
+                                       poly_u_w, poly_v_h)
+            fit_w = max(fit_w, _rw2)
+            fit_h = max(fit_h, _rh2)
+            if poly_u_w >= 18.0 and poly_v_h >= 12.0:
+                _rad_f = np.radians(angle)
+                _cf, _sf = abs(float(np.cos(_rad_f))), abs(float(np.sin(_rad_f)))
+                _pw_t = min(float(np.hypot(w, h)) * 0.94, poly_u_w * 1.15)
+                _ph_t = min(float(np.hypot(w, h)) * 0.94, poly_v_h * 1.25)
+                if (_pw_t * _cf + _ph_t * _sf <= max(w, rw_box) * 1.08
+                        and _pw_t * _sf + _ph_t * _cf <= max(h, rh_box) * 1.08):
+                    fit_w = max(fit_w, int(_pw_t))
+                    fit_h = max(fit_h, int(_ph_t))
+
             font, lines, sw = self._wrap_and_fit(
                 draw, region.translated_text, fit_w, fit_h, style=style, max_size=max_font
             )
@@ -3257,15 +3292,15 @@ class _MangaTranslatorBody_95:
                       f"font={getattr(font, 'size', '?')}")
 
             _rbb2 = font.getbbox("آیگچ", stroke_width=sw)
-            line_h = (_rbb2[3] - _rbb2[1]) + max(3, int(round(
-                (_rbb2[3] - _rbb2[1]) * 0.14)))
-            tmp_h = line_h * len(lines) + 10
+            _gh = max(8, _rbb2[3] - _rbb2[1])
+            line_h = _gh + max(3, int(round(_gh * 0.14)))
+            tmp_h = line_h * len(lines) + 22 + 2 * sw
             tmp_w = 0
             for line in lines:
                 shaped = self._shape_farsi(line)
                 lw = draw.textbbox((0, 0), shaped, font=font, stroke_width=sw)[2]
                 tmp_w = max(tmp_w, lw)
-            tmp_w += 14
+            tmp_w = max(24, tmp_w + 20 + 2 * sw)
 
             tmp = Image.new("RGBA", (tmp_w, tmp_h), (0, 0, 0, 0))
             tmp_draw = ImageDraw.Draw(tmp)
@@ -3274,7 +3309,7 @@ class _MangaTranslatorBody_95:
                 shaped = self._shape_farsi(line)
                 line_w = tmp_draw.textbbox((0, 0), shaped, font=font, stroke_width=sw)[2]
                 tx = (tmp_w - line_w) // 2
-                ty = 15 + i * line_h
+                ty = 11 + sw + i * line_h
                 tmp_draw.text(
                     (tx, ty),
                     shaped,
@@ -3286,8 +3321,8 @@ class _MangaTranslatorBody_95:
 
             rotated = tmp.rotate(-angle, expand=True, resample=Image.BICUBIC)
 
-            max_rw = max(24, int(w * 1.04))
-            max_rh = max(24, int(h * 1.04))
+            max_rw = max(24, int(max(w, rw_box) * 1.05))
+            max_rh = max(24, int(max(h, rh_box) * 1.05))
             rw0, rh0 = rotated.size
             scale_fit = min(1.0, max_rw / max(1, rw0), max_rh / max(1, rh0))
             if scale_fit < 0.99:
@@ -3348,8 +3383,7 @@ class _MangaTranslatorBody_95:
                     continue
                 _lb = line_boxes[li]
                 _ang = float(line_angles[li]) if li < len(line_angles) else 0.0
-                if abs(_ang) > 45.0:
-                    _ang = 0.0
+                _ang = self._normalize_angle_deg(_ang)
                 _f = self._load_font(fsize, style=style)
                 _sh = self._shape_farsi(chunk)
                 _lw = draw.textbbox((0, 0), _sh, font=_f,
@@ -3531,10 +3565,8 @@ class _MangaTranslatorBody_95:
                     t_seg = float((s - row_cum[k]) / max(1e-6, row_len[k]))
                     cx_ = row_path[k, 0] + row_tang[k, 0] * t_seg * row_len[k]
                     cy_ = row_path[k, 1] + row_tang[k, 1] * t_seg * row_len[k]
-                    ang_w = float(np.degrees(np.arctan2(row_tang[k, 1],
-                                                        row_tang[k, 0])))
-                    if abs(ang_w) > 75.0:
-                        ang_w = 0.0
+                    ang_w = self._normalize_angle_deg(float(np.degrees(
+                        np.arctan2(row_tang[k, 1], row_tang[k, 0]))))
                     _wb = draw.textbbox((0, 0), wd, font=_f,
                                         stroke_width=_sw_r)
                     tw = int(_wb[2] - _wb[0]) + 2 * _sw_r + 8

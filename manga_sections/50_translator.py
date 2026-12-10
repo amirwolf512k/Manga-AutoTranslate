@@ -656,23 +656,26 @@ class MangaTranslator:
 
         self.font_path = font_path
 
+        _DEFAULT_STYLE_FONTS = {
+            "normal":         "Vazirmatn-Bold.ttf",
+            "free_text":      "Vazirmatn-Regular.ttf",
+            "shout":          "Vazirmatn-Black.ttf",
+            "comedy_shout":   "Gandom.ttf",
+            "whisper":        "Nahid.ttf",
+            "thought":        "Samim-Bold.ttf",
+            "system":         "Sahel-Bold.ttf",
+            "letter":         "Amiri-Regular.ttf",
+            "narrator":       "Shabnam-Bold.ttf",
+            "monster":        "Sahel-Black.ttf",
+            "cry":            "NotoNaskhArabic-Regular.ttf",
+            "fear":           "Sahel-Light.ttf",
+            "broadcast":      "Vazirmatn-Medium.ttf",
+            "sun_thought":    "Parastoo.ttf",
+            "square_thought": "NotoNaskhArabic-Bold.ttf",
+            "black":          "Tanha.ttf",
+        }
         self.font_by_style: Dict[str, str] = {
-            "normal": font_path,
-            "shout": font_path,
-            "comedy_shout": font_path,
-            "whisper": font_path,
-            "sun_thought": font_path,
-            "thought": font_path,
-            "free_text": font_path,
-            "system": font_path,
-            "monster": font_path,
-            "cry": font_path,
-            "fear": font_path,
-            "broadcast": font_path,
-            "letter": font_path,
-            "narrator": font_path,
-            "square_thought": font_path,
-            "black": font_path,
+            k: font_path for k in _DEFAULT_STYLE_FONTS
         }
         self.reading_order = reading_order
         self.group_margin = group_margin
@@ -748,40 +751,45 @@ class MangaTranslator:
                 "پیشنهاد: فونت Vazirmatn (رایگان و متن‌باز)."
             )
 
-        try:
-            _sys_fp = (self.font_by_style or {}).get("system")
-            _sys_default = (not _sys_fp
-                            or not os.path.isfile(_sys_fp)
-                            or os.path.abspath(str(_sys_fp))
-                            == os.path.abspath(str(font_path)))
-            if _sys_default:
-                _dirs = []
-                _dirs.append(os.path.dirname(os.path.abspath(font_path)))
-                _dirs.append(os.path.join(os.getcwd(), "fonts"))
+        if self.style_fonts:
+            try:
+                _dirs = [os.path.dirname(os.path.abspath(font_path)),
+                         os.path.join(os.getcwd(), "fonts")]
                 try:
                     _dirs.append(os.path.join(
                         os.path.dirname(os.path.abspath(__file__)), "fonts"))
                 except Exception:
                     pass
-                for _d in _dirs:
-                    if not os.path.isdir(_d):
+                _dirs = [d for d in dict.fromkeys(_dirs) if d and os.path.isdir(d)]
+                _auto_loaded = []
+                for _st, _fname in _DEFAULT_STYLE_FONTS.items():
+                    if _st == "normal":
                         continue
-                    _hit = ""
-                    for _prio in ("code", "mono", "system", "sahel-bold",
-                                  "vazirmatn-medium", "shabnam-bold", "sahel"):
-                        for _f in sorted(os.listdir(_d)):
-                            _fl = _f.lower()
-                            if _fl.endswith((".ttf", ".otf")) and _prio in _fl:
-                                _hit = os.path.join(_d, _f)
+                    for _d in _dirs:
+                        _cand = os.path.join(_d, _fname)
+                        if os.path.isfile(_cand):
+                            self.font_by_style[_st] = _cand
+                            _auto_loaded.append(_st)
+                            break
+                if os.path.abspath(str(self.font_by_style.get("system") or "")) == os.path.abspath(str(font_path)):
+                    for _d in _dirs:
+                        _hit = ""
+                        for _prio in ("code", "mono", "system", "sahel-bold",
+                                      "vazirmatn-medium", "shabnam-bold", "sahel"):
+                            for _f in sorted(os.listdir(_d)):
+                                _fl = _f.lower()
+                                if _fl.endswith((".ttf", ".otf")) and _prio in _fl:
+                                    _hit = os.path.join(_d, _f)
+                                    break
+                            if _hit:
                                 break
                         if _hit:
+                            self.font_by_style["system"] = _hit
                             break
-                    if _hit:
-                        self.font_by_style["system"] = _hit
-                        print(f"[*] فونت سیستم: {os.path.basename(_hit)}")
-                        break
-        except Exception:
-            pass
+                if _auto_loaded:
+                    print(f"[*] فونت خودکار برای {len(_auto_loaded)} سبک بالن از پوشهٔ fonts بارگذاری شد.")
+            except Exception:
+                pass
 
         if gpu is None:
             _dml = False
