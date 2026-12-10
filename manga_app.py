@@ -1748,6 +1748,164 @@ def _ensure_webview() -> bool:
         return False
 
 
+_MT_DOC_START_JS = r"""(function(){
+  if (window.__mtDocHook) return; window.__mtDocHook = 1;
+  try{
+    if (!window.__mtNat){
+      window.__mtNat = {
+        co: URL.createObjectURL.bind(URL),
+        rev: URL.revokeObjectURL ? URL.revokeObjectURL.bind(URL) : function(){},
+        td: HTMLCanvasElement.prototype.toDataURL,
+        tb: HTMLCanvasElement.prototype.toBlob,
+        gid: CanvasRenderingContext2D.prototype.getImageData,
+        di: CanvasRenderingContext2D.prototype.drawImage
+      };
+    }
+  }catch(e){}
+  if (!window.__MT_BLOBS) window.__MT_BLOBS = {};
+  if (!window.__MT_BLOB_ORDER) window.__MT_BLOB_ORDER = [];
+  if (typeof window.__MT_BLOB_BYTES !== 'number') window.__MT_BLOB_BYTES = 0;
+  if (!window.__MT_NET_URLS) window.__MT_NET_URLS = [];
+  if (!window.__MT_NET_SEEN) window.__MT_NET_SEEN = {};
+  function sniffU8(u8){
+    if(!u8 || u8.length < 12) return '';
+    if(u8[0]===0xFF && u8[1]===0xD8 && u8[2]===0xFF) return 'image/jpeg';
+    if(u8[0]===0x89 && u8[1]===0x50 && u8[2]===0x4E && u8[3]===0x47) return 'image/png';
+    if(u8[0]===0x52 && u8[1]===0x49 && u8[2]===0x46 && u8[8]===0x57 && u8[9]===0x45 && u8[10]===0x42 && u8[11]===0x50) return 'image/webp';
+    if(u8[4]===0x66 && u8[5]===0x74 && u8[6]===0x79 && u8[7]===0x70){
+      var br = String.fromCharCode(u8[8],u8[9],u8[10],u8[11]).toLowerCase();
+      if(br==='avif'||br==='avis'||br==='heic'||br==='mif1') return 'image/' + (br.indexOf('he')===0 ? 'heic' : 'avif');
+    }
+    if(u8[0]===0x42 && u8[1]===0x4D) return 'image/bmp';
+    if(u8[0]===0x00 && u8[1]===0x00 && u8[2]===0x00 && u8[3]===0x0C && u8[8]===0x6A && u8[9]===0x50) return 'image/jp2';
+    return '';
+  }
+  window.__mtSniffMime = window.__mtSniffMime || sniffU8;
+  window.__mtFixBlob = window.__mtFixBlob || function(b){
+    return new Promise(function(res){
+      try{
+        if(!b){ res(null); return; }
+        var tp = String(b.type || '').trim();
+        if(tp.indexOf('image/') === 0){ res(b); return; }
+        if(b.slice && b.arrayBuffer){
+          b.slice(0, 16).arrayBuffer().then(function(ab){
+            var m = sniffU8(new Uint8Array(ab));
+            res(m ? new Blob([b], {type: m}) : b);
+          }).catch(function(){ res(b); });
+          return;
+        }
+        res(b);
+      }catch(e){ res(b); }
+    });
+  };
+  function regBlob(k0, blobObj){
+    try{
+      if(!k0 || !blobObj) return;
+      var ex = window.__MT_BLOBS[k0];
+      if(ex && ex !== 1) return;
+      if(!ex) window.__MT_BLOB_ORDER.push(k0);
+      window.__MT_BLOBS[k0] = blobObj;
+      window.__MT_BLOB_BYTES += (blobObj.size || 0);
+      window.__mtCoSeen = 1;
+      while(window.__MT_BLOB_BYTES > 240000000 && window.__MT_BLOB_ORDER.length > 1){
+        var oldK = window.__MT_BLOB_ORDER.shift();
+        var oldB = window.__MT_BLOBS[oldK];
+        if(oldB && oldB.size) window.__MT_BLOB_BYTES -= oldB.size;
+        try{ delete window.__MT_BLOBS[oldK]; }catch(e3){}
+      }
+    }catch(e){}
+  }
+  window.__mtRegBlob = regBlob;
+  try{
+    if(!window.__mtCOHook){
+      window.__mtCOHook = 1;
+      var _co = (window.__mtNat && window.__mtNat.co) || URL.createObjectURL.bind(URL);
+      URL.createObjectURL = function(b){
+        var u = '';
+        try{ u = _co(b); }
+        catch(e){ return _co.apply(URL, arguments); }
+        try{
+          if(b && typeof Blob !== 'undefined' && b instanceof Blob && (b.size || 0) > 12000){
+            var tp = String(b.type || '').trim();
+            var k0 = String(u).split('#')[0];
+            if(/^image\//i.test(tp) && !/^image\/gif/i.test(tp)){
+              regBlob(k0, b);
+            }else if(!tp || /^(?:application|binary)\/octet-stream$/i.test(tp)){
+              window.__mtFixBlob(b).then(function(tb){
+                if(tb && /^image\//i.test(String(tb.type || ''))) regBlob(k0, tb);
+              });
+            }
+          }
+        }catch(e2){}
+        return u;
+      };
+    }
+  }catch(e){}
+  function pushEarlyNet(u){
+    try{
+      if(!u) return;
+      var s = String(u).split('#')[0];
+      if(!/^https?:/i.test(s)) return;
+      if(window.__MT_NET_SEEN[s]) return;
+      window.__MT_NET_SEEN[s] = 1;
+      window.__MT_NET_URLS.push(s);
+      if(window.__MT_NET_URLS.length > 600){
+        var old = window.__MT_NET_URLS.shift();
+        try{ delete window.__MT_NET_SEEN[old]; }catch(e){}
+      }
+    }catch(e){}
+  }
+  try{
+    var _f = window.fetch;
+    if(typeof _f === 'function' && !window.__mtFH){
+      window.__mtFH = 1;
+      window.fetch = function(){
+        var p = _f.apply(this, arguments);
+        try{
+          var a0 = arguments[0], u0 = '';
+          if(a0){ if(typeof a0 === 'string') u0 = a0; else if(a0.url) u0 = String(a0.url); }
+          p.then(function(r){
+            try{
+              var ct = (r.headers && r.headers.get('content-type')) || '';
+              if(/^image\//i.test(String(ct).trim()) && !/^image\/gif/i.test(String(ct).trim()))
+                pushEarlyNet(r.url || u0);
+            }catch(e){}
+          }).catch(function(){});
+        }catch(e){}
+        return p;
+      };
+    }
+  }catch(e){}
+  try{
+    var _o = XMLHttpRequest.prototype.open, _s = XMLHttpRequest.prototype.send;
+    if(!window.__mtXH){
+      window.__mtXH = 1;
+      XMLHttpRequest.prototype.open = function(m, u){
+        try{ this.__mtU = String(u || ''); }catch(e){}
+        return _o.apply(this, arguments);
+      };
+      XMLHttpRequest.prototype.send = function(){
+        try{
+          var x = this;
+          x.addEventListener('loadend', function(){
+            try{
+              var ct = '';
+              try{ ct = x.getResponseHeader('content-type') || ''; }catch(e){}
+              var ru = '';
+              try{ ru = x.responseURL || x.__mtU || ''; }catch(e){}
+              if(/^image\//i.test(String(ct).trim()) && !/^image\/gif/i.test(String(ct).trim()))
+                pushEarlyNet(ru);
+            }catch(e){}
+          });
+        }catch(e){}
+        return _s.apply(this, arguments);
+      };
+    }
+  }catch(e){}
+})();
+"""
+
+
 _MT_BROWSER_WIN_JS = r"""(function(){
   if (window.__mtBwBtn) return; window.__mtBwBtn = 1;
   try{
@@ -1813,14 +1971,20 @@ _MT_BROWSER_WIN_JS = r"""(function(){
   }
   function cleanCreateUrl(b){
     try{
+      if(window.__mtNat && window.__mtNat.co) return window.__mtNat.co(b);
+    }catch(e){}
+    try{
       if(URL.createObjectURL && URL.createObjectURL.toString().indexOf('[native code]') >= 0)
         return URL.createObjectURL(b);
     }catch(e){}
     try{ var cw = cleanWin(); if(cw && cw.URL && cw.URL.createObjectURL) return cw.URL.createObjectURL(b); }catch(e){}
-    try{ return _co.apply(URL, [b]); }catch(e){}
     return '';
   }
   function cleanToData(cv, mime, q){
+    try{
+      if(window.__mtNat && window.__mtNat.td)
+        return window.__mtNat.td.call(cv, mime || 'image/jpeg', q || 0.92);
+    }catch(e){}
     try{
       var cw = cleanWin();
       if(cw && cw.HTMLCanvasElement)
@@ -1829,6 +1993,12 @@ _MT_BROWSER_WIN_JS = r"""(function(){
     return cv.toDataURL(mime || 'image/jpeg', q || 0.92);
   }
   function cleanToBlob(cv, cb, mime, q){
+    try{
+      if(window.__mtNat && window.__mtNat.tb){
+        window.__mtNat.tb.call(cv, cb, mime || 'image/jpeg', q || 0.92);
+        return;
+      }
+    }catch(e){}
     try{
       var cw = cleanWin();
       if(cw && cw.HTMLCanvasElement){
@@ -1842,6 +2012,10 @@ _MT_BROWSER_WIN_JS = r"""(function(){
   function cleanDraw(ctx){
     var args = Array.prototype.slice.call(arguments, 1);
     try{
+      if(window.__mtNat && window.__mtNat.di)
+        return window.__mtNat.di.apply(ctx, args);
+    }catch(e){}
+    try{
       var cw = cleanWin();
       if(cw && cw.CanvasRenderingContext2D)
         return cw.CanvasRenderingContext2D.prototype.drawImage.apply(ctx, args);
@@ -1849,6 +2023,10 @@ _MT_BROWSER_WIN_JS = r"""(function(){
     return ctx.drawImage.apply(ctx, args);
   }
   function cleanGetImgData(ctx, sx, sy, sw, sh){
+    try{
+      if(window.__mtNat && window.__mtNat.gid)
+        return window.__mtNat.gid.call(ctx, sx, sy, sw, sh);
+    }catch(e){}
     try{
       var cw = cleanWin();
       if(cw && cw.CanvasRenderingContext2D)
@@ -1930,6 +2108,7 @@ _MT_BROWSER_WIN_JS = r"""(function(){
   }
   function scanCanvases(){
     try{
+      if(window.__mtCoSeen) return;
       var cvs = document.querySelectorAll('canvas');
       for(var i=0;i<cvs.length;i++){
         var cv = cvs[i];
@@ -2043,11 +2222,20 @@ _MT_BROWSER_WIN_JS = r"""(function(){
           if(b && typeof Blob !== 'undefined' && b instanceof Blob && (b.size || 0) > 12000){
             var tp = String(b.type || '').trim();
             var k0 = String(u).split('#')[0];
+            var reg = function(bb){
+              if(!k0 || !bb) return;
+              if(!window.__MT_BLOB_ORDER) window.__MT_BLOB_ORDER = [];
+              if(!window.__MT_BLOBS[k0] || window.__MT_BLOBS[k0] === 1){
+                if(!window.__MT_BLOBS[k0]) window.__MT_BLOB_ORDER.push(k0);
+                hold(k0, bb);
+                window.__mtCoSeen = 1;
+              }
+            };
             if(tp.indexOf('image/') === 0 && tp.indexOf('image/gif') !== 0){
-              hold(k0, b);
+              reg(b);
             }else if(!tp || /^(?:application|binary)\/octet-stream$/i.test(tp)){
               fixUntypedBlob(b).then(function(tb){
-                if(tb && String(tb.type||'').indexOf('image/') === 0) hold(k0, tb);
+                if(tb && String(tb.type||'').indexOf('image/') === 0) reg(tb);
               });
             }
           }
@@ -2294,6 +2482,24 @@ _MT_BROWSER_WIN_JS = r"""(function(){
     }
     domPass();
     perfPass();
+    try{
+      var nu = window.__MT_NET_URLS || [];
+      for(var ni=0;ni<nu.length;ni++) add(nu[ni]);
+    }catch(e){}
+    try{
+      var bo = window.__MT_BLOB_ORDER || [];
+      for(var bi=0;bi<bo.length;bi++){
+        var bk0 = bo[bi];
+        var bv0 = window.__MT_BLOBS && window.__MT_BLOBS[bk0];
+        if(bv0 && bv0 !== 1 && (bv0.size || 0) > 12000) add(bk0);
+      }
+      if(!bo.length && window.__MT_BLOBS){
+        for(var bk1 in window.__MT_BLOBS){
+          var bv1 = window.__MT_BLOBS[bk1];
+          if(bv1 && bv1 !== 1 && (bv1.size || 0) > 12000) add(bk1);
+        }
+      }
+    }catch(e){}
     scanCanvases();
     try{
       for(var ci=0;ci<window.__MT_CV_URLS.length;ci++) add(window.__MT_CV_URLS[ci]);
@@ -2552,7 +2758,16 @@ _MT_BROWSER_WIN_JS = r"""(function(){
   function clearRec(){
     rec = false;
     try{ sessionStorage.removeItem(REC_KEY); }catch(e){}
-    try{ window.__MT_CV_URLS = []; window.__MT_CV_HASHES = {}; }catch(e){}
+    try{
+      window.__MT_CV_URLS = [];
+      window.__MT_CV_HASHES = {};
+      window.__MT_BLOBS = {};
+      window.__MT_BLOB_ORDER = [];
+      window.__MT_BLOB_BYTES = 0;
+      window.__mtCoSeen = 0;
+      window.__MT_NET_URLS = [];
+      window.__MT_NET_SEEN = {};
+    }catch(e){}
     accClear();
   }
 
@@ -2601,6 +2816,17 @@ _MT_BROWSER_WIN_JS = r"""(function(){
           y += step;
           window.scrollTo(0, y);
           if(scEl) try{ scEl.scrollTop = y; }catch(e){}
+          else{
+            try{
+              var cvs = document.querySelectorAll('canvas');
+              for(var ci=0;ci<cvs.length;ci++){
+                var cv = cvs[ci];
+                if(cv && !cv.__mtInternal && (cv.width|0) >= 250 && (cv.height|0) >= 250){
+                  cv.dispatchEvent(new WheelEvent('wheel', {deltaY: step, bubbles: true, cancelable: true}));
+                }
+              }
+            }catch(e){}
+          }
           try{ scanCanvases(); }catch(e){}
           n++;
           var h = H();
@@ -2625,7 +2851,14 @@ _MT_BROWSER_WIN_JS = r"""(function(){
   function doExtract(){
     closeAll();
     var list = collectAll();
-    if(rec && (!list.length || hasBlobRec(list))){
+    var hasCv = false;
+    try{
+      var cvs = document.querySelectorAll('canvas');
+      for(var i=0;i<cvs.length;i++){
+        if(cvs[i] && !cvs[i].__mtInternal && (cvs[i].width|0)>=250 && (cvs[i].height|0)>=250){ hasCv = true; break; }
+      }
+    }catch(e){}
+    if(rec && (!list.length || hasBlobRec(list) || hasCv)){
       cnt.textContent = '… اسکرول خودکار برای گرفتن همهٔ صفحه‌ها';
       autoScroll(function(){ afterCollect(collectAll()); });
       return;
@@ -3128,7 +3361,8 @@ _MT_BROWSER_WIN_JS = r"""(function(){
               f.readAsDataURL(bb);
             }catch(e){ res(''); }
           };
-          if(b && String(b.type || '').indexOf('avif') !== -1){
+          var bt = String((b && b.type) || '').toLowerCase();
+          if(b && (bt.indexOf('avif') !== -1 || bt.indexOf('heic') !== -1 || bt.indexOf('jp2') !== -1)){
             try{
               createImageBitmap(b).then(function(bp){
                 try{
@@ -3408,10 +3642,15 @@ class _DesktopApi:
             except Exception:
                 pass
             self._br_fresh = True
+            self._br_ds_installed = False
             self._br_win = webview.create_window(
                 "مرورگر داخلی — استخراج عکس مانهوا", u,
                 width=1150, height=840, min_size=(760, 520),
                 background_color="#060607", js_api=self)
+            try:
+                self._br_win.events.before_show += self._on_br_before_show
+            except Exception:
+                pass
             self._br_win.events.loaded += self._on_br_loaded
             self._br_win.events.closed += self._on_br_closed
         except Exception as e:
@@ -3419,10 +3658,67 @@ class _DesktopApi:
 
     def _on_br_closed(self):
         self._br_win = None
+        self._br_ds_installed = False
+
+    def _install_br_doc_start(self):
+        if getattr(self, "_br_ds_installed", False) or self._br_win is None:
+            return
+        try:
+            nat = getattr(self._br_win, "native", None)
+            if nat is not None:
+                wv = getattr(nat, "webview", None)
+                core = getattr(wv, "CoreWebView2", None) if wv is not None else None
+                if core is not None and hasattr(core, "AddScriptToExecuteOnDocumentCreatedAsync"):
+                    from System import Func, Object
+                    def _add_ds():
+                        core.AddScriptToExecuteOnDocumentCreatedAsync(_MT_DOC_START_JS)
+                        return None
+                    wv.Invoke(Func[Object](_add_ds))
+                    self._br_ds_installed = True
+                    return
+        except Exception:
+            pass
+        try:
+            from webview.platforms import gtk as _wv_gtk
+            bv = _wv_gtk.BrowserView.instances.get(self._br_win.uid)
+            mgr = getattr(bv, "manager", None) if bv is not None else None
+            if mgr is not None and hasattr(_wv_gtk, "webkit"):
+                _wk = _wv_gtk.webkit
+                _us = _wk.UserScript.new(
+                    _MT_DOC_START_JS,
+                    _wk.UserContentInjectedFrames.TOP_FRAME,
+                    _wk.UserScriptInjectionTime.START,
+                    None, None,
+                )
+                mgr.add_script(_us)
+                self._br_ds_installed = True
+                return
+        except Exception:
+            pass
+        try:
+            from webview.platforms import qt as _wv_qt
+            bv = _wv_qt.BrowserView.instances.get(self._br_win.uid)
+            wv = getattr(bv, "webview", None) if bv is not None else None
+            pg = wv.page() if wv is not None and hasattr(wv, "page") else None
+            if pg is not None and hasattr(pg, "scripts"):
+                _sc = _wv_qt.QWebEngineScript()
+                _sc.setName("mt_doc_start")
+                _sc.setSourceCode(_MT_DOC_START_JS)
+                _sc.setInjectionPoint(_wv_qt.QWebEngineScript.DocumentCreation)
+                _sc.setWorldId(_wv_qt.QWebEngineScript.MainWorld)
+                _sc.setRunsOnSubFrames(False)
+                pg.scripts().insert(_sc)
+                self._br_ds_installed = True
+        except Exception:
+            pass
+
+    def _on_br_before_show(self):
+        self._install_br_doc_start()
 
     def _on_br_loaded(self):
         try:
             if self._br_win is not None:
+                self._install_br_doc_start()
                 try:
                     u = self._br_win.get_current_url()
                 except Exception:
@@ -3456,6 +3752,7 @@ class _DesktopApi:
                             "return 1})()")
                     except Exception:
                         pass
+                self._br_win.evaluate_js(_MT_DOC_START_JS)
                 self._br_win.evaluate_js(_MT_BROWSER_WIN_JS)
         except Exception:
             pass
