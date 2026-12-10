@@ -36,6 +36,161 @@ class BrowserActivity : Activity() {
 
         var lastSite: String = ""
 
+        private const val DOC_START_JS = """
+(function(){
+var W=window;
+if(W.__mtDocHook)return;
+W.__mtDocHook=1;
+try{
+if(!W.__mtNat){
+W.__mtNat={
+co:URL.createObjectURL.bind(URL),
+rev:URL.revokeObjectURL?URL.revokeObjectURL.bind(URL):function(){},
+td:HTMLCanvasElement.prototype.toDataURL,
+tb:HTMLCanvasElement.prototype.toBlob,
+gid:CanvasRenderingContext2D.prototype.getImageData,
+di:CanvasRenderingContext2D.prototype.drawImage
+};
+}
+}catch(e){}
+if(!W.__MT_FOUND){W.__MT_FOUND={};W.__MT_ORDER=[];}
+if(!W.__MT_BLOBS){W.__MT_BLOBS={};}
+if(!W.__MT_BLOB_ORDER){W.__MT_BLOB_ORDER=[];}
+if(typeof W.__MT_BLOB_BYTES!=='number'){W.__MT_BLOB_BYTES=0;}
+if(!W.__MT_CV_HASHES){W.__MT_CV_HASHES={};}
+if(!W.__MT_NET_URLS){W.__MT_NET_URLS=[];W.__MT_NET_SEEN={};}
+if(typeof W.__MT_T0!=='number'){W.__MT_T0=0;}
+function sniffU8(u8){
+if(!u8||u8.length<12)return '';
+if(u8[0]===0xFF&&u8[1]===0xD8&&u8[2]===0xFF)return 'image/jpeg';
+if(u8[0]===0x89&&u8[1]===0x50&&u8[2]===0x4E&&u8[3]===0x47)return 'image/png';
+if(u8[0]===0x52&&u8[1]===0x49&&u8[2]===0x46&&u8[8]===0x57&&u8[9]===0x45&&u8[10]===0x42&&u8[11]===0x50)return 'image/webp';
+if(u8[4]===0x66&&u8[5]===0x74&&u8[6]===0x79&&u8[7]===0x70){
+var br=String.fromCharCode(u8[8],u8[9],u8[10],u8[11]).toLowerCase();
+if(br==='avif'||br==='avis'||br==='heic'||br==='mif1')return 'image/'+(br.indexOf('he')===0?'heic':'avif');
+}
+if(u8[0]===0x42&&u8[1]===0x4D)return 'image/bmp';
+if(u8[0]===0x00&&u8[1]===0x00&&u8[2]===0x00&&u8[3]===0x0C&&u8[8]===0x6A&&u8[9]===0x50)return 'image/jp2';
+return ''
+}
+W.__mtFixBlob=W.__mtFixBlob||function(b){
+return new Promise(function(res){
+try{
+if(!b){res(null);return}
+var tp=String(b.type||'').trim();
+if(tp.indexOf('image/')===0){res(b);return}
+if(b.slice&&b.arrayBuffer){
+b.slice(0,16).arrayBuffer().then(function(ab){
+var m=sniffU8(new Uint8Array(ab));
+res(m?new Blob([b],{type:m}):b)
+}).catch(function(){res(b)});
+return
+}
+res(b)
+}catch(e){res(b)}
+})
+};
+function regBlob(k0,b){
+try{
+if(!k0||!b)return;
+var ex=W.__MT_BLOBS[k0];
+if(ex&&ex!==1)return;
+if(!ex)W.__MT_BLOB_ORDER.push(k0);
+W.__MT_BLOBS[k0]=b;
+W.__MT_BLOB_BYTES+=(b.size||0);
+W.__mtCoSeen=1;
+if(!Object.prototype.hasOwnProperty.call(W.__MT_FOUND,k0)){
+W.__MT_FOUND[k0]=k0;
+W.__MT_ORDER.push(k0);
+}
+while(W.__MT_BLOB_BYTES>240000000&&W.__MT_BLOB_ORDER.length>1){
+var oldK=W.__MT_BLOB_ORDER.shift();
+var oldB=W.__MT_BLOBS[oldK];
+if(oldB&&oldB.size)W.__MT_BLOB_BYTES-=oldB.size;
+try{delete W.__MT_BLOBS[oldK]}catch(e3){}
+}
+}catch(e){}
+}
+W.__mtRegBlob=regBlob;
+try{
+if(!W.__mtCO){
+W.__mtCO=1;
+var _co=(W.__mtNat&&W.__mtNat.co)||URL.createObjectURL.bind(URL);
+W.__mtOrigCO=_co;
+URL.createObjectURL=function(b){
+var u='';
+try{u=_co(b)}catch(e){return _co.apply(URL,arguments)}
+try{
+if(b&&(typeof Blob!=='undefined')&&b instanceof Blob&&(b.size||0)>12000){
+var tp=String(b.type||'').trim();
+var k0=String(u).split('#')[0];
+if(/^image\//i.test(tp)&&!/^image\/gif/i.test(tp)){regBlob(k0,b)}
+else if(!tp||/^(?:application|binary)\/octet-stream$/i.test(tp)){
+W.__mtFixBlob(b).then(function(tb){if(tb&&/^image\//i.test(String(tb.type||'')))regBlob(k0,tb)})
+}
+}
+}catch(e2){}
+return u
+};
+}
+}catch(e){}
+function pushEarlyNet(u){
+try{
+if(!u)return;
+var s=String(u).split('#')[0];
+if(!/^https?:/i.test(s))return;
+if(W.__MT_NET_SEEN[s])return;
+W.__MT_NET_SEEN[s]=1;
+W.__MT_NET_URLS.push(s);
+if(W.__MT_NET_URLS.length>600){
+var old=W.__MT_NET_URLS.shift();
+try{delete W.__MT_NET_SEEN[old]}catch(e){}
+}
+}catch(e){}
+}
+try{
+var _f=W.fetch;
+if(typeof _f==='function'&&!W.__mtFH){
+W.__mtFH=1;
+W.fetch=function(){
+var p=_f.apply(this,arguments);
+try{
+var a0=arguments[0],u0='';
+if(a0){if(typeof a0==='string')u0=a0;else if(a0.url)u0=String(a0.url)}
+p.then(function(r){
+try{
+var ct=(r.headers&&r.headers.get('content-type'))||'';
+if(/^image\//i.test(String(ct).trim())&&!/^image\/gif/i.test(String(ct).trim()))pushEarlyNet(r.url||u0);
+}catch(e){}
+}).catch(function(){});
+}catch(e){}
+return p
+};
+}
+}catch(e){}
+try{
+var _o=XMLHttpRequest.prototype.open,_s=XMLHttpRequest.prototype.send;
+if(!W.__mtXH){
+W.__mtXH=1;
+XMLHttpRequest.prototype.open=function(m,u){try{this.__mtU=String(u||'')}catch(e){}return _o.apply(this,arguments)};
+XMLHttpRequest.prototype.send=function(){
+try{
+var x=this;
+x.addEventListener('loadend',function(){
+try{
+var ct='';try{ct=x.getResponseHeader('content-type')||''}catch(e){}
+var ru='';try{ru=x.responseURL||x.__mtU||''}catch(e){}
+if(/^image\//i.test(String(ct).trim())&&!/^image\/gif/i.test(String(ct).trim()))pushEarlyNet(ru);
+}catch(e){}
+});
+}catch(e){}
+return _s.apply(this,arguments)
+};
+}
+}catch(e){}
+})()
+        """
+
         private const val EXTRACT_JS = """
 (function(){
 var W=window;
@@ -58,25 +213,30 @@ ifr.remove()
 return null
 };
 W.__mtCreateUrl=W.__mtCreateUrl||function(b){
+try{if(W.__mtNat&&W.__mtNat.co)return W.__mtNat.co(b)}catch(e){}
 try{if(URL.createObjectURL&&URL.createObjectURL.toString().indexOf('[native code]')>=0)return URL.createObjectURL(b)}catch(e){}
 try{var cw=W.__mtClean();if(cw&&cw.URL&&cw.URL.createObjectURL)return cw.URL.createObjectURL(b)}catch(e){}
 try{if(W.__mtOrigCO)return W.__mtOrigCO.apply(URL,[b])}catch(e){}
 return ''
 };
 W.__mtToData=W.__mtToData||function(cv,mime,q){
+try{if(W.__mtNat&&W.__mtNat.td)return W.__mtNat.td.call(cv,mime||'image/jpeg',q||0.92)}catch(e){}
 try{var cw=W.__mtClean();if(cw&&cw.HTMLCanvasElement)return cw.HTMLCanvasElement.prototype.toDataURL.call(cv,mime||'image/jpeg',q||0.92)}catch(e){}
 return cv.toDataURL(mime||'image/jpeg',q||0.92)
 };
 W.__mtToBlob=W.__mtToBlob||function(cv,cb,mime,q){
+try{if(W.__mtNat&&W.__mtNat.tb){W.__mtNat.tb.call(cv,cb,mime||'image/jpeg',q||0.92);return}}catch(e){}
 try{var cw=W.__mtClean();if(cw&&cw.HTMLCanvasElement){cw.HTMLCanvasElement.prototype.toBlob.call(cv,cb,mime||'image/jpeg',q||0.92);return}}catch(e){}
 if(cv.toBlob)cv.toBlob(cb,mime||'image/jpeg',q||0.92);else cb(null)
 };
 W.__mtDraw=W.__mtDraw||function(ctx){
 var args=Array.prototype.slice.call(arguments,1);
+try{if(W.__mtNat&&W.__mtNat.di)return W.__mtNat.di.apply(ctx,args)}catch(e){}
 try{var cw=W.__mtClean();if(cw&&cw.CanvasRenderingContext2D)return cw.CanvasRenderingContext2D.prototype.drawImage.apply(ctx,args)}catch(e){}
 return ctx.drawImage.apply(ctx,args)
 };
 W.__mtGetImgData=W.__mtGetImgData||function(ctx,sx,sy,sw,sh){
+try{if(W.__mtNat&&W.__mtNat.gid)return W.__mtNat.gid.call(ctx,sx,sy,sw,sh)}catch(e){}
 try{var cw=W.__mtClean();if(cw&&cw.CanvasRenderingContext2D)return cw.CanvasRenderingContext2D.prototype.getImageData.call(ctx,sx,sy,sw,sh)}catch(e){}
 return ctx.getImageData(sx,sy,sw,sh)
 };
@@ -145,9 +305,20 @@ return b.replace(/[-_]\d{2,4}x\d{2,4}\./i,'.')}
 function bkey(u){return String(u).split('#')[0]}
 function hold(k,b){
 try{
-if(!b||W.__MT_BLOBS[k])return;
-var n=0;for(var p in W.__MT_BLOBS)n++;
-if(n<120)W.__MT_BLOBS[k]=b
+if(!b)return;
+var ex=W.__MT_BLOBS[k];
+if(ex&&ex!==1)return;
+if(!W.__MT_BLOB_ORDER)W.__MT_BLOB_ORDER=[];
+if(typeof W.__MT_BLOB_BYTES!=='number')W.__MT_BLOB_BYTES=0;
+if(!ex)W.__MT_BLOB_ORDER.push(k);
+W.__MT_BLOBS[k]=b;
+W.__MT_BLOB_BYTES+=(b.size||0);
+while(W.__MT_BLOB_BYTES>240000000&&W.__MT_BLOB_ORDER.length>1){
+var ok=W.__MT_BLOB_ORDER.shift();
+var ob=W.__MT_BLOBS[ok];
+if(ob&&ob.size)W.__MT_BLOB_BYTES-=ob.size;
+try{delete W.__MT_BLOBS[ok]}catch(e3){}
+}
 }catch(e){}}
 function capb(u){
 try{
@@ -241,9 +412,10 @@ var b=arguments[0];
 if(b&&(typeof Blob!=='undefined')&&b instanceof Blob&&(b.size||0)>12000){
 var tp=String(b.type||'').trim();
 var k0=String(u).split('#')[0];
-if(tp.indexOf('image/')===0&&tp.indexOf('image/gif')!==0){hold(k0,b)}
-else if(!tp||/^(?:application|binary)\/octet-stream$/i.test(tp)){
-W.__mtFixBlob(b).then(function(tb){if(tb&&String(tb.type||'').indexOf('image/')===0)hold(k0,tb)})
+if(tp.indexOf('image/')===0&&tp.indexOf('image/gif')!==0){
+if(W.__mtRegBlob)W.__mtRegBlob(k0,b);else{hold(k0,b);capb(u)}
+}else if(!tp||/^(?:application|binary)\/octet-stream$/i.test(tp)){
+W.__mtFixBlob(b).then(function(tb){if(tb&&String(tb.type||'').indexOf('image/')===0){if(W.__mtRegBlob)W.__mtRegBlob(k0,tb);else{hold(k0,tb);capb(u)}}})
 }
 }
 }catch(e2){}
@@ -318,7 +490,7 @@ var u='';
 try{u=el.currentSrc||el.src||''}catch(e){}
 if(u&&u.indexOf('data:')===0)u='';
 if(u&&u.indexOf('blob:')===0){
-if(loaded&&nw&&nh&&Math.max(nw,nh)>=300)capb(u);
+if(!(loaded&&nw&&nh&&Math.max(nw,nh)<300))capb(u);
 u='';
 }
 if(u&&loaded&&nw&&nh&&Math.max(nw,nh)<300)u='';
@@ -403,6 +575,7 @@ try{cap(m[0].replace(/\\\//g,'/'))}catch(e){}}}
 }catch(e){}}
 function canvasPass(){
 try{
+if(W.__mtCoSeen)return;
 var cvs=document.querySelectorAll('canvas');
 if(!W.__mtProbe){W.__mtProbe=document.createElement('canvas');W.__mtProbe.width=16;W.__mtProbe.height=16;W.__mtProbe.__mtInternal=1;W.__mtProbeCtx=W.__mtProbe.getContext('2d')}
 var pctx=W.__mtProbeCtx;
@@ -449,6 +622,8 @@ if(!Object.prototype.hasOwnProperty.call(W.__MT_FOUND,bk)){W.__MT_FOUND[bk]=bu;W
 W.__mtCanvasPass=canvasPass;
 scanAll();
 perfPass();
+try{var nu=W.__MT_NET_URLS||[];for(var ni=0;ni<nu.length;ni++)cap(nu[ni])}catch(e){}
+try{var bo=W.__MT_BLOB_ORDER||[];for(var bi=0;bi<bo.length;bi++){var bk0=bo[bi],bv0=W.__MT_BLOBS&&W.__MT_BLOBS[bk0];if(bv0&&bv0!==1&&(bv0.size||0)>12000)capb(bk0)}}catch(e){}
 canvasPass();
 scriptPass();
 try{return W.__MT_ORDER.slice(0,400)}catch(e){return []}
@@ -480,6 +655,7 @@ try{
 y+=step;
 window.scrollTo(0,y);
 if(scEl)try{scEl.scrollTop=y}catch(e){}
+else{try{var cvs=document.querySelectorAll('canvas');for(var ci=0;ci<cvs.length;ci++){var cv=cvs[ci];if(cv&&!cv.__mtInternal&&(cv.width|0)>=250&&(cv.height|0)>=250){cv.dispatchEvent(new WheelEvent('wheel',{deltaY:step,bubbles:true,cancelable:true}))}}}catch(e){}}
 try{if(window.__mtCanvasPass)window.__mtCanvasPass()}catch(e){}
 n++;
 var h=H();
@@ -500,7 +676,7 @@ tick()
         """
 
         private const val CLEAR_STORE_JS = """
-(function(){try{window.__MT_FOUND={};window.__MT_ORDER=[];window.__MT_BLOBS={};window.__MT_CV_HASHES={};try{window.__MT_T0=(window.performance&&performance.now)?performance.now():0}catch(e){window.__MT_T0=0}}catch(e){}})()
+(function(){try{window.__MT_FOUND={};window.__MT_ORDER=[];window.__MT_BLOBS={};window.__MT_BLOB_ORDER=[];window.__MT_BLOB_BYTES=0;window.__MT_CV_HASHES={};window.__MT_NET_URLS=[];window.__MT_NET_SEEN={};window.__mtCoSeen=0;try{window.__MT_T0=(window.performance&&performance.now)?performance.now():0}catch(e){window.__MT_T0=0}}catch(e){}})()
         """
 
         private val THUMB_CACHE =
@@ -789,6 +965,13 @@ tick()
             CookieManager.getInstance().apply {
                 setAcceptCookie(true)
                 if (Build.VERSION.SDK_INT >= 21) setAcceptThirdPartyCookies(web, true)
+            }
+        } catch (_: Exception) {}
+        try {
+            if (androidx.webkit.WebViewFeature.isFeatureSupported(
+                    androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                androidx.webkit.WebViewCompat.addDocumentStartJavaScript(
+                    web, DOC_START_JS, setOf("*"))
             }
         } catch (_: Exception) {}
         web.webViewClient = object : WebViewClient() {
@@ -1316,7 +1499,7 @@ tick()
     }
 
     private fun showFolderDialogImpl(all: List<String>) {
-        val (folders, _) = buildFolders(all)
+        val (folders, keyBy) = buildFolders(all)
         val order = folders.entries.sortedByDescending { it.value.size }
             .map { it.key }
         val rankOf = HashMap<String, Int>()
@@ -1648,7 +1831,7 @@ tick()
         okBtn.setOnClickListener {
             val sel = ArrayList<String>()
             for (u in all) {
-                val fk = folderOf(u)
+                val fk = keyBy[u] ?: folderOf(u)
                 if (picks[fk]?.contains(u) == true) sel.add(u)
             }
             if (sel.isEmpty()) {
@@ -2322,23 +2505,28 @@ tick()
                     val arr = parseLinksRaw(raw)
                     mergeFound(arr)
                     val snapshot = storeSnapshot()
-                    if (snapshot.length() > 0 && !hasBlobs(snapshot)) {
-                        finishWithDomOrder(snapshot, then)
-                        return@runOnUiThread
-                    }
-                    countLbl.text = "… در حال آماده‌سازی صفحه (اسکرول خودکار)"
-                    startAutoScroll {
-                        try {
-                            syncChapterKey()
-                            web.evaluateJavascript(EXTRACT_JS) { raw2 ->
-                                runOnUiThread {
-                                    val arr2 = parseLinksRaw(raw2)
-                                    mergeFound(arr2)
-                                    finishWithDomOrder(storeSnapshot(), then)
+                    web.evaluateJavascript(
+                        "(function(){try{var c=document.querySelectorAll('canvas');for(var i=0;i<c.length;i++){if(c[i]&&!c[i].__mtInternal&&(c[i].width|0)>=250&&(c[i].height|0)>=250)return 1}}catch(e){}return 0})()"
+                    ) { cvRaw ->
+                        val hasCv = "1" == cvRaw
+                        if (snapshot.length() > 0 && !hasBlobs(snapshot) && !hasCv) {
+                            finishWithDomOrder(snapshot, then)
+                            return@evaluateJavascript
+                        }
+                        countLbl.text = "… در حال آماده‌سازی صفحه (اسکرول خودکار)"
+                        startAutoScroll {
+                            try {
+                                syncChapterKey()
+                                web.evaluateJavascript(EXTRACT_JS) { raw2 ->
+                                    runOnUiThread {
+                                        val arr2 = parseLinksRaw(raw2)
+                                        mergeFound(arr2)
+                                        finishWithDomOrder(storeSnapshot(), then)
+                                    }
                                 }
+                            } catch (_: Exception) {
+                                finishWithDomOrder(storeSnapshot(), then)
                             }
-                        } catch (_: Exception) {
-                            finishWithDomOrder(storeSnapshot(), then)
                         }
                     }
                 }
@@ -2524,7 +2712,8 @@ tick()
             append("(function(){try{var urls=").append(arr.toString()).append(";")
             append("function afix(b){return (window.__mtFixBlob?window.__mtFixBlob(b):Promise.resolve(b)).then(function(fb){b=fb||b;return new Promise(function(res){")
             append("try{")
-            append("if(!b||String(b.type||'').indexOf('avif')<0){res(b);return}")
+            append("var bt=String((b&&b.type)||'').toLowerCase();")
+            append("if(!b||(bt.indexOf('avif')<0&&bt.indexOf('heic')<0&&bt.indexOf('jp2')<0)){res(b);return}")
             append("createImageBitmap(b).then(function(bp){")
             append("try{var c=document.createElement('canvas');")
             append("c.width=bp.width||1;c.height=bp.height||1;")
