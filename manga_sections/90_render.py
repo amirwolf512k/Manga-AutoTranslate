@@ -80,17 +80,25 @@ class _MangaTranslatorBody_90:
                 return c
         return ""
 
-    def _load_font(self, size: int, style: str = "") -> ImageFont.FreeTypeFont:
+    def _resolve_font_path(self, style: str = "") -> str:
+        cache = getattr(self, "_resolved_style_fonts", None)
+        if cache is None:
+            cache = {}
+            self._resolved_style_fonts = cache
+        key = str(style or "")
+        hit = cache.get(key)
+        if hit is not None:
+            return hit
         path = self.font_path
-        if style:
-            cand = (getattr(self, "font_by_style", None) or {}).get(style) or path
+        if key:
+            cand = (getattr(self, "font_by_style", None) or {}).get(key) or path
             if cand and os.path.isfile(cand):
                 if self._font_covers(cand):
                     path = cand
                 else:
                     self._warn_font(
-                        "style:" + style,
-                        f"[!] فونت لحن «{style}» ({os.path.basename(cand)}) گلیف‌های "
+                        "style:" + key,
+                        f"[!] فونت لحن «{key}» ({os.path.basename(cand)}) گلیف‌های "
                         f"فارسی را کامل ندارد (به‌جای حرف مربع می‌افتاد) → فونت اصلی.")
         if not self._font_covers(path):
             alt = self._cover_fallback_font(path)
@@ -100,7 +108,23 @@ class _MangaTranslatorBody_90:
                     f"[!] فونت اصلی ({os.path.basename(str(path))}) حروف فارسی را کامل "
                     f"ندارد → {os.path.basename(alt)}")
                 path = alt
-        return ImageFont.truetype(path, size, layout_engine=ImageFont.Layout.BASIC)
+        cache[key] = path
+        return path
+
+    def _load_font(self, size: int, style: str = "") -> ImageFont.FreeTypeFont:
+        path = self._resolve_font_path(style)
+        fcache = getattr(MangaTranslator, "_FONT_OBJ_CACHE", None)
+        if fcache is None:
+            fcache = {}
+            MangaTranslator._FONT_OBJ_CACHE = fcache
+        ck = (os.path.abspath(str(path)), int(size))
+        fobj = fcache.get(ck)
+        if fobj is not None:
+            return fobj
+        fobj = ImageFont.truetype(path, int(size), layout_engine=ImageFont.Layout.BASIC)
+        if len(fcache) < 512:
+            fcache[ck] = fobj
+        return fobj
 
     @staticmethod
     def _stroke_width_for(size: int) -> int:
@@ -153,7 +177,12 @@ class _MangaTranslatorBody_90:
         _segments = [s.strip() for s in str(text).split("\n")]
         _segments = [s for s in _segments if s] or [str(text).strip() or " "]
 
-        def wrap_at(size: int, line_gap: int):
+        _wrap_memo: dict = {}
+
+        def _wrap_only(size: int):
+            hit = _wrap_memo.get(size)
+            if hit is not None:
+                return hit
             font = self._load_font(size, style=style)
             sw = self._stroke_width_for(size)
 
@@ -180,10 +209,6 @@ class _MangaTranslatorBody_90:
 
             bb = font.getbbox("آیگچ", stroke_width=sw)
             glyph_h = bb[3] - bb[1]
-            line_h = glyph_h + line_gap
-            total_h = line_h * len(lines) if lines else line_h
-
-            total_h += 2 * sw
             widest = max(
                 (
                     draw.textbbox(
@@ -193,33 +218,44 @@ class _MangaTranslatorBody_90:
                 ),
                 default=0,
             )
-            return font, lines, sw, total_h, widest, line_h
+            res = (font, lines, sw, glyph_h, widest)
+            _wrap_memo[size] = res
+            return res
+
+        def _fits(size: int, line_gap: int) -> bool:
+            font, lines, sw, glyph_h, widest = _wrap_only(size)
+            line_h = glyph_h + line_gap
+            total_h = (line_h * len(lines) if lines else line_h) + 2 * sw
+            return total_h <= max_h and widest <= max_w
 
         n_words = len(words)
         short_text = n_words <= 2 and sum(len(w) for w in words) <= 12
         min_size = 18 if short_text else 15
         max_size = max(min_size, min(52, int(max_size or 52)))
 
-        smallest_attempt = None
-
         for line_gap in (8, 5, 3, 2, 1):
-            for size in range(max_size, min_size - 1, -1):
-                font, lines, sw, total_h, widest, line_h = wrap_at(size, line_gap)
-                smallest_attempt = (font, lines, sw, line_h)
-                if total_h <= max_h and widest <= max_w:
-                    return font, lines, sw
+            if _fits(max_size, line_gap):
+                font, lines, sw, _, _ = _wrap_only(max_size)
+                return font, lines, sw
+            if not _fits(min_size, line_gap):
+                continue
+            lo, hi = min_size, max_size
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if _fits(mid, line_gap):
+                    lo = mid
+                else:
+                    hi = mid - 1
+            font, lines, sw, _, _ = _wrap_only(lo)
+            return font, lines, sw
 
         for size in range(min_size - 1, 11, -1):
-            font, lines, sw, total_h, widest, line_h = wrap_at(size, 0)
-            smallest_attempt = (font, lines, sw, line_h)
-            if total_h <= max_h and widest <= max_w:
+            if _fits(size, 0):
+                font, lines, sw, _, _ = _wrap_only(size)
                 return font, lines, sw
 
-        if smallest_attempt is None:
-            font = self._load_font(14, style=style)
-            sw = self._stroke_width_for(14)
-            return font, [" ".join(words)], sw
-        return smallest_attempt[0], smallest_attempt[1], smallest_attempt[2]
+        font, lines, sw, _, _ = _wrap_only(12 if min_size > 12 else min_size)
+        return font, lines, sw
 
     @staticmethod
     def _pick_text_and_stroke(
@@ -1104,6 +1140,18 @@ class _MangaTranslatorBody_90:
         q = int(np.clip(_q_user, 40, 100))
         if _q_user == 90:
             q = 85
+        if not final and ext in (".jpg", ".jpeg", ".webp", ".png"):
+            try:
+                if ext == ".webp":
+                    ok_w = cv2.imwrite(path, out_image, [int(cv2.IMWRITE_WEBP_QUALITY), q])
+                elif ext in (".jpg", ".jpeg"):
+                    ok_w = cv2.imwrite(path, out_image, [int(cv2.IMWRITE_JPEG_QUALITY), q])
+                else:
+                    ok_w = cv2.imwrite(path, out_image, [int(cv2.IMWRITE_PNG_COMPRESSION), 1])
+                if ok_w:
+                    return
+            except Exception:
+                pass
         rgb = cv2.cvtColor(out_image, cv2.COLOR_BGR2RGB)
         pil = Image.fromarray(rgb)
 

@@ -930,12 +930,20 @@ class _MangaTranslatorBody_95:
             widths: List[int] = []
             valid_files: List[str] = []
             for f in image_files:
-                im0 = cv2.imread(f)
-                if im0 is None:
-                    continue
-                widths.append(int(im0.shape[1]))
+                _w_hdr = 0
+                try:
+                    with Image.open(f) as _pim:
+                        _w_hdr = int(_pim.size[0])
+                except Exception:
+                    _w_hdr = 0
+                if _w_hdr <= 0:
+                    im0 = cv2.imread(f)
+                    if im0 is None:
+                        continue
+                    _w_hdr = int(im0.shape[1])
+                    del im0
+                widths.append(_w_hdr)
                 valid_files.append(f)
-                del im0
             if valid_files:
                 _indep_keep_w = (
                     getattr(self, "_independent_pages", False)
@@ -978,18 +986,20 @@ class _MangaTranslatorBody_95:
                             _norm_pairs.append((f, _cand_n))
                             _reused_norm += 1
                             continue
-                    im = cv2.imread(f)
-                    if im is None:
-                        continue
-                    orig_w = im.shape[1]
+                    orig_w = widths[i]
                     tw = wmap.get(i, orig_w)
                     cluster_summary[tw] = cluster_summary.get(tw, 0) + 1
+                    if orig_w == tw:
+                        normalized_files.append(f)
+                        _norm_pairs.append((f, f))
+                        continue
+                    im = MangaTranslator._imread_any(f)
+                    if im is None:
+                        continue
                     im = self._normalize_page_width(im, target_w=tw)
                     if im.shape[1] != orig_w:
                         changed += 1
-                    ext_n = "." + (getattr(self, "img_format", None) or "webp").lstrip(".")
-                    if ext_n == ".jpeg":
-                        ext_n = ".jpg"
+                    ext_n = ".png" if im.shape[0] > 65000 else ".jpg"
                     _nb = os.path.splitext(os.path.basename(f))[0]
                     _nb = re.sub(r'[\\/:*?"<>|]+', "_", _nb).strip() or f"page_{i+1:03d}"
                     out_n = os.path.join(norm_dir, f"{_nb}{ext_n}")

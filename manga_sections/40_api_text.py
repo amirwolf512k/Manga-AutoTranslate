@@ -729,6 +729,253 @@ class BalloonToneClassifier:
     def __init__(self):
         pass
 
+    @staticmethod
+    def _shape_features(cnt, bw_: int, bh_: int):
+        area = float(cv2.contourArea(cnt))
+        peri = float(cv2.arcLength(cnt, True))
+        if area < 80.0 or peri < 4.0:
+            return None
+        hull = cv2.convexHull(cnt)
+        hull_area = float(cv2.contourArea(hull))
+        solidity = area / hull_area if hull_area > 0.0 else 1.0
+        circularity = 4.0 * 3.14159265 * area / (peri * peri)
+        mrect = cv2.minAreaRect(cnt)
+        rect_area = float(mrect[1][0] * mrect[1][1])
+        rectangularity = area / rect_area if rect_area > 0.0 else 0.0
+        approx = cv2.approxPolyDP(cnt, 0.015 * peri, True)
+        n_vert = len(approx)
+        min_dim = max(8.0, float(min(bw_, bh_)))
+        n_deep = 0
+        n_mod = 0
+        try:
+            hull_idx = cv2.convexHull(cnt, returnPoints=False)
+            if hull_idx is not None and len(hull_idx) > 3:
+                d = cv2.convexityDefects(cnt, hull_idx)
+                if d is not None:
+                    for i in range(d.shape[0]):
+                        rd = (float(d[i, 0][3]) / 256.0) / min_dim
+                        if rd >= 0.055:
+                            n_deep += 1
+                        elif rd >= 0.018:
+                            n_mod += 1
+        except Exception:
+            pass
+        return (area, peri, solidity, circularity, rectangularity,
+                n_vert, n_deep, n_mod)
+
+    def classify_region(self, image_bgr: np.ndarray, region) -> str:
+        try:
+            if getattr(region, "sys_split", False):
+                return "system"
+            if image_bgr is None or image_bgr.size == 0:
+                return "normal"
+            h_img, w_img = image_bgr.shape[:2]
+            rx, ry, rw, rh = [int(v) for v in region.rect[:4]]
+            if rw < 10 or rh < 10:
+                return "normal"
+            x0, y0 = max(0, rx), max(0, ry)
+            x1, y1 = min(w_img, rx + rw), min(h_img, ry + rh)
+            if x1 - x0 < 10 or y1 - y0 < 10:
+                return "normal"
+
+            pad = max(18, min(64, int(round(0.24 * max(rw, rh)))))
+            cx0 = max(0, x0 - pad)
+            cy0 = max(0, y0 - pad)
+            cx1 = min(w_img, x1 + pad)
+            cy1 = min(h_img, y1 + pad)
+            crop = image_bgr[cy0:cy1, cx0:cx1]
+            ch, cw = crop.shape[:2]
+            if ch < 12 or cw < 12:
+                return "normal"
+            if crop.ndim == 3 and crop.shape[2] == 4:
+                alpha = crop[:, :, 3:4].astype(np.float32) / 255.0
+                rgb = crop[:, :, :3].astype(np.float32)
+                crop = (rgb * alpha + 255.0 * (1.0 - alpha)).astype(np.uint8)
+            gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
+
+            # Build mask of OCR text polygons inside crop
+            text_mask = np.zeros((ch, cw), dtype=np.uint8)
+            pts_list = []
+            for p in (getattr(region, "ocr_polys", None) or []):
+                try:
+                    pa = np.asarray(p, dtype=np.float32).reshape(-1, 2)
+                    if pa.shape[0] < 3:
+                        continue
+                    pa_loc = pa - np.array([cx0, cy0], dtype=np.float32)
+                    cv2.fillPoly(text_mask, [np.rint(pa_loc).astype(np.int32)], 255)
+                    pts_list.append(pa_loc)
+                except Exception:
+                    continue
+            if pts_list:
+                text_mask = cv2.dilate(text_mask, np.ones((3, 3), np.uint8), iterations=1)
+                all_p = np.concatenate(pts_list, axis=0)
+                ix0 = max(0, int(all_p[:, 0].min()))
+                iy0 = max(0, int(all_p[:, 1].min()))
+                ix1 = min(cw, int(all_p[:, 0].max()) + 1)
+                iy1 = min(ch, int(all_p[:, 1].max()) + 1)
+                seed_x = int(np.clip((ix0 + ix1) // 2, 0, cw - 1))
+                seed_y = int(np.clip((iy0 + iy1) // 2, 0, ch - 1))
+            else:
+                ix0, iy0 = x0 - cx0, y0 - cy0
+                ix1, iy1 = x1 - cx0, y1 - cy0
+                seed_x = int(np.clip((ix0 + ix1) // 2, 0, cw - 1))
+                seed_y = int(np.clip((iy0 + iy1) // 2, 0, ch - 1))
+
+            # Sample interior background excluding text strokes
+            rx0_l, ry0_l = max(0, x0 - cx0), max(0, y0 - cy0)
+            rx1_l, ry1_l = min(cw, x1 - cx0), min(ch, y1 - cy0)
+            ins_x = max(1, (rx1_l - rx0_l) // 10)
+            ins_y = max(1, (ry1_l - ry0_l) // 10)
+            in_y0, in_y1 = ry0_l + ins_y, max(ry0_l + ins_y + 1, ry1_l - ins_y)
+            in_x0, in_x1 = rx0_l + ins_x, max(rx0_l + ins_x + 1, rx1_l - ins_x)
+            sub_g = gray[in_y0:in_y1, in_x0:in_x1]
+            sub_tm = text_mask[in_y0:in_y1, in_x0:in_x1]
+            bg_vals = sub_g[sub_tm == 0]
+            if bg_vals.size < 16:
+                bg_vals = gray[ry0_l:ry1_l, rx0_l:rx1_l].ravel()
+            if bg_vals.size == 0:
+                return "normal"
+            hist16 = np.bincount(bg_vals // 16, minlength=16)
+            mode_bin = int(np.argmax(hist16))
+            mode_mask = (bg_vals >= mode_bin * 16 - 8) & (bg_vals <= mode_bin * 16 + 24)
+            bg_lum = float(np.median(bg_vals[mode_mask])) if mode_mask.any() else float(np.median(bg_vals))
+
+            if crop.ndim == 3:
+                sub_bgr = crop[in_y0:in_y1, in_x0:in_x1]
+                sub_g2 = gray[in_y0:in_y1, in_x0:in_x1]
+                _bm = (sub_tm == 0) & (np.abs(sub_g2.astype(np.int16) - int(round(bg_lum))) <= 25)
+                if int(_bm.sum()) >= 8:
+                    bg_bgr = np.median(sub_bgr[_bm], axis=0)
+                else:
+                    bg_bgr = np.median(sub_bgr.reshape(-1, 3), axis=0)
+                b_, g_, r_ = float(bg_bgr[0]), float(bg_bgr[1]), float(bg_bgr[2])
+            else:
+                b_ = g_ = r_ = bg_lum
+            sat = max(r_, g_, b_) - min(r_, g_, b_)
+
+            # Paint over text inside ocr_polys so letters don't split interior or create fake contour vertices
+            gray_clean = gray.copy()
+            if pts_list:
+                gray_clean[text_mask > 0] = int(np.clip(round(bg_lum), 0, 255))
+
+            det_cls = str(getattr(region, "det_class", "") or "")
+
+            # Dark / black / monster bubbles
+            if bg_lum < 92.0:
+                fg = (gray_clean < min(140, int(round(bg_lum)) + 48)).astype(np.uint8)
+                nlab, lab, st, _ = cv2.connectedComponentsWithStats(fg, connectivity=8)
+                lbl = int(lab[seed_y, seed_x])
+                if lbl == 0:
+                    patch = lab[max(0, seed_y - 6):min(ch, seed_y + 7),
+                                max(0, seed_x - 6):min(cw, seed_x + 7)]
+                    nz = patch[patch > 0]
+                    if nz.size:
+                        lbl = int(np.bincount(nz).argmax())
+                if lbl > 0:
+                    comp_mask = (lab == lbl).astype(np.uint8) * 255
+                    cnts, _ = cv2.findContours(comp_mask, cv2.RETR_EXTERNAL,
+                                               cv2.CHAIN_APPROX_SIMPLE)
+                    if cnts:
+                        cnt = max(cnts, key=cv2.contourArea)
+                        feat = self._shape_features(cnt, cw, ch)
+                        if feat is not None:
+                            area, _, solidity, circularity, rectangularity, n_vert, n_deep, _ = feat
+                            if area < 0.78 * float(ch * cw):
+                                if (n_deep >= 4 and solidity < 0.86) or (n_vert >= 14 and solidity < 0.83):
+                                    return "monster"
+                                if rectangularity >= 0.87 and solidity >= 0.91 and sat >= 24:
+                                    return "system"
+                                return "black"
+                if det_cls == "text_free":
+                    # Check if background outside rect matches interior
+                    return "black" if float((sub_g < 95).mean()) > 0.60 else "free_text"
+                return "black"
+
+            # Light / colored bubbles: segment interior blob bounded by dark outline / background change
+            tol = 42 if sat < 24 else 52
+            fg = (np.abs(gray_clean.astype(np.int16) - int(round(bg_lum))) <= tol).astype(np.uint8)
+            nlab, lab, st, _ = cv2.connectedComponentsWithStats(fg, connectivity=8)
+            lbl = int(lab[seed_y, seed_x])
+            if lbl == 0:
+                patch = lab[max(0, seed_y - 6):min(ch, seed_y + 7),
+                            max(0, seed_x - 6):min(cw, seed_x + 7)]
+                nz = patch[patch > 0]
+                if nz.size:
+                    lbl = int(np.bincount(nz).argmax())
+            if lbl <= 0:
+                return "free_text" if det_cls == "text_free" else "normal"
+
+            comp_area = float(st[lbl, cv2.CC_STAT_AREA])
+            comp_mask = (lab == lbl).astype(np.uint8) * 255
+            # Check how much of the crop perimeter this blob touches
+            perim_px = (
+                int((comp_mask[0, :] > 0).sum()) + int((comp_mask[-1, :] > 0).sum())
+                + int((comp_mask[:, 0] > 0).sum()) + int((comp_mask[:, -1] > 0).sum())
+            )
+            touch_frac = float(perim_px) / float(max(1, 2 * (ch + cw)))
+
+            if comp_area > 0.74 * float(ch * cw) or touch_frac >= 0.55:
+                # Open/leaked blob: either borderless white bubble on white margin, whisper dashed, or free_text
+                # Check for dashed border around rect
+                ring = np.zeros((ch, cw), dtype=np.uint8)
+                cv2.rectangle(ring, (max(0, rx0_l - 12), max(0, ry0_l - 12)),
+                              (min(cw - 1, rx1_l + 12), min(ch - 1, ry1_l + 12)), 255, 10)
+                dark_ring = ((gray_clean < max(110, int(round(bg_lum)) - 45)) & (ring > 0)).astype(np.uint8)
+                if int(dark_ring.sum()) >= 40:
+                    nc, _, stc, _ = cv2.connectedComponentsWithStats(dark_ring, connectivity=8)
+                    dashes = sum(1 for k in range(1, nc)
+                                 if 14 <= int(stc[k, cv2.CC_STAT_AREA]) <= max(180, int(0.015 * ch * cw)))
+                    if dashes >= 8:
+                        return "whisper"
+                if det_cls == "text_free":
+                    return "free_text"
+                return "normal"
+
+            cnts, _ = cv2.findContours(comp_mask, cv2.RETR_EXTERNAL,
+                                       cv2.CHAIN_APPROX_SIMPLE)
+            if not cnts:
+                return "normal"
+            cnt = max(cnts, key=cv2.contourArea)
+            feat = self._shape_features(cnt, cw, ch)
+            if feat is None:
+                return "normal"
+            area, peri, solidity, circularity, rectangularity, n_vert, n_deep, n_mod = feat
+
+            if rectangularity >= 0.87 and solidity >= 0.91:
+                if sat >= 24 or (5 <= n_vert <= 8 and rectangularity < 0.96 and solidity >= 0.93):
+                    return "system"
+                if (r_ - b_) >= 18.0 and sat >= 16.0:
+                    return "letter"
+                return "narrator"
+
+            if (n_deep >= 4 and solidity < 0.87) or (n_vert >= 14 and solidity < 0.82 and circularity < 0.55):
+                if solidity >= 0.78 and circularity >= 0.42:
+                    return "comedy_shout"
+                return "shout"
+
+            if (n_mod >= 4 and 0.78 <= solidity < 0.96 and circularity < 0.82) or (
+                    n_vert >= 10 and n_mod >= 3 and solidity >= 0.84 and circularity < 0.75):
+                return "thought"
+
+            # Check for radiating sun lines / whisper dashes just outside the bubble boundary
+            if solidity >= 0.86 and circularity >= 0.62:
+                dil = cv2.dilate(comp_mask, np.ones((17, 17), np.uint8), iterations=1)
+                outer = cv2.subtract(dil, cv2.dilate(comp_mask, np.ones((5, 5), np.uint8), iterations=1))
+                ticks = ((gray_clean < max(110, int(round(bg_lum)) - 45)) & (outer > 0)).astype(np.uint8)
+                if int(ticks.sum()) >= 50:
+                    nt, _, stt, _ = cv2.connectedComponentsWithStats(ticks, connectivity=8)
+                    small_segs = sum(1 for k in range(1, nt)
+                                     if 10 <= int(stt[k, cv2.CC_STAT_AREA]) <= max(160, int(0.012 * ch * cw)))
+                    if small_segs >= 10:
+                        return "sun_thought"
+
+            if sat >= 26 and 5 <= n_vert <= 10 and solidity >= 0.92 and rectangularity >= 0.78:
+                return "system"
+
+            return "normal"
+        except Exception:
+            return "normal"
+
     def classify(self, crop_bgr: np.ndarray, inner=None) -> str:
         try:
             if crop_bgr is None or crop_bgr.size == 0:
@@ -736,111 +983,25 @@ class BalloonToneClassifier:
             h, w = crop_bgr.shape[:2]
             if h < 10 or w < 10:
                 return "normal"
-            if crop_bgr.shape[2] == 4:
-                alpha = crop_bgr[:, :, 3:4].astype(np.float32) / 255.0
-                rgb = crop_bgr[:, :, :3].astype(np.float32)
-                white = np.ones_like(rgb) * 255.0
-                crop_bgr = (rgb * alpha + white * (1 - alpha)).astype(np.uint8)
-            gray = cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2GRAY)
-            _, bw = cv2.threshold(gray, 0, 255,
-                                  cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-            n_fg = int((bw > 0).sum())
-            n_bg = bw.size - n_fg
-            if n_bg < bw.size * 0.02:
-                return "free_text"
-            inv = 255 - bw
+
+            class _TmpReg:
+                __slots__ = ("rect", "ocr_polys", "det_class", "sys_split")
+                def __init__(self):
+                    self.rect = (0, 0, w, h)
+                    self.ocr_polys = []
+                    self.det_class = ""
+                    self.sys_split = False
+
+            reg = _TmpReg()
             if inner is not None:
                 try:
                     ix0, iy0, ix1, iy1 = [int(v) for v in inner]
-                    inv[max(0, iy0):max(0, iy1), max(0, ix0):max(0, ix1)] = 0
+                    reg.ocr_polys = [np.array(
+                        [[ix0, iy0], [ix1, iy0], [ix1, iy1], [ix0, iy1]],
+                        dtype=np.int32)]
                 except Exception:
                     pass
-            cnts, _ = cv2.findContours(inv, cv2.RETR_EXTERNAL,
-                                       cv2.CHAIN_APPROX_SIMPLE)
-            if not cnts:
-                return "normal"
-            cnts_sorted = sorted(cnts, key=cv2.contourArea, reverse=True)
-            dash_like = [c for c in cnts_sorted
-                         if 50 < cv2.contourArea(c) < bw.size * 0.02]
-            if len(dash_like) >= 10:
-                largest_area = cv2.contourArea(cnts_sorted[0])
-                if largest_area < bw.size * 0.08:
-                    return "whisper"
-            cnt = cnts_sorted[0]
-            area = cv2.contourArea(cnt)
-            if area < 100:
-                return "normal"
-            peri = cv2.arcLength(cnt, True)
-            if peri < 1:
-                return "normal"
-            x, y, bw_, bh_ = cv2.boundingRect(cnt)
-            rect_area = float(bw_ * bh_)
-            rectangularity = area / rect_area if rect_area > 0 else 0
-            hull = cv2.convexHull(cnt)
-            hull_area = cv2.contourArea(hull)
-            solidity = area / hull_area if hull_area > 0 else 1.0
-            approx = cv2.approxPolyDP(cnt, 0.01 * peri, True)
-            n_vertices = len(approx)
-            defects = 0
-            try:
-                hull_idx = cv2.convexHull(cnt, returnPoints=False)
-                if hull_idx is not None and len(hull_idx) > 3:
-                    d = cv2.convexityDefects(cnt, hull_idx)
-                    if d is not None:
-                        for i in range(d.shape[0]):
-                            _, _, f, _ = d[i, 0]
-                            if f > 1500:
-                                defects += 1
-            except Exception:
-                pass
-            mean_val = float(np.mean(gray))
-            dark_ratio = float((gray < 80).mean())
-            if dark_ratio > 0.55 and mean_val < 100:
-                if n_vertices >= 12:
-                    return "monster"
-                return "black"
-            if rectangularity > 0.88 and n_vertices <= 6 and solidity > 0.92:
-                if defects >= 3:
-                    return "square_thought"
-                return "narrator"
-            if 6 <= n_vertices <= 10 and solidity > 0.90 and rectangularity < 0.85:
-                return "system"
-            if n_vertices >= 16:
-                if solidity > 0.88:
-                    return "comedy_shout"
-                return "shout"
-            if n_vertices >= 12 and solidity < 0.85:
-                return "shout"
-            bumpiness = 0
-            try:
-                if len(cnt) > 20:
-                    pts = cnt[:, 0, :].astype(np.float32)
-                    n = len(pts)
-                    angs = []
-                    for i in range(0, n, max(1, n // 60)):
-                        p0 = pts[(i - 2) % n]
-                        p1 = pts[i]
-                        p2 = pts[(i + 2) % n]
-                        v1 = p1 - p0
-                        v2 = p2 - p1
-                        a1 = np.arctan2(v1[1], v1[0])
-                        a2 = np.arctan2(v2[1], v2[0])
-                        da = abs(a2 - a1)
-                        if da > np.pi:
-                            da = 2 * np.pi - da
-                        angs.append(da)
-                    if angs:
-                        bumpiness = sum(1 for a in angs if a > 0.5)
-            except Exception:
-                pass
-            if (defects >= 4 and solidity < 0.90) or (bumpiness >= 10 and solidity < 0.97):
-                return "thought"
-            if defects >= 3 and 0.82 <= solidity < 0.95:
-                return "sun_thought"
-            circularity = 4 * 3.14159 * area / (peri * peri)
-            if circularity > 0.75 and solidity > 0.93:
-                return "normal"
-            return "normal"
+            return self.classify_region(crop_bgr, reg)
         except Exception:
             return "normal"
 

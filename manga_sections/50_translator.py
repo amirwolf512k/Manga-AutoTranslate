@@ -767,7 +767,8 @@ class MangaTranslator:
                     if not os.path.isdir(_d):
                         continue
                     _hit = ""
-                    for _prio in ("code", "mono", "system", "sahel"):
+                    for _prio in ("code", "mono", "system", "sahel-bold",
+                                  "vazirmatn-medium", "shabnam-bold", "sahel"):
                         for _f in sorted(os.listdir(_d)):
                             _fl = _f.lower()
                             if _fl.endswith((".ttf", ".otf")) and _prio in _fl:

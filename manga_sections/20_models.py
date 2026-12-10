@@ -1072,6 +1072,8 @@ def _make_ort_session(model_path: str, prefer_gpu: bool = True, threads: int = 4
         _cached = _lama_ep_cached(model_path)
         if _cached == "cpu":
             ep, ep_ab = None, False
+            want = False
+            so = _ort_session_options(threads, prefer_gpu=False)
         elif _cached in _EP_SHORT2FULL:
             ep, ep_ab = _EP_SHORT2FULL[_cached], False
     elif ep and not ep_ab:
@@ -2060,58 +2062,58 @@ class RTDetrV2ONNXDetector:
         except Exception:
             _dml_head = False
         if _dml_head and not _forced:
-            _cand = []
-            if model_path and os.path.isfile(model_path) \
-                    and os.path.getsize(model_path) > 1000:
-                _cand.append((os.path.basename(model_path), model_path))
-            for _f in ("detector.onnx",):
-                _cand.append((_f, None))
-            _seen = set()
-            _pick = None
-            for _fn, _fp in _cand:
-                if not _fn or _fn in _seen:
-                    continue
-                _seen.add(_fn)
-                _c = _fp
-                if not _c:
-                    try:
-                        _c = _mirror_model(_fn)
-                    except Exception:
-                        _c = None
-                if not _c:
-                    try:
-                        print(f"[*] دانلود {_fn} برایِ GPU (DirectML) ...")
-                        _c = _hf_with_timeout(_fn)
-                    except Exception as _e:
-                        print(f"    [!] {_fn} از HF هم نیامد: {_e}")
-                        _c = None
-                if not (_c and os.path.isfile(_c)
-                        and os.path.getsize(_c) > 1000):
-                    continue
-                if _dml_probe_model(_c):
-                    _pick = _c
+            # On DirectML, detector-v4-s_int8 on CPU is ~4-5x faster than FP32 detector.onnx on DML
+            # and avoids DML lock contention with OCR; only upgrade to detector.onnx if int8 is absent.
+            _int8_local = None
+            for _cand_p in (
+                model_path,
+                os.path.join(cache_dir or _model_cache_dir("det_models"), "detector-v4-s_int8.onnx"),
+            ):
+                if _cand_p and "int8" in os.path.basename(_cand_p).lower() \
+                        and os.path.isfile(_cand_p) and os.path.getsize(_cand_p) > 1000:
+                    _int8_local = _cand_p
                     break
-                print(f"    [~] {os.path.basename(_c)} رویِ DirectML "
-                      "پروب نشد → کاندیدِ بعدی …")
-            if _pick:
-                if model_path and os.path.isfile(model_path) \
-                        and os.path.abspath(_pick) != os.path.abspath(model_path):
-                    _why = (" (کوانتیزهٔ int8 — 80070057)"
-                               if "int8" in os.path.basename(model_path).lower()
-                               else "")
-                    print(f"[*] {os.path.basename(model_path)}{_why} رویِ "
-                          "DirectML سشن نمی‌سازد → نسخهٔ fp32 "
-                          f"({os.path.basename(_pick)}) جایگزین شد؛ حجمِ "
-                          "fp32 چند برابرِ int8 است (همین دیتکتور، بدونِ "
-                          "کوانتیزه) و فقط یک بار دانلود میشود.")
-                print(f"[+] DirectML: دیتکتور ({os.path.basename(_pick)}) "
-                      f"رویِ GPU پروب شد → همین استفاده میشود.")
-                model_path = _pick
-            else:
+            if _int8_local:
+                model_path = _int8_local
                 _dml_skip = True
-                print("[*] DirectML مدلِ دیتکتور را قبول نکرد → دیتکتور "
-                      "رویِ CPU (همان int8)؛ LaMa/OCR همچنان GPU امتحان "
-                      "میشوند.")
+            else:
+                _cand = []
+                if model_path and os.path.isfile(model_path) \
+                        and os.path.getsize(model_path) > 1000:
+                    _cand.append((os.path.basename(model_path), model_path))
+                for _f in ("detector.onnx",):
+                    _cand.append((_f, None))
+                _seen = set()
+                _pick = None
+                for _fn, _fp in _cand:
+                    if not _fn or _fn in _seen:
+                        continue
+                    _seen.add(_fn)
+                    _c = _fp
+                    if not _c:
+                        try:
+                            _c = _mirror_model(_fn)
+                        except Exception:
+                            _c = None
+                    if not _c:
+                        try:
+                            print(f"[*] دانلود {_fn} برایِ GPU (DirectML) ...")
+                            _c = _hf_with_timeout(_fn)
+                        except Exception as _e:
+                            print(f"    [!] {_fn} از HF هم نیامد: {_e}")
+                            _c = None
+                    if not (_c and os.path.isfile(_c)
+                            and os.path.getsize(_c) > 1000):
+                        continue
+                    if _dml_probe_model(_c):
+                        _pick = _c
+                        break
+                    print(f"    [~] {os.path.basename(_c)} رویِ DirectML "
+                          "پروب نشد → کاندیدِ بعدی …")
+                if _pick:
+                    model_path = _pick
+                else:
+                    _dml_skip = True
 
         if not model_path or not os.path.isfile(model_path) or os.path.getsize(model_path) < 1000:
             model_path = None
@@ -2196,6 +2198,36 @@ class RTDetrV2ONNXDetector:
         self._in_sizes = "orig_target_sizes" if "orig_target_sizes" in in_names else (
             in_names[1] if len(in_names) > 1 else None
         )
+        self._fast_session = None
+        self._fast_in_images = self._in_images
+        self._fast_in_sizes = self._in_sizes
+        self._fast_init_tried = False
+
+    def _get_fast_session(self):
+        if self._fast_init_tried:
+            return self._fast_session or self.session
+        self._fast_init_tried = True
+        try:
+            _cur_base = os.path.basename(str(self.model_path or "")).lower()
+            if "int8" in _cur_base:
+                self._fast_session = self.session
+                return self._fast_session
+            _cand_dir = os.path.dirname(str(self.model_path or "")) or _model_cache_dir("det_models")
+            _fast_p = os.path.join(_cand_dir, "detector-v4-s_int8.onnx")
+            if not (os.path.isfile(_fast_p) and os.path.getsize(_fast_p) > 1000):
+                _fast_p = os.path.join(_model_cache_dir("det_models"), "detector-v4-s_int8.onnx")
+            if os.path.isfile(_fast_p) and os.path.getsize(_fast_p) > 1000:
+                _so = _ort_session_options(max(2, min(4, os.cpu_count() or 4)), prefer_gpu=False)
+                _fs = _lama_session_cached(_fast_p, _so, ["CPUExecutionProvider"])
+                _fn = [i.name for i in _fs.get_inputs()]
+                self._fast_in_images = "images" if "images" in _fn else _fn[0]
+                self._fast_in_sizes = "orig_target_sizes" if "orig_target_sizes" in _fn else (
+                    _fn[1] if len(_fn) > 1 else None
+                )
+                self._fast_session = _fs
+        except Exception:
+            self._fast_session = None
+        return self._fast_session or self.session
 
     def _preprocess(self, image_bgr: np.ndarray):
         h0, w0 = image_bgr.shape[:2]
@@ -2297,16 +2329,25 @@ class RTDetrV2ONNXDetector:
             pool = [b for b in pool if iou(best["rect"], b["rect"]) < iou_thresh]
         return keep[: RTDetrV2ONNXDetector.MAX_DETS]
 
-    def _detect_single(self, image_bgr: np.ndarray, threshold: float):
+    def _detect_single(self, image_bgr: np.ndarray, threshold: float,
+                       fast: bool = False):
         im_data, orig_size, h0, w0 = self._preprocess(image_bgr)
-        feeds = {self._in_images: im_data}
-        if self._in_sizes is not None:
-            feeds[self._in_sizes] = orig_size
-        outputs = _dml_run(self.session, feeds)
+        if fast:
+            sess = self._get_fast_session()
+            in_im = self._fast_in_images
+            in_sz = self._fast_in_sizes
+        else:
+            sess = self.session
+            in_im = self._in_images
+            in_sz = self._in_sizes
+        feeds = {in_im: im_data}
+        if in_sz is not None:
+            feeds[in_sz] = orig_size
+        outputs = _dml_run(sess, feeds)
         return self._parse_outputs(outputs, h0, w0, threshold)
 
-    TILE_HEIGHT = 1680
-    TILE_OVERLAP = 520
+    TILE_HEIGHT = 1600
+    TILE_OVERLAP = 360
     TILE_MIN_GAIN = 1.25
 
     def detect(self, image_bgr: np.ndarray, fast: bool = False):
@@ -2334,11 +2375,12 @@ class RTDetrV2ONNXDetector:
 
         _tw = 1
         try:
-            if len(tiles) > 1:
+            _sess_chk = self._get_fast_session() if fast else self.session
+            if len(tiles) > 1 and not _dml_sess(_sess_chk):
                 if _on_android():
                     _tw = 2
                 else:
-                    _tw = max(2, min(3, (os.cpu_count() or 2) // 2))
+                    _tw = 2 if (os.cpu_count() or 2) >= 4 else 1
         except Exception:
             _tw = 1
         _tw = max(1, min(_tw, len(tiles)))
@@ -2406,7 +2448,7 @@ class RTDetrV2ONNXDetector:
 
         low_th = max(0.28, self.conf_thresh * 0.75)
         all_boxes = []
-        for b in self._detect_single(image_bgr, low_th):
+        for b in self._detect_single(image_bgr, low_th, fast=fast):
             x1, y1, x2, y2 = b["rect"]
             bw, bh = x2 - x1, y2 - y1
             area = bw * bh
@@ -2418,14 +2460,14 @@ class RTDetrV2ONNXDetector:
                     and b["confidence"] >= low_th + 0.04):
                 all_boxes.append(b)
 
-        if self.multi_scale and not fast and h >= 1100 and w >= 500:
+        if self.multi_scale and not fast and min(w, h) >= 1200 and max(w, h) >= 1400:
             sw = max(1, int(w * 0.55))
             sh = max(1, int(h * 0.55))
             if sw >= 280 and sh >= 280:
                 small = cv2.resize(image_bgr, (sw, sh), interpolation=cv2.INTER_AREA)
                 low_th2 = max(0.30, self.conf_thresh * 0.85)
                 inv = 1.0 / 0.55
-                for b in self._detect_single(small, low_th2):
+                for b in self._detect_single(small, low_th2, fast=fast):
                     x1, y1, x2, y2 = b["rect"]
                     b["rect"] = [int(x1 * inv), int(y1 * inv), int(x2 * inv), int(y2 * inv)]
                     bw = b["rect"][2] - b["rect"][0]

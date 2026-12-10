@@ -1650,6 +1650,14 @@ class RapidOCRBackend:
             self._det_dbg_eng = None
         return self._det_dbg_eng
 
+    def _engine_run_mode(self, image_bgr, use_det=True, use_cls=False, use_rec=True):
+        if getattr(self, "_dml_locked", False):
+            with _DML_RUN_LOCK:
+                return self.engine(image_bgr, use_det=use_det,
+                                   use_cls=use_cls, use_rec=use_rec)
+        return self.engine(image_bgr, use_det=use_det,
+                           use_cls=use_cls, use_rec=use_rec)
+
     def det_only(self, image_bgr: np.ndarray) -> List[np.ndarray]:
         if image_bgr is None or getattr(image_bgr, "size", 0) == 0:
             return []
@@ -1661,15 +1669,21 @@ class RapidOCRBackend:
                 return []
         if not getattr(self, "_new_api", False):
             return []
-        eng = self._det_dbg_engine()
-        if eng is None:
-            return []
         _pad = _ocr_det_pad_px()
         _img = _ocr_pad_white(image_bgr, _pad)
+        out = None
         try:
-            out = eng(_img, use_det=True, use_cls=False, use_rec=False)
+            out = self._engine_run_mode(_img, use_det=True, use_cls=False, use_rec=False)
         except Exception:
-            return []
+            out = None
+        if out is None:
+            eng = self._det_dbg_engine()
+            if eng is None:
+                return []
+            try:
+                out = eng(_img, use_det=True, use_cls=False, use_rec=False)
+            except Exception:
+                return []
         boxes = getattr(out, "boxes", None)
         if boxes is None:
             return []
@@ -1731,14 +1745,20 @@ class RapidOCRBackend:
                 return None
         if not getattr(self, "_new_api", False):
             return None
-        eng = self._rec_rescue_engine()
-        if eng is None:
-            return None
+        out = None
         try:
-            out = eng(image_bgr, use_det=False, use_cls=False,
-                      use_rec=True)
+            out = self._engine_run_mode(image_bgr, use_det=False, use_cls=False, use_rec=True)
         except Exception:
-            return None
+            out = None
+        if out is None:
+            eng = self._rec_rescue_engine()
+            if eng is None:
+                return None
+            try:
+                out = eng(image_bgr, use_det=False, use_cls=False,
+                          use_rec=True)
+            except Exception:
+                return None
         try:
             txts = getattr(out, "txts", None)
             scores = getattr(out, "scores", None)

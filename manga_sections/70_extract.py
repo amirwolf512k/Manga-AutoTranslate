@@ -558,22 +558,10 @@ class _MangaTranslatorBody_70:
             rects = [_clean(r) for r in rects]
 
             if not force:
-                _gate_pool: List[float] = []
-                for k in range(0, _n, max(1, _n // 3)):
-                    if len(_gate_pool) >= 12:
-                        break
-                    try:
-                        _st = MangaTranslator._sweep_bubble_ink(
-                            image, rects[k])
-                    except Exception:
-                        _st = None
-                    if _st is not None:
-                        _gate_pool.extend(_st[3])
-                _glh = float(np.median(_gate_pool)) \
-                    if _gate_pool else 0.0
-                _webtoon = (h >= 4000.0 and _glh >= 40.0)
-                _compact = (h <= 1600.0 and _n <= 6)
-                if not (_webtoon or _compact):
+                if _n < 2:
+                    MangaTranslator._SWEEP_STATS["skipped"] += 1
+                    return {}
+                if _n == 2 and h > 1600:
                     MangaTranslator._SWEEP_STATS["skipped"] += 1
                     return {}
 
@@ -605,7 +593,7 @@ class _MangaTranslatorBody_70:
                 if clusters:
                     c = clusters[-1]
                     _gap = float(r[1] - c[3])
-                    if _gap <= max(500.0, 1.6 * _mh):
+                    if _gap <= max(360.0, 1.4 * _mh):
                         c[0] = min(c[0], r[0])
                         c[1] = min(c[1], r[1])
                         c[2] = max(c[2], r[2])
@@ -614,14 +602,20 @@ class _MangaTranslatorBody_70:
                         continue
                 clusters.append([r[0], r[1], r[2], r[3], [k]])
 
-            _OV = 160
-            _chunk = 1500
+            clusters = [c for c in clusters if len(c[4]) >= 2]
+            if not clusters:
+                MangaTranslator._SWEEP_STATS["skipped"] += 1
+                return {}
+            _n_clustered = sum(len(c[4]) for c in clusters)
+
+            _OV = 120
+            _chunk = 1120
             _MIN_EFF = self._sweep_env_float(
-                "MANGA_PAGE_SWEEP_MIN_EFF", 26.0)
+                "MANGA_PAGE_SWEEP_MIN_EFF", 14.0)
             if _lh * min(1.0, 960.0 / _chunk) < _MIN_EFF:
                 _chunk = int(960.0 * _lh / _MIN_EFF)
-                _chunk = max(720, min(1500, _chunk))
-            _max_bands = max(4, int(np.ceil(_n * 1.2)))
+                _chunk = max(720, min(1120, _chunk))
+            _max_bands = max(2, int(np.floor(_n_clustered * 0.65))) if not force else max(4, int(np.ceil(_n * 1.2)))
             _est = sum(max(1, int(np.ceil(
                 (max(0, c[3] - c[1]) + 80 + _OV) / _chunk)))
                 for c in clusters)
@@ -655,7 +649,19 @@ class _MangaTranslatorBody_70:
                     if _fy2 >= _by2:
                         break
                     _yy = _fy2 - _OV
+            # Drop any band that contains fewer than 2 bubbles (single-bubble _ocr_crop is faster and cleaner)
+            if not force and bands:
+                _multi_bands = []
+                for _bx1, _by1, _bx2, _by2 in bands:
+                    _cnt_b = sum(
+                        1 for rx1, ry1, rx2, ry2 in rects
+                        if rx2 > _bx1 and rx1 < _bx2 and ry2 > _by1 and ry1 < _by2
+                    )
+                    if _cnt_b >= 2:
+                        _multi_bands.append((_bx1, _by1, _bx2, _by2))
+                bands = _multi_bands
             if not bands:
+                MangaTranslator._SWEEP_STATS["skipped"] += 1
                 return {}
 
             all_lines: List[Tuple[np.ndarray, str, float]] = []
@@ -1028,13 +1034,22 @@ class _MangaTranslatorBody_70:
         variants = []
         variants.append(("raw", core, base_scale))
         _clahe_skip = False
+        _gc = None
+        _is_dark_crop = False
         try:
             _gc = cv2.cvtColor(core, cv2.COLOR_BGR2GRAY)
             _p10 = float(np.percentile(_gc, 10))
             _p90 = float(np.percentile(_gc, 90))
             _clahe_skip = (_p90 - _p10) >= 120.0
+            _is_dark_crop = float(np.median(_gc)) < 110.0
         except Exception:
             _clahe_skip = False
+        if _is_dark_crop and _gc is not None:
+            try:
+                inv = cv2.cvtColor(cv2.bitwise_not(_gc), cv2.COLOR_GRAY2BGR)
+                variants.append(("inv", inv, min(base_scale + 0.4, 2.6)))
+            except Exception:
+                pass
         if not _clahe_skip:
             try:
                 lab = cv2.cvtColor(core, cv2.COLOR_BGR2LAB)
@@ -1045,16 +1060,12 @@ class _MangaTranslatorBody_70:
             except Exception:
                 pass
         try:
-            g = cv2.cvtColor(core, cv2.COLOR_BGR2GRAY)
+            g = _gc if _gc is not None else cv2.cvtColor(core, cv2.COLOR_BGR2GRAY)
             _, bw = cv2.threshold(g, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
             if float(np.mean(bw)) < 127:
                 bw = cv2.bitwise_not(bw)
             bw = cv2.cvtColor(bw, cv2.COLOR_GRAY2BGR)
             variants.append(("otsu", bw, min(base_scale + 0.25, 2.2)))
-
-            if float(np.median(g)) < 110:
-                inv = cv2.cvtColor(cv2.bitwise_not(g), cv2.COLOR_GRAY2BGR)
-                variants.append(("inv", inv, min(base_scale + 0.4, 2.6)))
         except Exception:
             pass
 
@@ -1082,10 +1093,13 @@ class _MangaTranslatorBody_70:
 
         _ink_rows = None
         try:
-            _g2 = cv2.cvtColor(core, cv2.COLOR_BGR2GRAY)
+            _g2 = _gc if _gc is not None else cv2.cvtColor(core, cv2.COLOR_BGR2GRAY)
             _med2 = float(np.median(_g2))
-            _rowink = ((_g2 < max(60.0, _med2 - 45.0)).mean(axis=1))
-            _rows = np.flatnonzero(_rowink > 0.02)
+            if _med2 < 110.0:
+                _rowink = ((_g2 > min(200.0, _med2 + 45.0)).mean(axis=1))
+            else:
+                _rowink = ((_g2 < max(60.0, _med2 - 45.0)).mean(axis=1))
+            _rows = np.flatnonzero((_rowink > 0.02) & (_rowink <= 0.60))
             if len(_rows) >= 4:
                 _ink_rows = (int(_rows[0]), int(_rows[-1]))
         except Exception:
@@ -1170,13 +1184,13 @@ class _MangaTranslatorBody_70:
                 print(f"    [DBG] vi0 name={name} conf={conf:.3f} "
                       f"latin={_latin_n} entries={len(entries)} "
                       f"tilt={_tilted0} ink={_ink_rows}", flush=True)
-            if (_vi == 0 and not _tilted0 and entries
-                    and conf >= 0.80
+            if ((_vi == 0 and conf >= 0.80) or (_vi >= 1 and conf >= 0.84)) \
+                    and not _tilted0 and entries \
                     and (_latin_n >= 3
                          or sum(1 for _ch in (txt or "")
                                 if 0x3040 <= ord(_ch) <= 0x30FF
                                 or 0x3400 <= ord(_ch) <= 0x9FFF
-                                or 0xAC00 <= ord(_ch) <= 0xD7AF) >= 2)):
+                                or 0xAC00 <= ord(_ch) <= 0xD7AF) >= 2):
                 if os.environ.get("MANGA_DBG"):
                     print(f"    [DBG] gate-pass vi={_vi} conf={conf:.2f} "
                           f"latin={_latin_n} entries={len(entries)} "
@@ -2334,11 +2348,11 @@ class _MangaTranslatorBody_70:
                 return float(np.dot(hf, hf))
 
             best_t, best_s = 0.0, -1.0
-            for td in range(-45, 46, 3):
+            for td in range(-45, 46, 5):
                 s_ = _score(float(td))
                 if s_ > best_s:
                     best_s, best_t = s_, float(td)
-            for td in np.arange(best_t - 3.0, best_t + 3.01, 0.5):
+            for td in np.arange(best_t - 4.0, best_t + 4.1, 1.0):
                 s_ = _score(float(td))
                 if s_ > best_s:
                     best_s, best_t = s_, float(td)
@@ -3968,9 +3982,13 @@ class _MangaTranslatorBody_70:
                 r.angle = 0.0
                 continue
             if abs(ang) < 6.0:
-                _is_vert = self._polys_vertical(getattr(r, "ocr_polys", None))
+                _px = getattr(r, "ocr_polys", None) or []
+                _is_vert = self._polys_vertical(_px)
+                if _px and not _is_vert and abs(ang) < 3.0:
+                    if all(abs(MangaTranslator._poly_long_side_angle(_q)) < 3.0
+                           for _q in _px):
+                        continue
                 try:
-                    _px = getattr(r, "ocr_polys", None) or []
                     _vx1 = _vy1 = None
                     if _px and not _is_vert:
                         try:
@@ -5391,12 +5409,7 @@ class _MangaTranslatorBody_70:
             except Exception:
                 pass
             return image
-        _t = time.time()
-        try:
-            self._classify_balloon_tones(image, regions)
-        except Exception:
-            pass
-        _t_tone = time.time() - _t
+        _t_tone = 0.0
         _t = time.time()
         final_image, _ = self.finish_page_phase(
             image, regions, final=True,
@@ -5417,49 +5430,11 @@ class _MangaTranslatorBody_70:
         if clf is None:
             clf = BalloonToneClassifier()
             self._tone_clf = clf
-        h, w = image.shape[:2]
-        _strong = ("shout", "comedy_shout", "monster", "black",
-                   "broadcast", "letter", "narrator", "square_thought")
         for r in regions:
             if getattr(r, "style_locked", False):
                 continue
             try:
-                _rx, _ry, _rw, _rh = r.rect
-                x0, y0 = max(0, int(_rx)), max(0, int(_ry))
-                x1, y1 = min(w, int(_rx + _rw)), min(h, int(_ry + _rh))
-                if x1 - x0 < 10 or y1 - y0 < 10:
-                    continue
-                tx0, ty0, tx1, ty1 = x0, y0, x1, y1
-                try:
-                    _pts = []
-                    for _p in (getattr(r, "ocr_polys", None) or []):
-                        _pa = np.asarray(_p, dtype=np.float32).reshape(-1, 2)
-                        if _pa.shape[0]:
-                            _pts.append(_pa)
-                    if _pts:
-                        _all = np.concatenate(_pts, axis=0)
-                        tx0 = int(_all[:, 0].min())
-                        ty0 = int(_all[:, 1].min())
-                        tx1 = int(_all[:, 0].max())
-                        ty1 = int(_all[:, 1].max())
-                except Exception:
-                    pass
-                ta = 20
-                ax0 = max(0, tx0 - ta)
-                ay0 = max(0, ty0 - ta)
-                ax1 = min(w, tx1 + ta)
-                ay1 = min(h, ty1 + ta)
-                acrop = image[ay0:ay1, ax0:ax1]
-                ainner = (tx0 - ax0, ty0 - ay0, tx1 - ax0, ty1 - ay0)
-                tone_a = clf.classify(acrop, inner=ainner)
-                padb = int(min(120, max(60, 0.30 * max(x1 - x0, y1 - y0))))
-                bx0 = max(0, x0 - padb)
-                by0 = max(0, y0 - padb)
-                bx1 = min(w, x1 + padb)
-                by1 = min(h, y1 + padb)
-                bcrop = image[by0:by1, bx0:bx1]
-                tone_b = clf.classify(bcrop)
-                tone = tone_b if tone_b in _strong else tone_a
+                tone = clf.classify_region(image, r)
                 if tone and tone in BalloonToneClassifier.TONES:
                     r.bubble_style = tone
             except Exception:
@@ -5762,7 +5737,7 @@ class _MangaTranslatorBody_70:
                 try:
                     protected = [
                         (box["rect"][1] - padding, box["rect"][3] + padding)
-                        for box in self.det.detect(preview)
+                        for box in self.det.detect(preview, fast=True)
                     ]
                 except Exception as exc:
                     raise RuntimeError("بررسی مرز صفحهٔ اول ناموفق بود؛ برای جلوگیری از قطع متن "
@@ -5793,10 +5768,18 @@ class _MangaTranslatorBody_70:
 
         sample_widths = []
         for f in image_files[start_idx:start_idx + min(8, len(image_files) - start_idx)]:
-            im = MangaTranslator._imread_any(f)
-            if im is None:
-                raise RuntimeError(f"خواندن تصویر ناموفق بود؛ صفحه حذف نشد: {f}")
-            sample_widths.append(im.shape[1])
+            _w_hdr = 0
+            try:
+                with Image.open(f) as _pim:
+                    _w_hdr = int(_pim.size[0])
+            except Exception:
+                _w_hdr = 0
+            if _w_hdr <= 0:
+                im = MangaTranslator._imread_any(f)
+                if im is None:
+                    raise RuntimeError(f"خواندن تصویر ناموفق بود؛ صفحه حذف نشد: {f}")
+                _w_hdr = int(im.shape[1])
+            sample_widths.append(_w_hdr)
         sample_widths.sort()
         target_w = sample_widths[len(sample_widths) // 2]
         if current_protected:
@@ -5815,105 +5798,6 @@ class _MangaTranslatorBody_70:
 
         _page_spans: List[List[int]] = []
         _life = [0, 0]
-        _pre_boxes: Dict[int, Tuple[float, List[Tuple[int, int]], bool]] = {}
-        _pre_lock = threading.Lock()
-        _pre_pages = list(range(start_idx, len(image_files)))
-
-        def _pre_detect_page(_idx: int) -> None:
-            try:
-                _im = cv2.imread(image_files[_idx])
-                if _im is None:
-                    with _pre_lock:
-                        _pre_boxes[_idx] = (0.0, [], True)
-                    return
-                _pw = float(_im.shape[1])
-                _blank = False
-                try:
-                    _g = (cv2.cvtColor(_im, cv2.COLOR_BGR2GRAY)
-                          if _im.ndim == 3 else _im)
-                    if int(_g.min()) >= 205:
-                        _blank = True
-                except Exception:
-                    pass
-                _bx: List[Tuple[int, int]] = []
-                if not _blank:
-                    try:
-                        for _box in self.det.detect(_im, fast=True):
-                            _r = _box.get("rect")
-                            if not _r:
-                                continue
-                            _bx.append((int(_r[1]), int(_r[3])))
-                    except Exception:
-                        _bx = []
-                with _pre_lock:
-                    _pre_boxes[_idx] = (_pw, _bx, _blank)
-            except Exception:
-                with _pre_lock:
-                    _pre_boxes.setdefault(_idx, (0.0, [], True))
-
-        _pre_threads: List[threading.Thread] = []
-        if _pre_pages and self.det is not None:
-            try:
-                from collections import deque as _deque
-                _dq = _deque(_pre_pages)
-                _pre_total = len(_pre_pages)
-                _pre_prog = {"جلو": 0, "عقب": 0}
-                _pre_step = max(3, _pre_total // 6)
-                _pre_t0 = time.time()
-                _pre_done_flag = {"d": False}
-                try:
-                    _n_pre = max(2, min(4, (os.cpu_count() or 2)))
-                except Exception:
-                    _n_pre = 2
-                _n_pre = max(1, min(_n_pre, len(_pre_pages)))
-
-                def _pre_worker(_from_right: bool) -> None:
-                    _tag = "عقب" if _from_right else "جلو"
-                    while True:
-                        try:
-                            _idx = _dq.pop() if _from_right else _dq.popleft()
-                        except IndexError:
-                            return
-                        _pre_detect_page(_idx)
-                        _show = _fin = False
-                        with _pre_lock:
-                            _pre_prog[_tag] += 1
-                            _show = (_pre_total >= 6
-                                     and _pre_prog[_tag] % _pre_step == 0)
-                            if (not _pre_done_flag["d"]
-                                    and (_pre_prog["جلو"] + _pre_prog["عقب"])
-                                    >= _pre_total):
-                                _pre_done_flag["d"] = True
-                                _fin = True
-                        if _show:
-                            print(f"    [برش {_tag}] صفحهٔ {_idx + 1} از "
-                                  f"{_pre_total} کش شد")
-                        if _fin:
-                            print(f"[✓] برش امن دوطرفه: هر {_pre_total} صفحه "
-                                  f"از دو طرف کش شد "
-                                  f"({time.time() - _pre_t0:.1f}s)")
-
-                for _k in range(_n_pre):
-                    _t = threading.Thread(
-                        target=_pre_worker, args=(bool(_k % 2),), daemon=True)
-                    _t.start()
-                    _pre_threads.append(_t)
-                print(f"[*] برش امن دوطرفه (RT-DETR / detector-v4-s): {_n_pre} کارگر تشخیص "
-                      f"— یکی از صفحهٔ اول به آخر، یکی از آخر به اول")
-            except Exception:
-                _pre_threads = []
-
-        def _pre_wait(_idx: int, _timeout: float = 120.0) -> bool:
-            _t0 = time.time()
-            while time.time() < _t0 + _timeout:
-                with _pre_lock:
-                    if _idx in _pre_boxes:
-                        return True
-                if _pre_threads and not any(_t.is_alive() for _t in _pre_threads):
-                    break
-                time.sleep(0.04)
-            with _pre_lock:
-                return _idx in _pre_boxes
         print(
             f"[*] چسباندن streaming + برش امن: هدف={work_h}px | "
             f"نگاه به جلو={lookahead}px | ارتفاع هدف است، نه برش اجباری"
@@ -5927,14 +5811,16 @@ class _MangaTranslatorBody_70:
             nonlocal strip_i
             if arr is None or arr.size == 0:
                 return
-            ext_s = "." + (getattr(self, "img_format", None) or "webp").lstrip(".")
-            if ext_s == ".jpeg":
-                ext_s = ".jpg"
+            # Intermediate stitched strips encode ~10x faster as .jpg (up to 65500px); final output format is applied in out_dir.
+            ext_s = ".png" if arr.shape[0] > 65000 else ".jpg"
             out_path = os.path.join(work_dir, f"strip_{strip_i + 1:03d}{ext_s}")
             scale = (self.max_output_width / float(arr.shape[1])
                      if getattr(self, "max_output_width", 0) else 1.0)
             encoded_size = [max(1, int(round(d * scale))) for d in arr.shape[:2]]
-            codec_limit = {".webp": 16383, ".jpg": 65500}.get(ext_s)
+            _out_ext = "." + (getattr(self, "img_format", None) or "webp").lstrip(".").lower()
+            if _out_ext == ".jpeg":
+                _out_ext = ".jpg"
+            codec_limit = {".webp": 16383, ".jpg": 65500}.get(_out_ext)
             if codec_limit and max(encoded_size) > codec_limit:
                 raise RuntimeError("نوار امن برای این فرمت بیش از حد بزرگ است؛ "
                                    "با --img-format png دوباره اجرا کنید. "
@@ -5969,49 +5855,11 @@ class _MangaTranslatorBody_70:
 
             def _scan_window(_top: int, _limit: int) -> List[Tuple[int, int]]:
                 _bottom = min(_limit, _top + 1680)
-                try:
-                    if _page_spans and _pre_threads:
-                        _ih_now = int(strip.shape[0])
-                        _end_cur = _life[0] - _life[1]
-                        _out_c: List[Tuple[int, int]] = []
-                        _have_all = True
-                        for _j in range(len(_page_spans)):
-                            _pid, _y0 = _page_spans[_j]
-                            _seg_a = _y0 - _life[1]
-                            _y0n = _page_spans[_j + 1][1] \
-                                if _j + 1 < len(_page_spans) else _life[0]
-                            _seg_b = _y0n - _life[1]
-                            if _seg_b <= _top or _seg_a >= _bottom:
-                                continue
-                            if not _pre_wait(_pid):
-                                _have_all = False
-                                break
-                            with _pre_lock:
-                                _ent = _pre_boxes.get(_pid)
-                            if _ent is None or _ent[0] <= 0:
-                                _have_all = False
-                                break
-                            _pw, _bx, _blank = _ent
-                            if _blank:
-                                continue
-                            _sc = target_w / _pw
-                            _base = _seg_a
-                            for (_by1, _by2) in _bx:
-                                _sy1 = _base + int(_by1 * _sc)
-                                _sy2 = _base + int(_by2 * _sc)
-                                if _sy2 < _top or _sy1 > _bottom:
-                                    continue
-                                _out_c.append((_sy1, _sy2))
-                        if _have_all:
-                            return [(_sy1 - padding, _sy2 + padding)
-                                    for (_sy1, _sy2) in _out_c]
-                except Exception:
-                    pass
                 _win = strip[_top:_bottom]
                 try:
                     _g = (cv2.cvtColor(_win, cv2.COLOR_BGR2GRAY)
                           if _win.ndim == 3 else _win)
-                    if int(_g.min()) >= 205:
+                    if int(_g.min()) >= 205 or int(_g.max()) <= 35:
                         return []
                 except Exception:
                     pass
@@ -6024,6 +5872,47 @@ class _MangaTranslatorBody_70:
                     raise RuntimeError("تشخیص detector-v4-s برای برش امن ناموفق بود؛ "
                                        "برش اجباری انجام نشد.") from exc
                 return _out
+
+            def _find_uniform_gutter(_lo: int, _hi: int, _mid: int) -> Optional[int]:
+                try:
+                    if _hi - _lo < 96:
+                        return None
+                    _sub = strip[_lo:_hi, ::4]
+                    if _sub.size == 0:
+                        return None
+                    _g = (cv2.cvtColor(_sub, cv2.COLOR_BGR2GRAY)
+                          if _sub.ndim == 3 else _sub)
+                    _rmax = _g.max(axis=1).astype(np.int16)
+                    _rmin = _g.min(axis=1).astype(np.int16)
+                    _rmean = _g.mean(axis=1)
+                    _flat = (_rmax - _rmin) <= 16
+                    _cont = np.ones(len(_rmean), dtype=bool)
+                    _cont[1:] = np.abs(np.diff(_rmean)) <= 8.0
+                    _ok = _flat & _cont
+                    if not _ok.any():
+                        return None
+                    # Find contiguous runs >= 88px
+                    best_y = None
+                    best_dist = 10 ** 9
+                    _in_run = False
+                    _rs = 0
+                    for _k in range(len(_ok) + 1):
+                        _v = bool(_ok[_k]) if _k < len(_ok) else False
+                        if _v and not _in_run:
+                            _rs = _k
+                            _in_run = True
+                        elif not _v and _in_run:
+                            _in_run = False
+                            if _k - _rs >= 88:
+                                _cand = _lo + (_rs + _k) // 2
+                                if not any(t <= _cand <= b for t, b in protected):
+                                    _d = abs(_cand - _mid)
+                                    if _d < best_dist:
+                                        best_dist = _d
+                                        best_y = _cand
+                    return best_y
+                except Exception:
+                    return None
 
             def _scan_band(_band_top: int, _band_bot: int) -> None:
                 nonlocal scan_from
@@ -6039,8 +5928,9 @@ class _MangaTranslatorBody_70:
                                            _s_hi - 1680))
                 _scan_tw = 1
                 try:
-                    if len(_win_starts) > 1:
-                        _scan_tw = max(2, min(3, (os.cpu_count() or 2) // 2))
+                    _sess_chk = self.det._get_fast_session() if hasattr(self.det, "_get_fast_session") else self.det.session
+                    if len(_win_starts) > 1 and not _dml_sess(_sess_chk):
+                        _scan_tw = 2 if (os.cpu_count() or 2) >= 4 else 1
                 except Exception:
                     _scan_tw = 1
                 _scan_tw = max(1, min(_scan_tw, len(_win_starts)))
@@ -6061,14 +5951,24 @@ class _MangaTranslatorBody_70:
                 _band_hi = offset + int(work_h)
                 _band_mid = (_band_lo + _band_hi) // 2
                 cut_y = None
-                if min(_band_hi, max_cut) >= _band_lo:
-                    _scan_band(_band_lo, min(_band_hi, max_cut))
-                    cut_y = self._find_safe_cut_y_smart(
-                        strip, _band_mid, _band_lo, min(_band_hi, max_cut),
-                        search_radius=max(250, (_band_hi - _band_lo) // 2),
-                        protected_ranges=protected,
-                        spans_ready=True,
-                    )
+                _hi_eff = min(_band_hi, max_cut)
+                if _hi_eff >= _band_lo:
+                    _gy = _find_uniform_gutter(_band_lo, _hi_eff, _band_mid)
+                    if _gy is not None:
+                        _vlo = max(0, _gy - 480)
+                        _vhi = min(ih, _gy + 480)
+                        _vboxes = _scan_window(_vlo, _vhi)
+                        protected.extend(_vboxes)
+                        if not any(t <= _gy <= b for t, b in protected):
+                            cut_y = _gy
+                    if cut_y is None:
+                        _scan_band(_band_lo, _hi_eff)
+                        cut_y = self._find_safe_cut_y_smart(
+                            strip, _band_mid, _band_lo, _hi_eff,
+                            search_radius=max(250, (_band_hi - _band_lo) // 2),
+                            protected_ranges=protected,
+                            spans_ready=True,
+                        )
                 if cut_y is None:
                     _fb_hi = min(_band_lo, max_cut)
                     _fb_lo = offset + max(120, int(work_h) // 3)

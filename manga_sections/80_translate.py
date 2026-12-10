@@ -3150,6 +3150,11 @@ class _MangaTranslatorBody_80:
 
     @staticmethod
     def _shape_farsi(text: str) -> str:
+        return MangaTranslator._shape_farsi_cached(str(text or ""))
+
+    @staticmethod
+    @__import__("functools").lru_cache(maxsize=4096)
+    def _shape_farsi_cached(text: str) -> str:
         reshaped = arabic_reshaper.reshape(text)
         return get_display(reshaped)
 
