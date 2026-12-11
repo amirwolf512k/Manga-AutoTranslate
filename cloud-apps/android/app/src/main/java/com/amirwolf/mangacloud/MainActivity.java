@@ -1,7 +1,9 @@
 package com.amirwolf.mangacloud;
 
+import android.accounts.AccountManager;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
@@ -43,6 +45,8 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> filePathCallback;
     private static final int FILE_CHOOSER_CODE = 1001;
     private static final int REQ_BROWSER = 1004;
+    private static final int REQ_PICK_GMAIL = 1006;
+    private static final int REQ_AIS_LOGIN = 1007;
     private boolean pageStarted = false;
     private boolean readerMode = false;
     private final android.os.Handler uiTick = new android.os.Handler();
@@ -251,6 +255,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 splash.setVisibility(View.GONE);
+                syncAisToWeb();
             }
 
             @Override
@@ -495,9 +500,11 @@ public class MainActivity extends Activity {
         }
         if (accounts == null) {
             try {
+                try { CookieManager.getInstance().flush(); } catch (Exception ignored) {}
                 String cookies = CookieManager.getInstance()
                         .getCookie("https://aistudio.google.com");
-                if (cookies != null && cookies.contains("SAPISID")) {
+                if (cookies != null && cookies.contains("SAPISID")
+                        && cookies.contains("__Secure-1PSID")) {
                     org.json.JSONArray a = new org.json.JSONArray();
                     org.json.JSONObject o = new org.json.JSONObject();
                     o.put("email", "");
@@ -522,16 +529,49 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void openAisLogin() {
+    private void openAisBrowserForEmail(String email) {
         try {
             Intent it = new Intent(MainActivity.this, BrowserActivity.class);
-            it.putExtra(BrowserActivity.EXTRA_URL,
-                    "https://accounts.google.com/AddSession?continue="
-                            + java.net.URLEncoder.encode(
-                                    "https://aistudio.google.com/", "UTF-8")
-                            + "&hl=en");
-            startActivityForResult(it, REQ_BROWSER);
+            String cont = java.net.URLEncoder.encode(
+                    "https://aistudio.google.com/", "UTF-8");
+            String url = (email != null && !email.trim().isEmpty())
+                    ? ("https://accounts.google.com/AddSession?Email="
+                        + java.net.URLEncoder.encode(email.trim(), "UTF-8")
+                        + "&continue=" + cont + "&hl=en")
+                    : ("https://accounts.google.com/AddSession?continue="
+                        + cont + "&hl=en");
+            it.putExtra(BrowserActivity.EXTRA_URL, url);
+            startActivityForResult(it, REQ_AIS_LOGIN);
         } catch (Exception ignored) {
+        }
+    }
+
+    private void openAisLogin() {
+        try {
+            String[] items = new String[]{
+                    "📧 انتخاب از جیمیلهای گوشی (ورود سریع)",
+                    "➕ وارد کردن جیمیل دیگر در مرورگر داخلی"
+            };
+            new AlertDialog.Builder(this)
+                    .setTitle("ورود به AI Studio")
+                    .setItems(items, (d, w) -> {
+                        if (w == 0) {
+                            try {
+                                Intent pi = AccountManager.newChooseAccountIntent(
+                                        null, null, new String[]{"com.google"},
+                                        null, null, null, null);
+                                startActivityForResult(pi, REQ_PICK_GMAIL);
+                            } catch (Exception e) {
+                                openAisBrowserForEmail(null);
+                            }
+                        } else {
+                            openAisBrowserForEmail(null);
+                        }
+                    })
+                    .setNegativeButton("بی‌خیال", null)
+                    .show();
+        } catch (Exception e) {
+            openAisBrowserForEmail(null);
         }
     }
 
@@ -543,7 +583,26 @@ public class MainActivity extends Activity {
                             + java.net.URLEncoder.encode(
                                     "https://aistudio.google.com/", "UTF-8")
                             + "&hl=en");
-            startActivityForResult(it, REQ_BROWSER);
+            startActivityForResult(it, REQ_AIS_LOGIN);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void syncAisToWeb() {
+        try {
+            String b64 = aisAccountsB64();
+            if (b64 == null || b64.isEmpty() || web == null) return;
+            String q = org.json.JSONObject.quote(b64);
+            String js = "(function(b){try{if(!window.__mangaAis)return;"
+                    + "var l=window.__mangaAis.load();"
+                    + "if(!l||!l.length)window.__mangaAis.saveFromBox(b);"
+                    + "else window.__mangaAis.updateFromBox(b);"
+                    + "}catch(e){}})(" + q + ");";
+            runOnUiThread(() -> {
+                try {
+                    if (web != null) web.evaluateJavascript(js, null);
+                } catch (Exception ignored) {}
+            });
         } catch (Exception ignored) {
         }
     }
@@ -726,6 +785,17 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_PICK_GMAIL) {
+            if (resultCode == RESULT_OK && data != null) {
+                String email = data.getStringExtra(AccountManager.KEY_ACCOUNT_NAME);
+                openAisBrowserForEmail(email);
+            }
+            return;
+        }
+        if (requestCode == REQ_AIS_LOGIN) {
+            syncAisToWeb();
+            return;
+        }
         if (requestCode == REQ_BROWSER && resultCode == RESULT_OK && data != null) {
             String dlDir = data.getStringExtra(BrowserActivity.EXTRA_DL_DIR);
             int dlCount = data.getIntExtra(BrowserActivity.EXTRA_DL_COUNT, 0);
@@ -791,6 +861,8 @@ public class MainActivity extends Activity {
         }
         if (!pageStarted) {
             web.loadUrl(HOME_URL);
+        } else {
+            syncAisToWeb();
         }
     }
 

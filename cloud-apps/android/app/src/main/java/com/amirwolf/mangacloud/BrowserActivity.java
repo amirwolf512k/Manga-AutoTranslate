@@ -2571,6 +2571,7 @@ public class BrowserActivity extends Activity {
             view.evaluateJavascript(AIS_EMAIL_JS, value -> {
                 try {
                     final String email = aisJsString(value);
+                    try { CookieManager.getInstance().flush(); } catch (Exception ignored) {}
                     String cookies = null;
                     try {
                         cookies = CookieManager.getInstance()
@@ -2578,8 +2579,9 @@ public class BrowserActivity extends Activity {
                     } catch (Exception ignored) {}
                     if (cookies == null) return;
                     if (!cookies.contains("SAPISID")
-                            || !cookies.contains("PSID")) return;
+                            || !cookies.contains("__Secure-1PSID")) return;
                     saveAisAccount(email, authuser, cookies);
+                    try { CookieManager.getInstance().flush(); } catch (Exception ignored) {}
                 } catch (Exception ignored) {}
             });
         } catch (Exception ignored) {}
