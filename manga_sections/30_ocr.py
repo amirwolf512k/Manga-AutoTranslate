@@ -1623,6 +1623,10 @@ class RapidOCRBackend:
             import unicodedata as _ud
             out = _ud.normalize("NFKD", txt)
             out = "".join(ch for ch in out if not _ud.combining(ch))
+            try:
+                out = _ud.normalize("NFC", out)
+            except Exception:
+                pass
             return out
         except Exception:
             return txt

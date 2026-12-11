@@ -5195,7 +5195,26 @@ class _MangaTranslatorBody_70:
                         _lc = image[_ly1:_ly2, _lx1:_lx2]
                         if _lc is None or _lc.size == 0:
                             continue
-                        _rr = _rec_fn(_lc)
+                        _rr = None
+                        try:
+                            _ch_, _cw_ = _lc.shape[:2]
+                            if _ch_ > 1.35 * _cw_ and _cw_ >= 10:
+                                _rr = _rec_fn(cv2.rotate(
+                                    _lc, cv2.ROTATE_90_CLOCKWISE))
+                                _rr2 = _rec_fn(cv2.rotate(
+                                    _lc, cv2.ROTATE_90_COUNTERCLOCKWISE))
+                                if not _rr or (
+                                        _rr2 and float(_rr2[1]) >
+                                        float(_rr[1])):
+                                    _rr = _rr2
+                            elif _ch_ < 56 and _cw_ >= _ch_:
+                                _rr = _rec_fn(cv2.resize(
+                                    _lc, None, fx=2.0, fy=2.0,
+                                    interpolation=cv2.INTER_CUBIC))
+                        except Exception:
+                            _rr = None
+                        if not _rr:
+                            _rr = _rec_fn(_lc)
                         if not _rr:
                             continue
                         _rt = str(_rr[0]).strip()
@@ -5301,6 +5320,243 @@ class _MangaTranslatorBody_70:
                 pass
         return regions
 
+    def _page_det_gap_pass(self, image: np.ndarray,
+                           regions: List[TextRegion],
+                           page_boxes: list) -> List[TextRegion]:
+        _mode = str(os.environ.get("MANGA_PAGE_DET_RESCUE", "1") or
+                    "").strip().lower()
+        if _mode in ("0", "off", "false", "no"):
+            return []
+        _fn_det = getattr(self.ocr, "det_only", None)
+        _fn_rec = getattr(self.ocr, "rec_only", None)
+        if not callable(_fn_det) or not callable(_fn_rec):
+            return []
+        if not regions:
+            return []
+        try:
+            h_img, w_img = image.shape[:2]
+        except Exception:
+            return []
+
+        _t0 = time.time()
+        _blocks: List[Tuple[float, float, float, float]] = []
+        for _rg in regions:
+            try:
+                _rx, _ry, _rw2, _rh2 = [float(v) for v in _rg.rect[:4]]
+                _blocks.append((_rx, _ry, _rx + _rw2, _ry + _rh2))
+            except Exception:
+                continue
+        for _b in (page_boxes or []):
+            try:
+                _blocks.append((float(_b[0]), float(_b[1]),
+                                float(_b[2]), float(_b[3])))
+            except Exception:
+                continue
+        _polys: List[np.ndarray] = []
+        for _rg in regions:
+            try:
+                _polys.extend(
+                    np.asarray(_p, dtype=np.float32).reshape(-1, 2)
+                    for _p in (getattr(_rg, "ocr_polys", None) or [])
+                    if np.asarray(_p).size >= 6)
+            except Exception:
+                continue
+
+        def _covered(qx1, qy1, qx2, qy2, qa) -> bool:
+            for _r in _blocks:
+                try:
+                    _ix = max(0.0, min(qx2, _r[2]) - max(qx1, _r[0]))
+                    _iy = max(0.0, min(qy2, _r[3]) - max(qy1, _r[1]))
+                    if (_ix * _iy) / qa >= 0.55:
+                        return True
+                except Exception:
+                    continue
+            for _p in _polys:
+                try:
+                    _px1 = float(_p[:, 0].min()) - 3.0
+                    _py1 = float(_p[:, 1].min()) - 3.0
+                    _px2 = float(_p[:, 0].max()) + 3.0
+                    _py2 = float(_p[:, 1].max()) + 3.0
+                    _ix = max(0.0, min(qx2, _px2) - max(qx1, _px1))
+                    _iy = max(0.0, min(qy2, _py2) - max(qy1, _py1))
+                    if (_ix * _iy) / qa >= 0.45:
+                        return True
+                except Exception:
+                    continue
+            return False
+
+        bands: List[Tuple[int, int]] = []
+        if h_img <= 2200:
+            bands.append((0, h_img))
+        else:
+            _chunk = 1120 if (h_img <= 6400
+                              or _mode in ("force", "all")) else 2240
+            _ov = 160
+            _yy = 0
+            while True:
+                _y2 = min(h_img, _yy + _chunk)
+                bands.append((_yy, _y2))
+                if _y2 >= h_img:
+                    break
+                _yy = _y2 - _ov
+            if len(bands) > 16 and _mode not in ("force", "all"):
+                return []
+
+        quads: List[np.ndarray] = []
+        for (_by1, _by2) in bands:
+            try:
+                _band = image[_by1:_by2]
+                if _band is None or _band.size == 0:
+                    continue
+                for _q in (_fn_det(_band) or []):
+                    try:
+                        _qf = np.asarray(_q, dtype=np.float32) \
+                            .reshape(-1, 2).copy()
+                        _qf[:, 1] += _by1
+                        quads.append(_qf)
+                    except Exception:
+                        continue
+            except Exception:
+                continue
+        if not quads:
+            return []
+
+        out: List[TextRegion] = []
+        for _qf in quads:
+            try:
+                _qx1 = float(_qf[:, 0].min())
+                _qy1 = float(_qf[:, 1].min())
+                _qx2 = float(_qf[:, 0].max())
+                _qy2 = float(_qf[:, 1].max())
+                if _qx2 - _qx1 < 10 or _qy2 - _qy1 < 8:
+                    continue
+                _qa = max(1e-6, (_qx2 - _qx1) * (_qy2 - _qy1))
+                if _covered(_qx1, _qy1, _qx2, _qy2, _qa):
+                    continue
+                _lx1 = max(0, int(_qx1) - 3)
+                _ly1 = max(0, int(_qy1) - 3)
+                _lx2 = min(w_img, int(_qx2) + 4)
+                _ly2 = min(h_img, int(_qy2) + 4)
+                if _lx2 - _lx1 < 10 or _ly2 - _ly1 < 8:
+                    continue
+                _lc = image[_ly1:_ly2, _lx1:_lx2]
+                if _lc is None or _lc.size == 0:
+                    continue
+                _tries = [_lc]
+                try:
+                    _ch_, _cw_ = _lc.shape[:2]
+                    if _ch_ > 1.35 * _cw_ and _cw_ >= 10:
+                        _tries = [
+                            cv2.rotate(_lc, cv2.ROTATE_90_CLOCKWISE),
+                            cv2.rotate(_lc, cv2.ROTATE_90_COUNTERCLOCKWISE),
+                        ]
+                    elif _ch_ < 56 and _cw_ >= _ch_:
+                        _tries.append(cv2.resize(
+                            _lc, None, fx=2.0, fy=2.0,
+                            interpolation=cv2.INTER_CUBIC))
+                except Exception:
+                    pass
+                best = None
+                for _st in _tries:
+                    try:
+                        _rr = _fn_rec(_st)
+                    except Exception:
+                        _rr = None
+                    if not _rr:
+                        continue
+                    if len(_rr) < 2 or not _rr[0] or float(_rr[1]) < 0.45:
+                        continue
+                    if best is None or float(_rr[1]) > best[1]:
+                        best = (str(_rr[0]).strip(), float(_rr[1]))
+                    if best[1] >= 0.8:
+                        break
+                if best is None:
+                    continue
+                _rt, _rc = best
+                if not _rt:
+                    continue
+                _vis = re.sub(r"\s+", "", _rt)
+                _conf_min = 0.40 if len(_vis) <= 6 else 0.55
+                if _rc < _conf_min:
+                    continue
+                try:
+                    if bool(self._is_non_english_script(_rt)) \
+                            and len(_vis) > 6:
+                        continue
+                except Exception:
+                    pass
+                try:
+                    if _latin_lang(self) and _latin_junk_line(_rt, True):
+                        continue
+                except Exception:
+                    pass
+                _lt_n = sum(1 for _c in _rt
+                            if _c.isascii() and _c.isalpha())
+                _cjk_n = sum(
+                    1 for _c in _rt
+                    if (0x3040 <= ord(_c) <= 0x30FF)
+                    or (0x3400 <= ord(_c) <= 0x9FFF)
+                    or (0xAC00 <= ord(_c) <= 0xD7AF))
+                if (_lt_n + _cjk_n) < 2:
+                    continue
+                _poly = np.array(
+                    [[_lx1, _ly1], [_lx2, _ly1],
+                     [_lx2, _ly2], [_lx1, _ly2]],
+                    dtype=np.int32)
+                _dup = False
+                for _pr in out:
+                    try:
+                        if _pr.source_text == _rt:
+                            _ax1, _ay1, _aw, _ah = [float(v)
+                                                     for v in _pr.rect[:4]]
+                            _ax2, _ay2 = _ax1 + _aw, _ay1 + _ah
+                            _ix = max(0.0, min(_lx2, _ax2)
+                                      - max(_lx1, _ax1))
+                            _iy = max(0.0, min(_ly2, _ay2)
+                                      - max(_ly1, _ay1))
+                            if (_ix * _iy) / _qa >= 0.45:
+                                _dup = True
+                                break
+                    except Exception:
+                        continue
+                if _dup:
+                    continue
+                _kind = "dialogue"
+                try:
+                    _kind = self._classify_text(_rt)
+                except Exception:
+                    _kind = "dialogue"
+                try:
+                    if _kind == "dialogue" \
+                            and MangaTranslator._is_watermark_text(_rt):
+                        _scrub = MangaTranslator._strip_watermark_tokens(_rt)
+                        if _scrub and self._classify_text(_scrub) == "dialogue":
+                            _rt = _scrub
+                        else:
+                            _kind = "promo"
+                except Exception:
+                    pass
+                out.append(TextRegion(
+                    id=-1,
+                    boxes=[_poly],
+                    source_text=_rt,
+                    rect=(int(_lx1), int(_ly1),
+                          int(_lx2 - _lx1), int(_ly2 - _ly1)),
+                    kind=_kind,
+                    ocr_polys=[_qf.astype(np.int32)],
+                    det_class="text_free",
+                ))
+            except Exception:
+                continue
+        if out:
+            try:
+                print(f"    [👁] detِ صفحه: {len(quads)} خط دیده شد، "
+                      f"{len(out)} خطِ بیرونِ حباب‌ها برگشت "
+                      f"({time.time() - _t0:.1f}s)", flush=True)
+            except Exception:
+                pass
+        return out
+
     def extract_regions_phase(self, image: np.ndarray
             ) -> Tuple[List[TextRegion], Optional[np.ndarray], dict]:
         _page_cache: dict = {}
@@ -5318,6 +5574,16 @@ class _MangaTranslatorBody_70:
             try:
                 unique_regions = self._rescue_missed_det_lines(
                     image, unique_regions, page_boxes)
+            except Exception:
+                pass
+            try:
+                _gap = self._page_det_gap_pass(
+                    image, unique_regions, page_boxes)
+                if _gap:
+                    unique_regions.extend(_gap)
+                    print(f"[*] {len(_gap)} ناحیهٔ متنیِ بیرونِ حباب‌های "
+                          f"detector، با detِ صفحه برگشت "
+                          f"(detector → det → rec)")
             except Exception:
                 pass
         else:
