@@ -12,8 +12,9 @@ import (
         "net"
         "net/http"
         "net/url"
-        "os/exec"
+        "os"
         "path/filepath"
+        "runtime"
         "strings"
         "sync"
         "time"
@@ -31,35 +32,66 @@ var (
 
 func systemDNSServers() ([]string, bool) {
         dnsOnce.Do(func() {
-                dnsOnAndroid = false
-                if sdk, err := exec.Command("getprop", "ro.build.version.sdk").Output(); err == nil && strings.TrimSpace(string(sdk)) != "" {
-                        dnsOnAndroid = true
-                }
-                props := []string{"net.dns1", "net.dns2", "net.wlan0.dns1", "net.wlan0.dns2", "net.eth0.dns1", "net.eth0.dns2", "dhcp.eth0.dns1", "dhcp.eth0.dns2", "dhcp.wlan0.dns1", "dhcp.wlan0.dns2"}
-                for _, prop := range props {
-                        out, err := exec.Command("getprop", prop).Output()
-                        if err != nil {
-                                continue
-                        }
-                        ip := strings.TrimSpace(string(out))
-                        parsed := net.ParseIP(ip)
-                        if parsed == nil || parsed.IsLoopback() {
-                                continue
-                        }
-                        server := net.JoinHostPort(ip, "53")
-                        dup := false
-                        for _, existing := range dnsServers {
-                                if existing == server {
-                                        dup = true
-                                        break
-                                }
-                        }
-                        if !dup {
-                                dnsServers = append(dnsServers, server)
-                        }
-                }
+                dnsOnAndroid = androidRuntime()
+                dnsServers = resolvConfServers("/etc/resolv.conf")
         })
         return dnsServers, dnsOnAndroid
+}
+
+// androidRuntime reports whether the process runs inside the Android app
+// sandbox. The shipped binaries are built with GOOS=linux, so detection must
+// be filesystem based: every Android ships /system/bin/linker64 (64-bit) or
+// /system/bin/linker (32-bit), desktop Linux does not.
+// os.Stat is safe inside untrusted_app (stat/fstatat are allowed by Android's
+// seccomp filter and os.Stat already runs at startup for the state file);
+// os/exec is NOT — its executable lookup probes with faccessat2, which
+// Android's seccomp filter blocks, killing the process with SIGSYS. Never
+// shell out (getprop and friends) from this package at runtime.
+func androidRuntime() bool {
+        if runtime.GOOS == "android" {
+                return true
+        }
+        for _, probe := range []string{"/system/bin/linker64", "/system/bin/linker"} {
+                if _, err := os.Stat(probe); err == nil {
+                        return true
+                }
+        }
+        return false
+}
+
+// resolvConfServers parses "nameserver" entries from a resolv.conf file.
+// Android has no /etc/resolv.conf (returns nil) — the custom resolver Dial
+// then falls through to the public DNS fallbacks. Loopback stubs (systemd
+// 127.0.0.53) are skipped as explicit servers; on desktop the default
+// resolver address is still tried first by the Dial below.
+func resolvConfServers(path string) []string {
+        raw, err := os.ReadFile(path)
+        if err != nil {
+                return nil
+        }
+        var servers []string
+        for _, line := range strings.Split(string(raw), "\n") {
+                fields := strings.Fields(line)
+                if len(fields) != 2 || !strings.EqualFold(fields[0], "nameserver") {
+                        continue
+                }
+                parsed := net.ParseIP(fields[1])
+                if parsed == nil || parsed.IsLoopback() {
+                        continue
+                }
+                server := net.JoinHostPort(fields[1], "53")
+                dup := false
+                for _, existing := range servers {
+                        if existing == server {
+                                dup = true
+                                break
+                        }
+                }
+                if !dup {
+                        servers = append(servers, server)
+                }
+        }
+        return servers
 }
 
 func init() {
