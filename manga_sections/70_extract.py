@@ -2875,6 +2875,119 @@ class _MangaTranslatorBody_70:
             return 0.0
         return float(np.median(angs))
 
+    @staticmethod
+    def _group_line_indices_paragraph(boxes, h_med: float):
+        n = len(boxes)
+        parent = list(range(n))
+
+        def _find(a):
+            while parent[a] != a:
+                parent[a] = parent[parent[a]]
+                a = parent[a]
+            return a
+
+        for _i in range(n):
+            for _j in range(_i + 1, n):
+                a, b = boxes[_i], boxes[_j]
+                aw = max(1.0, a[2] - a[0])
+                bw = max(1.0, b[2] - b[0])
+                ix = min(a[2], b[2]) - max(a[0], b[0])
+                if ix <= 0.25 * min(aw, bw):
+                    continue
+                iy_gap = max(a[1], b[1]) - min(a[3], b[3])
+                if iy_gap <= 0.9 * h_med:
+                    ra, rb = _find(_i), _find(_j)
+                    if ra != rb:
+                        parent[rb] = ra
+        groups = {}
+        for _i in range(n):
+            groups.setdefault(_find(_i), []).append(_i)
+        return list(groups.values())
+
+    @staticmethod
+    def _split_region_paragraphs(regions: List["TextRegion"]) -> List["TextRegion"]:
+        out: List[TextRegion] = []
+        for r in regions:
+            try:
+                if getattr(r, "sys_span", None) or getattr(r, "sys_split", False):
+                    out.append(r)
+                    continue
+                if str(getattr(r, "kind", "dialogue")) not in ("dialogue",):
+                    out.append(r)
+                    continue
+                polys = [p for p in (getattr(r, "ocr_polys", None) or [])
+                         if p is not None]
+                texts = list(getattr(r, "line_texts", None) or [])
+                if len(polys) < 2 or len(texts) != len(polys):
+                    out.append(r)
+                    continue
+                if MangaTranslator._polys_vertical(polys):
+                    out.append(r)
+                    continue
+                boxes = []
+                for p in polys:
+                    pp = np.asarray(p, dtype=np.float32).reshape(-1, 2)
+                    boxes.append((float(pp[:, 0].min()), float(pp[:, 1].min()),
+                                  float(pp[:, 0].max()), float(pp[:, 1].max())))
+                hs = [max(1.0, b[3] - b[1]) for b in boxes]
+                h_med = float(np.median(hs))
+                idxs = list(range(len(boxes)))
+                idxs.sort(key=lambda k: ((boxes[k][1] + boxes[k][3]) / 2.0,
+                                        boxes[k][0]))
+                groups = MangaTranslator._group_line_indices_paragraph(
+                    [boxes[k] for k in idxs], h_med)
+                if len(groups) < 2:
+                    out.append(r)
+                    continue
+                if not any(len(g) >= 2 for g in groups):
+                    out.append(r)
+                    continue
+                made = 0
+                new_regs: List[TextRegion] = []
+                for g in groups:
+                    gpos = sorted(g)
+                    g_txt = " ".join(str(texts[idxs[k]] or "").strip()
+                                      for k in gpos).strip()
+                    if not g_txt or not source_has_letters(g_txt):
+                        continue
+                    g_polys = [np.asarray(polys[idxs[k]], dtype=np.int32)
+                               for k in gpos]
+                    pts = np.concatenate(
+                        [np.asarray(p, dtype=np.float32).reshape(-1, 2)
+                         for p in g_polys])
+                    gx0 = int(pts[:, 0].min()) - 4
+                    gy0 = int(pts[:, 1].min()) - 3
+                    gx1 = int(pts[:, 0].max()) + 4
+                    gy1 = int(pts[:, 1].max()) + 3
+                    if gx1 - gx0 < 12 or gy1 - gy0 < 8:
+                        continue
+                    gpoly = np.array([[gx0, gy0], [gx1, gy0],
+                                      [gx1, gy1], [gx0, gy1]], dtype=np.int32)
+                    gang = MangaTranslator._estimate_angle_from_polys(g_polys)
+                    nr = TextRegion(
+                        id=len(out) + len(new_regs),
+                        boxes=[gpoly],
+                        source_text=g_txt,
+                        rect=(gx0, gy0, gx1 - gx0, gy1 - gy0),
+                        angle=gang,
+                        kind=getattr(r, "kind", "dialogue"),
+                        ocr_polys=g_polys,
+                        det_class=str(getattr(r, "det_class", "") or ""),
+                    )
+                    nr.angle_src = "para"
+                    if getattr(r, "style_locked", False):
+                        nr.bubble_style = getattr(r, "bubble_style", "")
+                        nr.style_locked = True
+                    new_regs.append(nr)
+                    made += 1
+                if made >= 2:
+                    out.extend(new_regs)
+                else:
+                    out.append(r)
+            except Exception:
+                out.append(r)
+        return out
+
     def _split_mixed_column_regions(self, regions: List["TextRegion"]) -> List["TextRegion"]:
         out: List["TextRegion"] = []
         for r in regions:
@@ -3502,6 +3615,11 @@ class _MangaTranslatorBody_70:
                 det_class=b.get("class_name", "") or "",
             ))
             regions[-1].angle_src = ang_src
+            try:
+                regions[-1].line_texts = list(line_texts or [])
+                regions[-1].line_angs = list(line_angs or [])
+            except Exception:
+                pass
             if _raw_det_dbg:
                 regions[-1].det_raw = _raw_det_dbg
             if _sys_ok:
@@ -3565,6 +3683,13 @@ class _MangaTranslatorBody_70:
             pass
 
         before = len(regions)
+        try:
+            regions = MangaTranslator._split_region_paragraphs(regions)
+            if self.debug and len(regions) != before:
+                print(f"    [🛟چسبیده] {before} → {len(regions)} ناحیه — "
+                      f"حباب‌های چسبیدهٔ قاطی‌شده جدا شدند")
+        except Exception:
+            pass
         regions = self._split_mixed_column_regions(regions)
         regions = self._merge_overlapping_regions(regions, iou_thresh=0.35, contain_thresh=0.65)
         try:
