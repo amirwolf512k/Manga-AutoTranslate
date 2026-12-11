@@ -466,6 +466,13 @@ def manifest():
                 # داده نشود (خواستهٔ کاربر: یکی کافی است).
                 if _android():
                     f["drop"] = True
+            if f.get("id") in ("manga_ml_name", "ml_name",
+                               "manga_ml_temp", "ml_temp",
+                               "manga_ml_topp", "ml_topp"):
+                # در اندروید افزودنِ مدل با دکمهٔ ➕ کنارِ منوی مدل انجام
+                # میشود — فیلدهایِ ردیفِ مخفیِ وب نباید روی صفحه اصلی بیایند.
+                if _android():
+                    f["drop"] = True
             if f.get("id") in ("max_tokens", "manga_max_tokens"):
                 _mtc = f.get("default")
                 _mtc = _mtc.get("default") if isinstance(_mtc, dict) else _mtc
