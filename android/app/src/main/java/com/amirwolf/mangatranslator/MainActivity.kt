@@ -250,10 +250,9 @@ class MainActivity : AppCompatActivity() {
             })
         }
         actRow("auto — خودش انتخاب میکند") { setModelPick("auto") }
-        actRow("➕ افزودن مدل…") { showModelAddDialog("") }
         if (names.isEmpty()) {
             wrap.addView(TextView(this).apply {
-                text = "لیستِ این سرویس خالی است — «➕ افزودن مدل» را بزن"
+                text = "لیستِ این سرویس خالی است — دکمهٔ «➕» کنارِ منو را بزن"
                 setTextColor(MUT); textSize = 13f
                 setPadding(dp(14), dp(10), dp(14), dp(10))
             })
@@ -3161,6 +3160,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun addField(card: LinearLayout, f: JSONObject) {
         val id = f.optString("id")
+        if (id in listOf("manga_ml_name", "ml_name", "manga_ml_temp", "ml_temp", "manga_ml_topp", "ml_topp")) return
         val type = f.optString("type")
         val lbl = f.optString("label", "")
         val info = f.optString("info", "")
