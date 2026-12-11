@@ -11325,10 +11325,19 @@ window.__mangaAis = {
         alert('چیزی برای ثبت پیدا نشد — اول خروجی base64 افزونه (دکمهٔ «دریافت کوکی») را در کادر بچسبان.');
         return;
       }
+      const emailOf = (s) => {
+        try {
+          const m = String(s || '')
+            .match(/[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}/);
+          return m ? m[0].toLowerCase() : '';
+        } catch (e) { return ''; }
+      };
       const list = this.load();
       for (const a of accs) {
         if (!a.label) a.label = 'حساب ' + (a.authuser + 1);
-        const idx = list.findIndex(x => x.label === a.label);
+        const em = emailOf(a.label);
+        let idx = em ? list.findIndex(x => emailOf(x.label) === em) : -1;
+        if (idx < 0) idx = list.findIndex(x => x.label === a.label);
         if (idx >= 0) list[idx] = a; else list.push(a);
       }
       this.saveAll(list);
@@ -11448,6 +11457,37 @@ window.__mangaAis = {
         wrap.className = 'ais-cloud';
         const androidApp = hasBridge
           && !(typeof window.MangaCloudAis.aisSystem === 'function');
+        if (androidApp && typeof window.MangaCloudAis.aisAccounts === 'function') {
+          const btnAnd = document.createElement('div');
+          btnAnd.className = 'ais-cloud-btn';
+          btnAnd.textContent = '📥 دریافت جیمیلهای ثبت‌شده از مرورگر داخلی';
+          btnAnd.addEventListener('click', () => {
+            try {
+              const sync = window.MangaCloudAis.aisAccounts();
+              if (!sync || !String(sync).trim()) {
+                alert('هنوز جیمیلی داخل مرورگر داخلی ثبت نشده — اول «➕ ورود جیمیل جدید» را بزن.');
+                return;
+              }
+              const list0 = window.__mangaAis.load();
+              if (!list0.length) {
+                window.__mangaAis.saveFromBox(String(sync));
+              } else {
+                const res = window.__mangaAis.updateFromBox(String(sync));
+                alert('✔ همگام‌سازی شد: ' + (res.fresh || 0) + ' کوکی تازه شد، '
+                      + (res.added || 0) + ' جیمیل جدید اضافه شد.');
+              }
+            } catch (e) {}
+          });
+          wrap.appendChild(btnAnd);
+          try {
+            if (!window.__mangaAis.load().length) {
+              const sync0 = window.MangaCloudAis.aisAccounts();
+              if (sync0 && String(sync0).trim()) {
+                window.__mangaAis.saveFromBox(String(sync0));
+              }
+            }
+          } catch (e) {}
+        }
         if (!androidApp) {
           const btn = document.createElement('div');
           btn.className = 'ais-cloud-btn';
@@ -11482,7 +11522,7 @@ window.__mangaAis = {
               }
               setTimeout(() => {
                 try { if (btn.textContent.indexOf('…') >= 0) btn.textContent = home; } catch (e) {}
-              }, 25000);
+              }, 60000);
             } catch (e) {}
           });
           wrap.appendChild(btn);
@@ -11520,7 +11560,7 @@ window.__mangaAis = {
                 }
                 setTimeout(() => {
                   try { if (upd.textContent.indexOf('…') >= 0) upd.textContent = home; } catch (e) {}
-                }, 25000);
+                }, 60000);
               } catch (e) {}
             });
             wrap.appendChild(upd);
