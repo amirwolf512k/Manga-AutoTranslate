@@ -453,90 +453,6 @@ class _MangaTranslatorBody_70:
     _SWEEP_STATS = {"pages": 0, "hit": 0, "bubbles": 0, "ms": 0.0,
                     "bands": 0, "skipped": 0}
 
-    _GAP_SOUNDS = {
-        "hah", "haha", "hahs", "ha", "hahaha", "heh", "hehe", "hmm", "hm",
-        "huh", "wow", "whoa", "woah", "blah", "bla", "ah", "ahh", "oh",
-        "ooh", "ugh", "urk", "urgh", "gah", "argh", "huff", "puff", "hmph",
-        "tch", "tsk", "eek", "yikes", "oof", "phew", "shh", "no", "yes",
-        "hey", "yo", "haa", "hee", "grr", "kyaa", "aaah", "ngh", "hmph",
-    }
-
-    _GAP_COMMON = {
-        "i", "in", "at", "on", "of", "to", "is", "it", "be", "we",
-        "so", "do", "up", "me", "my", "he", "us", "if", "an", "as",
-        "or", "by", "am", "ok", "go", "no", "yes", "oh", "ha",
-        "the", "and", "for", "with", "from", "that", "this", "was", "not",
-        "but", "all", "can", "her", "has", "his", "she", "him", "they",
-        "them", "then", "than", "when", "what", "will", "your", "just",
-        "like", "some", "more", "these", "those", "only", "very", "much",
-        "here", "there", "where", "been", "being", "have", "had", "does",
-        "done", "goes", "said", "says", "get", "got", "put", "let", "who",
-        "how", "why", "now", "new", "old", "see", "way", "may", "say",
-        "man", "men", "one", "two", "out", "use", "its", "our", "any",
-        "own", "same", "still", "over", "under", "again", "once", "you",
-        "are", "into", "about", "after", "before", "while", "did",
-        "because", "which", "their", "would", "could", "should", "must",
-        "read", "fastest", "releases", "chapter", "story", "art",
-        "original", "mr", "mrs", "dr", "tv", "ok", "wow", "yo",
-    }
-
-    @staticmethod
-    def _gap_text_is_garbage(text: str, conf: float = -1.0) -> bool:
-        try:
-            t = str(text or "").strip()
-            if not t:
-                return True
-            toks = re.findall(r"[A-Za-z0-9']+", t)
-            if not toks:
-                return True
-            digits_n = sum(1 for c in t if c.isdigit())
-            letters_n = sum(1 for c in t if c.isalpha())
-            if digits_n > 0 and letters_n <= digits_n * 3:
-                return True
-            _mixd = sum(1 for tk in toks
-                        if any(c.isalpha() for c in tk)
-                        and any(c.isdigit() for c in tk))
-            if _mixd >= 1 and len(toks) <= 8:
-                return True
-            short = 0
-            mixed = 0
-            real_n = 0
-            for tk in toks:
-                low = tk.replace("'", "").lower()
-                if not low:
-                    continue
-                if low in MangaTranslator._GAP_SOUNDS \
-                        or low in MangaTranslator._GAP_COMMON:
-                    real_n += 1
-                    continue
-                if any(c.isupper() for c in tk[1:]) \
-                        and any(c.islower() for c in tk):
-                    mixed += 1
-                if len(low) <= 2 and any(c.isalpha() for c in low):
-                    short += 1
-            if short >= 2:
-                return True
-            if short >= 1 and len(toks) <= 3:
-                return True
-            if mixed >= 1 and len(toks) <= 4:
-                return True
-            if real_n == 0 and len(toks) >= 3:
-                _vow = 0
-                for tk in toks:
-                    low = tk.lower().strip("'")
-                    if low.isalpha() and len(low) >= 3 \
-                            and len({c for c in low if c in "aeiou"}) >= 2:
-                        _vow += 1
-                if _vow == 0:
-                    return True
-                if _vow < 0.5 * len(toks):
-                    return True
-            if len(toks) == 1 and real_n == 0:
-                return conf < 0.70
-            return False
-        except Exception:
-            return False
-
     @staticmethod
     def _sweep_env_float(name: str, default: float) -> float:
         try:
@@ -5697,15 +5613,6 @@ class _MangaTranslatorBody_70:
                     or (0xAC00 <= ord(_c) <= 0xD7AF))
                 if (_lt_n + _cjk_n) < 2:
                     continue
-                try:
-                    if _lt_n >= _cjk_n \
-                            and MangaTranslator._gap_text_is_garbage(_rt, _rc):
-                        if self.debug:
-                            print(f"    [👁] خطِ بیرونِ حباب آشغال رد شد: "
-                                  f"{_rt[:40]!r}")
-                        continue
-                except Exception:
-                    pass
                 _poly = np.array(
                     [[_lx1, _ly1], [_lx2, _ly1],
                      [_lx2, _ly2], [_lx1, _ly2]],
@@ -5847,27 +5754,6 @@ class _MangaTranslatorBody_70:
                 print(f"[*] {len(unique_regions) - len(_kept)} ناحیهٔ تکراری "
                       f"حذف شد (متنِ یکسان)")
                 unique_regions = _kept
-
-        try:
-            _kept2: List[TextRegion] = []
-            for _r in unique_regions:
-                if (str(getattr(_r, "det_class", "") or "") == "text_free"
-                        and _r.kind == "dialogue"
-                        and _latin_lang(self)
-                        and source_has_letters(_r.source_text or "")
-                        and MangaTranslator._gap_text_is_garbage(
-                            _r.source_text or "", 0.95)):
-                    if self.debug:
-                        print(f"    [👁] متنِ بیرونِ حبابِ آشغال حذف شد: "
-                              f"{str(_r.source_text or '')[:40]!r}")
-                    continue
-                _kept2.append(_r)
-            if len(_kept2) < len(unique_regions):
-                print(f"[*] {len(unique_regions) - len(_kept2)} ناحیهٔ "
-                      f"متنِ آشغالِ بیرونِ حباب حذف شد (آثارِ هنری)")
-                unique_regions = _kept2
-        except Exception:
-            pass
 
         for _r in unique_regions:
             _r._det_rect = _r.rect
