@@ -70,6 +70,7 @@ static const WCHAR APP_TITLE[] =
 #define TIMER_RECOUNT  2
 #define TIMER_SMOKE_BR 3
 #define TIMER_READER   4
+#define TIMER_UP_POLL  5
 
 static HWND g_hwnd = NULL;
 static HWND g_hwndBr = NULL;
@@ -116,6 +117,7 @@ static std::vector<std::wstring> g_selUrls;
 static int g_netShown = -1;
 static std::vector<std::wstring> g_dlUrls;
 static std::vector<std::wstring> g_dlData;
+static std::map<int, std::wstring> g_dlChunkBuf;
 static int g_dlSlotIdx[3] = {-1, -1, -1};
 static size_t g_dlNext = 0;
 static int g_dlDone = 0;
@@ -124,6 +126,7 @@ static int g_dlBad = 0;
 static int g_upPolls = 0;
 static int g_upFired = 0;
 static int g_upNextIdx = 0;
+static BOOL g_upFinishing = FALSE;
 static HBRUSH g_barBrush = NULL;
 static HBRUSH g_urlBrush = NULL;
 static HBRUSH g_brBarBrush = NULL;
@@ -156,13 +159,15 @@ static const wchar_t *MT_DOC_START_JS =
 L"(function(){try{"
 L"var W=window;if(W.__mtDocHook)return;W.__mtDocHook=1;"
 L"try{W.__mtWv2=(W.chrome&&W.chrome.webview)||null}catch(e){}"
-L"try{if(!W.__mtNat){W.__mtNat={"
-L"co:URL.createObjectURL.bind(URL),"
-L"rev:URL.revokeObjectURL?URL.revokeObjectURL.bind(URL):function(){},"
-L"td:HTMLCanvasElement.prototype.toDataURL,"
-L"tb:HTMLCanvasElement.prototype.toBlob,"
-L"gid:CanvasRenderingContext2D.prototype.getImageData,"
-L"di:CanvasRenderingContext2D.prototype.drawImage"
+L"try{if(!W.__mtNat){"
+L"var _isN=function(fn){try{return typeof fn==='function'&&String(fn).indexOf('[native code]')>=0}catch(e){return false}};"
+L"W.__mtNat={"
+L"co:_isN(URL.createObjectURL)?URL.createObjectURL.bind(URL):null,"
+L"rev:_isN(URL.revokeObjectURL)?URL.revokeObjectURL.bind(URL):function(){},"
+L"td:_isN(HTMLCanvasElement.prototype.toDataURL)?HTMLCanvasElement.prototype.toDataURL:null,"
+L"tb:_isN(HTMLCanvasElement.prototype.toBlob)?HTMLCanvasElement.prototype.toBlob:null,"
+L"gid:_isN(CanvasRenderingContext2D.prototype.getImageData)?CanvasRenderingContext2D.prototype.getImageData:null,"
+L"di:_isN(CanvasRenderingContext2D.prototype.drawImage)?CanvasRenderingContext2D.prototype.drawImage:null"
 L"}}}catch(e){}"
 L"if(!W.__MT_BLOBS)W.__MT_BLOBS={};"
 L"if(!W.__MT_BLOB_ORDER)W.__MT_BLOB_ORDER=[];"
@@ -205,7 +210,7 @@ L"var _co=(W.__mtNat&&W.__mtNat.co)||URL.createObjectURL.bind(URL);"
 L"W.__mtOrigCO=_co;"
 L"URL.createObjectURL=function(b){"
 L"var u='';try{u=_co(b)}catch(e){return _co.apply(URL,arguments)}"
-L"try{if(b&&(typeof Blob!=='undefined')&&b instanceof Blob&&(b.size||0)>12000){"
+L"try{if(u&&String(u).indexOf('blob:')===0&&b&&(typeof Blob!=='undefined')&&b instanceof Blob&&(b.size||0)>12000){"
 L"var tp=String(b.type||'').trim(),k0=String(u).split('#')[0];"
 L"if(/^image\\//i.test(tp)&&!/^image\\/gif/i.test(tp)){regBlob(k0,b)}"
 L"else if(!tp||/^(?:application|binary)\\/octet-stream$/i.test(tp)){"
@@ -244,8 +249,8 @@ L"if(!W.__MT_BLOB_ORDER)W.__MT_BLOB_ORDER=[];"
 L"if(!W.__MT_CV_URLS)W.__MT_CV_URLS=[];"
 L"if(!W.__MT_CV_HASHES)W.__MT_CV_HASHES={};"
 L"W.__mtClean=W.__mtClean||function(){try{if(W.__mtCleanW&&W.__mtCleanW.HTMLCanvasElement)return W.__mtCleanW}catch(e){}try{var par=document.head||document.documentElement||document.body;if(!par)return null;var ifr=document.createElement('iframe');ifr.style.cssText='position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none';ifr.setAttribute('aria-hidden','true');par.appendChild(ifr);if(ifr.contentWindow&&ifr.contentWindow.HTMLCanvasElement){W.__mtCleanW=ifr.contentWindow;return W.__mtCleanW}ifr.remove()}catch(e){}return null};"
-L"function cleanCreateUrl(b){try{if(W.__mtNat&&W.__mtNat.co)return W.__mtNat.co(b)}catch(e){}try{if(URL.createObjectURL&&URL.createObjectURL.toString().indexOf('[native code]')>=0)return URL.createObjectURL(b)}catch(e){}try{var cw=W.__mtClean();if(cw&&cw.URL&&cw.URL.createObjectURL)return cw.URL.createObjectURL(b)}catch(e){}return ''}"
-L"function cleanToData(cv,m,q){try{if(W.__mtNat&&W.__mtNat.td)return W.__mtNat.td.call(cv,m||'image/jpeg',q||0.93)}catch(e){}try{var cw=W.__mtClean();if(cw&&cw.HTMLCanvasElement)return cw.HTMLCanvasElement.prototype.toDataURL.call(cv,m||'image/jpeg',q||0.93)}catch(e){}return cv.toDataURL(m||'image/jpeg',q||0.93)}"
+L"function cleanCreateUrl(b){try{if(W.__mtNat&&W.__mtNat.co){var u0=W.__mtNat.co(b);if(u0&&String(u0).indexOf('blob:')===0)return u0}}catch(e){}try{if(URL.createObjectURL&&URL.createObjectURL.toString().indexOf('[native code]')>=0){var u1=URL.createObjectURL(b);if(u1&&String(u1).indexOf('blob:')===0)return u1}}catch(e){}try{var cw=W.__mtClean();if(cw&&cw.URL&&cw.URL.createObjectURL){var u2=cw.URL.createObjectURL(b);if(u2&&String(u2).indexOf('blob:')===0)return u2}}catch(e){}return ''}"
+L"function cleanToData(cv,m,q){try{if(W.__mtNat&&W.__mtNat.td){var d0=W.__mtNat.td.call(cv,m||'image/jpeg',q||0.93);if(d0&&String(d0).indexOf('data:image/')===0)return d0}}catch(e){}try{var cw=W.__mtClean();if(cw&&cw.HTMLCanvasElement){var d1=cw.HTMLCanvasElement.prototype.toDataURL.call(cv,m||'image/jpeg',q||0.93);if(d1&&String(d1).indexOf('data:image/')===0)return d1}}catch(e){}try{var d2=cv.toDataURL(m||'image/jpeg',q||0.93);return(d2&&String(d2).indexOf('data:image/')===0)?d2:''}catch(e){}return ''}"
 L"function cleanDraw(ctx){var a=Array.prototype.slice.call(arguments,1);try{if(W.__mtNat&&W.__mtNat.di)return W.__mtNat.di.apply(ctx,a)}catch(e){}try{var cw=W.__mtClean();if(cw&&cw.CanvasRenderingContext2D)return cw.CanvasRenderingContext2D.prototype.drawImage.apply(ctx,a)}catch(e){}return ctx.drawImage.apply(ctx,a)}"
 L"function cleanGetImgData(ctx,sx,sy,sw,sh){try{if(W.__mtNat&&W.__mtNat.gid)return W.__mtNat.gid.call(ctx,sx,sy,sw,sh)}catch(e){}try{var cw=W.__mtClean();if(cw&&cw.CanvasRenderingContext2D)return cw.CanvasRenderingContext2D.prototype.getImageData.call(ctx,sx,sy,sw,sh)}catch(e){}return ctx.getImageData(sx,sy,sw,sh)}"
 L"function holdBlob(k,b){try{if(!k||!b)return;var ex=W.__MT_BLOBS[k];if(ex&&ex!==1)return;if(!ex)W.__MT_BLOB_ORDER.push(k);W.__MT_BLOBS[k]=b}catch(e){}}"
@@ -342,7 +347,7 @@ L"add(n)"
 L"}"
 L"}"
 L"function canvasPass(){"
-L"try{if(W.__mtCoSeen)return;"
+L"try{if(W.__mtCoSeen&&(W.__MT_BLOB_ORDER||[]).length>0)return;"
 L"var cvs=document.querySelectorAll('canvas');"
 L"if(!W.__mtProbe){W.__mtProbe=document.createElement('canvas');W.__mtProbe.width=16;W.__mtProbe.height=16;W.__mtProbe.__mtInternal=1;W.__mtProbeCtx=W.__mtProbe.getContext('2d')}"
 L"var pctx=W.__mtProbeCtx;"
@@ -504,14 +509,12 @@ L"||document.querySelector('#manga_inp_path input');"
 L"var v=el?String(el.value||''):'';"
 L"var p=v.split(/\\n|,/).map(function(x){return x.trim()})"
 L".filter(function(x){return x.length>0});"
-L"if(!p.length)return '';"
-L"var n=0;for(var i=0;i<p.length;i++){var t=p[i];"
-L"if(t.indexOf('http://')===0||t.indexOf('https://')===0)n++}"
-L"if(n>1)return '__MT_MANY__';"
-L"var t=p[0];"
-L"if(/\\.(jpe?g|png|webp|gif|avif|bmp)([?#]|$)/i.test(t))"
-L"return '__MT_MANY__';"
-L"return t;"
+    L"if(!p.length||p.length>1)return '';"
+    L"var t=p[0];"
+    L"if(/^(?:[A-Za-z]:[\\\\/]|\\/)/.test(t))return '__MT_MANY__';"
+    L"if(/\\.(jpe?g|png|webp|gif|avif|bmp)([?#]|$)/i.test(t))"
+    L"return '__MT_MANY__';"
+    L"return t;"
 L"}catch(e){return ''}})()";
 
 static std::wstring g_logNear;
@@ -530,39 +533,54 @@ static const wchar_t MT_READER_REFRESH_JS[] =
     L"f.contentWindow.location.reload();return '1'}"
     L"catch(e){f.src=f.src;return '1'}}catch(e){return '0'}})()";
 
-static std::wstring MtDlOneJs(const std::wstring &quotedUrl) {
-    return std::wstring(L"(function(){try{var u=") + quotedUrl
-        + L";if(!u)return '';"
+static std::wstring MtDlOneJs(int idx, int slot, const std::wstring &quotedUrl) {
+    wchar_t ib[64];
+    swprintf(ib, 64, L"var IDX=%d,SLOT=%d;", idx, slot);
+    return std::wstring(L"(function(){") + std::wstring(ib)
+        + L"function sendBack(d){try{"
+          L"d=String(d||'');"
+          L"var wv=window.__mtWv2||(window.chrome&&window.chrome.webview);"
+          L"if(!wv||!wv.postMessage)return;"
+          L"var CH=262144;"
+          L"if(d.length<=CH){wv.postMessage('MTDL '+IDX+' '+SLOT+' '+d);return}"
+          L"var n=Math.ceil(d.length/CH);"
+          L"for(var c=0;c<n;c++){wv.postMessage('MTDLC '+IDX+' '+SLOT+' '+c+' '+n+' '+d.slice(c*CH,(c+1)*CH))}"
+          L"}catch(e){}}"
+          L"try{var u=" + quotedUrl + L";if(!u){sendBack('');return 0}"
+          L"function cwin(){try{if(window.__mtCleanW&&window.__mtCleanW.HTMLCanvasElement)return window.__mtCleanW}catch(e){}try{var p=document.head||document.documentElement||document.body;if(!p)return null;var f=document.createElement('iframe');f.style.cssText='position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none';p.appendChild(f);if(f.contentWindow&&f.contentWindow.HTMLCanvasElement){window.__mtCleanW=f.contentWindow;return window.__mtCleanW}f.remove()}catch(e){}return null}"
+          L"function cdraw(ctx){var a=Array.prototype.slice.call(arguments,1);try{if(window.__mtNat&&window.__mtNat.di)return window.__mtNat.di.apply(ctx,a)}catch(e){}try{var cw=cwin();if(cw&&cw.CanvasRenderingContext2D)return cw.CanvasRenderingContext2D.prototype.drawImage.apply(ctx,a)}catch(e){}return ctx.drawImage.apply(ctx,a)}"
+          L"function ctodata(cv){try{if(window.__mtNat&&window.__mtNat.td){var d0=window.__mtNat.td.call(cv,'image/jpeg',0.92);if(d0&&String(d0).indexOf('data:image/')===0)return d0}}catch(e){}try{var cw=cwin();if(cw&&cw.HTMLCanvasElement){var d1=cw.HTMLCanvasElement.prototype.toDataURL.call(cv,'image/jpeg',0.92);if(d1&&String(d1).indexOf('data:image/')===0)return d1}}catch(e){}try{var d2=cv.toDataURL('image/jpeg',0.92);return(d2&&String(d2).indexOf('data:image/')===0)?d2:''}catch(e){}return ''}"
+          L"function ctoblob(cv,cb){try{if(window.__mtNat&&window.__mtNat.tb){window.__mtNat.tb.call(cv,function(b){if(b&&b.size){cb(b);return}try{var cw0=cwin();if(cw0&&cw0.HTMLCanvasElement){cw0.HTMLCanvasElement.prototype.toBlob.call(cv,cb,'image/jpeg',0.92);return}}catch(e2){}cb(null)},'image/jpeg',0.92);return}}catch(e){}try{var cw=cwin();if(cw&&cw.HTMLCanvasElement){cw.HTMLCanvasElement.prototype.toBlob.call(cv,cb,'image/jpeg',0.92);return}}catch(e){}if(cv.toBlob)cv.toBlob(cb,'image/jpeg',0.92);else cb(null)}"
           L"function afix(b){return (window.__mtFixBlob?window.__mtFixBlob(b):Promise.resolve(b)).then(function(fb){b=fb||b;"
           L"return new Promise(function(res){try{"
           L"var bt=String((b&&b.type)||'').toLowerCase();"
           L"if(!b||(bt.indexOf('avif')<0&&bt.indexOf('heic')<0&&bt.indexOf('jp2')<0)){res(b);return}"
           L"createImageBitmap(b).then(function(bp){try{"
           L"var c=document.createElement('canvas');c.width=bp.width||1;c.height=bp.height||1;"
-          L"var ctx=c.getContext('2d');"
-          L"if(window.__mtNat&&window.__mtNat.di)window.__mtNat.di.call(ctx,bp,0,0);else ctx.drawImage(bp,0,0);"
-          L"if(window.__mtNat&&window.__mtNat.tb){window.__mtNat.tb.call(c,function(j){res(j||b)},'image/jpeg',0.92);return}"
-          L"if(c.toBlob){c.toBlob(function(j){res(j||b)},'image/jpeg',0.92);return}"
-          L"res(b)}catch(e){res(b)}}).catch(function(){res(b)})"
+          L"var ctx=c.getContext('2d');cdraw(ctx,bp,0,0);"
+          L"ctoblob(c,function(j){res(j||b)})"
+          L"}catch(e){res(b)}}).catch(function(){res(b)})"
           L"}catch(e){res(b)}})})}"
           L"function toDu(b){if(!b)return Promise.resolve('');return afix(b).then(function(nb){"
           L"return new Promise(function(res){try{var f=new FileReader();"
           L"f.onload=function(){res(String(f.result||''))};f.onerror=function(){res('')};f.readAsDataURL(nb)}"
           L"catch(e){res('')}})})}"
           L"var k=String(u).split('#')[0];"
-          L"if(window.__MT_BLOBS&&window.__MT_BLOBS[k]&&window.__MT_BLOBS[k].size){return toDu(window.__MT_BLOBS[k])}"
+          L"var p0=(window.__MT_BLOBS&&window.__MT_BLOBS[k]&&window.__MT_BLOBS[k].size)?toDu(window.__MT_BLOBS[k]):Promise.resolve('');"
+          L"p0.then(function(d0){"
+          L"if(d0&&d0.indexOf('data:image')===0)return d0;"
           L"function fgo(o){return fetch(u,o).then(function(r){if(!r.ok)return null;return r.blob()}).catch(function(){return null})}"
           L"return fgo().then(function(b){if(b)return b;return fgo({credentials:'include'})})"
           L".then(function(b){return b?toDu(b):''})"
-          L".then(function(d){if(d&&d.indexOf('data:image')===0)return d;"
+          L"}).then(function(d){if(d&&d.indexOf('data:image')===0)return d;"
           L"if(String(u).indexOf('blob:')!==0)return '';"
-          L"return new Promise(function(res2){try{var im=new Image();"
-          L"im.onload=function(){try{var cv=document.createElement('canvas');cv.width=im.naturalWidth||1;cv.height=im.naturalHeight||1;"
-          L"var ctx=cv.getContext('2d');if(window.__mtNat&&window.__mtNat.di)window.__mtNat.di.call(ctx,im,0,0);else ctx.drawImage(im,0,0);"
-          L"var du=(window.__mtNat&&window.__mtNat.td)?window.__mtNat.td.call(cv,'image/jpeg',0.92):cv.toDataURL('image/jpeg',0.92);"
-          L"res2(du||'')}catch(e){res2('')}};"
-          L"im.onerror=function(){res2('')};im.src=u}catch(e){res2('')}})})"
-          L".catch(function(){return ''})}catch(e){return ''}})()";
+          L"return new Promise(function(res2){try{var im=null;"
+          L"try{var cs=document.querySelectorAll('img');for(var q=0;q<cs.length;q++){var ss='';try{ss=cs[q].currentSrc||cs[q].src||''}catch(e5){}if(ss&&ss.split('#')[0]===k){im=cs[q];break}}}catch(e7){}"
+          L"if(im&&im.complete&&im.naturalWidth>0){try{var cv2=document.createElement('canvas');cv2.width=im.naturalWidth;cv2.height=im.naturalHeight;cdraw(cv2.getContext('2d'),im,0,0);var du2=ctodata(cv2);if(du2){res2(du2);return}}catch(e6){}}"
+          L"im=new Image();im.onload=function(){try{var cv=document.createElement('canvas');cv.width=im.naturalWidth||1;cv.height=im.naturalHeight||1;cdraw(cv.getContext('2d'),im,0,0);res2(ctodata(cv)||'')}catch(e){res2('')}};"
+          L"im.onerror=function(){res2('')};im.src=u}catch(e){res2('')}})"
+          L"}).then(function(d){sendBack(d&&d.indexOf('data:image')===0?d:'')})"
+          L".catch(function(){sendBack('')});return 1}catch(e){sendBack('');return 0}})()";
 }
 
 static std::wstring MtUpOneJs(int idx, const std::wstring &quotedDataUrl) {
@@ -573,23 +591,29 @@ static std::wstring MtUpOneJs(int idx, const std::wstring &quotedDataUrl) {
         L"window.__mtUp=window.__mtUp||{ok:0,paths:[]};"
         L"var i=") + std::wstring(ib)
         + L";var d=" + quotedDataUrl + L";"
-          L"fetch(d).then(function(r){return r.blob()})"
-          L".then(function(b){"
-          L"var mt=String(d.slice(5,d.indexOf(';'))||'image/jpeg');"
+          L"var cm=d.indexOf(',');"
+          L"if(cm<0)throw 0;"
+          L"var hd=d.slice(0,cm);"
+          L"var mm=hd.match(/^data:([^;]+)/i);"
+          L"var mt=(mm&&mm[1])?mm[1]:'image/jpeg';"
           L"var ex=mt.split('/')[1]||'jpg';if(ex==='jpeg')ex='jpg';"
           L"if(!/^[a-z0-9]{2,5}$/.test(ex))ex='jpg';"
+          L"var bin=atob(d.slice(cm+1)),u8=new Uint8Array(bin.length);"
+          L"for(var j=0;j<bin.length;j++)u8[j]=bin.charCodeAt(j);"
+          L"var b=new Blob([u8],{type:mt});"
           L"var fd=new FormData();"
           L"fd.append('files',b,'page_'+(i+1)+'.'+ex);"
-          L"return fetch('gradio_api/upload',{method:'POST',body:fd})"
-          L".then(function(r){if(r.status===404)"
-          L"return fetch('upload',{method:'POST',body:fd});"
-          L"return r})})"
+          L"fetch('gradio_api/upload',{method:'POST',body:fd})"
+          L".then(function(r){if(r.status===404)return fetch('upload',{method:'POST',body:fd});return r})"
           L".then(function(r){return r.ok?r.json():[]})"
-          L".then(function(a){if(a&&a[0])"
-          L"window.__mtUp.paths[i]=String(a[0])})"
+          L".then(function(a){if(a&&a[0])window.__mtUp.paths[i]=String(a[0])})"
           L".catch(function(){})"
-          L".then(function(){window.__mtUp.ok++});"
-          L"return 1}catch(e){return 0}})()";
+          L".then(function(){window.__mtUp.ok++;"
+          L"try{if(window.chrome&&window.chrome.webview)window.chrome.webview.postMessage('MTUP '+window.__mtUp.ok)}catch(e){}});"
+          L"return 1}catch(e){"
+          L"try{window.__mtUp=window.__mtUp||{ok:0,paths:[]};window.__mtUp.ok++;"
+          L"if(window.chrome&&window.chrome.webview)window.chrome.webview.postMessage('MTUP '+window.__mtUp.ok)}catch(e2){}"
+          L"return 0}})()";
 }
 
 static std::wstring MtUpPollJs(int total) {
@@ -599,8 +623,7 @@ static std::wstring MtUpPollJs(int total) {
         L"(function(){try{"
         L"var u=window.__mtUp||{ok:0};"
         L"var t=") + std::wstring(tb) + L";"
-        L"return new Promise(function(res){"
-        L"setTimeout(function(){res(u.ok+'/'+t)},400)})"
+        L"return String(u.ok||0)+'/'+String(t||1)"
         L"}catch(e){return '0/1'}})()";
 }
 
@@ -1615,6 +1638,33 @@ HRESULT MtResReqHandler::Impl(
     return S_OK;
 }
 
+static void MtOnDlItem(int idx, int slot, const std::wstring &d) {
+    if (idx >= 0 && idx < (int)g_dlData.size()) {
+        if (d.size() > 32 && d.compare(0, 5, L"data:") == 0) {
+            g_dlData[idx] = d;
+            g_dlOk++;
+        } else {
+            g_dlBad++;
+        }
+        g_dlDone++;
+    }
+    wchar_t sb[64];
+    swprintf(sb, 64, L"\u2B07 %d/%d", g_dlDone, (int)g_dlUrls.size());
+    if (g_lblStatus != NULL)
+        SetWindowTextW(g_lblStatus, sb);
+    if (g_dlNext < g_dlUrls.size()) {
+        PostMessage(g_hwnd, WM_APP_DL_STEP, (WPARAM)slot, 0);
+        return;
+    }
+    if ((size_t)g_dlDone < g_dlUrls.size())
+        return;
+    if (g_dlOk > 0 && g_webApp != NULL) {
+        PostMessage(g_hwnd, WM_APP_UP_START, 0, 0);
+    } else {
+        PostMessage(g_hwnd, WM_APP_DL_FAIL, 0, 0);
+    }
+}
+
 HRESULT MtMsgHandler::Impl(
         ICoreWebView2 *sender,
         ICoreWebView2WebMessageReceivedEventArgs *args) {
@@ -1633,6 +1683,37 @@ HRESULT MtMsgHandler::Impl(
             std::wstring u = m.size() > 6 ? m.substr(6) : L"";
             if (g_recording && !u.empty() && !MtJunkUrl(u))
                 MtRecAdd(u);
+            return S_OK;
+        }
+        if (m.compare(0, 6, L"MTDLC ") == 0) {
+            const wchar_t *p = m.c_str() + 6;
+            wchar_t *e1 = NULL, *e2 = NULL, *e3 = NULL, *e4 = NULL;
+            int idx = (int)wcstol(p, &e1, 10);
+            int slot = (e1 && *e1 == L' ') ? (int)wcstol(e1 + 1, &e2, 10) : -1;
+            int seq = (e2 && *e2 == L' ') ? (int)wcstol(e2 + 1, &e3, 10) : -1;
+            int total = (e3 && *e3 == L' ') ? (int)wcstol(e3 + 1, &e4, 10) : 0;
+            if (e4 && *e4 == L' ' && seq >= 0 && total > 0) {
+                std::wstring chunk(e4 + 1);
+                if (seq == 0)
+                    g_dlChunkBuf[idx] = chunk;
+                else
+                    g_dlChunkBuf[idx] += chunk;
+                if (seq >= total - 1) {
+                    std::wstring full = g_dlChunkBuf[idx];
+                    g_dlChunkBuf.erase(idx);
+                    MtOnDlItem(idx, slot, full);
+                }
+            }
+            return S_OK;
+        }
+        if (m.compare(0, 5, L"MTDL ") == 0) {
+            const wchar_t *p = m.c_str() + 5;
+            wchar_t *e1 = NULL, *e2 = NULL;
+            int idx = (int)wcstol(p, &e1, 10);
+            int slot = (e1 && *e1 == L' ') ? (int)wcstol(e1 + 1, &e2, 10) : -1;
+            std::wstring d = (e2 && *e2 == L' ')
+                ? std::wstring(e2 + 1) : std::wstring();
+            MtOnDlItem(idx, slot, d);
             return S_OK;
         }
         MtParseMaybeWrapped(m.c_str(), links);
@@ -2428,6 +2509,15 @@ HRESULT MtAisMsgHandler::Impl(
             return S_OK;
         std::wstring m(msg);
         CoTaskMemFree(msg);
+        if (m.compare(0, 5, L"MTUP ") == 0) {
+            int ok = _wtoi(m.c_str() + 5);
+            wchar_t sb[64];
+            swprintf(sb, 64, L"\u2B06 %d/%d", ok, g_dlOk);
+            if (g_lblStatus != NULL)
+                SetWindowTextW(g_lblStatus, sb);
+            PostMessage(g_hwnd, WM_APP_UP_POLL, (WPARAM)ok, (LPARAM)g_dlOk);
+            return S_OK;
+        }
         if (m == L"MTAIS_GET") {
             MtAisSendCookies();
             return S_OK;
@@ -3704,9 +3794,9 @@ static LRESULT WndProcInner(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 && g_dlNext < g_dlUrls.size()) {
             g_dlSlotIdx[slot] = (int)g_dlNext;
             g_webBr->ExecuteScript(
-                MtDlOneJs(MtJsQuote(g_dlUrls[g_dlNext])).c_str(),
-                slot == 0 ? &g_execDlStep
-                : (slot == 1 ? &g_execDlStepB : &g_execDlStepC));
+                MtDlOneJs((int)g_dlNext, slot,
+                          MtJsQuote(g_dlUrls[g_dlNext])).c_str(),
+                &g_execNoop);
             g_dlNext++;
         }
         return 0;
@@ -3716,6 +3806,7 @@ static LRESULT WndProcInner(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             g_upPolls = 0;
             g_upFired = 0;
             g_upNextIdx = 0;
+            g_upFinishing = FALSE;
             g_webApp->ExecuteScript(
                 L"(function(){try{window.__mtUp={ok:0,paths:[]}}"
                 L"catch(e){}})()",
@@ -3725,26 +3816,26 @@ static LRESULT WndProcInner(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 L"\u0622\u067E\u0644\u0648\u062F \u0628\u0647 "
                 L"\u0633\u0631\u0648\u0631\u2026");
             MtFireUploadBatch();
-            g_webApp->ExecuteScript(MtUpPollJs(g_dlOk).c_str(),
-                                    &g_execUpPoll);
+            SetTimer(g_hwnd, TIMER_UP_POLL, 400, NULL);
         }
         return 0;
     }
     case WM_APP_UP_POLL: {
         int ok = (int)wp;
-        if (g_webApp == NULL)
+        if (g_webApp == NULL || g_upFinishing)
             return 0;
         if (ok >= g_dlOk || g_upPolls >= 1500) {
+            g_upFinishing = TRUE;
+            KillTimer(g_hwnd, TIMER_UP_POLL);
             PostMessage(g_hwnd, WM_APP_UP_FINISH, 0, 0);
         } else {
-            if (ok >= g_upFired)
+            if (g_upFired - ok < 4 && g_upFired < g_dlOk)
                 MtFireUploadBatch();
-            g_webApp->ExecuteScript(MtUpPollJs(g_dlOk).c_str(),
-                                    &g_execUpPoll);
         }
         return 0;
     }
     case WM_APP_UP_FINISH: {
+        KillTimer(g_hwnd, TIMER_UP_POLL);
         if (g_webApp != NULL)
             g_webApp->ExecuteScript(MT_UP_FILL_JS, &g_execNoop);
         MtResetRecordUi();
@@ -3872,6 +3963,14 @@ static LRESULT WndProcInner(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                                         &g_execReaderWatch);
             return 0;
         }
+        if (wp == TIMER_UP_POLL) {
+            if (g_webApp != NULL && g_dlOk > 0 && !g_upFinishing)
+                g_webApp->ExecuteScript(MtUpPollJs(g_dlOk).c_str(),
+                                        &g_execUpPoll);
+            else
+                KillTimer(hwnd, TIMER_UP_POLL);
+            return 0;
+        }
         break;
     }
     case WM_MOVE:
@@ -3902,6 +4001,7 @@ static LRESULT WndProcInner(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         KillTimer(hwnd, TIMER_PROGRESS);
         KillTimer(hwnd, TIMER_RECOUNT);
         KillTimer(hwnd, TIMER_READER);
+        KillTimer(hwnd, TIMER_UP_POLL);
         if (g_hwndBr != NULL) {
             DestroyWindow(g_hwndBr);
             g_hwndBr = NULL;
@@ -4447,6 +4547,7 @@ static void MtShowFolderOverlay(void) {
 static void MtStartDownload(const std::vector<std::wstring> &urls) {
     g_dlUrls = urls;
     g_dlData.assign(urls.size(), L"");
+    g_dlChunkBuf.clear();
     g_dlNext = 0;
     g_dlDone = 0;
     g_dlOk = 0;
@@ -4461,9 +4562,8 @@ static void MtStartDownload(const std::vector<std::wstring> &urls) {
             break;
         g_dlSlotIdx[s] = (int)g_dlNext;
         g_webBr->ExecuteScript(
-            MtDlOneJs(MtJsQuote(g_dlUrls[g_dlNext])).c_str(),
-            s == 0 ? &g_execDlStep
-            : (s == 1 ? &g_execDlStepB : &g_execDlStepC));
+            MtDlOneJs((int)g_dlNext, s, MtJsQuote(g_dlUrls[g_dlNext])).c_str(),
+            &g_execNoop);
         g_dlNext++;
     }
 }
