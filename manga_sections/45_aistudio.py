@@ -556,6 +556,24 @@ class _AisDaemon:
                 popen_kw["creationflags"] = subprocess.CREATE_NO_WINDOW
             except Exception:
                 popen_kw = {}
+        else:
+            env = os.environ.copy()
+            if not env.get("SSL_CERT_FILE") or not os.path.isfile(env.get("SSL_CERT_FILE", "")):
+                try:
+                    import certifi
+                    ca = certifi.where()
+                    if ca and os.path.isfile(ca):
+                        env["SSL_CERT_FILE"] = ca
+                except Exception:
+                    pass
+            if not env.get("SSL_CERT_DIR"):
+                ca_dirs = [d for d in (
+                    "/apex/com.android.conscrypt/cacerts",
+                    "/system/etc/security/cacerts",
+                ) if os.path.isdir(d)]
+                if ca_dirs:
+                    env["SSL_CERT_DIR"] = ":".join(ca_dirs)
+            popen_kw["env"] = env
         log("[aistudio] راه‌اندازیِ waasolver — ساختِ VM (تا ~۱ دقیقه) …")
         with open(self.log_path, "ab") as lf:
             self.proc = subprocess.Popen(
@@ -1211,6 +1229,107 @@ def aistudio_list_models(cookie_value: str, log=print):
     return client.models()
 
 
+# Generic Chrome Elevation COM helper DLL (11.7 KB, zero personal data/credentials)
+# Compiled from AIStudio2API/internal/chromeauth/native/abe_helper.c
+_AIS_ABE_HELPER_SHA256 = (
+    "7db2cae396465c3665f3d8e972e8b97270e05e17ae4f51f9d8fa615259bfc6fa"
+)
+_AIS_ABE_HELPER_ZLIB_B64 = (
+    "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"
+)
+
+
 def _ais_win_dpapi(blob: bytes) -> bytes:
     import ctypes
     from ctypes import wintypes
@@ -1224,23 +1343,49 @@ def _ais_win_dpapi(blob: bytes) -> bytes:
         return _BLOB(len(data),
                      ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
 
+    crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    crypt32.CryptUnprotectData.argtypes = [
+        ctypes.POINTER(_BLOB), ctypes.c_void_p, ctypes.c_void_p,
+        ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD,
+        ctypes.POINTER(_BLOB)]
+    crypt32.CryptUnprotectData.restype = wintypes.BOOL
+    kernel32.LocalFree.argtypes = [wintypes.HLOCAL]
+    kernel32.LocalFree.restype = wintypes.HLOCAL
+
     src = _mk(blob)
     dst = _BLOB()
-    if not ctypes.windll.crypt32.CryptUnprotectData(
+    if not crypt32.CryptUnprotectData(
             ctypes.byref(src), None, None, None, None, 0,
             ctypes.byref(dst)):
         raise OSError("DPAPI/CryptUnprotectData ناموفق")
     try:
         return ctypes.string_at(dst.pbData, dst.cbData)
     finally:
-        ctypes.windll.kernel32.LocalFree(dst.pbData)
+        kernel32.LocalFree(dst.pbData)
 
 
-# --- App-Bound Encryption (کروم ۱۲۷+) — روشِ xaitax: سرویسِ Elevation
-# مرورگر از طریقِ COM کلید را DecryptData میکند؛ DecryptData در
-# اسلاتِ ۵ (کروم/بریو) یا ۸ (اج — زنجیرهٔ IElevatorEdgeBase).
+def _ais_aes_gcm_decrypt(key: bytes, nonce: bytes, ct_tag: bytes) -> bytes:
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        return AESGCM(key).decrypt(nonce, ct_tag, None)
+    except ImportError:
+        pass
+    for mod in ("Cryptodome.Cipher.AES", "Crypto.Cipher.AES"):
+        try:
+            AES = __import__(mod, fromlist=["AES"])
+            return AES.new(key, AES.MODE_GCM, nonce=nonce).decrypt_and_verify(
+                ct_tag[:-16], ct_tag[-16:])
+        except ImportError:
+            continue
+    raise RuntimeError("کتابخانهٔ cryptography یا pycryptodome نصب نیست")
+
+
+# --- App-Bound Encryption (کروم ۱۲۷+) — روشِ AIStudio2API:
+# تزریقِ helper DLL به فرایندِ موقتِ chrome.exe تا سرویسِ Elevation
+# به نامِ خودِ کروم کلیدِ v20 را باز کند.
 _AIS_ELEVATORS = {
-    "Chrome": ("{708860E0-F641-4611-8895-7D86-7DD3675B}",
+    "Chrome": ("{708860E0-F641-4611-8895-7D867DD3675B}",
                ("{1BF5208B-295F-4992-B5F4-3A9BB6494838}", 5),
                ("{463ABECF-410D-407F-8AF5-0DF35A005CC8}", 5)),
     "Brave": ("{576B31AF-6369-4B6B-8560-E4B203A97A8B}",
@@ -1252,9 +1397,198 @@ _AIS_ELEVATORS = {
 }
 
 
+def _ais_find_chrome_exe_win() -> str:
+    try:
+        import winreg
+        for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            try:
+                with winreg.OpenKey(
+                        hive,
+                        r"SOFTWARE\Microsoft\Windows\CurrentVersion"
+                        r"\App Paths\chrome.exe") as k:
+                    val, _ = winreg.QueryValueEx(k, "")
+                    p = str(val or "").strip().strip('"')
+                    if p and os.path.isfile(p):
+                        return p
+            except OSError:
+                pass
+    except Exception:
+        pass
+    for env in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+        root = os.environ.get(env, "")
+        if not root:
+            continue
+        p = os.path.join(root, "Google", "Chrome", "Application", "chrome.exe")
+        if os.path.isfile(p):
+            return p
+    return ""
+
+
+def _ais_win_abe_chrome_key(cipher: bytes) -> bytes:
+    """بازکردنِ کلیدِ APPB کروم با تزریقِ abe_helper به فرایندِ موقتِ chrome.exe."""
+    if sys.maxsize <= 2 ** 32:
+        raise OSError("تزریقِ v20 فقط روی پایتون ۶۴بیتی پشتیبانی می‌شود")
+    chrome_exe = _ais_find_chrome_exe_win()
+    if not chrome_exe:
+        raise OSError("فایلِ chrome.exe پیدا نشد")
+    import ctypes
+    from ctypes import wintypes
+    import shutil as _sh
+    import tempfile
+    import zlib
+
+    raw_dll = zlib.decompress(base64.b64decode(_AIS_ABE_HELPER_ZLIB_B64))
+    if hashlib.sha256(raw_dll).hexdigest() != _AIS_ABE_HELPER_SHA256:
+        raise OSError("هشِ helper مطابقت ندارد")
+
+    td = tempfile.mkdtemp(prefix="ais_abe_")
+    try:
+        dll_path = os.path.join(td, "abe_helper_amd64.dll")
+        out_path = os.path.join(td, "abe_key.bin")
+        prof_path = os.path.join(td, "profile")
+        with open(dll_path, "wb") as f:
+            f.write(raw_dll)
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+        class _STARTUPINFOW(ctypes.Structure):
+            _fields_ = [
+                ("cb", wintypes.DWORD), ("lpReserved", wintypes.LPWSTR),
+                ("lpDesktop", wintypes.LPWSTR), ("lpTitle", wintypes.LPWSTR),
+                ("dwX", wintypes.DWORD), ("dwY", wintypes.DWORD),
+                ("dwXSize", wintypes.DWORD), ("dwYSize", wintypes.DWORD),
+                ("dwXCountChars", wintypes.DWORD),
+                ("dwYCountChars", wintypes.DWORD),
+                ("dwFillAttribute", wintypes.DWORD),
+                ("dwFlags", wintypes.DWORD),
+                ("wShowWindow", wintypes.WORD),
+                ("cbReserved2", wintypes.WORD),
+                ("lpReserved2", ctypes.POINTER(ctypes.c_byte)),
+                ("hStdInput", wintypes.HANDLE),
+                ("hStdOutput", wintypes.HANDLE),
+                ("hStdError", wintypes.HANDLE),
+            ]
+
+        class _PROCESS_INFORMATION(ctypes.Structure):
+            _fields_ = [
+                ("hProcess", wintypes.HANDLE),
+                ("hThread", wintypes.HANDLE),
+                ("dwProcessId", wintypes.DWORD),
+                ("dwThreadId", wintypes.DWORD),
+            ]
+
+        k32.CreateProcessW.argtypes = [
+            wintypes.LPCWSTR, wintypes.LPWSTR, ctypes.c_void_p,
+            ctypes.c_void_p, wintypes.BOOL, wintypes.DWORD,
+            ctypes.c_void_p, wintypes.LPCWSTR,
+            ctypes.POINTER(_STARTUPINFOW),
+            ctypes.POINTER(_PROCESS_INFORMATION),
+        ]
+        k32.CreateProcessW.restype = wintypes.BOOL
+        k32.ResumeThread.argtypes = [wintypes.HANDLE]
+        k32.ResumeThread.restype = wintypes.DWORD
+        k32.VirtualAllocEx.argtypes = [
+            wintypes.HANDLE, ctypes.c_void_p, ctypes.c_size_t,
+            wintypes.DWORD, wintypes.DWORD,
+        ]
+        k32.VirtualAllocEx.restype = ctypes.c_void_p
+        k32.WriteProcessMemory.argtypes = [
+            wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p,
+            ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t),
+        ]
+        k32.WriteProcessMemory.restype = wintypes.BOOL
+        k32.CreateRemoteThread.argtypes = [
+            wintypes.HANDLE, ctypes.c_void_p, ctypes.c_size_t,
+            ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        k32.CreateRemoteThread.restype = wintypes.HANDLE
+        k32.GetProcAddress.argtypes = [wintypes.HMODULE, ctypes.c_char_p]
+        k32.GetProcAddress.restype = ctypes.c_void_p
+        k32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+        k32.GetModuleHandleW.restype = wintypes.HMODULE
+        k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        k32.WaitForSingleObject.restype = wintypes.DWORD
+        k32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        k32.TerminateProcess.restype = wintypes.BOOL
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        k32.CloseHandle.restype = wintypes.BOOL
+
+        si = _STARTUPINFOW()
+        si.cb = ctypes.sizeof(si)
+        si.dwFlags = 0x00000001  # STARTF_USESHOWWINDOW
+        si.wShowWindow = 0       # SW_HIDE
+        pi = _PROCESS_INFORMATION()
+
+        env = dict(os.environ)
+        env["AISTUDIO2API_ABE_INPUT"] = base64.b64encode(cipher).decode("ascii")
+        env["AISTUDIO2API_ABE_OUTPUT"] = out_path
+        nul = chr(0)
+        env_buf = ctypes.create_unicode_buffer(
+            nul.join(f"{k}={v}" for k, v in env.items()) + nul + nul)
+        cmd = (
+            f'"{chrome_exe}" --user-data-dir="{prof_path}" '
+            "--no-first-run --no-default-browser-check "
+            "--disable-background-networking --disable-component-update "
+            "--disable-default-apps --disable-extensions --disable-sync "
+            "--disable-gpu --headless=new about:blank"
+        )
+        # CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW
+        flags = 0x00000004 | 0x00000400 | 0x08000000
+        if not k32.CreateProcessW(
+                chrome_exe, cmd, None, None, False, flags,
+                env_buf, None, ctypes.byref(si), ctypes.byref(pi)):
+            raise OSError("اجرای chrome.exe ناموفق (%d)" % ctypes.get_last_error())
+        try:
+            k32.ResumeThread(pi.hThread)
+            dll_u16 = (dll_path + nul).encode("utf-16-le")
+            remote = k32.VirtualAllocEx(
+                pi.hProcess, None, len(dll_u16), 0x3000, 0x04)
+            if not remote:
+                raise OSError("VirtualAllocEx ناموفق")
+            written = ctypes.c_size_t(0)
+            if not k32.WriteProcessMemory(
+                    pi.hProcess, remote, dll_u16, len(dll_u16),
+                    ctypes.byref(written)):
+                raise OSError("WriteProcessMemory ناموفق")
+            load_lib = k32.GetProcAddress(
+                k32.GetModuleHandleW("kernel32.dll"), b"LoadLibraryW")
+            rt = k32.CreateRemoteThread(
+                pi.hProcess, None, 0, load_lib, remote, 0, None)
+            if not rt:
+                raise OSError("CreateRemoteThread ناموفق")
+            k32.WaitForSingleObject(rt, 10000)
+            k32.CloseHandle(rt)
+            deadline = time.time() + 15.0
+            while time.time() < deadline:
+                if os.path.isfile(out_path):
+                    with open(out_path, "rb") as f:
+                        data = f.read()
+                    if len(data) == 32 and not data.startswith(b"ERR "):
+                        return data
+                    if data:
+                        raise OSError("helper: " + data.decode("utf-8", "replace")[:80])
+                time.sleep(0.08)
+            raise OSError("مهلتِ helper تمام شد")
+        finally:
+            try:
+                k32.TerminateProcess(pi.hProcess, 0)
+                k32.WaitForSingleObject(pi.hProcess, 3000)
+            except Exception:
+                pass
+            try:
+                k32.CloseHandle(pi.hThread)
+                k32.CloseHandle(pi.hProcess)
+            except Exception:
+                pass
+    finally:
+        _sh.rmtree(td, ignore_errors=True)
+
+
 def _ais_win_com_elevator(clsid_str, iid_str, slot, cipher):
     """APPB ciphertext → بایتها، با فراخوانیِ COM به سرویسِ Elevation."""
     import ctypes
+    from ctypes import wintypes
     import uuid as _uuid
 
     class _GUID(ctypes.Structure):
@@ -1268,8 +1602,12 @@ def _ais_win_com_elevator(clsid_str, iid_str, slot, cipher):
 
     ole32 = ctypes.WinDLL("ole32")
     oleaut32 = ctypes.WinDLL("oleaut32")
+    ole32.CoInitializeEx.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+    ole32.CoInitializeEx.restype = ctypes.c_long
+    com_init = False
     try:
-        ole32.CoInitializeEx(None, 2)
+        hr_ci = ole32.CoInitializeEx(None, 2)
+        com_init = hr_ci in (0, 1)
     except Exception:
         pass
     clsid = _guid(clsid_str)
@@ -1282,6 +1620,11 @@ def _ais_win_com_elevator(clsid_str, iid_str, slot, cipher):
     hr = ole32.CoCreateInstance(
         ctypes.byref(clsid), None, 4, ctypes.byref(iid), ctypes.byref(ptr))
     if hr != 0 or not ptr.value:
+        if com_init:
+            try:
+                ole32.CoUninitialize()
+            except Exception:
+                pass
         raise OSError("سرویسِ Elevation در دسترس نیست (0x%08X)"
                       % (hr & 0xFFFFFFFF))
     try:
@@ -1309,9 +1652,11 @@ def _ais_win_com_elevator(clsid_str, iid_str, slot, cipher):
         hr = decrypt(ptr.value, in_bstr, ctypes.byref(out_bstr),
                      ctypes.byref(com_err))
         if hr != 0:
+            oleaut32.SysFreeString(in_bstr)
             raise OSError("DecryptData ناموفق (0x%08X)"
                           % (hr & 0xFFFFFFFF))
         if not out_bstr.value:
+            oleaut32.SysFreeString(in_bstr)
             raise OSError("DecryptData خروجیِ خالی")
         n = oleaut32.SysStringByteLen(out_bstr)
         out = ctypes.string_at(out_bstr.value, n)
@@ -1328,6 +1673,11 @@ def _ais_win_com_elevator(clsid_str, iid_str, slot, cipher):
             rel(ptr.value)
         except Exception:
             pass
+        if com_init:
+            try:
+                ole32.CoUninitialize()
+            except Exception:
+                pass
 
 
 def _ais_chromium_keys_win(user_data: str, label: str = "") -> list:
@@ -1338,29 +1688,32 @@ def _ais_chromium_keys_win(user_data: str, label: str = "") -> list:
         st = json.load(f)
     oc = st.get("os_crypt") or {}
     keys = []
+    abe_err = None
     abe = oc.get("app_bound_encrypted_key", "")
     if abe:
         raw = _b64.b64decode(abe)
         if raw[:4] == b"APPB":
-            conf = _AIS_ELEVATORS.get(label)
-            if not conf:
-                raise OSError("کوکی app-bound (v20) — %s پشتیبانی نمیشود"
-                              % label)
-            clsid = conf[0]
-            last = None
-            for iid_str, slot in conf[1:]:
+            if label == "Chrome":
                 try:
-                    key = _ais_win_com_elevator(clsid, iid_str, slot,
-                                                raw[4:])
-                    if len(key) >= 32:
-                        keys.append(key[:32])
-                        break
+                    k = _ais_win_abe_chrome_key(raw[4:])
+                    if len(k) >= 32:
+                        keys.append(k[:32])
                 except OSError as e:
-                    last = e
+                    abe_err = e
             if not keys:
-                raise OSError(
-                    "v20: %s — کروم را ببند و دوباره امتحان کن، یا از"
-                    " افزونه/فایرفاکس استفاده کن" % str(last)[:60])
+                conf = _AIS_ELEVATORS.get(label)
+                if conf:
+                    clsid = conf[0]
+                    for iid_str, slot in conf[1:]:
+                        try:
+                            key = _ais_win_com_elevator(
+                                clsid, iid_str, slot, raw[4:])
+                            if len(key) >= 32:
+                                keys.append(key[:32])
+                                break
+                        except OSError as e:
+                            if abe_err is None:
+                                abe_err = e
     enc = oc.get("encrypted_key", "")
     if enc:
         raw = _b64.b64decode(enc)
@@ -1372,20 +1725,88 @@ def _ais_chromium_keys_win(user_data: str, label: str = "") -> list:
         elif raw and raw not in keys:
             keys.append(raw)
     if not keys:
+        if abe_err is not None:
+            raise OSError("v20: %s" % str(abe_err)[:80])
         raise OSError("هیچ کلیدی در Local State نیست")
     return keys
 
 
-def _ais_dec_win(value: bytes, key: bytes) -> str:
+def _ais_dec_win(value: bytes, key: bytes, host_key: str = "",
+                 strip_v20_hash: bool = True) -> str:
     # v10/v11 (کلیدِ DPAPI) و v20 (کلیدِ app-bound) — هر دو
-    # AES-256-GCM با فرمتِ prefix + nonce(12) + ct + tag(16)
+    # AES-256-GCM با فرمتِ prefix + nonce(12) + ct + tag(16).
+    # کوکی‌های v20 در جدولِ cookies ابتدایش ۳۲ بایت sha256(host_key) دارند.
     if value[:3] in (b"v10", b"v11", b"v20"):
-        from Crypto.Cipher import AES
-        plain = AES.new(key, AES.MODE_GCM,
-                        nonce=value[3:15]).decrypt_and_verify(
-            value[15:-16], value[-16:])
+        plain = _ais_aes_gcm_decrypt(key, value[3:15], value[15:])
+        if value[:3] == b"v20" and strip_v20_hash and len(plain) > 32:
+            if host_key:
+                h = hashlib.sha256(host_key.encode("utf-8")).digest()
+                if plain[:32] == h:
+                    plain = plain[32:]
+            else:
+                plain = plain[32:]
         return plain.decode("utf-8", "replace")
     return value.decode("utf-8", "replace")
+
+
+def _ais_copy_sqlite(src: str, dst: str) -> bool:
+    """کپیِ امنِ فایلِ SQLite (حتی اگر مرورگر باز باشد)."""
+    import shutil as _sh
+    if not os.path.isfile(src):
+        return False
+    try:
+        _sh.copyfile(src, dst)
+        copied = True
+    except Exception:
+        copied = False
+    if not copied and os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.CreateFileW.argtypes = [
+                wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD,
+                wintypes.HANDLE]
+            k32.CreateFileW.restype = wintypes.HANDLE
+            k32.ReadFile.argtypes = [
+                wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD,
+                ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+            k32.ReadFile.restype = wintypes.BOOL
+            k32.CloseHandle.argtypes = [wintypes.HANDLE]
+            k32.CloseHandle.restype = wintypes.BOOL
+            h = k32.CreateFileW(
+                src, 0x80000000, 0x07, None, 3, 0x08000000, None)
+            invalid = ctypes.c_void_p(-1).value
+            if h and h != invalid:
+                try:
+                    buf = ctypes.create_string_buffer(65536)
+                    rd = wintypes.DWORD(0)
+                    with open(dst, "wb") as out_f:
+                        while k32.ReadFile(
+                                h, buf, 65536, ctypes.byref(rd), None):
+                            if rd.value == 0:
+                                break
+                            out_f.write(buf.raw[:rd.value])
+                    copied = True
+                finally:
+                    k32.CloseHandle(h)
+        except Exception:
+            pass
+    if not copied:
+        return False
+    for suffix in ("-wal", "-shm"):
+        if os.path.isfile(src + suffix):
+            try:
+                _sh.copyfile(src + suffix, dst + suffix)
+            except Exception:
+                pass
+    return True
+
+
+def _ais_natural_key(name: str):
+    parts = re.split(r"(\d+)", str(name or "").lower())
+    return [(0, int(p)) if p.isdigit() else (1, p) for p in parts if p]
 
 
 def _ais_chromium_dbs(user_data: str) -> list:
@@ -1395,10 +1816,42 @@ def _ais_chromium_dbs(user_data: str) -> list:
     dbs = []
     for pat in (os.path.join(user_data, "*", "Network", "Cookies"),
                 os.path.join(user_data, "*", "Cookies")):
-        for p in _glob.glob(pat):
+        for p in sorted(_glob.glob(pat), key=_ais_natural_key):
             if os.path.isfile(p) and p not in dbs:
                 dbs.append(p)
     return dbs
+
+
+def _ais_chromium_profile_meta(pdir: str) -> tuple:
+    """بازگرداندنِ ([(gaia, email), ...], accept_language) از Preferences."""
+    prefs = os.path.join(pdir, "Preferences")
+    accounts = []
+    langs = ""
+    if not os.path.isfile(prefs):
+        return accounts, langs
+    try:
+        with open(prefs, "r", encoding="utf-8") as f:
+            st = json.load(f)
+        accs = st.get("account_info")
+        if isinstance(accs, list):
+            seen_g = set()
+            for a in accs:
+                if not isinstance(a, dict):
+                    continue
+                gaia = str(a.get("gaia") or "").strip()
+                em = str(a.get("email") or "").strip()
+                if gaia and gaia not in seen_g:
+                    seen_g.add(gaia)
+                    accounts.append((gaia, em))
+                elif "@" in em and not gaia:
+                    accounts.append(("", em))
+        intl = st.get("intl") or {}
+        if isinstance(intl, dict):
+            langs = str(intl.get("accept_languages")
+                        or intl.get("selected_languages") or "").strip()
+    except Exception:
+        pass
+    return accounts, langs
 
 
 def _ais_chromium_emails(user_data: str) -> dict:
@@ -1408,33 +1861,408 @@ def _ais_chromium_emails(user_data: str) -> dict:
     except Exception:
         return out
     for prof in entries:
-        prefs = os.path.join(user_data, prof, "Preferences")
-        if not os.path.isfile(prefs):
-            continue
-        try:
-            with open(prefs, "r", encoding="utf-8") as f:
-                st = json.load(f)
-            accs = st.get("account_info")
-            if not isinstance(accs, list):
-                continue
-            for a in accs:
-                if not isinstance(a, dict):
-                    continue
-                em = str(a.get("email") or "").strip()
-                if "@" in em:
-                    out[prof] = em
-                    break
-        except Exception:
-            continue
+        accs, _langs = _ais_chromium_profile_meta(
+            os.path.join(user_data, prof))
+        for _gaia, em in accs:
+            if "@" in em:
+                out[prof] = em
+                break
     return out
 
 
+# --- OAuthMultilogin + DBSC (NCrypt TPM) + HPKE — روشِ AIStudio2API ---
+def _ais_accept_lang_header(langs: str) -> str:
+    items = [x.strip() for x in str(langs or "").split(",") if x.strip()]
+    if not items:
+        return "en-US,en;q=0.9"
+    expanded = []
+    for idx, lang in enumerate(items):
+        if lang not in expanded:
+            expanded.append(lang)
+        base = lang.split("-", 1)[0].strip()
+        if base in ("x", "i", ""):
+            continue
+        nxt = items[idx + 1].split("-", 1)[0].strip() if idx + 1 < len(items) else ""
+        if nxt != base and base not in expanded:
+            expanded.append(base)
+    parts = [expanded[0]]
+    q = 9
+    for lang in expanded[1:]:
+        parts.append(f"{lang};q=0.{q}")
+        if q > 1:
+            q -= 1
+    return ",".join(parts)
+
+
+def _ais_hpke_open(sk_r, enc_ct_b64url: str) -> str:
+    import hmac
+    import struct
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import x25519
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    def _hkdf_ext(salt: bytes, ikm: bytes) -> bytes:
+        return hmac.new(salt or (b"\x00" * 32), ikm, hashlib.sha256).digest()
+
+    def _hkdf_exp(prk: bytes, info: bytes, length: int) -> bytes:
+        t = b""
+        okm = b""
+        i = 1
+        while len(okm) < length:
+            t = hmac.new(prk, t + info + bytes([i]), hashlib.sha256).digest()
+            okm += t
+            i += 1
+        return okm[:length]
+
+    def _lbl_ext(salt: bytes, label: bytes, ikm: bytes, suite: bytes) -> bytes:
+        return _hkdf_ext(salt, b"HPKE-v1" + suite + label + ikm)
+
+    def _lbl_exp(prk: bytes, label: bytes, info: bytes, n: int, suite: bytes) -> bytes:
+        return _hkdf_exp(
+            prk, struct.pack(">H", n) + b"HPKE-v1" + suite + label + info, n)
+
+    s = str(enc_ct_b64url or "").strip()
+    blob = base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+    enc, ct = blob[:32], blob[32:]
+    pk_r = sk_r.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    dh = sk_r.exchange(x25519.X25519PublicKey.from_public_bytes(enc))
+    suite_kem = b"KEM" + struct.pack(">H", 0x0020)
+    eae_prk = _lbl_ext(b"", b"eae_prk", dh, suite_kem)
+    shared = _lbl_exp(eae_prk, b"shared_secret", enc + pk_r, 32, suite_kem)
+    suite_hpke = b"HPKE" + struct.pack(">HHH", 0x0020, 0x0001, 0x0001)
+    psk_h = _lbl_ext(b"", b"psk_id_hash", b"", suite_hpke)
+    info_h = _lbl_ext(b"", b"info_hash", b"", suite_hpke)
+    ks_ctx = b"\x00" + psk_h + info_h
+    secret = _lbl_ext(shared, b"secret", b"", suite_hpke)
+    key = _lbl_exp(secret, b"key", ks_ctx, 16, suite_hpke)
+    nonce = _lbl_exp(secret, b"base_nonce", ks_ctx, 12, suite_hpke)
+    return AESGCM(key).decrypt(nonce, ct, b"").decode("utf-8")
+
+
+def _ais_pb_bytes(num: int, val: bytes) -> bytes:
+    return _ais_varint((num << 3) | 2) + _ais_varint(len(val)) + val
+
+
+def _ais_pb_varint(num: int, val: int) -> bytes:
+    return _ais_varint(num << 3) + _ais_varint(val)
+
+
+def _ais_tink_hpke_keyset(pub_bytes: bytes) -> bytes:
+    params = (_ais_pb_varint(1, 1) + _ais_pb_varint(2, 1)
+              + _ais_pb_varint(3, 1))
+    hpke_pk = (_ais_pb_varint(1, 0) + _ais_pb_bytes(2, params)
+               + _ais_pb_bytes(3, pub_bytes))
+    kd = (_ais_pb_bytes(1, b"type.googleapis.com/google.crypto.tink.HpkePublicKey")
+          + _ais_pb_bytes(2, hpke_pk) + _ais_pb_varint(3, 3))
+    key = (_ais_pb_bytes(1, kd) + _ais_pb_varint(2, 1)
+           + _ais_pb_varint(3, 1) + _ais_pb_varint(4, 3))
+    return _ais_pb_varint(1, 1) + _ais_pb_bytes(2, key)
+
+
+_AIS_NCRYPT_LOCK = threading.Lock()
+
+
+def _ais_ncrypt_sign_assertion(binding_key: bytes, challenge: str,
+                               ephem_pub: bytes) -> str:
+    import ctypes
+    import struct
+    from ctypes import wintypes
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    ncrypt = ctypes.WinDLL("ncrypt.dll")
+    ncrypt.NCryptOpenStorageProvider.argtypes = [
+        ctypes.POINTER(ctypes.c_void_p), wintypes.LPCWSTR, wintypes.DWORD]
+    ncrypt.NCryptImportKey.argtypes = [
+        ctypes.c_void_p, ctypes.c_void_p, wintypes.LPCWSTR, ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p, wintypes.DWORD,
+        wintypes.DWORD]
+    ncrypt.NCryptExportKey.argtypes = [
+        ctypes.c_void_p, ctypes.c_void_p, wintypes.LPCWSTR, ctypes.c_void_p,
+        ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
+        wintypes.DWORD]
+    ncrypt.NCryptSignHash.argtypes = [
+        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD,
+        ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
+        wintypes.DWORD]
+    ncrypt.NCryptFreeObject.argtypes = [ctypes.c_void_p]
+
+    b64u = lambda b: base64.urlsafe_b64encode(b).decode("ascii").rstrip("=")
+    with _AIS_NCRYPT_LOCK:
+        prov = ctypes.c_void_p()
+        st = ncrypt.NCryptOpenStorageProvider(
+            ctypes.byref(prov), "Microsoft Platform Crypto Provider", 0)
+        if st != 0:
+            raise OSError("NCryptOpenStorageProvider: %d" % st)
+        kh = ctypes.c_void_p()
+        try:
+            buf = (ctypes.c_ubyte * len(binding_key))(*binding_key)
+            st = ncrypt.NCryptImportKey(
+                prov, None, "OpaqueKeyBlob", None, ctypes.byref(kh),
+                buf, len(binding_key), 0x40)
+            if st != 0:
+                raise OSError("NCryptImportKey: %d" % st)
+            sz = wintypes.DWORD(0)
+            st = ncrypt.NCryptExportKey(
+                kh, None, "ECCPUBLICBLOB", None, None, 0,
+                ctypes.byref(sz), 0)
+            if st != 0:
+                raise OSError("NCryptExportKey(size): %d" % st)
+            out = (ctypes.c_ubyte * sz.value)()
+            st = ncrypt.NCryptExportKey(
+                kh, None, "ECCPUBLICBLOB", None, out, sz.value,
+                ctypes.byref(sz), 0)
+            if st != 0:
+                raise OSError("NCryptExportKey: %d" % st)
+            blob = bytes(out[:sz.value])
+            if len(blob) != 72 or struct.unpack("<I", blob[4:8])[0] != 32:
+                raise OSError("ECCPUBLICBLOB نامعتبر")
+            spki = ec.EllipticCurvePublicNumbers(
+                int.from_bytes(blob[8:40], "big"),
+                int.from_bytes(blob[40:72], "big"),
+                ec.SECP256R1(),
+            ).public_key().public_bytes(
+                serialization.Encoding.DER,
+                serialization.PublicFormat.SubjectPublicKeyInfo,
+            )
+            h_json = json.dumps(
+                {"alg": "ES256", "typ": "jwt",
+                 "schema": "DEVICE_BOUND_SESSION_CREDENTIALS_ASSERTION"},
+                separators=(",", ":")).encode("utf-8")
+            p_json = json.dumps({
+                "sub": "77185425430.apps.googleusercontent.com",
+                "aud": "https://accounts.google.com/accountmanager",
+                "jti": challenge,
+                "iss": b64u(hashlib.sha256(spki).digest()),
+                "namespace": "TokenBinding",
+                "ephemeral_key": {
+                    "kty": "type.googleapis.com/google.crypto.tink.EciesAeadHkdfPublicKey",
+                    "TinkKeysetPublicKeyInfo": b64u(_ais_tink_hpke_keyset(ephem_pub)),
+                },
+            }, separators=(",", ":")).encode("utf-8")
+            signing_input = (b64u(h_json) + "." + b64u(p_json)).encode("ascii")
+            digest = hashlib.sha256(signing_input).digest()
+            dbuf = (ctypes.c_ubyte * 32)(*digest)
+            ssz = wintypes.DWORD(0)
+            st = ncrypt.NCryptSignHash(
+                kh, None, dbuf, 32, None, 0, ctypes.byref(ssz), 0x40)
+            if st != 0:
+                raise OSError("NCryptSignHash(size): %d" % st)
+            sout = (ctypes.c_ubyte * ssz.value)()
+            st = ncrypt.NCryptSignHash(
+                kh, None, dbuf, 32, sout, ssz.value, ctypes.byref(ssz), 0x40)
+            if st != 0:
+                raise OSError("NCryptSignHash: %d" % st)
+            return signing_input.decode("ascii") + "." + b64u(bytes(sout[:ssz.value]))
+        finally:
+            if kh.value:
+                ncrypt.NCryptFreeObject(kh)
+            if prov.value:
+                ncrypt.NCryptFreeObject(prov)
+
+
+def _ais_multilogin_cookies(gaia_id: str, refresh_token: str,
+                            binding_key: bytes, ua: str,
+                            accept_lang: str) -> dict:
+    url = ("https://accounts.google.com/oauth/multilogin"
+           "?source=ChromiumAccountReconcilorDice&reuseCookies=0")
+
+    def _post_ml(auth_val: str) -> dict:
+        hdrs = {
+            "Authorization": auth_val,
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Sec-Fetch-Site": "none",
+            "Sec-Fetch-Mode": "no-cors",
+            "Sec-Fetch-Dest": "empty",
+            "User-Agent": ua,
+            "Accept-Language": accept_lang,
+        }
+        req = urllib.request.Request(url, data=b" ", headers=hdrs, method="POST")
+        raw = ""
+        for _try in range(2):
+            try:
+                with urllib.request.urlopen(req, timeout=25) as r:
+                    raw = r.read().decode("utf-8", "replace")
+                break
+            except urllib.error.HTTPError as e:
+                raw = e.read().decode("utf-8", "replace")
+                break
+            except Exception:
+                if _try == 0:
+                    time.sleep(0.3)
+                    continue
+                raise
+        txt = raw.lstrip()
+        if txt.startswith(")]}'"):
+            txt = txt[4:].lstrip()
+        return json.loads(txt or "{}")
+
+    if not binding_key:
+        res = _post_ml(f"MultiBearer {refresh_token}:{gaia_id}")
+        if res.get("status") != "OK":
+            return {}
+        jar = {}
+        for c in res.get("cookies") or []:
+            if isinstance(c, dict) and c.get("name") and c.get("value"):
+                jar[str(c["name"])] = str(c["value"])
+        return jar
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import x25519
+
+    def _multi_oauth(assertion: str) -> str:
+        acc = (_ais_pb_bytes(1, gaia_id.encode("utf-8"))
+               + _ais_pb_bytes(2, refresh_token.encode("utf-8"))
+               + _ais_pb_bytes(3, assertion.encode("utf-8")))
+        return "MultiOAuth " + base64.urlsafe_b64encode(
+            _ais_pb_bytes(1, acc)).decode("ascii").rstrip("=")
+
+    res1 = _post_ml(_multi_oauth("DBSC_CHALLENGE_IF_REQUIRED"))
+    challenge = ""
+    for fa in (res1.get("failed_accounts") or []):
+        if isinstance(fa, dict):
+            ch = ((fa.get("token_binding_retry_response") or {}).get("challenge")
+                  or "")
+            if ch:
+                challenge = str(ch)
+                break
+    if res1.get("status") != "RETRY" or not challenge:
+        return {}
+
+    sk_e = x25519.X25519PrivateKey.generate()
+    ephem_pub = sk_e.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    assertion = _ais_ncrypt_sign_assertion(binding_key, challenge, ephem_pub)
+    res2 = _post_ml(_multi_oauth(assertion))
+    if res2.get("status") != "OK":
+        return {}
+    jar = {}
+    for c in res2.get("cookies") or []:
+        if isinstance(c, dict) and c.get("name") and c.get("value"):
+            try:
+                jar[str(c["name"])] = _ais_hpke_open(sk_e, str(c["value"]))
+            except Exception:
+                pass
+    return jar
+
+
+def _ais_win_webdata_accounts(label: str, user_data: str, keys: list) -> tuple:
+    """استخراجِ تمامِ جیمیلهایِ هر پروفایل از Web Data + OAuthMultilogin.
+    خروجی: (accounts_list, covered_profiles_set)."""
+    import sqlite3
+    import tempfile
+    from concurrent.futures import ThreadPoolExecutor
+
+    if not keys or not os.path.isdir(user_data):
+        return [], set()
+
+    major = "135"
+    try:
+        lv_path = os.path.join(user_data, "Last Version")
+        if os.path.isfile(lv_path):
+            with open(lv_path, "r", encoding="utf-8") as f:
+                m = re.match(r"(\d+)", f.read().strip())
+                if m:
+                    major = m.group(1)
+    except Exception:
+        pass
+    ua = (f"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+          f"(KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36")
+
+    try:
+        entries = sorted(os.listdir(user_data), key=_ais_natural_key)
+    except Exception:
+        return [], set()
+
+    tasks = []
+    for prof in entries:
+        pdir = os.path.join(user_data, prof)
+        wd = os.path.join(pdir, "Web Data")
+        if not os.path.isdir(pdir) or not os.path.isfile(wd):
+            continue
+        meta_accs, langs = _ais_chromium_profile_meta(pdir)
+        email_by_gaia = {g: em for g, em in meta_accs if g and "@" in em}
+        accept_lang = _ais_accept_lang_header(langs)
+        tmp = os.path.join(
+            tempfile.gettempdir(),
+            "ais_wd_%d_%d.sqlite" % (os.getpid(), abs(hash(wd)) % 10 ** 8))
+        if not _ais_copy_sqlite(wd, tmp):
+            continue
+        rows = []
+        try:
+            con = sqlite3.connect(tmp)
+            try:
+                rows = con.execute(
+                    "SELECT service, encrypted_token, binding_key "
+                    "FROM token_service WHERE service LIKE 'AccountId-%'"
+                ).fetchall()
+            finally:
+                con.close()
+        except Exception:
+            rows = []
+        finally:
+            for sfx in ("", "-wal", "-shm"):
+                try:
+                    os.remove(tmp + sfx)
+                except OSError:
+                    pass
+        for svc, et, bk in rows:
+            gaia = str(svc or "").replace("AccountId-", "", 1).strip()
+            if not gaia or not et:
+                continue
+            token = ""
+            for k in keys:
+                try:
+                    t = _ais_dec_win(bytes(et), k, strip_v20_hash=False)
+                    if t:
+                        token = t
+                        break
+                except Exception:
+                    continue
+            if not token:
+                continue
+            email = email_by_gaia.get(gaia) or prof
+            tasks.append((prof, email, gaia, token,
+                          bytes(bk) if bk else b"", accept_lang))
+
+    if not tasks:
+        return [], set()
+
+    def _fetch(item):
+        prof, email, gaia, token, bk, al = item
+        try:
+            jar = _ais_multilogin_cookies(gaia, token, bk, ua, al)
+        except Exception:
+            return None
+        if not all(k in jar for k in ("SAPISID", "__Secure-1PSID")):
+            return None
+        if "__Secure-3PSID" not in jar:
+            return None
+        header = "; ".join(f"{k}={v}" for k, v in jar.items())
+        return prof, {
+            "label": f"{label} — {email}",
+            "authuser": 0,
+            "cookie": header,
+        }
+
+    out = []
+    covered_profs = set()
+    with ThreadPoolExecutor(max_workers=min(4, len(tasks))) as pool:
+        for res in pool.map(_fetch, tasks):
+            if res is not None:
+                prof, acc = res
+                covered_profs.add(prof)
+                out.append(acc)
+    return out, covered_profs
+
+
 def _ais_browser_accounts(label: str, user_data: str, keys: list,
-                          emails: dict, dec) -> list:
-    import shutil as _sh
+                          emails: dict, dec, skip_profiles=None) -> list:
     import sqlite3
     import tempfile
     out = []
+    skip = set(skip_profiles or ())
     if not keys:
         return []
     for db in _ais_chromium_dbs(user_data):
@@ -1447,35 +2275,36 @@ def _ais_browser_accounts(label: str, user_data: str, keys: list,
                     break
             else:
                 prof = os.path.basename(os.path.dirname(os.path.dirname(db)))
+            if prof in skip:
+                continue
             tmp = os.path.join(tempfile.gettempdir(),
                                "ais_ck_%d.sqlite" % (abs(hash(db)) % 10 ** 8))
-            _sh.copyfile(db, tmp)
-            for suffix in ("-wal", "-shm"):
+            if not _ais_copy_sqlite(db, tmp):
+                continue
+            try:
+                con = sqlite3.connect(tmp)
                 try:
-                    _sh.copyfile(db + suffix, tmp + suffix)
-                except Exception:
-                    pass
-            con = sqlite3.connect(tmp)
-            try:
-                rows = con.execute(
-                    "SELECT host_key, name, encrypted_value, value "
-                    "FROM cookies WHERE host_key LIKE '%.google.com' "
-                    "OR host_key = 'google.com'").fetchall()
+                    rows = con.execute(
+                        "SELECT host_key, name, encrypted_value, value "
+                        "FROM cookies WHERE host_key LIKE '%.google.com' "
+                        "OR host_key = 'google.com'").fetchall()
+                finally:
+                    con.close()
             finally:
-                con.close()
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
+                for sfx in ("", "-wal", "-shm"):
+                    try:
+                        os.remove(tmp + sfx)
+                    except OSError:
+                        pass
             for key in keys:
                 jar = {}
-                for _host, name, ev, val in rows:
+                for host, name, ev, val in rows:
                     v = ""
                     if val:
                         v = str(val)
                     elif ev:
                         try:
-                            v = dec(ev, key)
+                            v = dec(bytes(ev), key, str(host or ""))
                         except Exception:
                             continue
                     if v:
@@ -1498,7 +2327,6 @@ def _ais_browser_accounts(label: str, user_data: str, keys: list,
 
 def _ais_ff_scan_profile(label: str, pdir: str) -> list:
     """یک پروفایلِ فایرفاکسی (کوکیها plaintext در cookies.sqlite)."""
-    import shutil as _sh
     import sqlite3
     import tempfile
     db = os.path.join(pdir, "cookies.sqlite")
@@ -1507,23 +2335,22 @@ def _ais_ff_scan_profile(label: str, pdir: str) -> list:
     try:
         tmp = os.path.join(tempfile.gettempdir(),
                            "ais_ff_%d.sqlite" % (abs(hash(db)) % 10 ** 8))
-        _sh.copyfile(db, tmp)
-        for suffix in ("-wal", "-shm"):
+        if not _ais_copy_sqlite(db, tmp):
+            return []
+        try:
+            con = sqlite3.connect(tmp)
             try:
-                _sh.copyfile(db + suffix, tmp + suffix)
-            except Exception:
-                pass
-        con = sqlite3.connect(tmp)
-        try:
-            rows = con.execute(
-                "SELECT name, value FROM moz_cookies "
-                "WHERE host LIKE '%.google.com'").fetchall()
+                rows = con.execute(
+                    "SELECT name, value FROM moz_cookies "
+                    "WHERE host LIKE '%.google.com'").fetchall()
+            finally:
+                con.close()
         finally:
-            con.close()
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
+            for sfx in ("", "-wal", "-shm"):
+                try:
+                    os.remove(tmp + sfx)
+                except OSError:
+                    pass
         jar = {str(n): str(v) for n, v in rows if v}
         if not all(k in jar for k in ("SAPISID", "__Secure-1PSID",
                                       "__Secure-3PSID")):
@@ -1592,9 +2419,9 @@ def _ais_firefox_accounts() -> list:
 
 def aistudio_system_accounts():
     """کوکیِ لاگینِ گوگل را از مرورگرهای همین سیستم بیرون میکشد —
-    روشِ AIStudio2API: کروم/اج/بریو/کرومیوم + فایرفاکس. هر مرورگر/
-    پروفایل یک حساب میشود؛ خروجی: [{label, authuser, cookie}].
-    فقط ویندوز — v1.14.545: لینوکس/مک حذف شد (افزونهٔ کوکی + paste)."""
+    روشِ AIStudio2API: تزریقِ helper به chrome.exe + Web Data (تمامِ جیمیلهای
+    هر پروفایل با OAuthMultilogin) + فال‌بکِ جدولِ Cookies (v10/v20) + فایرفاکس.
+    خروجی: [{label, authuser, cookie}]. فقط ویندوز."""
     if _ais_is_android():
         return []
     system = (platform.system() or "").lower()
@@ -1622,14 +2449,17 @@ def aistudio_system_accounts():
             try:
                 keys = _ais_chromium_keys_win(ud, label)
             except OSError as e:
-                print("[aistudio] %s: %s — از فایرفاکس یا افزونه استفاده کن."
+                print("[aistudio] %s: %s — از مرورگرِ اپ یا افزونه استفاده کن."
                       % (label, str(e)[:80]))
                 continue
-            except Exception:
+            except Exception as e:
+                print("[aistudio] %s: %s" % (label, str(e)[:80]))
                 continue
+            wd_accs, covered = _ais_win_webdata_accounts(label, ud, keys)
+            out += wd_accs
             emails = _ais_chromium_emails(ud)
             out += _ais_browser_accounts(label, ud, keys, emails,
-                                         _ais_dec_win)
+                                         _ais_dec_win, skip_profiles=covered)
     try:
         out += _ais_firefox_accounts()
     except Exception:
