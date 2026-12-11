@@ -139,6 +139,8 @@ jobs:
           call "%VSPATH%\VC\Auxiliary\Build\vcvarsall.bat" x64
           where cl || exit /b 1
           del /q MangaCloud.exe 2>nul
+          cl /nologo /O2 /MT /W3 /LD abe_helper.c /Fe:abe_helper64.dll || exit /b 1
+          powershell -NoProfile -Command "$b=[IO.File]::ReadAllBytes('abe_helper64.dll'); $sb=[System.Text.StringBuilder]::new(); [void]$sb.AppendLine('#ifndef MT_ABE_HELPER_BYTES_H'); [void]$sb.AppendLine('#define MT_ABE_HELPER_BYTES_H'); [void]$sb.AppendLine('static const unsigned char MT_ABE_HELPER64[] = {'); for($i=0;$i -lt $b.Length;$i+=16){ $e=[Math]::Min($i+16,$b.Length); $line=($b[$i..($e-1)] | ForEach-Object {'0x{0:X2}' -f $_}) -join ', '; if($e -lt $b.Length){$line+=','}; [void]$sb.AppendLine('    '+$line) }; [void]$sb.AppendLine('};'); [void]$sb.AppendLine('#endif'); [IO.File]::WriteAllText('abe_helper_bytes.h',$sb.ToString())" || exit /b 1
           rc /nologo /fo app64.res app.rc || exit /b 1
           cl /nologo /std:c++17 /EHsc /O2 /Zi /MT /W3 /D_CRT_SECURE_NO_WARNINGS /DUNICODE /D_UNICODE /I"%GITHUB_WORKSPACE%\wv2sdk\build\native\include" app.cpp app64.res /Fe:MangaCloud.exe /Fo:app64.obj /link /SUBSYSTEM:WINDOWS /MANIFEST:NO /DEBUG /LIBPATH:"%GITHUB_WORKSPACE%\wv2sdk\build\native\x64" WebView2LoaderStatic.lib user32.lib gdi32.lib ole32.lib oleaut32.lib shell32.lib advapi32.lib uuid.lib crypt32.lib bcrypt.lib
           if not exist MangaCloud.exe exit /b 1
