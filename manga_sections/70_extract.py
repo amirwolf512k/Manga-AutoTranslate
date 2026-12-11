@@ -462,6 +462,9 @@ class _MangaTranslatorBody_70:
     }
 
     _GAP_COMMON = {
+        "i", "in", "at", "on", "of", "to", "is", "it", "be", "we",
+        "so", "do", "up", "me", "my", "he", "us", "if", "an", "as",
+        "or", "by", "am", "ok", "go", "no", "yes", "oh", "ha",
         "the", "and", "for", "with", "from", "that", "this", "was", "not",
         "but", "all", "can", "her", "has", "his", "she", "him", "they",
         "them", "then", "than", "when", "what", "will", "your", "just",
@@ -471,10 +474,10 @@ class _MangaTranslatorBody_70:
         "how", "why", "now", "new", "old", "see", "way", "may", "say",
         "man", "men", "one", "two", "out", "use", "its", "our", "any",
         "own", "same", "still", "over", "under", "again", "once", "you",
-        "are", "his", "into", "about", "after", "before", "while", "did",
+        "are", "into", "about", "after", "before", "while", "did",
         "because", "which", "their", "would", "could", "should", "must",
-        "what", "when", "where", "who", "whom", "how", "why", "read",
-        "fastest", "releases", "chapter", "story", "art", "original",
+        "read", "fastest", "releases", "chapter", "story", "art",
+        "original", "mr", "mrs", "dr", "tv", "ok", "wow", "yo",
     }
 
     @staticmethod
@@ -488,29 +491,49 @@ class _MangaTranslatorBody_70:
                 return True
             digits_n = sum(1 for c in t if c.isdigit())
             letters_n = sum(1 for c in t if c.isalpha())
-            if digits_n > 0 and letters_n <= digits_n * 2:
+            if digits_n > 0 and letters_n <= digits_n * 3:
                 return True
-            good = 0
+            _mixd = sum(1 for tk in toks
+                        if any(c.isalpha() for c in tk)
+                        and any(c.isdigit() for c in tk))
+            if _mixd >= 1 and len(toks) <= 8:
+                return True
+            short = 0
+            mixed = 0
+            real_n = 0
             for tk in toks:
-                low = tk.lower().strip("'")
+                low = tk.replace("'", "").lower()
                 if not low:
                     continue
                 if low in MangaTranslator._GAP_SOUNDS \
                         or low in MangaTranslator._GAP_COMMON:
-                    good += 1
+                    real_n += 1
                     continue
-                if not low.isalpha() or len(low) < 3 or len(low) > 14:
-                    continue
-                vowels = len({c for c in low if c in "aeiou"})
-                if vowels >= 2:
-                    good += 1
-            if good == 0:
+                if any(c.isupper() for c in tk[1:]) \
+                        and any(c.islower() for c in tk):
+                    mixed += 1
+                if len(low) <= 2 and any(c.isalpha() for c in low):
+                    short += 1
+            if short >= 2:
                 return True
-            if len(toks) == 1:
+            if short >= 1 and len(toks) <= 3:
+                return True
+            if mixed >= 1 and len(toks) <= 4:
+                return True
+            if real_n == 0 and len(toks) >= 3:
+                _vow = 0
+                for tk in toks:
+                    low = tk.lower().strip("'")
+                    if low.isalpha() and len(low) >= 3 \
+                            and len({c for c in low if c in "aeiou"}) >= 2:
+                        _vow += 1
+                if _vow == 0:
+                    return True
+                if _vow < 0.5 * len(toks):
+                    return True
+            if len(toks) == 1 and real_n == 0:
                 return conf < 0.70
-            if len(toks) == 2:
-                return good < 2
-            return good < 0.6 * len(toks)
+            return False
         except Exception:
             return False
 
@@ -753,113 +776,15 @@ class _MangaTranslatorBody_70:
             _bands_ok = [(_bx1, _by1, _bx2, _by2) for (_bx1, _by1, _bx2, _by2)
                          in bands
                          if _by2 - _by1 >= 24 and _bx2 - _bx1 >= 24]
-            _sweep_results: List[Optional[list]] = [None] * len(_bands_ok)
 
-            def _sweep_band(_bi: int) -> None:
-                _bx1, _by1, _bx2, _by2 = _bands_ok[_bi]
+            for (_bx1, _by1, _bx2, _by2) in _bands_ok:
                 crop = image[_by1:_by2, _bx1:_bx2]
                 if crop is None or crop.size == 0:
-                    return
+                    continue
                 try:
-                    _sweep_results[_bi] = self.ocr.ocr(crop)
+                    res = self.ocr.ocr(crop)
                 except Exception:
-                    _sweep_results[_bi] = None
-
-            _sweep_ths: List[threading.Thread] = []
-            _sweep_did_par = False
-            try:
-                _sw_par = (len(_bands_ok) >= 2
-                           and (os.cpu_count() or 2) >= 4
-                           and not _on_android())
-            except Exception:
-                _sw_par = False
-            if _sw_par:
-                _sweep_engs: list = [self.__dict__.get("_ocr_main")]
-                _dev_gpu = False
-                try:
-                    _dev_gpu = (self._ocr_gpu_active()
-                                and str(getattr(self, "device_pref", "auto")
-                                        or "auto") != "cpu")
-                except Exception:
-                    _dev_gpu = False
-                if _dev_gpu:
-                    _cand_keys = ("_ocr_helper", "_ocr_gpu2", "_ocr_gpu3")
-                else:
-                    _cand_keys = ("_ocr_cpu2", "_ocr_cpu3")
-                for _ek in _cand_keys:
-                    try:
-                        _e = self.__dict__.get(_ek)
-                        _is_ts = isinstance(_e, RapidOCRBackend)
-                        if (_is_ts and id(_e) not in
-                                [id(x) for x in _sweep_engs]):
-                            _ep = str(getattr(
-                                _e, "_ocr_ep_active", "") or "").strip()
-                            if _dev_gpu:
-                                if _ep and not _ep.lower().startswith("cpu"):
-                                    _sweep_engs.append(_e)
-                            else:
-                                _sweep_engs.append(_e)
-                    except Exception:
-                        continue
-                if len(_sweep_engs) < 2:
-                    try:
-                        if _dev_gpu:
-                            _e = self._ensure_ocr_gpu2()
-                        else:
-                            _e = self._ensure_ocr_cpu2()
-                        if (_e is not None
-                                and id(_e) not in
-                                [id(x) for x in _sweep_engs]):
-                            _sweep_engs.append(_e)
-                    except Exception:
-                        pass
-                _sweep_engs = _sweep_engs[:3]
-                if len(_sweep_engs) >= 2 and self.debug \
-                        and not getattr(self, "_sweep_par_note", False):
-                    self._sweep_par_note = True
-                    print(f"    [⚡] جاروی موازی: {len(_bands_ok)} بند روی "
-                          f"{len(_sweep_engs)} سشنِ OCR")
-                if len(_sweep_engs) >= 2:
-                    _costs = [(_by2 - _by1) for (_bx1, _by1, _bx2, _by2)
-                              in _bands_ok]
-                    _order = sorted(range(len(_bands_ok)),
-                                    key=lambda i: -_costs[i])
-                    _assign = {i: 0 for i in range(len(_sweep_engs))}
-                    _plan: dict = {}
-                    for i in _order:
-                        _ei = min(range(len(_sweep_engs)),
-                                  key=lambda k: _assign[k])
-                        _plan.setdefault(_ei, []).append(i)
-                        _assign[_ei] += _costs[i]
-                    for _ei, _idxs in _plan.items():
-                        _eng = _sweep_engs[_ei]
-
-                        def _seg_sweep(_eng=_eng, _idxs=_idxs) -> None:
-                            self._ocr_tls.engine = _eng
-                            try:
-                                for _bi in _idxs:
-                                    _sweep_band(_bi)
-                            finally:
-                                try:
-                                    self._ocr_tls.engine = None
-                                except Exception:
-                                    pass
-
-                        _sweep_ths.append(threading.Thread(
-                            target=_seg_sweep))
-                    for _t in _sweep_ths:
-                        _t.start()
-                    for _t in _sweep_ths:
-                        _t.join()
-                    _sweep_ths = []
-                    _sweep_did_par = True
-            if not _sweep_did_par:
-                for _bi in range(len(_bands_ok)):
-                    _sweep_band(_bi)
-
-            for _bi in range(len(_bands_ok)):
-                _bx1, _by1, _bx2, _by2 = _bands_ok[_bi]
-                res = _sweep_results[_bi]
+                    continue
                 for _pg in (res or []):
                     for _ln in (_pg or []):
                         try:
@@ -5922,6 +5847,27 @@ class _MangaTranslatorBody_70:
                 print(f"[*] {len(unique_regions) - len(_kept)} ناحیهٔ تکراری "
                       f"حذف شد (متنِ یکسان)")
                 unique_regions = _kept
+
+        try:
+            _kept2: List[TextRegion] = []
+            for _r in unique_regions:
+                if (str(getattr(_r, "det_class", "") or "") == "text_free"
+                        and _r.kind == "dialogue"
+                        and _latin_lang(self)
+                        and source_has_letters(_r.source_text or "")
+                        and MangaTranslator._gap_text_is_garbage(
+                            _r.source_text or "", 0.95)):
+                    if self.debug:
+                        print(f"    [👁] متنِ بیرونِ حبابِ آشغال حذف شد: "
+                              f"{str(_r.source_text or '')[:40]!r}")
+                    continue
+                _kept2.append(_r)
+            if len(_kept2) < len(unique_regions):
+                print(f"[*] {len(unique_regions) - len(_kept2)} ناحیهٔ "
+                      f"متنِ آشغالِ بیرونِ حباب حذف شد (آثارِ هنری)")
+                unique_regions = _kept2
+        except Exception:
+            pass
 
         for _r in unique_regions:
             _r._det_rect = _r.rect
