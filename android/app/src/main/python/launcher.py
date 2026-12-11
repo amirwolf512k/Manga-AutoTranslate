@@ -370,11 +370,36 @@ def _pip_runtime(files_dir):
     except Exception:
         pass
 
-def main(files_dir=None, native_dir=None):
+def main(files_dir=None, native_dir=None, dns_servers=None):
     files_dir = files_dir or os.environ.get("MANGA_FILES_DIR") or os.getcwd()
     os.environ["MANGA_FILES_DIR"] = files_dir
     os.chdir(files_dir)
     os.environ.setdefault("HOME", files_dir)
+    if dns_servers:
+        try:
+            ds = str(dns_servers).strip()
+            if ds:
+                os.environ["WAASOLVER_DNS"] = ds
+        except Exception:
+            pass
+    try:
+        if not os.environ.get("SSL_CERT_FILE"):
+            import certifi
+            ca = certifi.where()
+            if ca and os.path.isfile(ca):
+                os.environ["SSL_CERT_FILE"] = ca
+    except Exception:
+        pass
+    try:
+        if not os.environ.get("SSL_CERT_DIR"):
+            ca_dirs = [d for d in (
+                "/apex/com.android.conscrypt/cacerts",
+                "/system/etc/security/cacerts",
+            ) if os.path.isdir(d)]
+            if ca_dirs:
+                os.environ["SSL_CERT_DIR"] = ":".join(ca_dirs)
+    except Exception:
+        pass
     try:
         # AI Studio روی اندروید: باینریِ waasolver به‌صورتِ libwaasolver.so
         # در nativeLibraryDir همراهِ APK میآید (اجرایِ آنجا مجاز است).
