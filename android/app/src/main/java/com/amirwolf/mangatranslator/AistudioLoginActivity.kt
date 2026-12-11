@@ -1,7 +1,9 @@
 package com.amirwolf.mangatranslator
 
+import android.accounts.AccountManager
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -39,6 +41,7 @@ class AistudioLoginActivity : Activity() {
         const val KEY_ACTIVE = "manga_aistudio_active"
         const val MAX_AUTHUSER = 9
         const val AI_URL = "https://aistudio.google.com"
+        const val REQ_PICK_GMAIL = 2001
 
         fun loadAccounts(act: Activity): JSONArray {
             val out = JSONArray()
@@ -244,12 +247,34 @@ class AistudioLoginActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(6), 0, 0)
         }
+        val pickGmailBtn = Button(this).apply {
+            text = "📧 جیمیلهای گوشی"
+            setTextColor(Color.parseColor("#ffd28a")); textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            background = rounded(Color.parseColor("#16161c"), 14, 1,
+                Color.parseColor("#66ffd28a"))
+            setPadding(dp(10), dp(11), dp(10), dp(11))
+            stateListAnimator = null
+        }
+        pickGmailBtn.setOnClickListener {
+            try {
+                val it = AccountManager.newChooseAccountIntent(
+                    null, null, arrayOf("com.google"), null, null, null, null)
+                startActivityForResult(it, REQ_PICK_GMAIL)
+            } catch (_: Exception) {
+                Toast.makeText(this,
+                    "انتخابگرِ جیمیل باز نشد — از «ورود با جیمیل دیگر» بزن",
+                    Toast.LENGTH_SHORT).show()
+            }
+        }
+        row2.addView(pickGmailBtn, LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val newAccBtn = Button(this).apply {
             text = "➕ ورود با جیمیل دیگر"
-            setTextColor(Color.parseColor("#aebadb")); textSize = 13.5f
+            setTextColor(Color.parseColor("#aebadb")); textSize = 13f
             background = rounded(Color.parseColor("#16161c"), 14, 1,
                 Color.parseColor("#3a4a6a"))
-            setPadding(dp(12), dp(11), dp(12), dp(11))
+            setPadding(dp(10), dp(11), dp(10), dp(11))
             stateListAnimator = null
         }
         newAccBtn.setOnClickListener {
@@ -264,8 +289,9 @@ class AistudioLoginActivity : Activity() {
             }
         }
         row2.addView(newAccBtn, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT))
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginStart = dp(6)
+        })
         bottom.addView(row2, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -452,17 +478,34 @@ class AistudioLoginActivity : Activity() {
         }
         try {
             val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+            val prev = loadAccounts(this)
             val arr = JSONArray()
+            for (i in 0 until prev.length()) {
+                prev.optJSONObject(i)?.let { arr.put(it) }
+            }
             for (a in found) {
                 Regex("SAPISID=([^;]+)")
                     .find(a.optString("cookie"))
                     ?.let { knownSapisids.add(it.groupValues[1]) }
-                arr.put(a)
+                val em = a.optString("email").trim()
+                var replaced = false
+                if (em.isNotBlank()) {
+                    for (i in 0 until arr.length()) {
+                        val old = arr.optJSONObject(i) ?: continue
+                        if (old.optString("email").equals(em, true)) {
+                            arr.put(i, a)
+                            replaced = true
+                            break
+                        }
+                    }
+                }
+                if (!replaced) arr.put(a)
             }
             prefs.edit().putString(KEY_ACCOUNTS, arr.toString()).apply()
             if (prefs.getString(KEY_ACTIVE, "")?.isBlank() != false) {
                 prefs.edit().putString(
-                    KEY_ACTIVE, found[0].optString("email")).apply()
+                    KEY_ACTIVE,
+                    if (arr.length() > 1) "__auto__" else found[0].optString("email")).apply()
             }
             val names = found.joinToString("، ") {
                 it.optString("email").ifBlank { "بی‌نام" }
@@ -478,6 +521,24 @@ class AistudioLoginActivity : Activity() {
         } catch (e: Exception) {
             autoScan = false
             setStatus("ذخیره ناموفق: ${e.message}", true)
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_PICK_GMAIL && resultCode == RESULT_OK) {
+            val email = data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)?.trim()
+            if (!email.isNullOrBlank()) {
+                sawLoginPage = true
+                setStatus("ورود با $email — رمز را بزن تا خودکار ذخیره شود…")
+                try {
+                    val em = java.net.URLEncoder.encode(email, "UTF-8")
+                    val cont = java.net.URLEncoder.encode(AI_URL, "UTF-8")
+                    web.loadUrl("https://accounts.google.com/AddSession" +
+                        "?Email=$em&continue=$cont&hl=en")
+                } catch (_: Exception) {
+                }
+            }
         }
     }
 

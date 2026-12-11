@@ -2,6 +2,7 @@ package com.amirwolf.mangatranslator
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -9,6 +10,7 @@ import android.graphics.BitmapRegionDecoder
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -901,7 +903,15 @@ class MainActivity : AppCompatActivity() {
                     nativeDir = applicationInfo.nativeLibraryDir
                 } catch (_: Exception) {
                 }
-                launcher.callAttr("main", filesDir.absolutePath, nativeDir)
+                var dnsServers = ""
+                try {
+                    val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                    val lp = cm?.activeNetwork?.let { cm.getLinkProperties(it) }
+                    dnsServers = lp?.dnsServers?.mapNotNull { it.hostAddress }
+                        ?.filter { it.isNotBlank() }?.joinToString(",") ?: ""
+                } catch (_: Exception) {
+                }
+                launcher.callAttr("main", filesDir.absolutePath, nativeDir, dnsServers)
                 bridge = Python.getInstance().getModule("native_bridge")
                 var healthReport = ""
                 try {
@@ -2044,6 +2054,8 @@ class MainActivity : AppCompatActivity() {
             }
             prefs.edit().putString("manga_aistudio_cookie", t).apply()
             values["manga_aistudio_cookie"] = t
+            importAisCookieAccounts(t)
+            refreshAisRow()
             Toast.makeText(this,
                 "✔ کوکی ثبت شد و به پایتون رفت",
                 Toast.LENGTH_LONG).show()
@@ -2416,6 +2428,91 @@ class MainActivity : AppCompatActivity() {
         cmHintTv?.visibility = if (isCustom) View.VISIBLE else View.GONE
         refreshAisRow()
         refreshCmInfo(cur, mine)
+    }
+
+    private fun importAisCookieAccounts(raw: String) {
+        try {
+            var s = raw.trim()
+            if (s.startsWith("base64:")) s = s.removePrefix("base64:").trim()
+            val txt = if (s.startsWith("{") || s.startsWith("[")) s else {
+                String(android.util.Base64.decode(s, android.util.Base64.DEFAULT), Charsets.UTF_8)
+            }
+            val parsed = ArrayList<org.json.JSONObject>()
+            val o = org.json.JSONObject(txt)
+            if (!o.has("accounts") && o.has("cookie")) {
+                val ck = o.optString("cookie").trim()
+                if (ck.contains("SAPISID=")) {
+                    parsed.add(org.json.JSONObject().apply {
+                        put("email", o.optString("label").ifBlank { "حساب دستی" })
+                        put("authuser", o.optInt("authuser", 0))
+                        put("cookie", ck)
+                    })
+                }
+            } else {
+                val acc = o.optJSONArray("accounts")
+                if (acc != null) {
+                    for (i in 0 until acc.length()) {
+                        val it = acc.optJSONObject(i) ?: continue
+                        val au = it.optInt("authuser", 0)
+                        val email = it.optString("email")
+                            .ifBlank { it.optString("label") }
+                            .ifBlank { "حساب ${au + 1}" }
+                        var ck = it.optString("cookie").trim()
+                        if (ck.isBlank()) {
+                            val cs = it.optJSONArray("cookies")
+                            if (cs != null) {
+                                val sb = StringBuilder()
+                                for (j in 0 until cs.length()) {
+                                    val c = cs.optJSONObject(j) ?: continue
+                                    val nm = c.optString("name")
+                                    val vl = c.optString("value")
+                                    if (nm.isNotBlank() && vl.isNotBlank()) {
+                                        if (sb.isNotEmpty()) sb.append("; ")
+                                        sb.append(nm).append("=").append(vl)
+                                    }
+                                }
+                                ck = sb.toString()
+                            }
+                        }
+                        if (ck.contains("SAPISID=")) {
+                            parsed.add(org.json.JSONObject().apply {
+                                put("email", email)
+                                put("authuser", au)
+                                put("cookie", ck)
+                            })
+                        }
+                    }
+                }
+            }
+            if (parsed.isEmpty()) return
+            val existing = AistudioLoginActivity.loadAccounts(this)
+            val merged = org.json.JSONArray()
+            for (i in 0 until existing.length()) {
+                val e = existing.optJSONObject(i) ?: continue
+                merged.put(e)
+            }
+            for (p in parsed) {
+                val em = p.optString("email")
+                var replaced = false
+                for (i in 0 until merged.length()) {
+                    val m = merged.optJSONObject(i) ?: continue
+                    if (em.isNotBlank() && m.optString("email").equals(em, true)) {
+                        merged.put(i, p)
+                        replaced = true
+                        break
+                    }
+                }
+                if (!replaced) merged.put(p)
+            }
+            val ed = prefs.edit().putString(AistudioLoginActivity.KEY_ACCOUNTS, merged.toString())
+            val curActive = prefs.getString(AistudioLoginActivity.KEY_ACTIVE, "")?.trim() ?: ""
+            if (curActive.isBlank()) {
+                ed.putString(AistudioLoginActivity.KEY_ACTIVE,
+                    if (merged.length() > 1) "__auto__" else parsed[0].optString("email"))
+            }
+            ed.apply()
+        } catch (_: Exception) {
+        }
     }
 
     private fun aisKeysPayload(): String {
@@ -3309,7 +3406,7 @@ class MainActivity : AppCompatActivity() {
                                 val modelVal = if (modelVal0.isBlank() || modelVal0 == "auto")
                                     mlNames().joinToString(",").ifBlank { "" }
                                 else modelVal0
-                                if (prov == "auto" || (prov != "gemini" && prov != "custom")) {
+                                if (prov == "auto" || (prov != "gemini" && prov != "custom" && prov != "aistudio")) {
                                     val cm = cmLoad()
                                     val cands = mutableListOf<Array<String>>()
                                     if (prov == "auto") {
