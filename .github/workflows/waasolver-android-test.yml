@@ -80,7 +80,7 @@ jobs:
           timeout 200 docker run --rm --security-opt seccomp="$PWD/block-faccessat2.json" \
             -v "$PWD/waasolver:/waasolver:ro" \
             -v /tmp/wdata:/wdata ubuntu:24.04 \
-            /bin/sh -c '/waasolver -cookie "SAPISID=ci; __Secure-1PSID=ci; __Secure-3PSID=ci; HSID=ci; SSID=ci; SID=ci" -data /wdata -timeout 90s' \
+            /bin/sh -c '/waasolver -cookie "SID=ci; HSID=ci; SSID=ci; APISID=ci; SAPISID=ci; __Secure-1PAPISID=ci; __Secure-3PAPISID=ci; __Secure-1PSID=ci; __Secure-3PSID=ci" -data /wdata -timeout 90s' \
             > waa.out 2>&1
           rc=$?
           set -e
@@ -100,6 +100,10 @@ jobs:
           fi
           if [ "$rc" -eq 124 ]; then
             echo "waasolver still running at the 200s mark (page load in progress) - treated as PASS"
+          fi
+          if grep -qi "import cookie" waa.out; then
+            echo "::error::test cookie rejected at import - DNS/page-load path never reached"
+            exit 1
           fi
           echo "SIGSYS test PASS - no faccessat2 kill, DNS resolved past the crash point"
 
@@ -205,7 +209,7 @@ jobs:
         run: |
           A="adb -s localhost:6555 shell"
           $A "mkdir -p /data/local/tmp/wdata"
-          $A "echo 'SAPISID=ci; __Secure-1PSID=ci; __Secure-3PSID=ci; HSID=ci; SSID=ci; SID=ci' > /data/local/tmp/cookie.txt"
+          $A "echo 'SID=ci; HSID=ci; SSID=ci; APISID=ci; SAPISID=ci; __Secure-1PAPISID=ci; __Secure-3PAPISID=ci; __Secure-1PSID=ci; __Secure-3PSID=ci' > /data/local/tmp/cookie.txt"
           set +e
           timeout 220 adb -s localhost:6555 shell \
             "/data/local/tmp/waasolver -cookie-file /data/local/tmp/cookie.txt -data /data/local/tmp/wdata -timeout 90s" \
@@ -228,6 +232,10 @@ jobs:
           fi
           if [ "$rc" -eq 124 ]; then
             echo "waasolver still running at the 220s mark (page load in progress) - treated as PASS"
+          fi
+          if grep -qi "import cookie" waa-android.out; then
+            echo "::error::test cookie rejected at import - DNS/page-load path never reached"
+            exit 1
           fi
           echo "Android test PASS - binary runs on Android 13 arm64, DNS resolved, no SIGSYS"
 
