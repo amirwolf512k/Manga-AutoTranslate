@@ -3485,6 +3485,23 @@ _MT_BROWSER_WIN_JS = r"""(function(){
   function doDl(sel){
     cnt.textContent = '⬇ 0/' + sel.length;
     var i = 0, ok = 0;
+    function _send(idx, total, d){
+      // v1.14.556 — انتقالِ تکه‌ای: رشتهٔ بزرگِ dataURL در یک فراخوانیِ پلِ
+      // pywebview (بهویژه WebKitGTK در لینوکس) هنگ/کرش میداد؛ تکههایِ 96KB.
+      try{
+        if(window.pywebview && window.pywebview.api &&
+           window.pywebview.api.onDlChunk){
+          var s = String(d || '');
+          var n = Math.max(1, Math.ceil(s.length / 98304));
+          for(var c = 0; c < n; c++){
+            window.pywebview.api.onDlChunk(idx, total, c, n,
+                                           s.slice(c * 98304, (c + 1) * 98304));
+          }
+          return;
+        }
+      }catch(e){}
+      try{ window.pywebview.api.onDlOne(idx, total, d || ''); }catch(e){}
+    }
     function step(){
       if(i >= sel.length){
         clearRec();
@@ -3499,11 +3516,11 @@ _MT_BROWSER_WIN_JS = r"""(function(){
       var u = sel[i]; var idx = i; i++;
       grabData(u).then(function(d){
         if(d && d.indexOf('data:image') === 0) ok++;
-        try{ window.pywebview.api.onDlOne(idx, sel.length, d || ''); }catch(e){}
+        _send(idx, sel.length, d || '');
         cnt.textContent = '⬇ ' + (idx+1) + '/' + sel.length + ' — ' + ok + ' ✓';
         setTimeout(step, 30);
       }).catch(function(){
-        try{ window.pywebview.api.onDlOne(idx, sel.length, ''); }catch(e){}
+        _send(idx, sel.length, '');
         cnt.textContent = '⬇ ' + (idx+1) + '/' + sel.length + ' — ' + ok + ' ✓';
         setTimeout(step, 30);
       });
@@ -3606,6 +3623,7 @@ class _DesktopApi:
         self._br_win = None
         self._last_site = None
         self._br_fresh = False
+        self._dl_parts = {}
 
     def _br_target(self, raw):
         s = str(raw or "").strip()
@@ -3845,16 +3863,48 @@ class _DesktopApi:
 
     def onDlOne(self, idx, total, data_url):
         try:
-            import base64 as _b64
-            import json as _j
             idx = int(idx or 0)
             total = int(total or 0)
             if idx <= 0:
-                try:
-                    shutil.rmtree(os.path.join(WORK_DIR, "browser_dl"),
-                                  ignore_errors=True)
-                except Exception:
-                    pass
+                self._dl_reset()
+            self._dl_write(idx, total, str(data_url or ""))
+        except Exception as e:
+            print(f"[!] دانلودِ مرورگرِ داخلی: خطا — {e}")
+
+    def onDlChunk(self, idx, total, seq, nchunks, chunk):
+        """v1.14.556 — انتقالِ تکه‌ای (96KB) از جاوااسکریپت: رشتهٔ بزرگِ
+        dataURL در یک فراخوانیِ پلِ pywebview روی WebKitGTK (لینوکس)
+        هنگ/کرش میداد. تکهها اینجا جمع و مثلِ onDlOne نوشته میشوند."""
+        try:
+            idx = int(idx or 0)
+            total = int(total or 0)
+            seq = int(seq or 0)
+            nchunks = int(nchunks or 0)
+            s = str(chunk or "")
+            if idx <= 0 and seq == 0:
+                self._dl_reset()
+            buf = getattr(self, "_dl_parts", None) or {}
+            k = str(idx)
+            buf[k] = buf.get(k, "") + s
+            self._dl_parts = buf
+            if nchunks > 0 and seq >= nchunks - 1:
+                data = buf.pop(k, "")
+                self._dl_write(idx, total, data)
+        except Exception as e:
+            print(f"[!] تکهٔ دانلودِ مرورگرِ داخلی: خطا — {e}")
+
+    def _dl_reset(self):
+        try:
+            shutil.rmtree(os.path.join(WORK_DIR, "browser_dl"),
+                          ignore_errors=True)
+        except Exception:
+            pass
+        self._dl_parts = {}
+
+    def _dl_write(self, idx, total, data_url):
+        try:
+            import base64 as _b64
+            import json as _j
             s = str(data_url or "").strip()
             if not s.lower().startswith("data:image/"):
                 return
@@ -3907,7 +3957,7 @@ class _DesktopApi:
                     pass
                 self._br_win = None
         except Exception as e:
-            print(f"[!] دانلودِ مرورگرِ داخلی: خطا — {e}")
+            print(f"[!] نوشتنِ عکسِ مرورگرِ داخلی: خطا — {e}")
 
     # v1.14.545 — اسکنِ کوکی از مرورگرهای سیستم فقط ویندوز؛ متدِ
     # aisSystemAccounts رویِ لینوکس وجود ندارد تا دکمهٔ «به‌روزرسانی
@@ -5544,8 +5594,7 @@ def _browser_extract_js() -> str:
                 });
                 const sy = fb.querySelector("#mtWbrSys");
                 sy.addEventListener("click", () => {
-                  try { window.open(cur, "_blank", "noopener"); }
-                  catch (e) {}
+                  openSys(cur);
                 });
                 fb.querySelector(".u2").textContent = cur;
               } catch (e) {}
@@ -5558,6 +5607,20 @@ def _browser_extract_js() -> str:
                   return String(w2.location.href);
               } catch (e) {}
               return String(url.value || "");
+            };
+            // v1.14.556 — در شلِ کلودِ PC لینوکس (Neutralino) پنجرهٔ جدیدِ
+            // وب کار نمیکند؛ با xdg-open مرورگرِ واقعیِ سیستم باز میشود.
+            const openSys = (u) => {
+              try {
+                if (window.neutralino && window.neutralino.os
+                    && window.neutralino.os.execCommand) {
+                  window.neutralino.os.execCommand(
+                    "xdg-open " + JSON.stringify(String(u)), {})
+                    .catch(() => {});
+                  return;
+                }
+              } catch (e) {}
+              try { window.open(u, "_blank", "noopener"); } catch (e) {}
             };
             const mpViewer = () => {
               try {
@@ -5845,7 +5908,7 @@ def _browser_extract_js() -> str:
             const doDlWeb = async (sel) => {
               mainBtn.disabled = true;
               const items = new Array(sel.length);
-              let dn = 0, ok2 = 0, bad = 0;
+              let dn = 0, ok2 = 0, bad = 0, blobN = 0;
               const upOne = async (fd) => {
                 let r = await fetch("gradio_api/upload",
                                     { method: "POST", body: fd });
@@ -5870,6 +5933,14 @@ def _browser_extract_js() -> str:
               };
               await pool(3, sel.length, async (k) => {
                 const u = sel[k];
+                // v1.14.556 — blob: فقط در خودِ آن سایت (iframeِ دیگر-
+                // مبدأ) قابلِ خواندن است؛ از پنجرهٔ اپ هیچوقت fetch
+                // نمیشود. تلاشِ بیهوده نکن؛ جمع بشود و پیامِ درست بده.
+                if (String(u).indexOf("blob:") === 0) {
+                  items[k] = null; blobN++; dn++;
+                  setCnt("⬇ " + dn + "/" + sel.length);
+                  return;
+                }
                 try {
                   let r = await fetch(u);
                   if (!r || !r.ok)
@@ -5897,7 +5968,10 @@ def _browser_extract_js() -> str:
                   if (a && a[0]) { items[k] = String(a[0]); ok2++; }
                   else throw 0;
                 } catch (e) {
-                  items[k] = sel[k];
+                  // فقط لینکِ http واقعی جایگزین شود؛ blob: آشغال است و
+                  // سرور هیچوقت آن را نمیگیرد — قبلا همین باگ بود.
+                  items[k] = (String(sel[k]).indexOf("http") === 0)
+                    ? sel[k] : null;
                   bad++;
                 }
                 up++;
@@ -5907,16 +5981,36 @@ def _browser_extract_js() -> str:
               const lines = [];
               for (let k = 0; k < sel.length; k++) {
                 const it = items[k];
-                lines.push((typeof it === "string") ? it : sel[k]);
+                if (typeof it === "string" && it) lines.push(it);
               }
               const text = lines.join("\\n");
+              if (blobN && !text) {
+                // همهٔ عکسها blob (سایتِ رمزگشا مثلِ بیلیبیلی) — راهنمایِ
+                // صریح به‌جای سکوت/هیچی.
+                try {
+                  alert("این سایت (" + blobN + " عکس) عکس‌ها را در خودِ"
+                    + " مرورگر رمزگشایی میکند (blob) و پنجرهٔ داخلیِ اپ"
+                    + " به محتوای سایتِ دیگر دسترسی ندارد (امنیتِ مرورگر)."
+                    + " راهِ درست: در «مرورگرِ سیستم باز کن» سایت را باز"
+                    + " کن و از نشانکِ «استخراج عکس» یا افزونهٔ کروم"
+                    + " استفاده کن — لینک‌ها خودکار در همین اپ می‌نشینند.");
+                } catch (e) {}
+                try { openSys(curUrl()); } catch (e) {}
+                return;
+              }
               if (text && window.__mtFillLinks
                   && window.__mtFillLinks(text)) {
                 close();
                 try {
-                  alert(ok2 + " عکس دانلود و روی سرور نشست — «شروع ترجمه» را بزن"
-                    + (bad ? " — " + bad + " تا فقط لینک شد"
-                      + " (سرور خودش میگیرد)" : ""));
+                  let msg = "";
+                  if (ok2) msg = ok2 + " عکس دانلود و روی سرور نشست";
+                  else msg = lines.length + " لینک عکس در فیلدِ ورودی نشست"
+                    + " (سرور خودش میگیرد)";
+                  if (blobN) msg += " — " + blobN
+                    + " عکسِ blob داخلِ سایت ماند (با نشانک/افزونه"
+                    + " در مرورگرِ واقعی بگیر)";
+                  else if (bad && !ok2) msg += " — " + bad + " تا لینک شد";
+                  alert(msg + " — «شروع ترجمه» را بزن");
                 } catch (e) {}
               } else {
                 try {
