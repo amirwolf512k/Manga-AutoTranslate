@@ -2373,7 +2373,27 @@ class RTDetrV2ONNXDetector:
     TILE_OVERLAP = 360
     TILE_MIN_GAIN = 1.25
 
+    def _det_contrast_boost(self, image_bgr: np.ndarray) -> np.ndarray:
+        _mode = (os.environ.get("MANGA_DET_CONTRAST") or "").strip().lower()
+        if _mode in ("0", "off", "no", "false"):
+            return image_bgr
+        try:
+            h, w = image_bgr.shape[:2]
+            if h <= 0 or w <= 0:
+                return image_bgr
+            _manhwa = (float(h) / max(1.0, float(w))) >= 2.3
+            if _mode in ("1", "on", "yes", "true", "force"):
+                _manhwa = True
+            if _manhwa:
+                _alpha, _beta = 1.4, -40.0
+            else:
+                _alpha, _beta = 1.18, -12.0
+            return cv2.convertScaleAbs(image_bgr, alpha=_alpha, beta=_beta)
+        except Exception:
+            return image_bgr
+
     def detect(self, image_bgr: np.ndarray, fast: bool = False):
+        image_bgr = self._det_contrast_boost(image_bgr)
         h = int(image_bgr.shape[0])
         if h > int(self.TILE_HEIGHT * self.TILE_MIN_GAIN):
             return self._detect_tiled(image_bgr, fast=fast)
