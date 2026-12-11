@@ -3564,7 +3564,21 @@ class _MangaTranslatorBody_70:
                         a_ink2 = MangaTranslator._ink_slant_angle(
                             image[_iy1:_iy2, _ix1:_ix2], _lmk)
                         _thr_ink = 7.0 if _is_vert else 5.0
+                        _steep_evi = bool(_is_vert)
+                        if not _steep_evi:
+                            try:
+                                for _q in (line_polys or []):
+                                    _qq = np.asarray(_q, dtype=np.float32).reshape(-1, 2)
+                                    _qw_ = float(_qq[:, 0].max() - _qq[:, 0].min())
+                                    _qh_ = float(_qq[:, 1].max() - _qq[:, 1].min())
+                                    if _qh_ >= 1.1 * _qw_:
+                                        _steep_evi = True
+                                        break
+                            except Exception:
+                                pass
                         if (_is_vert and _has_cjk) and abs(a_ink2) > 45.0:
+                            a_ink2 = 0.0
+                        if abs(a_ink2) > 60.0 and not _steep_evi:
                             a_ink2 = 0.0
                         if abs(a_ink2) >= _thr_ink and abs(a_ink2) > abs(ang_) + 1.0:
                             ang_ = a_ink2

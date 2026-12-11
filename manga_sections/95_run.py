@@ -2939,6 +2939,15 @@ class _MangaTranslatorBody_95:
             angle = 0.0
 
         _ang_src = str(getattr(region, "angle_src", "") or "")
+        try:
+            _rr = getattr(region, "rect", None) or (0, 0, 0, 0)
+            _rw2, _rh2 = float(_rr[2]), float(_rr[3])
+            if abs(angle) >= 65.0 and _ang_src != "rot" and _rw2 >= 1.15 * _rh2:
+                print(f"    [!] وتوی چرخشِ نزدیک‌عمودی [{region.id}]: "
+                      f"{angle:+.1f}° → 0.0° (جعبهٔ پهن)")
+                angle = 0.0
+        except Exception:
+            pass
         if not bool(getattr(region, "angle_flat_veto", False)) \
                 and _ang_src != "rot" and abs(angle) < 45.0:
             try:

@@ -1551,6 +1551,8 @@ def _glossary_text_sig(txt) -> str:
         return ""
 
 def append_history(entry: dict) -> None:
+    if _web_host():
+        return
     try:
         with open(HIST_PATH, "a", encoding="utf-8") as f:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
@@ -6809,6 +6811,11 @@ def _bore_get_binary(log=print):
     return None
 
 
+_BORE_LINE_ERR_RE = re.compile(
+    r"(error|caused\s+by|could\s+not|timed?\s*out|refused|unreachable"
+    r"|failed|invalid|panic|no\s+such|denied|unresolved)", re.I)
+
+
 def _bore_reader(proc, log=print):
     server_host = BORE_SERVER.split("/")[0].split(":")[0].lower()
     try:
@@ -6820,6 +6827,11 @@ def _bore_reader(proc, log=print):
                 log(f"[bore] {line}")
             except Exception:
                 pass
+            low = line.lower()
+            if _BORE_LINE_ERR_RE.search(low):
+                continue
+            if "listening" not in low:
+                continue
             m = _BORE_URL_RE.search(line) or _BORE_IP_RE.search(line)
             if not m:
                 continue
