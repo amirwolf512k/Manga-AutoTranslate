@@ -3654,11 +3654,22 @@ class _DesktopApi:
         try:
             import webview
             u = _mt_fix_site_url(self._br_target(raw))
+            # v1.14.557 — استفادهٔ مجدد از پنجرهٔ زندهٔ مرورگر: قبلا نابودیِ
+            # پنجرهٔ قبلی + ساختنِ پنجرهٔ تازه (در حینِ لودِ سایتِ سنگین مثلِ
+            # بیلیبیلی) گاهی WebKitGTK را درِ لینوکس کرش میداد. حالا همان
+            # پنجره فقط URLِ تازه میگیرد؛ نابودی فقط وقتی هست که مرورگرِ
+            # قدیمی دیگر زنده نیست.
             try:
                 if self._br_win is not None:
-                    self._br_win.destroy()
+                    self._br_fresh = True
+                    self._br_win.load_url(u)
+                    return
             except Exception:
-                pass
+                try:
+                    self._br_win.destroy()
+                except Exception:
+                    pass
+                self._br_win = None
             self._br_fresh = True
             self._br_ds_installed = False
             self._br_win = webview.create_window(
@@ -5948,13 +5959,21 @@ def _browser_extract_js() -> str:
                   if (!r || !r.ok) throw 0;
                   const b = await r.blob();
                   items[k] = b;
-                } catch (e) { items[k] = null; }
+                } catch (e) {
+                  // v1.14.557 — خطای CORS/شبکه: لینکِ http را نگه دار تا خودِ
+                  // سرور (پایتون) آن را بگیرد — قبلا null میشد و «هیچی»
+                  // در فیلد نمی‌نشست.
+                  items[k] = /^https?:/i.test(String(u)) ? u : null;
+                }
                 dn++;
                 setCnt("⬇ " + dn + "/" + sel.length);
               });
               let up = 0;
               await pool(3, sel.length, async (k) => {
                 const b = items[k];
+                // رشته = لینکِ fallback (CORS) — آپلود معنا ندارد؛
+                // مستقیم در فیلد می‌نشیند و سرور خودش میگیرد.
+                if (b && typeof b === "string") return;
                 if (!b) { bad++; return; }
                 try {
                   let ext = String((b && b.type) || "").split("/")[1] || "";
@@ -6002,14 +6021,17 @@ def _browser_extract_js() -> str:
                   && window.__mtFillLinks(text)) {
                 close();
                 try {
+                  const nLink = lines.length - ok2;
                   let msg = "";
                   if (ok2) msg = ok2 + " عکس دانلود و روی سرور نشست";
-                  else msg = lines.length + " لینک عکس در فیلدِ ورودی نشست"
-                    + " (سرور خودش میگیرد)";
+                  if (nLink > 0)
+                    msg += (msg ? " — و " : "")
+                      + nLink + " لینک عکس در فیلدِ ورودی نشست"
+                      + " (سرور خودش میگیرد)";
+                  if (!msg) msg = lines.length + " لینک عکس نشست";
                   if (blobN) msg += " — " + blobN
                     + " عکسِ blob داخلِ سایت ماند (با نشانک/افزونه"
                     + " در مرورگرِ واقعی بگیر)";
-                  else if (bad && !ok2) msg += " — " + bad + " تا لینک شد";
                   alert(msg + " — «شروع ترجمه» را بزن");
                 } catch (e) {}
               } else {
