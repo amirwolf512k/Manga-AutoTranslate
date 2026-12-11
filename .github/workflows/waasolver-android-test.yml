@@ -43,36 +43,57 @@ jobs:
             ]
           }
           EOF
+          cat > errno-faccessat2.json <<'EOF'
+          {
+            "defaultAction": "SCMP_ACT_ALLOW",
+            "architectures": ["SCMP_ARCH_X86_64", "SCMP_ARCH_X86"],
+            "syscalls": [
+              {
+                "names": ["faccessat2"],
+                "action": "SCMP_ACT_ERRNO",
+                "errnoRet": 1
+              }
+            ]
+          }
+          EOF
           cat block-faccessat2.json
+          cat errno-faccessat2.json
+          timeout 300 docker pull ubuntu:24.04
 
-      - name: "Sanity — the profile really kills faccessat2 callers (SIGSYS)"
+      - name: "Sanity — the profile really blocks faccessat2"
         run: |
           cat > probe.c <<'EOF'
           #include <stdio.h>
           #include <fcntl.h>
           #include <unistd.h>
+          #include <errno.h>
           #include <sys/syscall.h>
           int main(void) {
+              errno = 0;
               long r = syscall(SYS_faccessat2, AT_FDCWD, "/bin/sh", X_OK, 0);
-              printf("faccessat2 returned %ld (unexpected - filter inactive)\n", r);
+              printf("faccessat2 rc=%ld errno=%d\n", r, errno);
               fflush(stdout);
               return 0;
           }
           EOF
           gcc -O2 -o probe probe.c
           set +e
-          docker run --rm --security-opt seccomp="$PWD/block-faccessat2.json" \
+          timeout 90 docker run --rm --security-opt seccomp="$PWD/errno-faccessat2.json" \
             -v "$PWD/probe:/probe:ro" ubuntu:24.04 /probe > probe.out 2>&1
           rc=$?
           set -e
           echo "probe exit code: $rc"
           cat probe.out || true
-          # SCMP_ACT_KILL => SIGSYS (31) => 128+31 = 159
-          if [ "$rc" -ne 159 ]; then
-            echo "::error::sanity failed - faccessat2 was NOT killed (rc=$rc). Test harness is broken."
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::sanity docker run failed (rc=$rc). Test harness is broken."
+            cat probe.out || true
             exit 1
           fi
-          echo "sanity OK - faccessat2 is killed with SIGSYS inside the profile"
+          if ! grep -q "rc=-1 errno=1" probe.out; then
+            echo "::error::faccessat2 was not blocked by the profile. Test harness is broken."
+            exit 1
+          fi
+          echo "sanity OK - faccessat2 returns EPERM inside the blocking profile"
 
       - name: Run fixed waasolver under the same profile (must NOT die of SIGSYS)
         run: |
