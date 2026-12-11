@@ -1752,13 +1752,17 @@ _MT_DOC_START_JS = r"""(function(){
   if (window.__mtDocHook) return; window.__mtDocHook = 1;
   try{
     if (!window.__mtNat){
+      var _isNat = function(fn){
+        try{ return typeof fn === 'function' && String(fn).indexOf('[native code]') >= 0; }
+        catch(e){ return false; }
+      };
       window.__mtNat = {
-        co: URL.createObjectURL.bind(URL),
-        rev: URL.revokeObjectURL ? URL.revokeObjectURL.bind(URL) : function(){},
-        td: HTMLCanvasElement.prototype.toDataURL,
-        tb: HTMLCanvasElement.prototype.toBlob,
-        gid: CanvasRenderingContext2D.prototype.getImageData,
-        di: CanvasRenderingContext2D.prototype.drawImage
+        co: _isNat(URL.createObjectURL) ? URL.createObjectURL.bind(URL) : null,
+        rev: _isNat(URL.revokeObjectURL) ? URL.revokeObjectURL.bind(URL) : function(){},
+        td: _isNat(HTMLCanvasElement.prototype.toDataURL) ? HTMLCanvasElement.prototype.toDataURL : null,
+        tb: _isNat(HTMLCanvasElement.prototype.toBlob) ? HTMLCanvasElement.prototype.toBlob : null,
+        gid: _isNat(CanvasRenderingContext2D.prototype.getImageData) ? CanvasRenderingContext2D.prototype.getImageData : null,
+        di: _isNat(CanvasRenderingContext2D.prototype.drawImage) ? CanvasRenderingContext2D.prototype.drawImage : null
       };
     }
   }catch(e){}
@@ -1825,7 +1829,7 @@ _MT_DOC_START_JS = r"""(function(){
         try{ u = _co(b); }
         catch(e){ return _co.apply(URL, arguments); }
         try{
-          if(b && typeof Blob !== 'undefined' && b instanceof Blob && (b.size || 0) > 12000){
+          if(u && String(u).indexOf('blob:') === 0 && b && typeof Blob !== 'undefined' && b instanceof Blob && (b.size || 0) > 12000){
             var tp = String(b.type || '').trim();
             var k0 = String(u).split('#')[0];
             if(/^image\//i.test(tp) && !/^image\/gif/i.test(tp)){
@@ -1971,31 +1975,60 @@ _MT_BROWSER_WIN_JS = r"""(function(){
   }
   function cleanCreateUrl(b){
     try{
-      if(window.__mtNat && window.__mtNat.co) return window.__mtNat.co(b);
+      if(window.__mtNat && window.__mtNat.co){
+        var u0 = window.__mtNat.co(b);
+        if(u0 && String(u0).indexOf('blob:') === 0) return u0;
+      }
     }catch(e){}
     try{
-      if(URL.createObjectURL && URL.createObjectURL.toString().indexOf('[native code]') >= 0)
-        return URL.createObjectURL(b);
+      if(URL.createObjectURL && URL.createObjectURL.toString().indexOf('[native code]') >= 0){
+        var u1 = URL.createObjectURL(b);
+        if(u1 && String(u1).indexOf('blob:') === 0) return u1;
+      }
     }catch(e){}
-    try{ var cw = cleanWin(); if(cw && cw.URL && cw.URL.createObjectURL) return cw.URL.createObjectURL(b); }catch(e){}
+    try{
+      var cw = cleanWin();
+      if(cw && cw.URL && cw.URL.createObjectURL){
+        var u2 = cw.URL.createObjectURL(b);
+        if(u2 && String(u2).indexOf('blob:') === 0) return u2;
+      }
+    }catch(e){}
     return '';
   }
   function cleanToData(cv, mime, q){
     try{
-      if(window.__mtNat && window.__mtNat.td)
-        return window.__mtNat.td.call(cv, mime || 'image/jpeg', q || 0.92);
+      if(window.__mtNat && window.__mtNat.td){
+        var d0 = window.__mtNat.td.call(cv, mime || 'image/jpeg', q || 0.92);
+        if(d0 && String(d0).indexOf('data:image/') === 0) return d0;
+      }
     }catch(e){}
     try{
       var cw = cleanWin();
-      if(cw && cw.HTMLCanvasElement)
-        return cw.HTMLCanvasElement.prototype.toDataURL.call(cv, mime || 'image/jpeg', q || 0.92);
+      if(cw && cw.HTMLCanvasElement){
+        var d1 = cw.HTMLCanvasElement.prototype.toDataURL.call(cv, mime || 'image/jpeg', q || 0.92);
+        if(d1 && String(d1).indexOf('data:image/') === 0) return d1;
+      }
     }catch(e){}
-    return cv.toDataURL(mime || 'image/jpeg', q || 0.92);
+    try{
+      var d2 = cv.toDataURL(mime || 'image/jpeg', q || 0.92);
+      return (d2 && String(d2).indexOf('data:image/') === 0) ? d2 : '';
+    }catch(e){}
+    return '';
   }
   function cleanToBlob(cv, cb, mime, q){
     try{
       if(window.__mtNat && window.__mtNat.tb){
-        window.__mtNat.tb.call(cv, cb, mime || 'image/jpeg', q || 0.92);
+        window.__mtNat.tb.call(cv, function(b){
+          if(b && b.size){ cb(b); return; }
+          try{
+            var cw0 = cleanWin();
+            if(cw0 && cw0.HTMLCanvasElement){
+              cw0.HTMLCanvasElement.prototype.toBlob.call(cv, cb, mime || 'image/jpeg', q || 0.92);
+              return;
+            }
+          }catch(e2){}
+          cb(null);
+        }, mime || 'image/jpeg', q || 0.92);
         return;
       }
     }catch(e){}
@@ -2108,7 +2141,7 @@ _MT_BROWSER_WIN_JS = r"""(function(){
   }
   function scanCanvases(){
     try{
-      if(window.__mtCoSeen) return;
+      if(window.__mtCoSeen && (window.__MT_BLOB_ORDER || []).length > 0) return;
       var cvs = document.querySelectorAll('canvas');
       for(var i=0;i<cvs.length;i++){
         var cv = cvs[i];
@@ -2219,7 +2252,7 @@ _MT_BROWSER_WIN_JS = r"""(function(){
         try{ u = _co.apply(this, arguments); }
         catch(e){ return _co.apply(this, arguments); }
         try{
-          if(b && typeof Blob !== 'undefined' && b instanceof Blob && (b.size || 0) > 12000){
+          if(u && String(u).indexOf('blob:') === 0 && b && typeof Blob !== 'undefined' && b instanceof Blob && (b.size || 0) > 12000){
             var tp = String(b.type || '').trim();
             var k0 = String(u).split('#')[0];
             var reg = function(bb){
@@ -3624,6 +3657,10 @@ class _DesktopApi:
         self._last_site = None
         self._br_fresh = False
         self._dl_parts = {}
+        self._br_lock = threading.Lock()
+        self._br_ds_installed = False
+        self._br_init_hooked = False
+        self._br_recovers = 0
 
     def _br_target(self, raw):
         s = str(raw or "").strip()
@@ -3632,16 +3669,15 @@ class _DesktopApi:
         fallback = self._last_site or "https://www.google.com"
         if not lines:
             return fallback
-        n_http = sum(1 for x in lines
-                     if x.lower().startswith(("http://", "https://")))
-        if n_http >= 2:
+        if len(lines) >= 2:
             return fallback
         u = lines[0]
-        if n_http == 1:
-            path = u.split("?", 1)[0].split("#", 1)[0]
-            if re.search(r"\.(jpe?g|png|webp|gif|avif|bmp|tiff?)$",
-                         path, re.I):
-                return fallback
+        if (len(u) >= 3 and u[1] == ":" and u[2] in ("\\", "/")) or u.startswith("/"):
+            return fallback
+        path = u.split("?", 1)[0].split("#", 1)[0]
+        if re.search(r"\.(jpe?g|png|webp|gif|avif|bmp|tiff?)$", path, re.I):
+            return fallback
+        if u.lower().startswith(("http://", "https://")):
             return u
         if not re.search(r"\s", u) and re.match(
                 r"^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+(:\d+)?([/?#].*)?$",
@@ -3654,57 +3690,102 @@ class _DesktopApi:
         try:
             import webview
             u = _mt_fix_site_url(self._br_target(raw))
-            # v1.14.557 — استفادهٔ مجدد از پنجرهٔ زندهٔ مرورگر: قبلا نابودیِ
-            # پنجرهٔ قبلی + ساختنِ پنجرهٔ تازه (در حینِ لودِ سایتِ سنگین مثلِ
-            # بیلیبیلی) گاهی WebKitGTK را درِ لینوکس کرش میداد. حالا همان
-            # پنجره فقط URLِ تازه میگیرد؛ نابودی فقط وقتی هست که مرورگرِ
-            # قدیمی دیگر زنده نیست.
-            try:
+            with self._br_lock:
                 if self._br_win is not None:
-                    self._br_fresh = True
-                    self._br_win.load_url(u)
-                    return
-            except Exception:
+                    try:
+                        self._br_fresh = True
+                        try:
+                            self._br_win.restore()
+                        except Exception:
+                            pass
+                        try:
+                            self._br_win.show()
+                        except Exception:
+                            pass
+                        self._br_win.load_url(u)
+                        return
+                    except Exception:
+                        try:
+                            self._br_win.destroy()
+                        except Exception:
+                            pass
+                        self._br_win = None
+                self._br_fresh = True
+                self._br_ds_installed = False
+                self._br_init_hooked = False
+                self._br_win = webview.create_window(
+                    "مرورگر داخلی — استخراج عکس مانهوا", u,
+                    width=1150, height=840, min_size=(760, 520),
+                    background_color="#060607", js_api=self)
                 try:
-                    self._br_win.destroy()
+                    self._br_win.events.before_show += self._on_br_before_show
                 except Exception:
                     pass
-                self._br_win = None
-            self._br_fresh = True
-            self._br_ds_installed = False
-            self._br_win = webview.create_window(
-                "مرورگر داخلی — استخراج عکس مانهوا", u,
-                width=1150, height=840, min_size=(760, 520),
-                background_color="#060607", js_api=self)
-            try:
-                self._br_win.events.before_show += self._on_br_before_show
-            except Exception:
-                pass
-            self._br_win.events.loaded += self._on_br_loaded
-            self._br_win.events.closed += self._on_br_closed
+                self._br_win.events.loaded += self._on_br_loaded
+                self._br_win.events.closed += self._on_br_closed
         except Exception as e:
             print(f"[!] مرورگرِ داخلی باز نشد: {e}")
 
     def _on_br_closed(self):
         self._br_win = None
         self._br_ds_installed = False
+        self._br_init_hooked = False
+
+    def _hide_br_win(self):
+        def _do():
+            w = self._br_win
+            if w is None:
+                return
+            try:
+                w.hide()
+                return
+            except Exception:
+                pass
+            try:
+                w.destroy()
+            except Exception:
+                pass
+            self._br_win = None
+        try:
+            t = threading.Timer(0.15, _do)
+            t.daemon = True
+            t.start()
+        except Exception:
+            _do()
 
     def _install_br_doc_start(self):
         if getattr(self, "_br_ds_installed", False) or self._br_win is None:
             return
         try:
             nat = getattr(self._br_win, "native", None)
-            if nat is not None:
-                wv = getattr(nat, "webview", None)
-                core = getattr(wv, "CoreWebView2", None) if wv is not None else None
-                if core is not None and hasattr(core, "AddScriptToExecuteOnDocumentCreatedAsync"):
-                    from System import Func, Object
-                    def _add_ds():
-                        core.AddScriptToExecuteOnDocumentCreatedAsync(_MT_DOC_START_JS)
+            wv = getattr(nat, "webview", None) if nat is not None else None
+            if wv is not None and not getattr(wv, "IsDisposed", False):
+                def _apply_wv2():
+                    if self._br_ds_installed or getattr(wv, "IsDisposed", False):
                         return None
-                    wv.Invoke(Func[Object](_add_ds))
-                    self._br_ds_installed = True
-                    return
+                    core = getattr(wv, "CoreWebView2", None)
+                    if core is not None and hasattr(core, "AddScriptToExecuteOnDocumentCreatedAsync"):
+                        core.AddScriptToExecuteOnDocumentCreatedAsync(_MT_DOC_START_JS)
+                        self._br_ds_installed = True
+                    elif not getattr(self, "_br_init_hooked", False):
+                        self._br_init_hooked = True
+                        def _on_init(_s, _a):
+                            try:
+                                c2 = getattr(wv, "CoreWebView2", None)
+                                if c2 is not None and not self._br_ds_installed:
+                                    c2.AddScriptToExecuteOnDocumentCreatedAsync(_MT_DOC_START_JS)
+                                    self._br_ds_installed = True
+                            except Exception:
+                                pass
+                        wv.CoreWebView2InitializationCompleted += _on_init
+                    return None
+                if getattr(wv, "InvokeRequired", False):
+                    if getattr(wv, "IsHandleCreated", False):
+                        from System import Func, Object
+                        wv.Invoke(Func[Object](_apply_wv2))
+                else:
+                    _apply_wv2()
+                return
         except Exception:
             pass
         try:
@@ -3713,14 +3794,25 @@ class _DesktopApi:
             mgr = getattr(bv, "manager", None) if bv is not None else None
             if mgr is not None and hasattr(_wv_gtk, "webkit"):
                 _wk = _wv_gtk.webkit
-                _us = _wk.UserScript.new(
-                    _MT_DOC_START_JS,
-                    _wk.UserContentInjectedFrames.TOP_FRAME,
-                    _wk.UserScriptInjectionTime.START,
-                    None, None,
-                )
-                mgr.add_script(_us)
-                self._br_ds_installed = True
+                def _add_gtk():
+                    try:
+                        if self._br_ds_installed:
+                            return False
+                        _us = _wk.UserScript.new(
+                            _MT_DOC_START_JS,
+                            _wk.UserContentInjectedFrames.TOP_FRAME,
+                            _wk.UserScriptInjectionTime.START,
+                            None, None,
+                        )
+                        mgr.add_script(_us)
+                        self._br_ds_installed = True
+                    except Exception:
+                        pass
+                    return False
+                if threading.current_thread() is threading.main_thread():
+                    _add_gtk()
+                elif hasattr(_wv_gtk, "glib"):
+                    _wv_gtk.glib.idle_add(_add_gtk)
                 return
         except Exception:
             pass
@@ -3733,8 +3825,14 @@ class _DesktopApi:
                 _sc = _wv_qt.QWebEngineScript()
                 _sc.setName("mt_doc_start")
                 _sc.setSourceCode(_MT_DOC_START_JS)
-                _sc.setInjectionPoint(_wv_qt.QWebEngineScript.DocumentCreation)
-                _sc.setWorldId(_wv_qt.QWebEngineScript.MainWorld)
+                _ip = getattr(_wv_qt.QWebEngineScript, "DocumentCreation", None)
+                if _ip is None:
+                    _ip = _wv_qt.QWebEngineScript.InjectionPoint.DocumentCreation
+                _wid = getattr(_wv_qt.QWebEngineScript, "MainWorld", None)
+                if _wid is None:
+                    _wid = _wv_qt.QWebEngineScript.ScriptWorldId.MainWorld
+                _sc.setInjectionPoint(_ip)
+                _sc.setWorldId(_wid)
                 _sc.setRunsOnSubFrames(False)
                 pg.scripts().insert(_sc)
                 self._br_ds_installed = True
@@ -3810,16 +3908,11 @@ class _DesktopApi:
                     _n = len([x for x in text.splitlines() if x.strip()])
                     self._main_win.evaluate_js(
                         "window.__mtFillLinks && (window.__mtFillLinks(%s),"
-                        " alert('%d لینک عکس در فیلدِ ورودی نشست — "
-                        "«شروع ترجمه» را بزن'));" % (_j.dumps(text), _n))
+                        " setTimeout(function(){ alert('%d لینک عکس در فیلدِ ورودی نشست — "
+                        "«شروع ترجمه» را بزن'); }, 50));" % (_j.dumps(text), _n))
                 except Exception as e:
                     print(f"[!] پرکردنِ فیلدِ لینک ناموفق: {e}")
-            try:
-                if self._br_win is not None:
-                    self._br_win.destroy()
-            except Exception:
-                pass
-            self._br_win = None
+            self._hide_br_win()
         except Exception as e:
             print(f"[!] استخراجِ مرورگرِ داخلی: خطا — {e}")
 
@@ -3916,28 +4009,25 @@ class _DesktopApi:
         try:
             import base64 as _b64
             import json as _j
-            s = str(data_url or "").strip()
-            if not s.lower().startswith("data:image/"):
-                return
-            head, _, b64 = s.partition(",")
-            try:
-                content = _b64.b64decode(b64)
-            except Exception:
-                return
-            if not content:
-                return
-            if content[:3] == b"GIF":
-                return
-            ext = ".jpg"
-            m = re.search(r"data:image/(jpe?g|png|webp|bmp|avif)", head.lower())
-            if m:
-                ext = "." + ("jpg" if m.group(1) in ("jpg", "jpeg")
-                             else m.group(1))
             d = os.path.join(WORK_DIR, "browser_dl")
-            os.makedirs(d, exist_ok=True)
-            fp = os.path.join(d, "page_%03d%s" % (idx + 1, ext))
-            with open(fp, "wb") as f:
-                f.write(content)
+            s = str(data_url or "").strip()
+            if s.lower().startswith("data:image/"):
+                head, _, b64 = s.partition(",")
+                content = b""
+                try:
+                    content = _b64.b64decode(b64)
+                except Exception:
+                    content = b""
+                if content and content[:3] != b"GIF":
+                    ext = ".jpg"
+                    m = re.search(r"data:image/(jpe?g|png|webp|bmp|avif)", head.lower())
+                    if m:
+                        ext = "." + ("jpg" if m.group(1) in ("jpg", "jpeg")
+                                     else m.group(1))
+                    os.makedirs(d, exist_ok=True)
+                    fp = os.path.join(d, "page_%03d%s" % (idx + 1, ext))
+                    with open(fp, "wb") as f:
+                        f.write(content)
             if total > 0 and idx >= total - 1:
                 try:
                     files = sorted(
@@ -3950,23 +4040,18 @@ class _DesktopApi:
                     try:
                         self._main_win.evaluate_js(
                             "window.__mtFillLinks && (window.__mtFillLinks(%s),"
-                            " alert('%d عکس دانلود شد و مسیرشان در فیلدِ"
-                            " ورودی نشست — «شروع ترجمه» را بزن'));"
+                            " setTimeout(function(){ alert('%d عکس دانلود شد و مسیرشان در فیلدِ"
+                            " ورودی نشست — «شروع ترجمه» را بزن'); }, 50));"
                             % (_j.dumps(text), len(files)))
                     except Exception as e:
                         print(f"[!] پرکردنِ فیلدِ دانلود ناموفق: {e}")
                 elif not files and self._main_win is not None:
                     try:
                         self._main_win.evaluate_js(
-                            "alert('هیچ عکسی دانلود نشد');")
+                            "setTimeout(function(){ alert('هیچ عکسی دانلود نشد'); }, 50);")
                     except Exception:
                         pass
-                try:
-                    if self._br_win is not None:
-                        self._br_win.destroy()
-                except Exception:
-                    pass
-                self._br_win = None
+                self._hide_br_win()
         except Exception as e:
             print(f"[!] نوشتنِ عکسِ مرورگرِ داخلی: خطا — {e}")
 
@@ -4032,6 +4117,8 @@ def run_desktop():
         opened_browser = True
     else:
         try:
+            if sys.platform.startswith("linux"):
+                os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
             import webview
             _store = os.path.join(WORK_DIR, "webview_profile")
             try:
@@ -4048,6 +4135,18 @@ def run_desktop():
                 min_size=(980, 640),
                 background_color="#060607",
                 js_api=_api)
+            def _on_main_closed():
+                bw = getattr(_api, "_br_win", None)
+                if bw is not None:
+                    try:
+                        bw.destroy()
+                    except Exception:
+                        pass
+                    _api._br_win = None
+            try:
+                _api._main_win.events.closed += _on_main_closed
+            except Exception:
+                pass
             print("[i] پنجرهٔ دسکتاپ (همان رابط وب) باز شد — با بستن پنجره، برنامه تمام می‌شود")
             webview.start(**_start_kw)
         except Exception as e:
