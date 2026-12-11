@@ -453,6 +453,67 @@ class _MangaTranslatorBody_70:
     _SWEEP_STATS = {"pages": 0, "hit": 0, "bubbles": 0, "ms": 0.0,
                     "bands": 0, "skipped": 0}
 
+    _GAP_SOUNDS = {
+        "hah", "haha", "hahs", "ha", "hahaha", "heh", "hehe", "hmm", "hm",
+        "huh", "wow", "whoa", "woah", "blah", "bla", "ah", "ahh", "oh",
+        "ooh", "ugh", "urk", "urgh", "gah", "argh", "huff", "puff", "hmph",
+        "tch", "tsk", "eek", "yikes", "oof", "phew", "shh", "no", "yes",
+        "hey", "yo", "haa", "hee", "grr", "kyaa", "aaah", "ngh", "hmph",
+    }
+
+    _GAP_COMMON = {
+        "the", "and", "for", "with", "from", "that", "this", "was", "not",
+        "but", "all", "can", "her", "has", "his", "she", "him", "they",
+        "them", "then", "than", "when", "what", "will", "your", "just",
+        "like", "some", "more", "these", "those", "only", "very", "much",
+        "here", "there", "where", "been", "being", "have", "had", "does",
+        "done", "goes", "said", "says", "get", "got", "put", "let", "who",
+        "how", "why", "now", "new", "old", "see", "way", "may", "say",
+        "man", "men", "one", "two", "out", "use", "its", "our", "any",
+        "own", "same", "still", "over", "under", "again", "once", "you",
+        "are", "his", "into", "about", "after", "before", "while", "did",
+        "because", "which", "their", "would", "could", "should", "must",
+        "what", "when", "where", "who", "whom", "how", "why", "read",
+        "fastest", "releases", "chapter", "story", "art", "original",
+    }
+
+    @staticmethod
+    def _gap_text_is_garbage(text: str, conf: float = -1.0) -> bool:
+        try:
+            t = str(text or "").strip()
+            if not t:
+                return True
+            toks = re.findall(r"[A-Za-z0-9']+", t)
+            if not toks:
+                return True
+            digits_n = sum(1 for c in t if c.isdigit())
+            letters_n = sum(1 for c in t if c.isalpha())
+            if digits_n > 0 and letters_n <= digits_n * 2:
+                return True
+            good = 0
+            for tk in toks:
+                low = tk.lower().strip("'")
+                if not low:
+                    continue
+                if low in MangaTranslator._GAP_SOUNDS \
+                        or low in MangaTranslator._GAP_COMMON:
+                    good += 1
+                    continue
+                if not low.isalpha() or len(low) < 3 or len(low) > 14:
+                    continue
+                vowels = len({c for c in low if c in "aeiou"})
+                if vowels >= 2:
+                    good += 1
+            if good == 0:
+                return True
+            if len(toks) == 1:
+                return conf < 0.70
+            if len(toks) == 2:
+                return good < 2
+            return good < 0.6 * len(toks)
+        except Exception:
+            return False
+
     @staticmethod
     def _sweep_env_float(name: str, default: float) -> float:
         try:
@@ -689,16 +750,116 @@ class _MangaTranslatorBody_70:
                 return (float(_p[:, 0].min()), float(_p[:, 1].min()),
                         float(_p[:, 0].max()), float(_p[:, 1].max()))
 
-            for (_bx1, _by1, _bx2, _by2) in bands:
-                if _by2 - _by1 < 24 or _bx2 - _bx1 < 24:
-                    continue
+            _bands_ok = [(_bx1, _by1, _bx2, _by2) for (_bx1, _by1, _bx2, _by2)
+                         in bands
+                         if _by2 - _by1 >= 24 and _bx2 - _bx1 >= 24]
+            _sweep_results: List[Optional[list]] = [None] * len(_bands_ok)
+
+            def _sweep_band(_bi: int) -> None:
+                _bx1, _by1, _bx2, _by2 = _bands_ok[_bi]
                 crop = image[_by1:_by2, _bx1:_bx2]
                 if crop is None or crop.size == 0:
-                    continue
+                    return
                 try:
-                    res = self.ocr.ocr(crop)
+                    _sweep_results[_bi] = self.ocr.ocr(crop)
                 except Exception:
-                    continue
+                    _sweep_results[_bi] = None
+
+            _sweep_ths: List[threading.Thread] = []
+            _sweep_did_par = False
+            try:
+                _sw_par = (len(_bands_ok) >= 2
+                           and (os.cpu_count() or 2) >= 4
+                           and not _on_android())
+            except Exception:
+                _sw_par = False
+            if _sw_par:
+                _sweep_engs: list = [self.__dict__.get("_ocr_main")]
+                _dev_gpu = False
+                try:
+                    _dev_gpu = (self._ocr_gpu_active()
+                                and str(getattr(self, "device_pref", "auto")
+                                        or "auto") != "cpu")
+                except Exception:
+                    _dev_gpu = False
+                if _dev_gpu:
+                    _cand_keys = ("_ocr_helper", "_ocr_gpu2", "_ocr_gpu3")
+                else:
+                    _cand_keys = ("_ocr_cpu2", "_ocr_cpu3")
+                for _ek in _cand_keys:
+                    try:
+                        _e = self.__dict__.get(_ek)
+                        _is_ts = isinstance(_e, RapidOCRBackend)
+                        if (_is_ts and id(_e) not in
+                                [id(x) for x in _sweep_engs]):
+                            _ep = str(getattr(
+                                _e, "_ocr_ep_active", "") or "").strip()
+                            if _dev_gpu:
+                                if _ep and not _ep.lower().startswith("cpu"):
+                                    _sweep_engs.append(_e)
+                            else:
+                                _sweep_engs.append(_e)
+                    except Exception:
+                        continue
+                if len(_sweep_engs) < 2:
+                    try:
+                        if _dev_gpu:
+                            _e = self._ensure_ocr_gpu2()
+                        else:
+                            _e = self._ensure_ocr_cpu2()
+                        if (_e is not None
+                                and id(_e) not in
+                                [id(x) for x in _sweep_engs]):
+                            _sweep_engs.append(_e)
+                    except Exception:
+                        pass
+                _sweep_engs = _sweep_engs[:3]
+                if len(_sweep_engs) >= 2 and self.debug \
+                        and not getattr(self, "_sweep_par_note", False):
+                    self._sweep_par_note = True
+                    print(f"    [⚡] جاروی موازی: {len(_bands_ok)} بند روی "
+                          f"{len(_sweep_engs)} سشنِ OCR")
+                if len(_sweep_engs) >= 2:
+                    _costs = [(_by2 - _by1) for (_bx1, _by1, _bx2, _by2)
+                              in _bands_ok]
+                    _order = sorted(range(len(_bands_ok)),
+                                    key=lambda i: -_costs[i])
+                    _assign = {i: 0 for i in range(len(_sweep_engs))}
+                    _plan: dict = {}
+                    for i in _order:
+                        _ei = min(range(len(_sweep_engs)),
+                                  key=lambda k: _assign[k])
+                        _plan.setdefault(_ei, []).append(i)
+                        _assign[_ei] += _costs[i]
+                    for _ei, _idxs in _plan.items():
+                        _eng = _sweep_engs[_ei]
+
+                        def _seg_sweep(_eng=_eng, _idxs=_idxs) -> None:
+                            self._ocr_tls.engine = _eng
+                            try:
+                                for _bi in _idxs:
+                                    _sweep_band(_bi)
+                            finally:
+                                try:
+                                    self._ocr_tls.engine = None
+                                except Exception:
+                                    pass
+
+                        _sweep_ths.append(threading.Thread(
+                            target=_seg_sweep))
+                    for _t in _sweep_ths:
+                        _t.start()
+                    for _t in _sweep_ths:
+                        _t.join()
+                    _sweep_ths = []
+                    _sweep_did_par = True
+            if not _sweep_did_par:
+                for _bi in range(len(_bands_ok)):
+                    _sweep_band(_bi)
+
+            for _bi in range(len(_bands_ok)):
+                _bx1, _by1, _bx2, _by2 = _bands_ok[_bi]
+                res = _sweep_results[_bi]
                 for _pg in (res or []):
                     for _ln in (_pg or []):
                         try:
@@ -1108,6 +1269,10 @@ class _MangaTranslatorBody_70:
 
         merged: List[List] = []
         best = ("", [], -1.0, [], [], [])
+        best_vi = 0
+        _v0_conf = -1.0
+        _v0_entries_n = 0
+        _v0_latin_n = 0
         inset_used = inset if core is not crop0 else 0
         early_stop = False
 
@@ -1135,7 +1300,23 @@ class _MangaTranslatorBody_70:
         _vi = -1
         for name, crop_v, sc in variants:
             _vi += 1
+            if _vi >= 1 and name in ("clahe", "otsu"):
+                try:
+                    _streak = int(getattr(self, "_raw_win_streak", 0) or 0)
+                except Exception:
+                    _streak = 0
+                if (_streak >= 6 and _v0_conf >= 0.70
+                        and _v0_entries_n >= 1 and _v0_latin_n >= 3):
+                    if os.environ.get("MANGA_DBG"):
+                        print(f"    [DBG] skip variant={name} "
+                              f"(raw streak={_streak}, "
+                              f"v0conf={_v0_conf:.2f})", flush=True)
+                    continue
             txt, polys, conf, entries = _run(crop_v, sc)
+            if _vi == 0:
+                _v0_conf = float(conf or 0.0)
+                _v0_entries_n = len(entries or [])
+                _v0_latin_n = len(re.sub(r"[^A-Za-z]", "", txt or ""))
             if inset_used and entries:
                 polys = [p + inset_used for p in polys]
                 for e in entries:
@@ -1205,6 +1386,7 @@ class _MangaTranslatorBody_70:
                         [e[0] for e in entries if e[2] is not None],
                         [(e[4] if len(e) > 4 else -1)
                          for e in entries if e[2] is not None])
+                best_vi = _vi
 
             _latin_n = len(re.sub(r"[^A-Za-z]", "", txt or ""))
             if os.environ.get("MANGA_DBG") and _vi == 0:
@@ -1219,13 +1401,14 @@ class _MangaTranslatorBody_70:
                         break
             except Exception:
                 _any_poly_tilt = False
-            if ((_vi == 0 and conf >= 0.84) or (_vi >= 1 and conf >= 0.86)) \
-                    and not _tilted0 and not _any_poly_tilt and entries \
+            if (((_vi == 0 and conf >= 0.84) or (_vi >= 1 and conf >= 0.86)) \
+                    and not _any_poly_tilt and entries \
+                    and (not _tilted0 or (_vi == 0 and conf >= 0.90)) \
                     and (_latin_n >= 4
                          or sum(1 for _ch in (txt or "")
                                 if 0x3040 <= ord(_ch) <= 0x30FF
                                 or 0x3400 <= ord(_ch) <= 0x9FFF
-                                or 0xAC00 <= ord(_ch) <= 0xD7AF) >= 2):
+                                or 0xAC00 <= ord(_ch) <= 0xD7AF) >= 2)):
                 if os.environ.get("MANGA_DBG"):
                     print(f"    [DBG] gate-pass vi={_vi} conf={conf:.2f} "
                           f"latin={_latin_n} entries={len(entries)} "
@@ -1682,6 +1865,7 @@ class _MangaTranslatorBody_70:
                                       for e in _entries if e[2] is not None]
                         best = (txt, back_polys, scv, _desk_angs, _desk_texts,
                                 _desk_blks)
+                        best_vi = -1
                         best_conf = float(conf)
                         latin_n = latin_d
             except Exception:
@@ -1705,10 +1889,12 @@ class _MangaTranslatorBody_70:
                 if 0x3040 <= ord(_ch) <= 0x30FF
                 or 0x3400 <= ord(_ch) <= 0x9FFF
                 or 0xAC00 <= ord(_ch) <= 0xD7AF)
-            _weak = (not best[0]) or (_latin_b < 4 and _cjk_b < 2) or (best_conf < 0.88)
+            _conf_floor = 0.78 if _latin_b >= 8 else 0.88
+            _weak = (not best[0]) or (_latin_b < 4 and _cjk_b < 2) or (best_conf < _conf_floor)
             _orig_h = int(rect[3]) - int(rect[1])
             _orig_w = int(rect[2]) - int(rect[0])
-            _need_rot = (not early_stop) and (_weak or _tall or (_orig_h >= 1.2 * max(1, _orig_w) and best_conf < 0.90))
+            _tall_conf = 0.82 if _latin_b >= 8 else 0.90
+            _need_rot = (not early_stop) and (_weak or _tall or (_orig_h >= 1.2 * max(1, _orig_w) and best_conf < _tall_conf))
             if _need_rot and _cjk_b >= 2 and best_conf >= 0.78:
                 _need_rot = False
             _rot_tries = []
@@ -1800,6 +1986,7 @@ class _MangaTranslatorBody_70:
                                     [str(e[0]) for e in _keep2],
                                     [(int(e[4]) if len(e) > 4 else -1)
                                      for e in _keep2])
+                            best_vi = -1
                             best_conf = _bconf
                             _latin_b = _bl
                             if self.debug:
@@ -1863,6 +2050,15 @@ class _MangaTranslatorBody_70:
                         except Exception:
                             pass
                     best = _nbest
+        except Exception:
+            pass
+
+        try:
+            if best_vi == 0 and best[0]:
+                self._raw_win_streak = int(
+                    getattr(self, "_raw_win_streak", 0) or 0) + 1
+            else:
+                self._raw_win_streak = 0
         except Exception:
             pass
 
@@ -4250,6 +4446,33 @@ class _MangaTranslatorBody_70:
                 float(getattr(r, "angle", 0.0) or 0.0))
             r.angle = ang
             _src = str(getattr(r, "angle_src", "") or "")
+            if abs(ang) >= 60.0:
+                _px_x = getattr(r, "ocr_polys", None) or []
+                _txt_x = str(getattr(r, "source_text", "") or "")
+                _cjk_x = any(
+                    (0x3040 <= ord(_c) <= 0x30FF)
+                    or (0x3400 <= ord(_c) <= 0x9FFF)
+                    or (0xAC00 <= ord(_c) <= 0xD7AF)
+                    for _c in _txt_x)
+                _horiz = 0
+                _tot = 0
+                for _q in _px_x:
+                    try:
+                        _pp = np.asarray(_q, np.float32).reshape(-1, 2)
+                        _pw = float(_pp[:, 0].max() - _pp[:, 0].min())
+                        _ph = float(_pp[:, 1].max() - _pp[:, 1].min())
+                        if _pw + _ph > 4:
+                            _tot += 1
+                            if _pw >= _ph * 0.9:
+                                _horiz += 1
+                    except Exception:
+                        continue
+                if _tot >= 1 and _horiz >= _tot and not _cjk_x:
+                    print(f"    [!] وتوی چرخشِ عمودیِ کاذب [{r.id}]: "
+                          f"{ang:+.1f}° → 0.0° (خطوطِ OCR افقیاند)")
+                    r.angle = 0.0
+                    r.angle_flat_veto = True
+                    continue
             if _src == "rot" or abs(ang) >= 85.0:
                 continue
             if abs(ang) < 6.0:
@@ -4289,10 +4512,26 @@ class _MangaTranslatorBody_70:
                             _ux1, _uy1)
                         _ai = MangaTranslator._ink_slant_angle(
                             image[_uy1:_uy2, _ux1:_ux2], _umk)
+                        if _ai > 90.0:
+                            _ai -= 180.0
+                        elif _ai < -90.0:
+                            _ai += 180.0
                         if (_is_vert and _has_cjk_v) and abs(_ai) > 45.0:
                             _ai = 0.0
+                        _jump_veto_ai = None
+                        if not _is_vert and abs(_ai - ang) > 40.0:
+                            _jump_veto_ai = _ai
                         if abs(_ai) >= (7.0 if _is_vert else 6.0):
                             _keep_poly = False
+                            try:
+                                if not _is_vert and _jump_veto_ai:
+                                    _sup_j = MangaTranslator._ink_slant_support(
+                                        image[_uy1:_uy2, _ux1:_ux2],
+                                        _jump_veto_ai, _umk)
+                                    if _sup_j is None or _sup_j < 1.30:
+                                        _keep_poly = True
+                            except Exception:
+                                pass
                             try:
                                 if not _is_vert and _px:
                                     _pangs = []
@@ -5417,11 +5656,29 @@ class _MangaTranslatorBody_70:
                 return []
 
         quads: List[np.ndarray] = []
+        _gap_skip_n = 0
         for (_by1, _by2) in bands:
             try:
                 _band = image[_by1:_by2]
                 if _band is None or _band.size == 0:
                     continue
+                if _mode not in ("force", "all"):
+                    _ba = float(max(1, (_by2 - _by1) * w_img))
+                    _bcov = 0.0
+                    for _r in _blocks:
+                        try:
+                            _ix = max(0.0, min(float(_by2), _r[3])
+                                      - max(float(_by1), _r[1]))
+                            if _ix <= 0.0:
+                                continue
+                            _iy = (min(float(w_img), _r[2])
+                                   - max(0.0, _r[0]))
+                            _bcov += max(0.0, _ix * min(float(w_img), _iy))
+                        except Exception:
+                            continue
+                    if _ba > 0 and _bcov / _ba >= 0.78:
+                        _gap_skip_n += 1
+                        continue
                 for _q in (_fn_det(_band) or []):
                     try:
                         _qf = np.asarray(_q, dtype=np.float32) \
@@ -5432,6 +5689,8 @@ class _MangaTranslatorBody_70:
                         continue
             except Exception:
                 continue
+        if _gap_skip_n and self.debug:
+            print(f"    [👁] detِ صفحه: {_gap_skip_n} بندِ پوشیده → رد شد")
         if not quads:
             return []
 
@@ -5513,6 +5772,15 @@ class _MangaTranslatorBody_70:
                     or (0xAC00 <= ord(_c) <= 0xD7AF))
                 if (_lt_n + _cjk_n) < 2:
                     continue
+                try:
+                    if _lt_n >= _cjk_n \
+                            and MangaTranslator._gap_text_is_garbage(_rt, _rc):
+                        if self.debug:
+                            print(f"    [👁] خطِ بیرونِ حباب آشغال رد شد: "
+                                  f"{_rt[:40]!r}")
+                        continue
+                except Exception:
+                    pass
                 _poly = np.array(
                     [[_lx1, _ly1], [_lx2, _ly1],
                      [_lx2, _ly2], [_lx1, _ly2]],
