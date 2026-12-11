@@ -159,6 +159,7 @@ jobs:
 
   build:
     if: github.repository == 'amirwolf512k/Manga-AutoTranslate'
+    needs: waasolver-publish
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
