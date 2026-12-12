@@ -135,6 +135,17 @@ class _OvOcrEngineAdapter:
         if isinstance(res, tuple):
             res = res[0]
         boxes, txts, scores = [], [], []
+        if use_rec is False:
+            for it in (res or []):
+                try:
+                    _arr = np.asarray(it, dtype=np.float32)
+                    if _arr.ndim == 2 and _arr.shape[0] >= 4 \
+                            and _arr.shape[1] >= 2:
+                        if np.ptp(_arr[:, 0]) >= 2 and np.ptp(_arr[:, 1]) >= 2:
+                            boxes.append(_arr)
+                except Exception:
+                    continue
+            return _OvOcrResult(boxes, [], [])
         for it in (res or []):
             try:
                 if not isinstance(it, (list, tuple)) or not it:
@@ -735,10 +746,10 @@ def speed_lab_env(p: dict) -> str:
         if _purge:
             return ("[⚡] روشِ استخراج: RapidOcrAndroidOnnx نیتیو — همانِ "
                     "PP-OCRv6 (det=small + rec=medium)، pad=50، "
-                    "cls=خاموش%s%s | v%s: %s"
+                    "cls=روشن(۱۸۰)%s%s | v%s: %s"
                     % (_ms_l, _sp, APP_VER, _purge))
         return ("[⚡] روشِ استخراج: RapidOcrAndroidOnnx نیتیو — همانِ "
-                "PP-OCRv6 (det=small + rec=medium)، pad=50، cls=خاموش "
+                "PP-OCRv6 (det=small + rec=medium)، pad=50، cls=روشن(۱۸۰) "
                 "(فالبک: RapidOCRِ پایتونیِ PC)%s%s"
                 % (_ms_l, _sp))
     except Exception:
@@ -1517,7 +1528,7 @@ class RapidOCRBackend:
                 try:
                     print(f"[+] RapidOCR (OpenVINO, PP-OCRv5/v6) آماده | "
                           f"lang={lang} | موتور=OpenVINO (شتابِ CPUِ PC)"
-                          f"{_det_disp}{_det_pad_disp} | cls=خاموش")
+                          f"{_det_disp}{_det_pad_disp} | cls=روشن(۱۸۰)")
                 except Exception:
                     pass
                 return
@@ -1554,7 +1565,7 @@ class RapidOCRBackend:
                 _ep_disp = (f" | EP={getattr(self, '_ocr_ep_active', '')}"
                                if str(getattr(self, "_ocr_ep_active", "") or "").strip()
                                else "")
-                print(f"[+] RapidOCR (ONNX, PP-OCRv5) آماده | lang={lang} | threads={_intra_disp}{_ep_disp}{_android_ep_disp}{_det_disp}{_det_pad_disp} | cls=خاموش")
+                print(f"[+] RapidOCR (ONNX, PP-OCRv5) آماده | lang={lang} | threads={_intra_disp}{_ep_disp}{_android_ep_disp}{_det_disp}{_det_pad_disp} | cls=روشن(۱۸۰)")
                 return
             _pb = dict(_base)
             _pb.update(_threads)
@@ -1587,7 +1598,7 @@ class RapidOCRBackend:
             _ep_disp = (f" | EP={getattr(self, '_ocr_ep_active', '')}"
                            if str(getattr(self, "_ocr_ep_active", "") or "").strip()
                            else "")
-            print(f"[+] RapidOCR (ONNX, PP-OCRv5/v6) آماده | lang={lang} | threads={_intra_disp}{_ep_disp}{_android_ep_disp}{_det_disp}{_det_pad_disp} | cls=خاموش")
+            print(f"[+] RapidOCR (ONNX, PP-OCRv5/v6) آماده | lang={lang} | threads={_intra_disp}{_ep_disp}{_android_ep_disp}{_det_disp}{_det_pad_disp} | cls=روشن(۱۸۰)")
             return
         except Exception as e:
             import traceback as _tb
@@ -1654,7 +1665,7 @@ class RapidOCRBackend:
             self._det_dbg_eng = None
         return self._det_dbg_eng
 
-    def _engine_run_mode(self, image_bgr, use_det=True, use_cls=False, use_rec=True):
+    def _engine_run_mode(self, image_bgr, use_det=True, use_cls=True, use_rec=True):
         if getattr(self, "_dml_locked", False):
             with _DML_RUN_LOCK:
                 return self.engine(image_bgr, use_det=use_det,
@@ -1738,7 +1749,7 @@ class RapidOCRBackend:
             self._rec_rescue_eng = None
         return self._rec_rescue_eng
 
-    def rec_only(self, image_bgr: np.ndarray):
+    def rec_only(self, image_bgr: np.ndarray, use_cls: bool = True):
         if image_bgr is None or getattr(image_bgr, "size", 0) == 0:
             return None
         _nat = getattr(self, "_mobile", None)
@@ -1751,7 +1762,8 @@ class RapidOCRBackend:
             return None
         out = None
         try:
-            out = self._engine_run_mode(image_bgr, use_det=False, use_cls=False, use_rec=True)
+            out = self._engine_run_mode(image_bgr, use_det=False,
+                                        use_cls=bool(use_cls), use_rec=True)
         except Exception:
             out = None
         if out is None:
@@ -1759,7 +1771,7 @@ class RapidOCRBackend:
             if eng is None:
                 return None
             try:
-                out = eng(image_bgr, use_det=False, use_cls=False,
+                out = eng(image_bgr, use_det=False, use_cls=bool(use_cls),
                           use_rec=True)
             except Exception:
                 return None
@@ -1779,7 +1791,7 @@ class RapidOCRBackend:
 
     def _engine_run_nolock(self, image_bgr):
         try:
-            return self.engine(image_bgr, use_det=True, use_cls=False,
+            return self.engine(image_bgr, use_det=True, use_cls=True,
                                use_rec=True)
         except TypeError:
             return self.engine(image_bgr)

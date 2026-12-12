@@ -645,10 +645,7 @@ def _ov_ocr_wanted() -> bool:
         pass
     if _nvidia_gpu_present():
         return False
-    try:
-        return (os.cpu_count() or 4) <= 2
-    except Exception:
-        return False
+    return True
 
 
 def _ensure_all_dependencies() -> None:

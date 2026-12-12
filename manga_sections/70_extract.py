@@ -63,6 +63,240 @@ class _MangaTranslatorBody_70:
         except Exception:
             return 0.0
 
+    @staticmethod
+    def _orient_rec_quality(rr) -> float:
+        try:
+            if not rr:
+                return 0.0
+            txt, conf = str(rr[0]).strip(), float(rr[1])
+        except Exception:
+            return 0.0
+        if not txt:
+            return 0.0
+        _lat = sum(1 for c in txt if c.isascii() and c.isalpha())
+        _cjk = sum(1 for c in txt
+                   if (0x3040 <= ord(c) <= 0x30FF)
+                   or (0x3400 <= ord(c) <= 0x9FFF)
+                   or (0xAC00 <= ord(c) <= 0xD7AF))
+        return conf * 2.0 + max(_lat, _cjk) * 0.5
+
+    @staticmethod
+    def _dup_line_pair(t1, t2, bb1, bb2) -> bool:
+        try:
+            _s1 = re.sub(r"[\W_]+", "", str(t1 or "").lower())
+            _s2 = re.sub(r"[\W_]+", "", str(t2 or "").lower())
+            if not _s1 or len(_s1) < 3:
+                return False
+            if _s1 != _s2 and not (len(_s1) >= 6 and len(_s2) >= 6
+                                    and sorted(_s1) == sorted(_s2)):
+                return False
+            y_ov = max(0.0, min(bb1[3], bb2[3]) - max(bb1[1], bb2[1]))
+            h_min = max(1.0, min(bb1[3] - bb1[1], bb2[3] - bb2[1]))
+            x_ov = max(0.0, min(bb1[2], bb2[2]) - max(bb1[0], bb2[0]))
+            w_min = max(1.0, min(bb1[2] - bb1[0], bb2[2] - bb2[0]))
+            x_gap = max(0.0, max(bb1[0], bb2[0]) - min(bb1[2], bb2[2]))
+            return (y_ov / h_min) >= 0.55 and (x_ov / w_min) >= 0.25 \
+                and x_gap <= 0.9 * w_min
+        except Exception:
+            return False
+
+    @staticmethod
+    def _orient_det_metrics(quads, crop_hw):
+        try:
+            h, w = crop_hw
+            crop_area = max(1.0, float(h) * float(w))
+            n = 0
+            n_horiz = 0
+            blob = 0.0
+            for q in (quads or []):
+                _q = np.asarray(q, dtype=np.float32).reshape(-1, 2)
+                if _q.shape[0] < 4:
+                    continue
+                bw = float(_q[:, 0].max() - _q[:, 0].min())
+                bh = float(_q[:, 1].max() - _q[:, 1].min())
+                if bw < 6 or bh < 6:
+                    continue
+                n += 1
+                if bw >= bh * 0.9:
+                    n_horiz += 1
+                blob = max(blob, (bw * bh) / crop_area)
+            _pen = 1.0
+            if n == 1 and blob > 0.55:
+                _pen = 0.5
+            elif blob > 0.72:
+                _pen = 0.6
+            return (float(n_horiz) * 2.0 + float(n)) * _pen
+        except Exception:
+            return 0.0
+
+    def _orient_probe(self, crop0: np.ndarray):
+        _fn_det = getattr(self.ocr, "det_only", None)
+        _fn_rec = getattr(self.ocr, "rec_only", None)
+        if not callable(_fn_det):
+            return None
+        ch0_, cw0_ = crop0.shape[:2]
+        _m = max(ch0_, cw0_)
+        if _m < 200:
+            _sc = 2.4
+        elif _m < 360:
+            _sc = 1.8
+        elif _m < 600:
+            _sc = 1.35
+        else:
+            _sc = 1.0
+        _crop = crop0 if _sc <= 1.01 else cv2.resize(
+            crop0, None, fx=_sc, fy=_sc, interpolation=cv2.INTER_CUBIC)
+        try:
+            quads0 = _fn_det(_crop) or []
+        except Exception:
+            return None
+        if not quads0:
+            return None
+        h, w = _crop.shape[:2]
+        _vert_n = 0
+        _n0 = 0
+        for q in quads0:
+            try:
+                _q = np.asarray(q, dtype=np.float32).reshape(-1, 2)
+                if _q.shape[0] < 4:
+                    continue
+                bw = float(_q[:, 0].max() - _q[:, 0].min())
+                bh = float(_q[:, 1].max() - _q[:, 1].min())
+                if bw < 6 or bh < 6:
+                    continue
+                _n0 += 1
+                if bh > bw * 1.25:
+                    _vert_n += 1
+            except Exception:
+                continue
+        if _n0 == 0:
+            return None
+        _latin = _latin_lang(self)
+        if not _latin and _vert_n >= max(2, int(0.55 * _n0)):
+            return (0, 0.0)
+        _crop180 = cv2.rotate(_crop, cv2.ROTATE_180)
+        try:
+            quads180 = _fn_det(_crop180) or []
+        except Exception:
+            quads180 = []
+        d0 = MangaTranslator._orient_det_metrics(quads0, (h, w))
+        d180 = MangaTranslator._orient_det_metrics(quads180, (h, w))
+        _probe_deg = None
+        if d180 > d0 * 1.30 + 1.0:
+            _probe_deg = 180.0
+        elif d0 > d180 * 1.30 + 1.0:
+            _probe_deg = 0.0
+        if _probe_deg is None and callable(_fn_rec):
+            def _sample_score(crop, quads):
+                boxes = []
+                for q in (quads or []):
+                    try:
+                        _q = np.asarray(q, dtype=np.float32).reshape(-1, 2)
+                        if _q.shape[0] < 4:
+                            continue
+                        boxes.append((float(_q[:, 0].min()),
+                                      float(_q[:, 1].min()),
+                                      float(_q[:, 0].max()),
+                                      float(_q[:, 1].max())))
+                    except Exception:
+                        continue
+                boxes.sort(key=lambda b: (b[2] - b[0]) * (b[3] - b[1]),
+                           reverse=True)
+                ch, cw = crop.shape[:2]
+                usable = [b for b in boxes
+                          if (b[2] - b[0]) >= (b[3] - b[1]) * 0.8
+                          and (b[3] - b[1]) <= 0.55 * ch][:2]
+                if not usable:
+                    try:
+                        _g = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+                        _med = float(np.median(_g))
+                        if _med >= 120:
+                            _ink = (_g < max(60.0, _med - 45.0))
+                        elif _med <= 108:
+                            _ink = (_g > min(200.0, _med + 45.0))
+                        else:
+                            return 0.0
+                        _rows = _ink.mean(axis=1)
+                        _on = _rows > 0.03
+                        _bands = []
+                        _st = None
+                        _gap = 0
+                        for _i, _v in enumerate(_on):
+                            if _v:
+                                if _st is None:
+                                    _st = _i
+                                _gap = 0
+                            elif _st is not None:
+                                _gap += 1
+                                if _gap >= 4:
+                                    _bands.append((_st, _i - _gap))
+                                    _st = None
+                        if _st is not None:
+                            _bands.append((_st, len(_on) - 1))
+                        _bands = [(_a, _b) for (_a, _b) in _bands
+                                  if _b - _a >= 7]
+                        if not _bands:
+                            return 0.0
+                        _cols = _ink[_bands[0][0]:_bands[0][1] + 1] \
+                            .mean(axis=0)
+                        _cx = np.flatnonzero(_cols > 0.02)
+                        if len(_cx) < 6:
+                            return 0.0
+                        usable = [(
+                            float(_cx[0]), float(_bands[0][0]),
+                            float(_cx[-1]), float(_bands[0][1]))]
+                    except Exception:
+                        return 0.0
+                _s = 0.0
+                for (bx1, by1, bx2, by2) in usable:
+                    _x1, _y1 = max(0, int(bx1) - 2), max(0, int(by1) - 2)
+                    _x2 = min(cw, int(bx2) + 3)
+                    _y2 = min(ch, int(by2) + 3)
+                    if _x2 - _x1 < 8 or _y2 - _y1 < 8:
+                        continue
+                    strip = crop[_y1:_y2, _x1:_x2]
+                    if strip.size == 0:
+                        continue
+                    if strip.shape[0] < 28 and strip.shape[1] >= strip.shape[0]:
+                        strip = cv2.resize(strip, None, fx=2.0, fy=2.0,
+                                           interpolation=cv2.INTER_CUBIC)
+                    try:
+                        _s += MangaTranslator._orient_rec_quality(
+                            _fn_rec(strip, False))
+                    except TypeError:
+                        try:
+                            _s += MangaTranslator._orient_rec_quality(
+                                _fn_rec(strip))
+                        except Exception:
+                            pass
+                    except Exception:
+                        pass
+                return _s
+            s0 = _sample_score(_crop, quads0)
+            s180 = _sample_score(_crop180, quads180)
+            if s180 > s0 * 1.15 + 0.5 and s180 > s0 + 0.8:
+                _probe_deg = 180.0
+            elif s0 >= s180 and s0 > 0.0:
+                _probe_deg = 0.0
+        if _probe_deg == 180.0:
+            return (cv2.ROTATE_180, 180.0)
+        if _probe_deg == 0.0:
+            if _latin and _vert_n >= max(2, int(0.6 * _n0)):
+                try:
+                    n90 = len(_fn_det(
+                        cv2.rotate(_crop, cv2.ROTATE_90_CLOCKWISE)) or [])
+                    n270 = len(_fn_det(
+                        cv2.rotate(_crop,
+                                   cv2.ROTATE_90_COUNTERCLOCKWISE)) or [])
+                except Exception:
+                    n90 = n270 = 0
+                if max(n90, n270) >= 2 and max(n90, n270) > 1.5 * _n0:
+                    if n90 >= n270:
+                        return (cv2.ROTATE_90_CLOCKWISE, -90.0)
+                    return (cv2.ROTATE_90_COUNTERCLOCKWISE, 90.0)
+            return None
+        return None
+
     _SYSTEM_KEYWORDS = (
         "system", "info", "information", "quest", "mission", "level", "status",
         "window", "menu", "alert", "notice", "warning", "shop", "store",
@@ -923,6 +1157,23 @@ class _MangaTranslatorBody_70:
                 crop0 = image_bgr[y1:y2, x1:x2]
                 ch0, cw0 = crop0.shape[:2]
 
+        _pre_rot = None
+        try:
+            _probe = self._orient_probe(crop0)
+        except Exception:
+            _probe = None
+        if _probe is not None and _probe[0] != 0:
+            _pre_rot = (_probe[0], float(_probe[1]))
+            crop0 = cv2.rotate(crop0, _probe[0])
+            ch0, cw0 = crop0.shape[:2]
+            if self.debug:
+                print(f"    [🧭جهت] چرخشِ پیش از OCR از خودِ عکس: "
+                      f"{_probe[1]:+.0f}°", flush=True)
+        _o_ch0, _o_cw0 = ch0, cw0
+        if _pre_rot is not None:
+            _o_ch0, _o_cw0 = (cw0, ch0) if _pre_rot[0] != cv2.ROTATE_180 \
+                else (ch0, cw0)
+
         def _run(crop_bgr, scale: float, apply_offset: bool = True,
                  ang_corr: float = 0.0, origin=None):
             if scale > 1.01:
@@ -992,6 +1243,58 @@ class _MangaTranslatorBody_70:
                                     int(_blk_id)))
                 except Exception:
                     continue
+            if apply_offset and entries:
+                try:
+                    _fn_rec_r = getattr(self.ocr, "rec_only", None)
+                    if callable(_fn_rec_r):
+                        _im_h, _im_w = image_bgr.shape[:2]
+                        for _ri, _re_ in enumerate(entries):
+                            try:
+                                if _re_[1] >= 0.85 or _re_[2] is None:
+                                    continue
+                                _rp = np.asarray(_re_[2], np.float32) \
+                                    .reshape(-1, 2)
+                                _rx1 = max(0, int(_rp[:, 0].min()) - 3)
+                                _ry1 = max(0, int(_rp[:, 1].min()) - 3)
+                                _rx2 = min(_im_w, int(_rp[:, 0].max()) + 4)
+                                _ry2 = min(_im_h, int(_rp[:, 1].max()) + 4)
+                                if _rx2 - _rx1 < 8 or _ry2 - _ry1 < 8:
+                                    continue
+                                _rstrip = image_bgr[_ry1:_ry2, _rx1:_rx2]
+                                if _rstrip.size == 0:
+                                    continue
+                                if _rstrip.shape[0] < 28 \
+                                        and _rstrip.shape[1] >= _rstrip.shape[0]:
+                                    _rstrip = cv2.resize(
+                                        _rstrip, None, fx=2.0, fy=2.0,
+                                        interpolation=cv2.INTER_CUBIC)
+                                _pick = None
+                                for _uc in (False, True):
+                                    try:
+                                        _rr2 = _fn_rec_r(_rstrip, _uc)
+                                    except TypeError:
+                                        try:
+                                            _rr2 = _fn_rec_r(_rstrip)
+                                        except Exception:
+                                            _rr2 = None
+                                    except Exception:
+                                        _rr2 = None
+                                    if _rr2 is None:
+                                        continue
+                                    _q2 = MangaTranslator \
+                                        ._orient_rec_quality(_rr2)
+                                    if _pick is None or _q2 > _pick[2]:
+                                        _pick = (_rr2[0], float(_rr2[1]),
+                                                 _q2)
+                                if _pick is not None and _pick[0] \
+                                        and _pick[1] > float(_re_[1]) + 0.04:
+                                    entries[_ri] = (
+                                        str(_pick[0]), _pick[1]) \
+                                        + tuple(_re_[2:])
+                            except Exception:
+                                continue
+                except Exception:
+                    pass
             joined = " ".join(lines).strip()
             avg_conf = float(np.mean(confs)) if confs else 0.0
             return joined, polys, avg_conf, entries
@@ -1043,7 +1346,8 @@ class _MangaTranslatorBody_70:
             inset = 0
             core = crop0
 
-        if not _tilted0 and not os.environ.get("MANGA_REC_FAST_OFF"):
+        if not _tilted0 and _pre_rot is None \
+                and not os.environ.get("MANGA_REC_FAST_OFF"):
             try:
                 _fast = self._rec_fast_single_line(
                     crop0, base_scale, x1, y1, block_rects,
@@ -1210,7 +1514,13 @@ class _MangaTranslatorBody_70:
                 if bb is not None:
                     for m_item in merged:
                         mb = _bb_of(m_item[2])
-                        if mb is not None and _overlap_frac(bb, mb) > 0.35:
+                        if mb is None:
+                            continue
+                        if _overlap_frac(bb, mb) > 0.35:
+                            hit = m_item
+                            break
+                        if MangaTranslator._dup_line_pair(
+                                text, m_item[0], bb, mb):
                             hit = m_item
                             break
                 if hit is None:
@@ -1394,133 +1704,6 @@ class _MangaTranslatorBody_70:
         except Exception:
             pass
 
-        try:
-            if merged and not _tilted0:
-                _dbg = bool(os.environ.get("MANGA_R90_DBG"))
-                _edge = 3 + int(inset_used or 0)
-                for _side in (0, 1):
-                    if _side == 0:
-                        _clip = [m for m in merged if m[2] is not None
-                                   and _bb_of(m[2])[0] <= x1 + _edge]
-                    else:
-                        _clip = [m for m in merged if m[2] is not None
-                                   and _bb_of(m[2])[2] >= x2 - _edge]
-                    if not _clip:
-                        continue
-                    _ext = min(110, int((x2 - x1) * 0.35))
-                    if _ext < 12:
-                        continue
-                    if _side == 0:
-                        _nb = max(0, x1 - _ext)
-                        if block_rects:
-                            for (_bx1, _by1, _bx2, _by2) in block_rects:
-                                try:
-                                    if (_bx1 < x1 and _bx2 > _nb
-                                            and _by1 < y2 and _by2 > y1):
-                                        _nb = max(_nb,
-                                                    min(x1 - 2, _bx2 + 6))
-                                except Exception:
-                                    continue
-                        if _nb >= x1 - 4:
-                            continue
-                        _crop = image_bgr[y1:y2, _nb:x2]
-                        _org = (_nb, y1)
-                    else:
-                        _nb = min(w, x2 + _ext)
-                        if block_rects:
-                            for (_bx1, _by1, _bx2, _by2) in block_rects:
-                                try:
-                                    if (_bx2 > x2 and _bx1 < _nb
-                                            and _by1 < y2 and _by2 > y1):
-                                        _nb = min(_nb,
-                                                    max(x2 + 2, _bx1 - 6))
-                                except Exception:
-                                    continue
-                        if _nb <= x2 + 4:
-                            continue
-                        _crop = image_bgr[y1:y2, x1:_nb]
-                        _org = (x1, y1)
-                    if _crop.size == 0 or _crop.shape[0] < 12 \
-                            or _crop.shape[1] < 12:
-                        continue
-                    _ylo = min(_bb_of(m[2])[1] for m in _clip) - 10
-                    _yhi = max(_bb_of(m[2])[3] for m in _clip) + 10
-                    if _dbg:
-                        print(f"    [r90] crop=({x1},{y1},{x2},{y2}) side="
-                              f"{'L' if _side == 0 else 'R'} → تاِ {_nb} | "
-                              f"بریده: {[m[0] for m in _clip]}", flush=True)
-                    _txtE, _polE, _confE, _entE = _run(
-                        _crop, base_scale, apply_offset=True, origin=_org)
-                    for _e6 in (_entE or []):
-                        _tE = str(_e6[0] or "").strip()
-                        _pE = _e6[2] if len(_e6) > 2 else None
-                        if not _tE or _pE is None:
-                            continue
-                        _bE = _bb_of(_pE)
-                        if _bE is None or (_bE[3] - _bE[1]) < 8:
-                            continue
-                        if _line_is_foreign(_bE, block_rects, _own):
-                            continue
-                        try:
-                            _rhasE = source_has_letters(
-                                " ".join(
-                                    [str(_m2[0]) for _m2 in merged]
-                                    + [_tE]))
-                        except Exception:
-                            _rhasE = None
-                        _jE = _latin_junk_line(_tE, _rhasE) \
-                            if _latin_lang(self) else False
-                        if _jE:
-                            if isinstance(_jE, str):
-                                _tE = _jE
-                            else:
-                                continue
-                        _oyE = min(_yhi, _bE[3]) - max(_ylo, _bE[1])
-                        if _oyE <= 0.3 * max(1.0, _bE[3] - _bE[1]):
-                            continue
-                        if _side == 0 and _bE[0] >= x1 - 2:
-                            continue
-                        if _side == 1 and _bE[2] <= x2 + 2:
-                            continue
-                        _hitE = None
-                        for _m3 in merged:
-                            _bM = _bb_of(_m3[2]) if _m3[2] is not None else None
-                            if _bM is not None and _overlap_frac(_bE, _bM) > 0.40:
-                                _hitE = _m3
-                                break
-                        if _hitE is None:
-                            _gix = max(0.0, min(_bE[2], float(x2)) - max(_bE[0], float(x1)))
-                            _giy = max(0.0, min(_bE[3], float(y2)) - max(_bE[1], float(y1)))
-                            _gq = max(1e-6, (_bE[2] - _bE[0]) * (_bE[3] - _bE[1]))
-                            if (_gix * _giy) / _gq < 0.85:
-                                if _dbg:
-                                    print(f"    [r90]   x «{_tE}» بیرون از مرز detector", flush=True)
-                                continue
-                            merged.append([_tE, float(_e6[1]), _pE,
-                                           float(_e6[3]) if len(_e6) > 3 else 0.0,
-                                           (int(_e6[4]) if len(_e6) > 4 else -1)])
-                            if _dbg:
-                                print(f"    [r90]   + «{_tE}» "
-                                      f"x[{_bE[0]:.0f}-{_bE[2]:.0f}] "
-                                      f"y[{_bE[1]:.0f}-{_bE[3]:.0f}]", flush=True)
-                        elif _hitE in _clip and (
-                                len(_tE) >= len(_hitE[0] or "")):
-                            if _dbg:
-                                print(f"    [r90]   ~ «{_hitE[0]}» → «{_tE}»",
-                                      flush=True)
-                            _hitE[0] = _tE
-                            _hitE[1] = float(_e6[1])
-                            _hitE[2] = _pE
-                            if len(_e6) > 3:
-                                _hitE[3] = float(_e6[3])
-                            if len(_hitE) > 4 and len(_e6) > 4:
-                                _hitE[4] = int(_e6[4])
-                        elif _dbg and _hitE is not None:
-                            print(f"    [r90]   . نگهِ «{_hitE[0]}» "
-                                  f"(جدید: «{_tE}»)", flush=True)
-        except Exception:
-            pass
-
         if merged:
             _allow_en, _allow_ko, _allow_ja, _allow_zh = self._ocr_lang_flags()
             if _allow_ja and len(merged) > 1:
@@ -1590,6 +1773,192 @@ class _MangaTranslatorBody_70:
             if scv >= best[2]:
                 best = (u_txt, u_polys, scv, u_angs, u_texts, u_blks)
 
+        if os.environ.get("MANGA_EDGE_EXTEND") in ("1", "on", "true", "yes") \
+                and merged and not _tilted0 and not _pre_rot:
+            try:
+                    _dbg = bool(os.environ.get("MANGA_R90_DBG"))
+                    _edge = 3 + int(inset_used or 0)
+                    for _side in (0, 1):
+                        if _side == 0:
+                            _clip = [m for m in merged if m[2] is not None
+                                       and _bb_of(m[2])[0] <= x1 + _edge]
+                        else:
+                            _clip = [m for m in merged if m[2] is not None
+                                       and _bb_of(m[2])[2] >= x2 - _edge]
+                        if not _clip:
+                            continue
+                        _ext = min(110, int((x2 - x1) * 0.35))
+                        if _ext < 12:
+                            continue
+                        if _side == 0:
+                            _nb = max(0, x1 - _ext)
+                            if block_rects:
+                                for (_bx1, _by1, _bx2, _by2) in block_rects:
+                                    try:
+                                        if (_bx1 < x1 and _bx2 > _nb
+                                                and _by1 < y2 and _by2 > y1):
+                                            _nb = max(_nb,
+                                                        min(x1 - 2, _bx2 + 6))
+                                    except Exception:
+                                        continue
+                            if _nb >= x1 - 4:
+                                continue
+                            _crop = image_bgr[y1:y2, _nb:x2]
+                            _org = (_nb, y1)
+                        else:
+                            _nb = min(w, x2 + _ext)
+                            if block_rects:
+                                for (_bx1, _by1, _bx2, _by2) in block_rects:
+                                    try:
+                                        if (_bx2 > x2 and _bx1 < _nb
+                                                and _by1 < y2 and _by2 > y1):
+                                            _nb = min(_nb,
+                                                        max(x2 + 2, _bx1 - 6))
+                                    except Exception:
+                                        continue
+                            if _nb <= x2 + 4:
+                                continue
+                            _crop = image_bgr[y1:y2, x1:_nb]
+                            _org = (x1, y1)
+                        if _crop.size == 0 or _crop.shape[0] < 12 \
+                                or _crop.shape[1] < 12:
+                            continue
+                        _ylo = min(_bb_of(m[2])[1] for m in _clip) - 10
+                        _yhi = max(_bb_of(m[2])[3] for m in _clip) + 10
+                        if _dbg:
+                            print(f"    [r90] crop=({x1},{y1},{x2},{y2}) side="
+                                  f"{'L' if _side == 0 else 'R'} → تاِ {_nb} | "
+                                  f"بریده: {[m[0] for m in _clip]}", flush=True)
+                        _txtE, _polE, _confE, _entE = _run(
+                            _crop, base_scale, apply_offset=True, origin=_org)
+                        for _e6 in (_entE or []):
+                            _tE = str(_e6[0] or "").strip()
+                            _pE = _e6[2] if len(_e6) > 2 else None
+                            if not _tE or _pE is None:
+                                continue
+                            _bE = _bb_of(_pE)
+                            if _bE is None or (_bE[3] - _bE[1]) < 8:
+                                continue
+                            if _line_is_foreign(_bE, block_rects, _own):
+                                continue
+                            try:
+                                _rhasE = source_has_letters(
+                                    " ".join(
+                                        [str(_m2[0]) for _m2 in merged]
+                                        + [_tE]))
+                            except Exception:
+                                _rhasE = None
+                            _jE = _latin_junk_line(_tE, _rhasE) \
+                                if _latin_lang(self) else False
+                            if _jE:
+                                if isinstance(_jE, str):
+                                    _tE = _jE
+                                else:
+                                    continue
+                            _oyE = min(_yhi, _bE[3]) - max(_ylo, _bE[1])
+                            if _oyE <= 0.3 * max(1.0, _bE[3] - _bE[1]):
+                                continue
+                            if _side == 0 and _bE[0] >= x1 - 2:
+                                continue
+                            if _side == 1 and _bE[2] <= x2 + 2:
+                                continue
+                            _hitE = None
+                            for _m3 in merged:
+                                _bM = _bb_of(_m3[2]) if _m3[2] is not None else None
+                                if _bM is not None and _overlap_frac(_bE, _bM) > 0.40:
+                                    _hitE = _m3
+                                    break
+                            if _hitE is None:
+                                _gix = max(0.0, min(_bE[2], float(x2)) - max(_bE[0], float(x1)))
+                                _giy = max(0.0, min(_bE[3], float(y2)) - max(_bE[1], float(y1)))
+                                _gq = max(1e-6, (_bE[2] - _bE[0]) * (_bE[3] - _bE[1]))
+                                if (_gix * _giy) / _gq < 0.85:
+                                    if _dbg:
+                                        print(f"    [r90]   x «{_tE}» بیرون از مرز detector", flush=True)
+                                    continue
+                                merged.append([_tE, float(_e6[1]), _pE,
+                                               float(_e6[3]) if len(_e6) > 3 else 0.0,
+                                               (int(_e6[4]) if len(_e6) > 4 else -1)])
+                                if _dbg:
+                                    print(f"    [r90]   + «{_tE}» "
+                                          f"x[{_bE[0]:.0f}-{_bE[2]:.0f}] "
+                                          f"y[{_bE[1]:.0f}-{_bE[3]:.0f}]", flush=True)
+                            elif _hitE in _clip and (
+                                    len(_tE) >= len(_hitE[0] or "")):
+                                if _dbg:
+                                    print(f"    [r90]   ~ «{_hitE[0]}» → «{_tE}»",
+                                          flush=True)
+                                _hitE[0] = _tE
+                                _hitE[1] = float(_e6[1])
+                                _hitE[2] = _pE
+                                if len(_e6) > 3:
+                                    _hitE[3] = float(_e6[3])
+                                if len(_hitE) > 4 and len(_e6) > 4:
+                                    _hitE[4] = int(_e6[4])
+                            elif _dbg and _hitE is not None:
+                                print(f"    [r90]   . نگهِ «{_hitE[0]}» "
+                                      f"(جدید: «{_tE}»)", flush=True)
+            except Exception:
+                pass
+
+
+
+        if _pre_rot is not None:
+            _rotk, _pre_deg = _pre_rot
+            if merged:
+                for _m_pr in merged:
+                    try:
+                        _pp_pr = np.asarray(_m_pr[2], np.float32).reshape(-1, 2)
+                        _pp_pr[:, 0] -= x1
+                        _pp_pr[:, 1] -= y1
+                        if _rotk == cv2.ROTATE_90_CLOCKWISE:
+                            _bx_pr = _pp_pr[:, 1].copy()
+                            _by_pr = (_o_ch0 - 1.0) - _pp_pr[:, 0]
+                        elif _rotk == cv2.ROTATE_90_COUNTERCLOCKWISE:
+                            _bx_pr = (_o_cw0 - 1.0) - _pp_pr[:, 1]
+                            _by_pr = _pp_pr[:, 0].copy()
+                        else:
+                            _bx_pr = (_o_cw0 - 1.0) - _pp_pr[:, 0]
+                            _by_pr = (_o_ch0 - 1.0) - _pp_pr[:, 1]
+                        _m_pr[2] = np.rint(np.stack(
+                            [_bx_pr + x1, _by_pr + y1], 1)).astype(np.int32)
+                        if len(_m_pr) > 3:
+                            _m_pr[3] = MangaTranslator._normalize_angle_deg(
+                                float(_m_pr[3]) + _pre_deg)
+                    except Exception:
+                        continue
+            _bp_pr = list(best[1] or [])
+            if _bp_pr:
+                _ba_pr = list(best[4] or [])
+                _bn_pr = list(best[3] or [])
+                _bk_pr = list(best[5] or [])
+                if not (len(_ba_pr) == len(_bn_pr) == len(_bk_pr)
+                        == len(_bp_pr)):
+                    _ba_pr = [best[0] or ""] * len(_bp_pr)
+                    _bn_pr = [0.0] * len(_bp_pr)
+                    _bk_pr = [-1] * len(_bp_pr)
+                _outp = []
+                for _pi, _pp2 in enumerate(_bp_pr):
+                    try:
+                        _pp_pr = np.asarray(_pp2, np.float32).reshape(-1, 2)
+                        _pp_pr[:, 0] -= x1
+                        _pp_pr[:, 1] -= y1
+                        if _rotk == cv2.ROTATE_90_CLOCKWISE:
+                            _bx_pr = _pp_pr[:, 1].copy()
+                            _by_pr = (_o_ch0 - 1.0) - _pp_pr[:, 0]
+                        elif _rotk == cv2.ROTATE_90_COUNTERCLOCKWISE:
+                            _bx_pr = (_o_cw0 - 1.0) - _pp_pr[:, 1]
+                            _by_pr = _pp_pr[:, 0].copy()
+                        else:
+                            _bx_pr = (_o_cw0 - 1.0) - _pp_pr[:, 0]
+                            _by_pr = (_o_ch0 - 1.0) - _pp_pr[:, 1]
+                        _outp.append(np.rint(np.stack(
+                            [_bx_pr + x1, _by_pr + y1], 1)).astype(np.int32))
+                        _bn_pr[_pi] = MangaTranslator._normalize_angle_deg(
+                            float(_bn_pr[_pi]) + _pre_deg)
+                    except Exception:
+                        _outp.append(_pp2)
+                best = (best[0], _outp, best[2], _bn_pr, _ba_pr, _bk_pr)
 
         try:
             if merged and not _tilted0:
@@ -1740,12 +2109,30 @@ class _MangaTranslatorBody_70:
                 _need_rot = False
             _rot_tries = []
             if _need_rot and min(ch0, cw0) >= 20:
-                if _orig_h > 1.15 * max(1, _orig_w):
-                    _rot_tries = [
-                        (cv2.ROTATE_90_CLOCKWISE, -90.0),
-                        (cv2.ROTATE_90_COUNTERCLOCKWISE, 90.0),
-                        (cv2.ROTATE_180, 180.0),
-                    ]
+                _all_rots = (
+                    (cv2.ROTATE_90_CLOCKWISE, -90.0),
+                    (cv2.ROTATE_90_COUNTERCLOCKWISE, 90.0),
+                    (cv2.ROTATE_180, 180.0),
+                )
+                _pred = None
+                try:
+                    _pred = self._orient_probe(crop0)
+                except Exception:
+                    _pred = None
+                if _pred is not None:
+                    if _pred[0] == 0:
+                        _rot_tries = []
+                        if self.debug:
+                            print("    [🧭جهت] متن از خودِ عکس عمودی است؛ "
+                                  "بدونِ چرخش", flush=True)
+                    else:
+                        _rot_tries = [_pred] + [
+                            t for t in _all_rots if t != _pred]
+                        if self.debug:
+                            print(f"    [🧭جهت] تشخیص از عکس: "
+                                  f"{_pred[1]:+.0f}° اول", flush=True)
+                elif _orig_h > 1.15 * max(1, _orig_w):
+                    _rot_tries = list(_all_rots)
                 else:
                     _rot_tries = [
                         (cv2.ROTATE_180, 180.0),
@@ -3211,11 +3598,11 @@ class _MangaTranslatorBody_70:
         _sweep_hits: dict = {}
         _sw_mode = str(os.environ.get("MANGA_PAGE_SWEEP", "") or
                        "").strip().lower()
-        if cand and _sw_mode not in ("0", "off", "false", "no"):
+        if cand and _sw_mode in ("1", "on", "true", "yes", "force"):
             try:
                 _sweep_hits = self._page_sweep_ocr(
                     image, [(t[2], t[3], t[4], t[5]) for t in cand],
-                    force=_sw_mode in ("1", "on", "true", "yes")) or {}
+                    force=_sw_mode == "force") or {}
             except Exception:
                 _sweep_hits = {}
         if cand:
@@ -5417,9 +5804,9 @@ class _MangaTranslatorBody_70:
     def _page_det_gap_pass(self, image: np.ndarray,
                            regions: List[TextRegion],
                            page_boxes: list) -> List[TextRegion]:
-        _mode = str(os.environ.get("MANGA_PAGE_DET_RESCUE", "1") or
+        _mode = str(os.environ.get("MANGA_PAGE_DET_RESCUE", "0") or
                     "").strip().lower()
-        if _mode in ("0", "off", "false", "no"):
+        if _mode not in ("1", "on", "true", "yes", "force", "all"):
             return []
         _fn_det = getattr(self.ocr, "det_only", None)
         _fn_rec = getattr(self.ocr, "rec_only", None)
@@ -5795,7 +6182,7 @@ class _MangaTranslatorBody_70:
 
         dbg = None
         det_quads: list = []
-        if self.debug:
+        if self.debug and os.environ.get("MANGA_DBG_QUADS"):
             try:
                 det_quads = self._dbg_collect_det_quads(
                     image, unique_regions, page_boxes) or []

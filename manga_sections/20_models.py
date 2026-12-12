@@ -2766,6 +2766,19 @@ def _clamp_lines_to_det(res, box, block_rects=None, tol: float = 6.0):
                         and (oy1 - tol) <= cy <= (oy2 + tol):
                     _stolen = True
                     break
+                if abs(_ocov - _own_cov) <= 0.02 and _ocov >= 0.42:
+                    try:
+                        _mcx = (bx1 + bx2) * 0.5
+                        _mcy = (by1 + by2) * 0.5
+                        _ncx = (ox1 + ox2) * 0.5
+                        _ncy = (oy1 + oy2) * 0.5
+                        _d_own = abs(cx - _mcx) + abs(cy - _mcy)
+                        _d_oth = abs(cx - _ncx) + abs(cy - _ncy)
+                        if _d_oth < _d_own:
+                            _stolen = True
+                            break
+                    except Exception:
+                        pass
             keep.append(not _stolen)
             if not _stolen:
                 try:

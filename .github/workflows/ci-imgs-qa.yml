@@ -6,11 +6,18 @@ on:
       urls:
         description: "Chapter URLs (comma separated) — خالی = فقط ci_imgs"
         required: false
-        default: ""
+        default: "https://asurascans.com/comics/the-shepherd-wizard-c3ec229b/chapter/46"
+      skip_ci_imgs:
+        description: "رد کردن تست ci_imgs (فقط فصل)"
+        required: false
+        default: "false"
   push:
     branches: [ main ]
     paths:
       - ".github/workflows/ci-imgs-qa.yml"
+      - "manga_sections/70_extract.py"
+      - "manga_sections/30_ocr.py"
+      - "manga_sections/20_models.py"
 
 permissions:
   contents: read
@@ -33,12 +40,17 @@ jobs:
       - name: Install system deps
         run: sudo apt-get update -y && sudo apt-get install -y libgl1 libglib2.0-0 libsm6 libxext6
 
-      - name: Install python deps
+      - name: Install python deps (OpenVINO OCR engine = fast CPU)
         run: |
           python -m pip install --upgrade pip
           pip install rapidocr onnxruntime opencv-python-headless numpy pillow requests
+          pip install --no-deps openvino==2024.1.0
+          pip install --no-deps rapidocr-openvino==1.4.4
+          pip install openvino-telemetry packaging
+          python -c "import openvino, rapidocr_openvino; print('OpenVINO OCR OK')"
 
       - name: Run ALL ci_imgs (fake-translate, full render, per-image timing)
+        if: ${{ inputs.skip_ci_imgs != 'true' }}
         run: |
           set +e
           mkdir -p /tmp/qa/logs /tmp/qa/out
@@ -66,10 +78,11 @@ jobs:
           cat /tmp/qa/timing.txt
           [ $FAIL -eq 0 ] || exit 1
 
-      - name: Run chapter URL (fake-translate)
+      - name: Run chapter URL (extraction test, OpenCV mode)
         if: ${{ inputs.urls != '' }}
         run: |
           set +e
+          mkdir -p /tmp/qa/logs /tmp/qa/out
           start=$(date +%s)
           timeout 3000 python3 -X utf8 -u manga.py \
             -i "${{ inputs.urls }}" -o /tmp/qa/out/chapter.pdf \
@@ -80,6 +93,7 @@ jobs:
           rc=$?
           end=$(date +%s)
           echo "chapter rc=$rc time=$((end-start))s" | tee -a /tmp/qa/timing.txt
+          grep -E "زمانِ استخراج|میانگینِ|ناحیه|چرخش|جهت" /tmp/qa/logs/chapter.log | head -80 || true
           tail -50 /tmp/qa/logs/chapter.log
           exit $rc
 
