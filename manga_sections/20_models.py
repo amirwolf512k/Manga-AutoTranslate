@@ -1686,32 +1686,36 @@ class LamaMangaONNX:
         if dst.is_file() and dst.stat().st_size > 1_000_000:
             print(f"[*] مدل LaMa-Manga ({'بدونِDFT' if _nofft else 'داینامیک'}) از کش: {dst}")
             return str(dst)
-        if _nofft:
-            print("[*] دانلود مدل LaMa-Manga بدونِDFT (~۲۰۶MB، فقط بار اول) ...")
-            urls = (cls.NOFFT_URL, cls.URL,
-                    _RAPIDOCR_MIRROR + "lama_fp32.onnx", cls.FALLBACK_URL)
-        else:
-            print("[*] دانلود مدل LaMa-Manga ONNX داینامیک (~۲۰۶MB، فقط بار اول) ...")
-            urls = (cls.URL,
-                    _RAPIDOCR_MIRROR + "lama_fp32.onnx",
-                    cls.FALLBACK_URL)
-        last = None
-        for url in urls:
-            try:
-                host = url.split("/")[2]
-                print(f"    دانلود از {host} ...")
-                _dl_to(url, str(dst), name="lama_fp32.onnx")
-                print(f"[+] مدل LaMa-Manga ذخیره شد: {dst}")
+        with _dl_file_lock(os.path.abspath(str(dst))):
+            if dst.is_file() and dst.stat().st_size > 1_000_000:
+                print(f"[*] مدل LaMa-Manga ({'بدونِDFT' if _nofft else 'داینامیک'}) از کش: {dst}")
                 return str(dst)
-            except Exception as e:
-                last = e
-                print(f"    [!] دانلود از {url.split('/')[2]} نشد: {e}")
+            if _nofft:
+                print("[*] دانلود مدل LaMa-Manga بدونِDFT (~۲۰۶MB، فقط بار اول) ...")
+                urls = (cls.NOFFT_URL, cls.URL,
+                        _RAPIDOCR_MIRROR + "lama_fp32.onnx", cls.FALLBACK_URL)
+            else:
+                print("[*] دانلود مدل LaMa-Manga ONNX داینامیک (~۲۰۶MB، فقط بار اول) ...")
+                urls = (cls.URL,
+                        _RAPIDOCR_MIRROR + "lama_fp32.onnx",
+                        cls.FALLBACK_URL)
+            last = None
+            for url in urls:
                 try:
-                    if os.path.isfile(str(dst) + ".part"):
-                        os.remove(str(dst) + ".part")
-                except Exception:
-                    pass
-        raise RuntimeError(f"دانلود مدل LaMa ناموفق: {last}")
+                    host = url.split("/")[2]
+                    print(f"    دانلود از {host} ...")
+                    _dl_to(url, str(dst), name="lama_fp32.onnx")
+                    print(f"[+] مدل LaMa-Manga ذخیره شد: {dst}")
+                    return str(dst)
+                except Exception as e:
+                    last = e
+                    print(f"    [!] دانلود از {url.split('/')[2]} نشد: {e}")
+                    try:
+                        if os.path.isfile(str(dst) + ".part"):
+                            os.remove(str(dst) + ".part")
+                    except Exception:
+                        pass
+            raise RuntimeError(f"دانلود مدل LaMa ناموفق: {last}")
 
     def _prep_sample(self, image, mask):
         if isinstance(image, np.ndarray):
@@ -2890,7 +2894,7 @@ def _dl_progress(name: str, done: int, total: int, _last: list = [0.0, 0]) -> No
         _last[0] = now
         print(f"\r    دانلود {name}: {_fmt_mb(done)}", end="", flush=True)
 
-def _dl_to(url, dst, name: str = "", attempts: int = 3):
+def _dl_to_unlocked(url, dst, name: str = "", attempts: int = 3):
     import time as _t
     import urllib.error
     import urllib.request
@@ -2997,16 +3001,20 @@ def _mirror_model(fname):
         print(f"    [!] mirror نشد: {e}")
         return None
 
-_DL_FILE_LOCKS: Dict[str, threading.Lock] = {}
+_DL_FILE_LOCKS: Dict[str, threading.RLock] = {}
 _DL_FILE_LOCKS_GUARD = threading.Lock()
 
-def _dl_file_lock(dst: str) -> threading.Lock:
+def _dl_file_lock(dst: str) -> threading.RLock:
     with _DL_FILE_LOCKS_GUARD:
         lk = _DL_FILE_LOCKS.get(dst)
         if lk is None:
-            lk = threading.Lock()
+            lk = threading.RLock()
             _DL_FILE_LOCKS[dst] = lk
         return lk
+
+def _dl_to(url, dst, name: str = "", attempts: int = 3):
+    with _dl_file_lock(os.path.abspath(dst)):
+        return _dl_to_unlocked(url, dst, name=name, attempts=attempts)
 
 def _ensure_rapidocr_models(mdir, files=None):
     wanted = files or list(_RAPIDOCR_FILES)
