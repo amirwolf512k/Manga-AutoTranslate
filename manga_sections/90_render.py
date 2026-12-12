@@ -249,12 +249,12 @@ class _MangaTranslatorBody_90:
             font, lines, sw, _, _ = _wrap_only(lo)
             return font, lines, sw
 
-        for size in range(min_size - 1, 11, -1):
+        for size in range(min_size - 1, 9, -1):
             if _fits(size, 0):
                 font, lines, sw, _, _ = _wrap_only(size)
                 return font, lines, sw
 
-        font, lines, sw, _, _ = _wrap_only(12 if min_size > 12 else min_size)
+        font, lines, sw, _, _ = _wrap_only(10)
         return font, lines, sw
 
     @staticmethod
@@ -1129,7 +1129,8 @@ class _MangaTranslatorBody_90:
         print("  - پیش‌نمایش ترکیبی = صفحه ۱ (برای IrfanView/ویندوز)")
 
     def _write_image(self, image: np.ndarray, path: str,
-                     final: bool = False) -> None:
+                     final: bool = False,
+                     quality: Optional[int] = None) -> None:
         ext = os.path.splitext(path)[1].lower()
 
         out_image = image
@@ -1168,9 +1169,9 @@ class _MangaTranslatorBody_90:
             _tbw.print_stack(limit=6)
 
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        _q_user = int(self.img_quality)
+        _q_user = int(quality if quality is not None else self.img_quality)
         q = int(np.clip(_q_user, 40, 100))
-        if _q_user == 90:
+        if quality is None and _q_user == 90:
             q = 85
         if not final and ext in (".jpg", ".jpeg", ".webp", ".png"):
             try:

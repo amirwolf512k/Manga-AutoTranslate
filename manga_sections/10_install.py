@@ -35,9 +35,10 @@ def _can_import(module: str) -> bool:
 
 def _nvidia_gpu_present() -> bool:
     try:
-        import torch
-        if torch.cuda.is_available():
-            return True
+        if "torch" in sys.modules:
+            import torch
+            if torch.cuda.is_available():
+                return True
     except Exception:
         pass
     try:
@@ -715,21 +716,51 @@ def _ensure_all_dependencies() -> None:
             _x86pc = _mach in ("x86_64", "amd64", "x64")
             _no_gpu = not _nvidia_gpu_present()
             if _x86pc and _no_gpu:
-                _have_ov = _can_import("openvino") \
-                    and _can_import("rapidocr_openvino")
+                def _rapidocr_has_ov() -> bool:
+                    try:
+                        from rapidocr import EngineType as _ET
+                        return hasattr(_ET, "OPENVINO")
+                    except Exception:
+                        return False
+
+                _have_ov = _can_import("openvino") and (
+                    _can_import("rapidocr_openvino") or _rapidocr_has_ov()
+                )
                 if not _have_ov:
                     print("[*] نصبِ موتورِ OpenVINO برایِ OCRِ سریعِ CPU "
                           "(PC x86_64) ...")
-                    _pip_install("--no-deps", "openvino==2024.1.0")
+                    if sys.version_info < (3, 13):
+                        if not _pip_install("--no-deps", "openvino==2024.1.0"):
+                            _pip_install("--no-deps", "openvino")
+                    else:
+                        _pip_install("--no-deps", "openvino")
                     if not _can_import("openvino"):
                         _pip_install("openvino-telemetry", "packaging")
-                    _pip_install("--no-deps", "rapidocr-openvino==1.4.4")
+                        if not _can_import("openvino"):
+                            _pip_install("--no-deps", "openvino")
+                    if not _rapidocr_has_ov() \
+                            and not _can_import("rapidocr_openvino"):
+                        if sys.version_info < (3, 13):
+                            _pip_install("--no-deps", "rapidocr-openvino==1.4.4")
+                        else:
+                            if not _pip_install("rapidocr>=3.9.2"):
+                                _pip_install("--no-deps",
+                                             "--ignore-requires-python",
+                                             "rapidocr-openvino==1.4.4")
                 if _can_import("openvino"):
-                    try:
-                        from openvino.runtime import Core as _OvCore
+                    _ov_ok = False
+                    for _ov_imp in ("openvino", "openvino.runtime"):
+                        try:
+                            _m = __import__(_ov_imp, fromlist=["Core"])
+                            if hasattr(_m, "Core"):
+                                _ov_ok = True
+                                break
+                        except Exception:
+                            continue
+                    if _ov_ok:
                         print("[+] OpenVINO برایِ OCR فعال شد "
                               "(شتابِ CPUِ PC — تا ۴ برابر).")
-                    except Exception:
+                    else:
                         print("[!] OpenVINO لود نشد → OCR با ORT-CPU "
                               "(بدونِ تغییر).")
     except Exception as _ove:

@@ -605,6 +605,13 @@ class _MangaTranslatorBody_85:
                     continue
             if x2 - x1 < 12 or y2 - y1 < 12:
                 continue
+            _bg_med_j = 128.0
+            try:
+                _sub_j = image[int(y1):int(y2):2, int(x1):int(x2):2]
+                if _sub_j.size:
+                    _bg_med_j = float(np.median(cv2.cvtColor(_sub_j, cv2.COLOR_BGR2GRAY)))
+            except Exception:
+                _bg_med_j = 128.0
             jobs.append({"x1": int(x1), "y1": int(y1),
                          "x2": int(x2), "y2": int(y2),
                          "rx1": int(rx), "ry1": int(ry),
@@ -613,7 +620,8 @@ class _MangaTranslatorBody_85:
                          "kind": _kd,
                          "det_class": str(getattr(r, "det_class", "") or ""),
                          "sys_split": bool(getattr(r, "sys_split", False)),
-                         "cut_extra": int(_cut_extra)})
+                         "cut_extra": int(_cut_extra),
+                         "bg_med": _bg_med_j})
         return jobs
 
     @staticmethod
@@ -642,6 +650,10 @@ class _MangaTranslatorBody_85:
                         continue
                     if (j2["x2"] - j2["x1"] > max_side
                             or j2["y2"] - j2["y1"] > max_side):
+                        continue
+                    if (cur.get("det_class") == "text_free") != (j2.get("det_class") == "text_free"):
+                        continue
+                    if abs(float(cur.get("bg_med", 128.0)) - float(j2.get("bg_med", 128.0))) > 65.0:
                         continue
                     nx1 = min(cur["x1"], j2["x1"])
                     ny1 = min(cur["y1"], j2["y1"])
@@ -708,7 +720,8 @@ class _MangaTranslatorBody_85:
             structure = (areas >= min_area) \
                 & ((text_px / np.maximum(areas, 1.0)) < 0.45)
             structure[0] = False
-            # Never treat isolated dark strokes completely inside bx (e.g. '——') as structural barriers
+            # Identify genuine speech-bubble / panel outlines (touching near/outside bx or spanning >= 60% of bx)
+            border_struct = np.zeros(n, dtype=bool)
             if bx is not None:
                 bx0, by0, bx1, by1 = [int(v) for v in bx]
                 for _k in range(1, n):
@@ -726,7 +739,7 @@ class _MangaTranslatorBody_85:
                 k = 2 * int(grow) + 1
                 barrier = cv2.dilate(barrier, cv2.getStructuringElement(
                     cv2.MORPH_ELLIPSE, (k, k)))
-            # Never dilate barrier back into text_core so letters touching panel lines still erase
+            # Never dilate non-border barrier into text_core, but always protect speech-bubble outlines
             barrier[text_core > 0] = 0
             return barrier
         except Exception:
@@ -846,7 +859,8 @@ class _MangaTranslatorBody_85:
 
     @staticmethod
     def _cc_flat_fill(crop: np.ndarray, erase: np.ndarray,
-                      box: tuple, margin: int = 14) -> \
+                      box: tuple, margin: int = 14,
+                      det_class: str = "") -> \
             Optional[np.ndarray]:
         try:
             h, w = crop.shape[:2]
@@ -866,12 +880,21 @@ class _MangaTranslatorBody_85:
             in_box[max(0, by0 - Y1):max(0, by1 - Y1),
                    max(0, bx0 - X1):max(0, bx1 - X1)] = 255
             ring_box = cv2.bitwise_and(ring, in_box)
+            _is_free = (str(det_class or "") == "text_free")
+            _inside_ok = False
             if int((ring_box > 0).sum()) >= 45:
                 use_ring = ring_box
+                _inside_ok = True
             else:
-                # For tight boxes where text fills most of bx (e.g. GLENDA HOLLY), sample all unmasked pixels inside bx
+                # For tight boxes where text fills most of bx, sample all unmasked pixels inside bx
                 in_unmasked = cv2.bitwise_and(in_box, cv2.bitwise_not(m))
-                use_ring = in_unmasked if int((in_unmasked > 0).sum()) >= 20 else ring
+                if int((in_unmasked > 0).sum()) >= 24:
+                    use_ring = in_unmasked
+                    _inside_ok = True
+                elif _is_free:
+                    return None
+                else:
+                    use_ring = ring
             g = gray[Y1:Y2, X1:X2]
             r_vals = g[use_ring > 0]
             if r_vals.size < 20:
@@ -879,18 +902,30 @@ class _MangaTranslatorBody_85:
             hist = np.bincount(r_vals // 16, minlength=16)
             mode_bin = int(np.argmax(hist))
             bg_est = float(mode_bin * 16 + 8)
+            # Never flat-fill dark/colored backgrounds (ambient rays/gradients look like a flat box; let LaMa inpaint)
+            if bg_est < 200.0:
+                return None
             # Exclude outline pixels when evaluating interior uniformity
             inliers_m = (use_ring > 0) & (np.abs(g.astype(np.int16) - int(round(bg_est))) <= 20)
             n_in = int(inliers_m.sum())
-            if n_in < max(40, int(0.72 * r_vals.size)):
+            _clean_bubble = (
+                (not _is_free)
+                and _inside_ok
+                and (bg_est >= 218.0)
+            )
+            _min_frac = 0.68 if _clean_bubble else 0.72
+            if n_in < max(40, int(_min_frac * r_vals.size)):
                 return None
             g_in = g[inliers_m].astype(np.float32)
-            if float(g_in.std()) > 5.0:
+            _max_gstd = 3.2 if _is_free else (6.5 if _clean_bubble else 4.8)
+            if float(g_in.std()) > _max_gstd:
                 return None
             bgr_in = crop[Y1:Y2, X1:X2][inliers_m].reshape(-1, 3).astype(np.float32)
-            if float(bgr_in.std(axis=0).max()) > 6.5:
+            _max_bstd = 4.5 if _is_free else (8.0 if _clean_bubble else 6.2)
+            if float(bgr_in.std(axis=0).max()) > _max_bstd:
                 return None
             # Reject smooth gradients (let LaMa reconstruct gradients cleanly)
+            _max_grad = 3.5 if _is_free else (7.5 if _clean_bubble else 5.5)
             ys_in, xs_in = np.nonzero(inliers_m)
             if ys_in.size >= 40:
                 ymid = (ys_in.min() + ys_in.max()) * 0.5
@@ -900,10 +935,10 @@ class _MangaTranslatorBody_85:
                 lft_v = g_in[xs_in <= xmid]
                 rgt_v = g_in[xs_in > xmid]
                 if (top_v.size >= 10 and bot_v.size >= 10
-                        and abs(float(np.median(top_v)) - float(np.median(bot_v))) > 6.0):
+                        and abs(float(np.median(top_v)) - float(np.median(bot_v))) > _max_grad):
                     return None
                 if (lft_v.size >= 10 and rgt_v.size >= 10
-                        and abs(float(np.median(lft_v)) - float(np.median(rgt_v))) > 6.0):
+                        and abs(float(np.median(lft_v)) - float(np.median(rgt_v))) > _max_grad):
                     return None
             med = np.median(bgr_in, axis=0)
             out = crop.copy()
@@ -1000,7 +1035,8 @@ class _MangaTranslatorBody_85:
             erase = cv2.bitwise_and(erase, _limit)
             if int(cv2.countNonZero(erase)) < 12:
                 return "skip"
-            flat = self._cc_flat_fill(crop, erase, bx)
+            flat = self._cc_flat_fill(
+                crop, erase, bx, det_class=str(job.get("det_class") or ""))
             if flat is not None:
                 sel = erase > 0
                 out[y1:y2, x1:x2][sel] = flat[sel]
@@ -1008,13 +1044,41 @@ class _MangaTranslatorBody_85:
             # Mask out ALL neighboring text lines in crop so LaMa never smears neighbor letters into this job
             lama_msk = erase
             _g_all = self.__dict__.get("_cc_all_text_mask")
-            if _g_all is not None:
+            if _g_all is not None and _bg_med >= 85.0:
                 try:
                     _other_m = cv2.bitwise_and(_g_all[y1:y2, x1:x2], cv2.bitwise_not(barrier))
                     lama_msk = cv2.bitwise_or(erase, _other_m)
                 except Exception:
                     lama_msk = erase
-            cleaned = self._cc_lama_call(crop, lama_msk)
+            # For dark jobs adjacent to a bright white speech bubble, suppress outer bright pixels in LaMa's input copy
+            # so LaMa does not bleed white from the neighboring bubble into dark art/header bars.
+            lama_crop = crop
+            if _bg_med < 80.0:
+                try:
+                    _dark_in = _bg_sub[_bg_sub < 100]
+                    _dark_fill = np.median(
+                        crop[bx[1]:bx[3], bx[0]:bx[2]][_bg_sub < 100], axis=0
+                    ) if _dark_in.size >= 20 else np.array([0, 0, 0], dtype=np.float32)
+                    _bright = (gray >= 200).astype(np.uint8)
+                    _nb_w, _lb_w, _st_w, _ = cv2.connectedComponentsWithStats(_bright, connectivity=8)
+                    _bleed_m = np.zeros((ch, cw), dtype=bool)
+                    _bx_mask = np.zeros((ch, cw), dtype=bool)
+                    _bx_mask[bx[1]:bx[3], bx[0]:bx[2]] = True
+                    for _kw in range(1, _nb_w):
+                        if int(_st_w[_kw, cv2.CC_STAT_AREA]) >= 120:
+                            _comp_w = (_lb_w == _kw)
+                            if (_comp_w & (~_bx_mask)).any() and not (_comp_w & (m_tight > 0)).all():
+                                _bleed_m |= (_comp_w & (~_bx_mask))
+                    if _bleed_m.any():
+                        lama_crop = crop.copy()
+                        lama_crop[_bleed_m] = np.rint(_dark_fill).astype(np.uint8)
+                        _dil_b = cv2.dilate(_bleed_m.astype(np.uint8) * 255, np.ones((5, 5), np.uint8)) > 0
+                        erase = erase.copy()
+                        erase[_dil_b & (~_bx_mask)] = 0
+                        lama_msk = erase
+                except Exception:
+                    lama_crop = crop
+            cleaned = self._cc_lama_call(lama_crop, lama_msk)
             if cleaned is None:
                 return "skip"
             sel = erase > 0

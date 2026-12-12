@@ -151,6 +151,9 @@ class MangaTranslator:
             _main = self.__dict__.get("_ocr_main")
             if not isinstance(_main, RapidOCRBackend):
                 return None
+            if getattr(_main, "_dml_locked", False):
+                self.__dict__["_ocr_gpu2_failed"] = True
+                return None
             if not self._ocr_gpu_active():
                 self.__dict__["_ocr_gpu2_failed"] = True
                 return None
@@ -184,6 +187,9 @@ class MangaTranslator:
                 return None
             _main = self.__dict__.get("_ocr_main")
             if not isinstance(_main, RapidOCRBackend):
+                return None
+            if getattr(_main, "_dml_locked", False):
+                self.__dict__["_ocr_gpu3_failed"] = True
                 return None
             if not self._ocr_gpu_active():
                 self.__dict__["_ocr_gpu3_failed"] = True
@@ -1103,8 +1109,12 @@ class MangaTranslator:
         def _warm():
             try:
                 _t_wait = time.time()
-                while _extract_phase_active() and time.time() - _t_wait < 3600.0:
-                    time.sleep(0.3)
+                _avail = self._available_ram_gb() or 0.0
+                if (not getattr(self, "use_gpu", False)) and _avail < 4.5:
+                    while _extract_phase_active() and time.time() - _t_wait < 3600.0:
+                        time.sleep(0.3)
+                else:
+                    time.sleep(0.8)
                 _l = self._get_lama()
                 if _l is not None:
                     try:

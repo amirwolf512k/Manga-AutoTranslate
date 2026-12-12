@@ -176,6 +176,26 @@ class _OvOcrEngineAdapter:
         return _OvOcrResult(boxes, txts, scores)
 
 
+class _OvNewApiAdapter:
+    def __init__(self, eng):
+        self._ov = eng
+        self._ov_lock = None
+        if not _ov_make_thread_safe(eng):
+            self._ov_lock = threading.Lock()
+
+    def __call__(self, image_bgr, use_det=True, use_cls=False,
+                 use_rec=True, **kw):
+        if self._ov_lock is not None:
+            with self._ov_lock:
+                return self._ov(image_bgr, use_det=use_det,
+                                use_cls=use_cls, use_rec=use_rec)
+        return self._ov(image_bgr, use_det=use_det,
+                        use_cls=use_cls, use_rec=use_rec)
+
+    def __getattr__(self, name):
+        return getattr(self._ov, name)
+
+
 def _build_openvino_ocr_engine(mdir, det_name, rec_name,
                                 det_speed=None):
     if not _pc_x86_64() or not _ov_ocr_enabled():
@@ -185,10 +205,6 @@ def _build_openvino_ocr_engine(mdir, det_name, rec_name,
             return None
     except Exception:
         pass
-    try:
-        from rapidocr_openvino import RapidOCR as _OvRapidOCR
-    except Exception:
-        return None
     try:
         import os as _os
         det_path = _os.path.join(mdir or "", str(det_name or ""))
@@ -204,7 +220,6 @@ def _build_openvino_ocr_engine(mdir, det_name, rec_name,
             if _os.path.isfile(_kp) and _os.path.getsize(_kp) > 100:
                 keys_path = _kp
                 break
-        kw = {"det_model_path": det_path, "rec_model_path": rec_path}
         _ov_threads = 0
         try:
             _ovt_raw = str(os.environ.get("MANGA_OV_THREADS", "") or "").strip().lower()
@@ -221,16 +236,51 @@ def _build_openvino_ocr_engine(mdir, det_name, rec_name,
                 _ov_threads = max(1, int(_c) // max(1, int(_w)))
             except Exception:
                 _ov_threads = 0
-        if _ov_threads > 0:
-            kw["inference_num_threads"] = int(_ov_threads)
         try:
             _ls = int((det_speed or {}).get("Det.limit_side_len", 960))
             _lt = str((det_speed or {}).get("Det.limit_type", "max"))
-            kw["det_limit_side_len"] = max(320, min(1280, _ls))
-            kw["det_limit_type"] = _lt if _lt in ("min", "max") else "max"
+            _ls = max(320, min(1280, _ls))
+            _lt = _lt if _lt in ("min", "max") else "max"
         except Exception:
-            kw["det_limit_side_len"] = 960
-            kw["det_limit_type"] = "max"
+            _ls, _lt = 960, "max"
+
+        try:
+            from rapidocr import RapidOCR as _NewRapidOCR, EngineType as _ET
+            if hasattr(_ET, "OPENVINO"):
+                _p = {
+                    "Det.engine_type": _ET.OPENVINO,
+                    "Rec.engine_type": _ET.OPENVINO,
+                    "Cls.engine_type": _ET.OPENVINO,
+                    "Det.model_path": det_path,
+                    "Rec.model_path": rec_path,
+                    "Det.limit_side_len": _ls,
+                    "Det.limit_type": _lt,
+                    "Global.max_side_len": 100000,
+                }
+                _cls_p = _os.path.join(mdir or "", "ch_ppocr_mobile_v2.0_cls_mobile.onnx")
+                if _os.path.isfile(_cls_p) and _os.path.getsize(_cls_p) > 100_000:
+                    _p["Cls.model_path"] = _cls_p
+                if keys_path:
+                    _p["Rec.rec_keys_path"] = keys_path
+                if _ov_threads > 0:
+                    _p["EngineConfig.openvino.inference_num_threads"] = int(_ov_threads)
+                _eng = _NewRapidOCR(params=_p)
+                _probe = np.full((96, 384, 3), 255, np.uint8)
+                cv2.putText(_probe, "OCR PROBE 123", (12, 62),
+                            cv2.FONT_HERSHEY_SIMPLEX, 1.4, (0, 0, 0), 3)
+                _pr = _eng(_probe)
+                _pt = " ".join(str(x) for x in (getattr(_pr, "txts", None) or []))
+                if "PROBE" in _pt or "OCR" in _pt:
+                    return _OvNewApiAdapter(_eng)
+        except Exception:
+            pass
+
+        from rapidocr_openvino import RapidOCR as _OvRapidOCR
+        kw = {"det_model_path": det_path, "rec_model_path": rec_path}
+        if _ov_threads > 0:
+            kw["inference_num_threads"] = int(_ov_threads)
+        kw["det_limit_side_len"] = _ls
+        kw["det_limit_type"] = _lt
         kw["max_side_len"] = 100000
         if keys_path:
             kw["rec_keys_path"] = keys_path
@@ -1673,7 +1723,8 @@ class RapidOCRBackend:
         return self.engine(image_bgr, use_det=use_det,
                            use_cls=use_cls, use_rec=use_rec)
 
-    def det_only(self, image_bgr: np.ndarray) -> List[np.ndarray]:
+    def det_only(self, image_bgr: np.ndarray,
+                 white_pad: int = 0) -> List[np.ndarray]:
         if image_bgr is None or getattr(image_bgr, "size", 0) == 0:
             return []
         _nat = getattr(self, "_mobile", None)
@@ -1684,13 +1735,23 @@ class RapidOCRBackend:
                 return []
         if not getattr(self, "_new_api", False):
             return []
-        _pad = _ocr_det_pad_px()
+        _pad = max(_ocr_det_pad_px(), max(0, int(white_pad or 0)))
         _img = _ocr_pad_white(image_bgr, _pad)
         out = None
         try:
             out = self._engine_run_mode(_img, use_det=True, use_cls=False, use_rec=False)
-        except Exception:
-            out = None
+        except Exception as _de:
+            _msg = str(_de).lower()
+            if ("detection result is empty" not in _msg
+                    and "text detection result is empty" not in _msg):
+                if self._gpu_recover(_de):
+                    try:
+                        out = self._engine_run_mode(
+                            _img, use_det=True, use_cls=False, use_rec=False)
+                    except Exception:
+                        out = None
+                else:
+                    out = None
         if out is None:
             eng = self._det_dbg_engine()
             if eng is None:
@@ -1725,6 +1786,105 @@ class RapidOCRBackend:
             quads = [q for q in quads
                      if np.ptp(q[:, 0]) >= 2 and np.ptp(q[:, 1]) >= 2]
         return quads
+
+    def crop_quads(self, image_bgr: np.ndarray,
+                   quads: List[np.ndarray]) -> List[np.ndarray]:
+        if image_bgr is None or not quads:
+            return []
+        _eng = getattr(self, "engine", None)
+        _real = getattr(_eng, "_ov", _eng)
+        _crop_fn = getattr(_real, "crop_text_regions", None)
+        if callable(_crop_fn):
+            try:
+                _arr = [np.asarray(q, dtype=np.float32).reshape(4, 2)
+                        for q in quads]
+                return list(_crop_fn(image_bgr, np.asarray(_arr, dtype=np.float32)))
+            except Exception:
+                pass
+        h, w = image_bgr.shape[:2]
+        out: List[np.ndarray] = []
+        for q in quads:
+            pts = np.asarray(q, dtype=np.float32).reshape(-1, 2)
+            if pts.shape[0] == 4:
+                w1 = float(np.linalg.norm(pts[0] - pts[1]))
+                w2 = float(np.linalg.norm(pts[2] - pts[3]))
+                h1 = float(np.linalg.norm(pts[0] - pts[3]))
+                h2 = float(np.linalg.norm(pts[1] - pts[2]))
+                cw = max(4, int(max(w1, w2)))
+                ch = max(4, int(max(h1, h2)))
+                dst = np.array([[0, 0], [cw, 0], [cw, ch], [0, ch]],
+                               dtype=np.float32)
+                M = cv2.getPerspectiveTransform(pts, dst)
+                crop = cv2.warpPerspective(
+                    image_bgr, M, (cw, ch),
+                    borderMode=cv2.BORDER_REPLICATE,
+                    flags=cv2.INTER_CUBIC,
+                )
+                if crop.shape[0] * 1.0 / max(1, crop.shape[1]) >= 1.5:
+                    crop = np.rot90(crop)
+                out.append(crop)
+            else:
+                x0 = max(0, int(np.floor(pts[:, 0].min())))
+                y0 = max(0, int(np.floor(pts[:, 1].min())))
+                x1 = min(w, int(np.ceil(pts[:, 0].max())))
+                y1 = min(h, int(np.ceil(pts[:, 1].max())))
+                out.append(image_bgr[y0:y1, x0:x1])
+        return out
+
+    def rec_batch(self, strips: List[np.ndarray],
+                  use_cls: bool = False) -> List[Optional[Tuple[str, float]]]:
+        if not strips:
+            return []
+        _eng = getattr(self, "engine", None)
+        _real = getattr(_eng, "_ov", _eng)
+        _rec_fn = getattr(_real, "recognize_txt", None)
+        if getattr(self, "_mobile", None) is None \
+                and getattr(self, "_new_api", False) and callable(_rec_fn):
+            def _run_batch():
+                _imgs = list(strips)
+                if use_cls:
+                    _cls_fn = getattr(_real, "cls_and_rotate", None)
+                    if callable(_cls_fn):
+                        _imgs, _ = _cls_fn(_imgs)
+                return _rec_fn(_imgs)
+
+            try:
+                _lock = getattr(_eng, "_ov_lock", None)
+                if getattr(self, "_dml_locked", False):
+                    with _DML_RUN_LOCK:
+                        _res = _run_batch()
+                elif _lock is not None:
+                    with _lock:
+                        _res = _run_batch()
+                else:
+                    _res = _run_batch()
+            except Exception as _be:
+                if self._gpu_recover(_be):
+                    try:
+                        _eng = getattr(self, "engine", None)
+                        _real = getattr(_eng, "_ov", _eng)
+                        _rec_fn = getattr(_real, "recognize_txt", None)
+                        if callable(_rec_fn):
+                            _res = _run_batch()
+                        else:
+                            _res = None
+                    except Exception:
+                        _res = None
+                else:
+                    _res = None
+            if _res is not None:
+                _txts = getattr(_res, "txts", None) or []
+                _scores = getattr(_res, "scores", None) or []
+                _out: List[Optional[Tuple[str, float]]] = []
+                for _i in range(len(strips)):
+                    if _i < len(_txts) and _txts[_i]:
+                        _t = self._deaccent(str(_txts[_i])).strip()
+                        _s = float(_scores[_i]) if _i < len(_scores) else 1.0
+                        _out.append((_t, _s) if _t else None)
+                    else:
+                        _out.append(None)
+                return _out
+        return [self.rec_only(s, use_cls=use_cls) for s in strips]
 
     def _rec_rescue_engine(self):
         _e = getattr(self, "_rec_rescue_eng", None)

@@ -1126,9 +1126,1133 @@ class _MangaTranslatorBody_70:
                 pass
             return {}
 
+    def _ocr_3stage_active(self) -> bool:
+        _oc = getattr(self, "ocr", None)
+        if _oc is None:
+            return False
+        if os.environ.get("MANGA_OCR_LEGACY", "").strip() == "1":
+            return False
+        return bool(
+            getattr(_oc, "_mobile", None) is None
+            and getattr(_oc, "_new_api", False)
+            and callable(getattr(_oc, "det_only", None))
+            and callable(getattr(_oc, "rec_batch", None))
+        )
+
+    def _ocr_crop_fast_3stage(
+        self,
+        image_bgr: np.ndarray,
+        rect,
+        block_rects: Optional[List[Tuple[int, int, int, int]]] = None,
+    ):
+        h_img, w_img = image_bgr.shape[:2]
+        x1 = max(0, int(rect[0]))
+        y1 = max(0, int(rect[1]))
+        x2 = min(w_img, int(rect[2]))
+        y2 = min(h_img, int(rect[3]))
+        cw0, ch0 = x2 - x1, y2 - y1
+        if cw0 < 8 or ch0 < 8:
+            return "", [], [], [], []
+        crop0 = image_bgr[y1:y2, x1:x2]
+        if crop0 is None or crop0.size == 0:
+            return "", [], [], [], []
+
+        _own_area = max(1.0, float(cw0 * ch0))
+        _latin = _latin_lang(self)
+        _det_fn = self.ocr.det_only
+        _rec_batch_fn = self.ocr.rec_batch
+        _rec_one_fn = self.ocr.rec_only
+
+        def _bb_of(poly):
+            if poly is None:
+                return None
+            p = np.asarray(poly, dtype=np.float32).reshape(-1, 2)
+            return (
+                float(p[:, 0].min()),
+                float(p[:, 1].min()),
+                float(p[:, 0].max()),
+                float(p[:, 1].max()),
+            )
+
+        def _ov_frac(a, b):
+            ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+            iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+            inter = ix * iy
+            if inter <= 0.0:
+                return 0.0
+            aa = max(1e-6, (a[2] - a[0]) * (a[3] - a[1]))
+            ab = max(1e-6, (b[2] - b[0]) * (b[3] - b[1]))
+            return inter / min(aa, ab)
+
+        def _poly_ov_frac(qa, qb, bba, bbb):
+            if _ov_frac(bba, bbb) <= 0.0:
+                return 0.0
+            try:
+                pa = np.asarray(qa, dtype=np.float32).reshape(-1, 2)
+                pb = np.asarray(qb, dtype=np.float32).reshape(-1, 2)
+                aa = abs(float(cv2.contourArea(pa)))
+                ab = abs(float(cv2.contourArea(pb)))
+                if aa <= 1.0 or ab <= 1.0:
+                    return _ov_frac(bba, bbb)
+                inter_area, _ = cv2.intersectConvexConvex(pa, pb)
+                return float(inter_area) / min(aa, ab)
+            except Exception:
+                return _ov_frac(bba, bbb)
+
+        # Stage 2: PP-OCRv6_medium_det strictly inside detector crop (white_pad=8 for border letters)
+        _lang_low = str(getattr(getattr(self, "ocr", None), "lang", "") or "").lower()
+        _cjk_vert_lang = _lang_low in (
+            "japan", "ja", "japanese", "ch", "zh", "chinese",
+            "ch_sim", "zh_hans", "zh_hant", "zh-tw", "zh_tw",
+        )
+        _det_rot_ccw = False
+        det_base = crop0
+        if _cjk_vert_lang and ch0 >= 1.35 * cw0 and cw0 >= 24:
+            det_base = cv2.rotate(crop0, cv2.ROTATE_90_COUNTERCLOCKWISE)
+            _det_rot_ccw = True
+
+        _db_h, _db_w = det_base.shape[:2]
+        m = max(_db_h, _db_w)
+        mn = min(_db_h, _db_w)
+        if m < 120 or mn < 40:
+            sc = 2.0
+        else:
+            sc = 1.0
+
+        det_in = det_base if sc <= 1.01 else cv2.resize(
+            det_base, None, fx=sc, fy=sc, interpolation=cv2.INTER_CUBIC
+        )
+        raw_quads = _det_fn(det_in, white_pad=8) or []
+        if _det_rot_ccw and raw_quads:
+            _n_h = sum(
+                1 for _q in raw_quads
+                if np.ptp(np.asarray(_q).reshape(-1, 2)[:, 0])
+                >= 0.85 * np.ptp(np.asarray(_q).reshape(-1, 2)[:, 1])
+            )
+            if _n_h == 0:
+                _det_rot_ccw = False
+                det_base = crop0
+                m = max(ch0, cw0); mn = min(ch0, cw0)
+                sc = 2.0 if (m < 120 or mn < 40) else 1.0
+                det_in = crop0 if sc <= 1.01 else cv2.resize(
+                    crop0, None, fx=sc, fy=sc, interpolation=cv2.INTER_CUBIC
+                )
+                raw_quads = _det_fn(det_in, white_pad=8) or []
+
+        quads_crop: List[np.ndarray] = []
+        for _q in raw_quads:
+            _qa = np.asarray(_q, dtype=np.float32).reshape(-1, 2)
+            if sc > 1.01:
+                _qa = _qa / sc
+            if _det_rot_ccw:
+                _bx = (cw0 - 1.0) - _qa[:, 1]
+                _by = _qa[:, 0].copy()
+                _qa = np.stack([_bx, _by], axis=1)
+            quads_crop.append(_qa)
+
+        _gray0 = None
+        _med0 = None
+        if not quads_crop:
+            try:
+                _gray0 = cv2.cvtColor(crop0, cv2.COLOR_BGR2GRAY)
+                _med0 = float(np.median(_gray0))
+            except Exception:
+                _gray0 = None
+                _med0 = 200.0
+            # Dark / inverted bubble retry (still strictly inside crop0)
+            if _gray0 is not None and _med0 < 115.0:
+                _inv = cv2.cvtColor(cv2.bitwise_not(_gray0), cv2.COLOR_GRAY2BGR)
+                _inv_in = _inv if sc <= 1.01 else cv2.resize(
+                    _inv, None, fx=sc, fy=sc, interpolation=cv2.INTER_CUBIC
+                )
+                for _q in (_det_fn(_inv_in, white_pad=8) or []):
+                    _qa = np.asarray(_q, dtype=np.float32).reshape(-1, 2)
+                    if sc > 1.01:
+                        _qa = _qa / sc
+                    quads_crop.append(_qa)
+            # Small-crop 2x upscale retry if still empty
+            if not quads_crop and sc <= 1.05 and max(ch0, cw0) < 420:
+                _up = cv2.resize(crop0, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC)
+                for _q in (_det_fn(_up, white_pad=8) or []):
+                    quads_crop.append(np.asarray(_q, dtype=np.float32).reshape(-1, 2) / 2.0)
+            # Tall narrow vertical-text crop retry (90 CW / CCW)
+            if not quads_crop and ch0 > 1.35 * cw0 and cw0 >= 16:
+                for _rk in (cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_90_COUNTERCLOCKWISE):
+                    _rot = cv2.rotate(crop0, _rk)
+                    _rq = _det_fn(_rot, white_pad=8) or []
+                    if _rq:
+                        for _q in _rq:
+                            _pp = np.asarray(_q, dtype=np.float32).reshape(-1, 2)
+                            if _rk == cv2.ROTATE_90_CLOCKWISE:
+                                _bx = _pp[:, 1].copy()
+                                _by = (ch0 - 1.0) - _pp[:, 0]
+                            else:
+                                _bx = (cw0 - 1.0) - _pp[:, 1]
+                                _by = _pp[:, 0].copy()
+                            quads_crop.append(np.stack([_bx, _by], axis=1))
+                        break
+
+        # Map to page coords, filter foreign / out-of-box / duplicate quads BEFORE rec
+        _uniq_quads: List[np.ndarray] = []
+        _uniq_bbs: List[Tuple[float, float, float, float]] = []
+        for _qc in quads_crop:
+            _qc[:, 0] = np.clip(_qc[:, 0], 0.0, float(max(0, cw0 - 1)))
+            _qc[:, 1] = np.clip(_qc[:, 1], 0.0, float(max(0, ch0 - 1)))
+            if np.ptp(_qc[:, 0]) < 4.0 or np.ptp(_qc[:, 1]) < 4.0:
+                continue
+            _qp = _qc.copy()
+            _qp[:, 0] += float(x1)
+            _qp[:, 1] += float(y1)
+            _bb = _bb_of(_qp)
+            if _bb is None:
+                continue
+            if _line_is_foreign(_bb, block_rects, _own_area):
+                continue
+            _dup_q = False
+            for _ui, _ub in enumerate(_uniq_bbs):
+                if _poly_ov_frac(_qp, _uniq_quads[_ui], _bb, _ub) >= 0.45:
+                    _ua_cur = (_bb[2] - _bb[0]) * (_bb[3] - _bb[1])
+                    _ua_old = (_ub[2] - _ub[0]) * (_ub[3] - _ub[1])
+                    if _ua_cur > _ua_old:
+                        _uniq_quads[_ui] = _qp
+                        _uniq_bbs[_ui] = _bb
+                    _dup_q = True
+                    break
+            if not _dup_q:
+                _uniq_quads.append(_qp)
+                _uniq_bbs.append(_bb)
+
+        # Sort detected line quads in reading order (RTL columns if _det_rot_ccw)
+        if len(_uniq_quads) > 1:
+            if _det_rot_ccw:
+                _order_q = sorted(
+                    range(len(_uniq_quads)),
+                    key=lambda k: -((_uniq_bbs[k][0] + _uniq_bbs[k][2]) * 0.5),
+                )
+            else:
+                _hs_q = [max(4.0, b[3] - b[1]) for b in _uniq_bbs]
+                _row_h = max(8.0, float(np.median(_hs_q)) * 0.70)
+                _order_q = sorted(
+                    range(len(_uniq_quads)),
+                    key=lambda k: (_uniq_bbs[k][1] // _row_h, _uniq_bbs[k][0]),
+                )
+            _uniq_quads = [_uniq_quads[k] for k in _order_q]
+            _uniq_bbs = [_uniq_bbs[k] for k in _order_q]
+
+        # Stage 3: Extract line strips via RapidOCR's native quad cropper and run PP-OCRv6_medium_rec in ONE batch
+        _crop_quads_fn = getattr(self.ocr, "crop_quads", None)
+        _crop_local_quads = [
+            _qp - np.array([float(x1), float(y1)], dtype=np.float32)
+            for _qp in _uniq_quads
+        ]
+        if _det_rot_ccw and callable(_crop_quads_fn) and _crop_local_quads:
+            _rot_qs = [
+                np.stack([_qc[:, 1].copy(), (cw0 - 1.0) - _qc[:, 0]], axis=1)
+                for _qc in _crop_local_quads
+            ]
+            _raw_strips = _crop_quads_fn(det_base, _rot_qs)
+        else:
+            _raw_strips = (
+                _crop_quads_fn(crop0, _crop_local_quads)
+                if callable(_crop_quads_fn) and _crop_local_quads
+                else []
+            )
+        strips: List[np.ndarray] = []
+        strip_meta: List[Tuple[int, float, bool]] = []  # (orig_idx, line_ang, was_vert_rot)
+        for _qi, _qp in enumerate(_uniq_quads):
+            _qc = _crop_local_quads[_qi]
+            _ang = 0.0
+            try:
+                _ang = float(MangaTranslator._poly_long_side_angle(_qc))
+            except Exception:
+                _ang = 0.0
+            _strip = _raw_strips[_qi] if _qi < len(_raw_strips) else None
+            if _strip is None or getattr(_strip, "size", 0) == 0:
+                _sx1 = max(0, int(np.floor(_qc[:, 0].min())) - 1)
+                _sy1 = max(0, int(np.floor(_qc[:, 1].min())) - 1)
+                _sx2 = min(cw0, int(np.ceil(_qc[:, 0].max())) + 2)
+                _sy2 = min(ch0, int(np.ceil(_qc[:, 1].max())) + 2)
+                if _sx2 - _sx1 >= 6 and _sy2 - _sy1 >= 6:
+                    _strip = crop0[_sy1:_sy2, _sx1:_sx2]
+            if _strip is None or _strip.size == 0:
+                continue
+            _sh, _sw = _strip.shape[:2]
+            _was_vert = bool(
+                _qc.shape[0] == 4
+                and float(np.ptp(_qc[:, 1])) > 1.35 * float(np.ptp(_qc[:, 0]))
+            )
+            if _sh < 32 and _sw >= _sh:
+                _ups = min(2.5, max(1.5, 36.0 / max(1.0, float(_sh))))
+                _strip = cv2.resize(
+                    _strip, None, fx=_ups, fy=_ups, interpolation=cv2.INTER_CUBIC
+                )
+            strips.append(_strip)
+            strip_meta.append((_qi, _ang, _was_vert))
+
+        merged: List[List] = []
+        _rec_res = _rec_batch_fn(strips, use_cls=False) if strips else []
+        for _si, (_qi, _ang, _was_vert) in enumerate(strip_meta):
+            _rr = _rec_res[_si] if _si < len(_rec_res) else None
+            _txt_s = str(_rr[0]).strip() if _rr else ""
+            _conf_s = float(_rr[1]) if _rr else 0.0
+            _strip = strips[_si]
+            # Retry ONLY this single strip if low confidence or vertical-rotated ambiguity
+            if (_rr is None or _conf_s < 0.68 or not _txt_s) and _strip.size > 0:
+                _cands = []
+                if _rr is not None and _txt_s:
+                    _cands.append((_txt_s, _conf_s, _ang))
+                if _was_vert:
+                    _ccw = cv2.rotate(
+                        cv2.rotate(_strip, cv2.ROTATE_90_COUNTERCLOCKWISE),
+                        cv2.ROTATE_90_COUNTERCLOCKWISE,
+                    )
+                    _r_ccw = _rec_one_fn(_ccw, use_cls=False)
+                    if _r_ccw:
+                        _cands.append((str(_r_ccw[0]).strip(), float(_r_ccw[1]), _ang))
+                else:
+                    _r_cls = _rec_one_fn(_strip, use_cls=True)
+                    if _r_cls:
+                        _cands.append((str(_r_cls[0]).strip(), float(_r_cls[1]), _ang))
+                if (not _cands or max(c[1] for c in _cands) < 0.65):
+                    try:
+                        _sg = cv2.cvtColor(_strip, cv2.COLOR_BGR2GRAY)
+                        if float(np.median(_sg)) < 115.0:
+                            _sinv = cv2.cvtColor(cv2.bitwise_not(_sg), cv2.COLOR_GRAY2BGR)
+                            _r_inv = _rec_one_fn(_sinv, use_cls=True)
+                            if _r_inv:
+                                _cands.append((str(_r_inv[0]).strip(), float(_r_inv[1]), _ang))
+                    except Exception:
+                        pass
+                if _cands:
+                    _best_c = max(
+                        _cands,
+                        key=lambda c: c[1] + (0.05 if sum(ch.isalpha() for ch in c[0]) >= 2 else 0.0),
+                    )
+                    _txt_s, _conf_s, _ang = _best_c
+            if not _txt_s or _conf_s < self.min_confidence:
+                continue
+            if self._is_non_english_script(_txt_s):
+                continue
+            _qp = _uniq_quads[_qi]
+            _bb = _uniq_bbs[_qi]
+            if any(MangaTranslator._dup_line_pair(_txt_s, m_[0], _bb, _bb_of(m_[2]))
+                   for m_ in merged if m_[2] is not None):
+                continue
+            merged.append([_txt_s, _conf_s, _qp.astype(np.int32), float(_ang), -1])
+
+        # Unboxed-ink fallback strictly INSIDE crop0 (for text outside PP-OCRv6_medium_det boxes,
+        # without ever letting det run outside detector's box!)
+        try:
+            if _gray0 is None:
+                _gray0 = cv2.cvtColor(crop0, cv2.COLOR_BGR2GRAY)
+                _med0 = float(np.median(_gray0))
+            if _med0 >= 120.0:
+                _ink = (_gray0 < max(60.0, _med0 - 45.0))
+            elif _med0 <= 108.0:
+                _ink = (_gray0 > min(200.0, _med0 + 45.0))
+            else:
+                _ink = None
+            if _ink is not None:
+                # Remove connected components touching crop border (bubble outline / panel border)
+                _ink_u8 = _ink.astype(np.uint8)
+                _ncc, _labcc, _stcc, _ = cv2.connectedComponentsWithStats(_ink_u8, connectivity=8)
+                if _ncc > 1:
+                    _bad_cc = np.zeros(_ncc, dtype=bool)
+                    for _ci in range(1, _ncc):
+                        _cx0 = int(_stcc[_ci, cv2.CC_STAT_LEFT])
+                        _cy0 = int(_stcc[_ci, cv2.CC_STAT_TOP])
+                        _ccw = int(_stcc[_ci, cv2.CC_STAT_WIDTH])
+                        _cch = int(_stcc[_ci, cv2.CC_STAT_HEIGHT])
+                        _cca = int(_stcc[_ci, cv2.CC_STAT_AREA])
+                        if (_cx0 <= 1 or _cy0 <= 1 or _cx0 + _ccw >= cw0 - 1
+                                or _cy0 + _cch >= ch0 - 1) and (_cca > 0.04 * cw0 * ch0 or _ccw > 0.65 * cw0 or _cch > 0.65 * ch0):
+                            _bad_cc[_ci] = True
+                    _ink = _ink.copy()
+                    _ink[_bad_cc[_labcc]] = False
+                _cov_m = np.zeros((ch0, cw0), dtype=np.uint8)
+                for _m_item in merged:
+                    _mp = np.asarray(_m_item[2], dtype=np.float32).reshape(-1, 2).copy()
+                    _mp[:, 0] -= float(x1)
+                    _mp[:, 1] -= float(y1)
+                    cv2.fillPoly(_cov_m, [np.rint(_mp).astype(np.int32)], 255)
+                if _cov_m.any():
+                    _cov_m = cv2.dilate(_cov_m, np.ones((11, 11), np.uint8), iterations=1)
+                _rem = _ink & (_cov_m == 0)
+                _rem_sum = int(_rem.sum())
+                _tot_ink = max(1, int(_ink.sum()))
+                if _rem_sum >= 160 and (_rem_sum / float(_tot_ink)) >= 0.20:
+                    _rem_rows = _rem.mean(axis=1)
+                    _on = (_rem_rows > 0.03) & (_rem_rows < 0.65)
+                    _bands = []
+                    _bs = None
+                    _gap = 0
+                    for _ri, _rv in enumerate(_on):
+                        if _rv:
+                            if _bs is None:
+                                _bs = _ri
+                            _gap = 0
+                        elif _bs is not None:
+                            _gap += 1
+                            if _gap >= 3:
+                                _bands.append((_bs, _ri - _gap))
+                                _bs = None
+                    if _bs is not None:
+                        _bands.append((_bs, len(_on) - 1))
+                    _bands = [(_a, _b) for (_a, _b) in _bands if _b - _a >= 9]
+                    if 1 <= len(_bands) <= 3:
+                        _fb_strips = []
+                        _fb_boxes = []
+                        for _by1, _by2 in _bands:
+                            _cols = _rem[_by1:_by2 + 1].mean(axis=0)
+                            _cx = np.flatnonzero(_cols > 0.025)
+                            if len(_cx) < 10:
+                                continue
+                            _bx1, _bx2 = int(_cx[0]), int(_cx[-1])
+                            if _bx2 - _bx1 + 1 < 18:
+                                continue
+                            if int(_rem[_by1:_by2 + 1, _bx1:_bx2 + 1].sum()) < 100:
+                                continue
+                            _ry1, _ry2 = max(0, _by1 - 3), min(ch0, _by2 + 4)
+                            _rx1, _rx2 = max(0, _bx1 - 4), min(cw0, _bx2 + 5)
+                            # Skip if this band substantially overlaps an existing detected quad vertically/horizontally
+                            _fb_bb = (float(x1 + _rx1), float(y1 + _ry1), float(x1 + _rx2), float(y1 + _ry2))
+                            if any(_ov_frac(_fb_bb, _bb_of(m_[2])) >= 0.25 for m_ in merged if m_[2] is not None):
+                                continue
+                            _lc = crop0[_ry1:_ry2, _rx1:_rx2]
+                            if _lc is None or _lc.size == 0:
+                                continue
+                            if _lc.shape[0] < 32 and _lc.shape[1] >= _lc.shape[0]:
+                                _lc = cv2.resize(_lc, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC)
+                            _fb_strips.append(_lc)
+                            _fb_boxes.append((_rx1, _ry1, _rx2, _ry2))
+                        if _fb_strips:
+                            _fb_res = _rec_batch_fn(_fb_strips, use_cls=False)
+                            for (_rx1, _ry1, _rx2, _ry2), _fr in zip(_fb_boxes, _fb_res):
+                                if _fr is None:
+                                    continue
+                                _ft, _fc = str(_fr[0]).strip(), float(_fr[1])
+                                if not _ft or _fc < 0.72:
+                                    continue
+                                if self._is_non_english_script(_ft):
+                                    continue
+                                _lt = sum(1 for _c in _ft if _c.isascii() and _c.isalpha())
+                                _cjk = sum(
+                                    1 for _c in _ft
+                                    if (0x3040 <= ord(_c) <= 0x30FF)
+                                    or (0x3400 <= ord(_c) <= 0x9FFF)
+                                    or (0xAC00 <= ord(_c) <= 0xD7AF)
+                                )
+                                if (_lt + _cjk) < 2:
+                                    continue
+                                _fp = np.array(
+                                    [
+                                        [x1 + _rx1, y1 + _ry1],
+                                        [x1 + _rx2, y1 + _ry1],
+                                        [x1 + _rx2, y1 + _ry2],
+                                        [x1 + _rx1, y1 + _ry2],
+                                    ],
+                                    dtype=np.int32,
+                                )
+                                _fbb = _bb_of(_fp)
+                                if _line_is_foreign(_fbb, block_rects, _own_area):
+                                    continue
+                                if any(
+                                    _ov_frac(_fbb, _bb_of(m_[2])) >= 0.40
+                                    or MangaTranslator._dup_line_pair(_ft, m_[0], _fbb, _bb_of(m_[2]))
+                                    for m_ in merged if m_[2] is not None
+                                ):
+                                    continue
+                                merged.append([_ft, _fc, _fp, 0.0, -1])
+        except Exception:
+            pass
+
+        if not merged:
+            return "", [], [], [], []
+
+        # Clean junk Latin lines and format reading order
+        try:
+            _rhas = source_has_letters(" ".join(str(m_[0]) for m_ in merged))
+        except Exception:
+            _rhas = None
+        _kept = []
+        for _m in merged:
+            _j = _latin_junk_line(_m[0], _rhas) if _latin else False
+            if _j:
+                if isinstance(_j, str):
+                    _m[0] = _j
+                else:
+                    continue
+            _kept.append(_m)
+        merged = _kept
+        if not merged:
+            return "", [], [], [], []
+
+        _hts = []
+        for _m in merged:
+            _mb = _bb_of(_m[2])
+            if _mb is not None:
+                _hts.append(_mb[3] - _mb[1])
+        _row_h = max(8.0, (float(np.median(_hts)) if _hts else 8.0) * 0.45)
+
+        def _line_sort_key(_m):
+            _mb = _bb_of(_m[2])
+            if _mb is None:
+                return (0.0, 0.0)
+            _cy = (_mb[1] + _mb[3]) * 0.5
+            return (_cy // _row_h, _mb[0])
+
+        merged.sort(key=_line_sort_key)
+        try:
+            _cg = MangaTranslator._column_line_groups(
+                list(range(len(merged))),
+                [_bb_of(_m[2]) for _m in merged],
+                rtl=(getattr(self, "reading_order", "rtl") == "rtl"),
+            )
+        except Exception:
+            _cg = None
+        if _cg and len(_cg) > 1:
+            _parts = []
+            for _g3 in _cg:
+                _gs = sorted(
+                    _g3,
+                    key=lambda _k: (
+                        (_bb_of(merged[_k][2])[1] if merged[_k][2] is not None else 0.0),
+                        (_bb_of(merged[_k][2])[0] if merged[_k][2] is not None else 0.0),
+                    ),
+                )
+                _tg = " ".join(str(merged[_k][0] or "").strip() for _k in _gs).strip()
+                if _tg:
+                    _parts.append(_tg)
+            _joined = "\n".join(_parts).strip()
+        else:
+            _joined = " ".join(str(_m[0] or "").strip() for _m in merged).strip()
+
+        _polys = [np.asarray(_m[2], dtype=np.int32) for _m in merged if _m[2] is not None]
+        _angs = [float(_m[3]) for _m in merged if _m[2] is not None]
+        _texts = [str(_m[0] or "") for _m in merged if _m[2] is not None]
+        _blks = [int(_m[4]) for _m in merged if _m[2] is not None]
+        return (_joined, _polys, _angs, _texts, _blks)
+
+    def _extract_page_3stage_batched(
+        self,
+        image_bgr: np.ndarray,
+        cand: list,
+        block_all: list,
+        page_cache: Optional[dict] = None,
+    ) -> list:
+        h_img, w_img = image_bgr.shape[:2]
+        n = len(cand)
+        results: list = [("", [], [], [], [])] * n
+        _latin = _latin_lang(self)
+        _det_fn = self.ocr.det_only
+        _rec_batch_fn = self.ocr.rec_batch
+        _rec_one_fn = self.ocr.rec_only
+        _crop_quads_fn = getattr(self.ocr, "crop_quads", None)
+
+        def _bb_of(poly):
+            if poly is None:
+                return None
+            p = np.asarray(poly, dtype=np.float32).reshape(-1, 2)
+            return (
+                float(p[:, 0].min()),
+                float(p[:, 1].min()),
+                float(p[:, 0].max()),
+                float(p[:, 1].max()),
+            )
+
+        def _ov_frac(a, b):
+            ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+            iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+            inter = ix * iy
+            if inter <= 0.0:
+                return 0.0
+            aa = max(1e-6, (a[2] - a[0]) * (a[3] - a[1]))
+            ab = max(1e-6, (b[2] - b[0]) * (b[3] - b[1]))
+            return inter / min(aa, ab)
+
+        def _poly_ov_frac(qa, qb, bba, bbb):
+            if _ov_frac(bba, bbb) <= 0.0:
+                return 0.0
+            try:
+                pa = np.asarray(qa, dtype=np.float32).reshape(-1, 2)
+                pb = np.asarray(qb, dtype=np.float32).reshape(-1, 2)
+                aa = abs(float(cv2.contourArea(pa)))
+                ab = abs(float(cv2.contourArea(pb)))
+                if aa <= 1.0 or ab <= 1.0:
+                    return _ov_frac(bba, bbb)
+                inter_area, _ = cv2.intersectConvexConvex(pa, pb)
+                return float(inter_area) / min(aa, ab)
+            except Exception:
+                return _ov_frac(bba, bbb)
+
+        # Prepare strict crops & check page_cache
+        todo = []
+        crops_info = [None] * n
+        for k, _t in enumerate(cand):
+            x1 = max(0, int(_t[2]))
+            y1 = max(0, int(_t[3]))
+            x2 = min(w_img, int(_t[4]))
+            y2 = min(h_img, int(_t[5]))
+            _own = (x1, y1, x2, y2)
+            _blk = [_r for _r in block_all if _r != _own]
+            if page_cache is not None:
+                try:
+                    _ck = (x1, y1, x2, y2, w_img, h_img,
+                           tuple(map(tuple, _blk)) if _blk else None)
+                    if _ck in page_cache:
+                        results[k] = page_cache[_ck]
+                        continue
+                except Exception:
+                    _ck = None
+            else:
+                _ck = None
+            cw0, ch0 = x2 - x1, y2 - y1
+            if cw0 < 8 or ch0 < 8:
+                continue
+            crop0 = image_bgr[y1:y2, x1:x2]
+            if crop0 is None or crop0.size == 0:
+                continue
+            crops_info[k] = (x1, y1, x2, y2, cw0, ch0, crop0, _blk, _ck)
+            todo.append(k)
+
+        if not todo:
+            return results
+
+        # Stage 2: Shelf-pack medium crops into white-gutter sheets (<= 960x960)
+        # For tall narrow CJK (ja/zh) bubbles, pre-rotate 90 CCW so vertical columns become horizontal lines for DBNet + Rec
+        _lang_low = str(getattr(getattr(self, "ocr", None), "lang", "") or "").lower()
+        _cjk_vert_lang = _lang_low in (
+            "japan", "ja", "japanese", "ch", "zh", "chinese",
+            "ch_sim", "zh_hans", "zh_hant", "zh-tw", "zh_tw",
+        )
+        GUT = 24
+        MAX_S = 960
+        packable = []
+        indiv = []
+        rot_ccw_k = {}
+        det_imgs_k = {}
+        for k in todo:
+            x1, y1, x2, y2, cw0, ch0, crop0, _blk, _ck = crops_info[k]
+            if _cjk_vert_lang and ch0 >= 1.35 * cw0 and cw0 >= 24:
+                _dimg = cv2.rotate(crop0, cv2.ROTATE_90_COUNTERCLOCKWISE)
+                rot_ccw_k[k] = True
+            else:
+                _dimg = crop0
+                rot_ccw_k[k] = False
+            det_imgs_k[k] = _dimg
+            _dh, _dw = _dimg.shape[:2]
+            if 40 <= _dw <= MAX_S - 2 * GUT and 40 <= _dh <= MAX_S - 2 * GUT:
+                packable.append((_dh, _dw, k))
+            else:
+                indiv.append(k)
+
+        packable.sort(key=lambda item: (-item[0], -item[1]))
+        sheets = []  # list of (placements, sw, sh)
+        cur_rows = []
+        cur_y = GUT
+        cur_sw = 0
+        row_items = []
+        row_x = GUT
+        row_h = 0
+
+        for ch0, cw0, k in packable:
+            if row_items and row_x + cw0 + GUT > MAX_S:
+                if cur_rows and cur_y + row_h + GUT > MAX_S:
+                    sheets.append((cur_rows, cur_sw, cur_y))
+                    cur_rows = []
+                    cur_y = GUT
+                    cur_sw = 0
+                cur_rows.append((cur_y, row_h, row_items))
+                cur_y += row_h + GUT
+                cur_sw = max(cur_sw, row_x)
+                row_items = []
+                row_x = GUT
+                row_h = 0
+            row_items.append((row_x, k))
+            row_x += cw0 + GUT
+            row_h = max(row_h, ch0)
+        if row_items:
+            if cur_rows and cur_y + row_h + GUT > MAX_S:
+                sheets.append((cur_rows, cur_sw, cur_y))
+                cur_rows = []
+                cur_y = GUT
+                cur_sw = 0
+            cur_rows.append((cur_y, row_h, row_items))
+            cur_y += row_h + GUT
+            cur_sw = max(cur_sw, row_x)
+        if cur_rows:
+            sheets.append((cur_rows, cur_sw, cur_y))
+
+        raw_quads_by_k = [[] for _ in range(n)]
+        rot_quads_by_k = {}
+        for s_rows, sw, sh in sheets:
+            canvas = np.full((max(32, sh), max(32, sw), 3), 255, dtype=np.uint8)
+            placements = []
+            for ry, rh, r_items in s_rows:
+                for rx, k in r_items:
+                    _dimg = det_imgs_k[k]
+                    _dh, _dw = _dimg.shape[:2]
+                    canvas[ry:ry + _dh, rx:rx + _dw] = _dimg
+                    placements.append((k, rx, ry, rx + _dw, ry + _dh))
+            s_quads = _det_fn(canvas, white_pad=0) or []
+            for q in s_quads:
+                qa = np.asarray(q, dtype=np.float32).reshape(-1, 2)
+                cx = float(qa[:, 0].mean())
+                cy = float(qa[:, 1].mean())
+                for k, px1, py1, px2, py2 in placements:
+                    if px1 - 4.0 <= cx <= px2 + 4.0 and py1 - 4.0 <= cy <= py2 + 4.0:
+                        ql = qa.copy()
+                        ql[:, 0] = np.clip(ql[:, 0] - float(px1), 0.0, float(px2 - px1 - 1))
+                        ql[:, 1] = np.clip(ql[:, 1] - float(py1), 0.0, float(py2 - py1 - 1))
+                        if rot_ccw_k.get(k):
+                            rot_quads_by_k.setdefault(k, []).append(ql)
+                        else:
+                            raw_quads_by_k[k].append(ql)
+                        break
+
+        # Validate rot_ccw_k quads (if horizontal text inside tall box, quads in rot90ccw are taller than wide -> revert to upright)
+        for k, rqs in list(rot_quads_by_k.items()):
+            _n_h = sum(1 for _q in rqs if np.ptp(_q[:, 0]) >= 0.85 * np.ptp(_q[:, 1]))
+            if _n_h == 0:
+                rot_ccw_k[k] = False
+                indiv.append(k)
+                rot_quads_by_k.pop(k, None)
+            else:
+                _, _, _, _, cw0, ch0, _, _, _ = crops_info[k]
+                for _q in rqs:
+                    _bx = (cw0 - 1.0) - _q[:, 1]
+                    _by = _q[:, 0].copy()
+                    raw_quads_by_k[k].append(np.stack([_bx, _by], axis=1))
+
+        # Individual det for non-packable crops + fallback ONLY for crops with 0 quads
+        gray_cache = {}
+        for k in todo:
+            if k not in indiv and raw_quads_by_k[k]:
+                continue
+            x1, y1, x2, y2, cw0, ch0, crop0, _blk, _ck = crops_info[k]
+            _use_rot = bool(rot_ccw_k.get(k))
+            _dimg = det_imgs_k[k] if _use_rot else crop0
+            _dh, _dw = _dimg.shape[:2]
+            m = max(_dh, _dw)
+            mn = min(_dh, _dw)
+            sc = 2.0 if (m < 120 or mn < 40) else 1.0
+            det_in = _dimg if sc <= 1.01 else cv2.resize(
+                _dimg, None, fx=sc, fy=sc, interpolation=cv2.INTER_CUBIC
+            )
+            rqs = _det_fn(det_in, white_pad=8) or []
+            if _use_rot and rqs:
+                _n_h = sum(
+                    1 for _q in rqs
+                    if np.ptp(np.asarray(_q).reshape(-1, 2)[:, 0])
+                    >= 0.85 * np.ptp(np.asarray(_q).reshape(-1, 2)[:, 1])
+                )
+                if _n_h == 0:
+                    _use_rot = False
+                    rot_ccw_k[k] = False
+                    m = max(ch0, cw0); mn = min(ch0, cw0)
+                    sc = 2.0 if (m < 120 or mn < 40) else 1.0
+                    det_in = crop0 if sc <= 1.01 else cv2.resize(
+                        crop0, None, fx=sc, fy=sc, interpolation=cv2.INTER_CUBIC
+                    )
+                    rqs = _det_fn(det_in, white_pad=8) or []
+            for _q in rqs:
+                _qa = np.asarray(_q, dtype=np.float32).reshape(-1, 2)
+                if sc > 1.01:
+                    _qa = _qa / sc
+                if _use_rot:
+                    rot_quads_by_k.setdefault(k, []).append(_qa.copy())
+                    _bx = (cw0 - 1.0) - _qa[:, 1]
+                    _by = _qa[:, 0].copy()
+                    _qa = np.stack([_bx, _by], axis=1)
+                raw_quads_by_k[k].append(_qa)
+            if not raw_quads_by_k[k]:
+                try:
+                    _g0 = cv2.cvtColor(crop0, cv2.COLOR_BGR2GRAY)
+                    _m0 = float(np.median(_g0))
+                    gray_cache[k] = (_g0, _m0)
+                except Exception:
+                    _g0, _m0 = None, 200.0
+                if _g0 is not None and _m0 < 115.0:
+                    _inv = cv2.cvtColor(cv2.bitwise_not(_g0), cv2.COLOR_GRAY2BGR)
+                    _inv_in = _inv if sc <= 1.01 else cv2.resize(
+                        _inv, None, fx=sc, fy=sc, interpolation=cv2.INTER_CUBIC
+                    )
+                    for _q in (_det_fn(_inv_in, white_pad=8) or []):
+                        _qa = np.asarray(_q, dtype=np.float32).reshape(-1, 2)
+                        if sc > 1.01:
+                            _qa = _qa / sc
+                        raw_quads_by_k[k].append(_qa)
+                if not raw_quads_by_k[k] and sc <= 1.05 and max(ch0, cw0) < 420:
+                    _up = cv2.resize(crop0, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC)
+                    for _q in (_det_fn(_up, white_pad=8) or []):
+                        raw_quads_by_k[k].append(np.asarray(_q, dtype=np.float32).reshape(-1, 2) / 2.0)
+                if not raw_quads_by_k[k] and ch0 > 1.35 * cw0 and cw0 >= 16:
+                    for _rk in (cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_90_COUNTERCLOCKWISE):
+                        _rot = cv2.rotate(crop0, _rk)
+                        _rq = _det_fn(_rot, white_pad=8) or []
+                        if _rq:
+                            for _q in _rq:
+                                _pp = np.asarray(_q, dtype=np.float32).reshape(-1, 2)
+                                if _rk == cv2.ROTATE_90_CLOCKWISE:
+                                    _bx = _pp[:, 1].copy()
+                                    _by = (ch0 - 1.0) - _pp[:, 0]
+                                else:
+                                    _bx = (cw0 - 1.0) - _pp[:, 1]
+                                    _by = _pp[:, 0].copy()
+                                raw_quads_by_k[k].append(np.stack([_bx, _by], axis=1))
+                            break
+
+        # Filter foreign / duplicate quads per crop & extract ALL line strips across the page
+        uniq_quads_by_k = [[] for _ in range(n)]
+        uniq_bbs_by_k = [[] for _ in range(n)]
+        all_strips: List[np.ndarray] = []
+        strip_meta: List[Tuple[int, int, float, bool]] = []  # (k, qi, ang, was_vert)
+
+        for k in todo:
+            x1, y1, x2, y2, cw0, ch0, crop0, _blk, _ck = crops_info[k]
+            _own_area = max(1.0, float(cw0 * ch0))
+            _uqs: List[np.ndarray] = []
+            _ubs: List[Tuple[float, float, float, float]] = []
+            for _qc in raw_quads_by_k[k]:
+                _qc[:, 0] = np.clip(_qc[:, 0], 0.0, float(max(0, cw0 - 1)))
+                _qc[:, 1] = np.clip(_qc[:, 1], 0.0, float(max(0, ch0 - 1)))
+                if np.ptp(_qc[:, 0]) < 4.0 or np.ptp(_qc[:, 1]) < 4.0:
+                    continue
+                _qp = _qc.copy()
+                _qp[:, 0] += float(x1)
+                _qp[:, 1] += float(y1)
+                _bb = _bb_of(_qp)
+                if _bb is None:
+                    continue
+                if _line_is_foreign(_bb, _blk, _own_area):
+                    continue
+                _dup_q = False
+                for _ui, _ub in enumerate(_ubs):
+                    if _poly_ov_frac(_qp, _uqs[_ui], _bb, _ub) >= 0.45:
+                        if (_bb[2] - _bb[0]) * (_bb[3] - _bb[1]) > (_ub[2] - _ub[0]) * (_ub[3] - _ub[1]):
+                            _uqs[_ui] = _qp
+                            _ubs[_ui] = _bb
+                        _dup_q = True
+                        break
+                if not _dup_q:
+                    _uqs.append(_qp)
+                    _ubs.append(_bb)
+            if len(_uqs) > 1:
+                if rot_ccw_k.get(k):
+                    # Vertical CJK manga columns: right-to-left (descending x center)
+                    _ord_q = sorted(
+                        range(len(_uqs)),
+                        key=lambda idx: -((_ubs[idx][0] + _ubs[idx][2]) * 0.5),
+                    )
+                else:
+                    _hs_q = [max(4.0, b[3] - b[1]) for b in _ubs]
+                    _rh_q = max(8.0, float(np.median(_hs_q)) * 0.45)
+                    _ord_q = sorted(
+                        range(len(_uqs)),
+                        key=lambda idx: (((_ubs[idx][1] + _ubs[idx][3]) * 0.5) // _rh_q, _ubs[idx][0]),
+                    )
+                _uqs = [_uqs[idx] for idx in _ord_q]
+                _ubs = [_ubs[idx] for idx in _ord_q]
+            uniq_quads_by_k[k] = _uqs
+            uniq_bbs_by_k[k] = _ubs
+            if not _uqs:
+                continue
+            _local_qs = [
+                _qp - np.array([float(x1), float(y1)], dtype=np.float32)
+                for _qp in _uqs
+            ]
+            if rot_ccw_k.get(k):
+                # Crop strips directly from the 90-CCW horizontal image so CJK characters are upright!
+                _rot_im = det_imgs_k[k]
+                _rot_qs = []
+                for _qc in _local_qs:
+                    _rx = _qc[:, 1].copy()
+                    _ry = (cw0 - 1.0) - _qc[:, 0]
+                    _rot_qs.append(np.stack([_rx, _ry], axis=1))
+                _r_strips = _crop_quads_fn(_rot_im, _rot_qs) if callable(_crop_quads_fn) else []
+            else:
+                _r_strips = _crop_quads_fn(crop0, _local_qs) if callable(_crop_quads_fn) else []
+            for _qi, _qc in enumerate(_local_qs):
+                _ang = 0.0
+                try:
+                    _ang = float(MangaTranslator._poly_long_side_angle(_qc))
+                except Exception:
+                    _ang = 0.0
+                _st = _r_strips[_qi] if _qi < len(_r_strips) else None
+                if _st is None or getattr(_st, "size", 0) == 0:
+                    _sx1 = max(0, int(np.floor(_qc[:, 0].min())) - 1)
+                    _sy1 = max(0, int(np.floor(_qc[:, 1].min())) - 1)
+                    _sx2 = min(cw0, int(np.ceil(_qc[:, 0].max())) + 2)
+                    _sy2 = min(ch0, int(np.ceil(_qc[:, 1].max())) + 2)
+                    if _sx2 - _sx1 >= 6 and _sy2 - _sy1 >= 6:
+                        _st = crop0[_sy1:_sy2, _sx1:_sx2]
+                if _st is None or _st.size == 0:
+                    continue
+                _sh, _sw = _st.shape[:2]
+                _was_vert = bool(
+                    _qc.shape[0] == 4
+                    and float(np.ptp(_qc[:, 1])) > 1.35 * float(np.ptp(_qc[:, 0]))
+                )
+                if _sh < 32 and _sw >= _sh:
+                    _ups = min(2.5, max(1.5, 36.0 / max(1.0, float(_sh))))
+                    _st = cv2.resize(_st, None, fx=_ups, fy=_ups, interpolation=cv2.INTER_CUBIC)
+                all_strips.append(_st)
+                strip_meta.append((k, _qi, _ang, _was_vert))
+
+        # Stage 3: Single batched PP-OCRv6_medium_rec across the ENTIRE page!
+        _rec_res = _rec_batch_fn(all_strips, use_cls=False) if all_strips else []
+        merged_by_k = [[] for _ in range(n)]
+        for _si, (k, _qi, _ang, _was_vert) in enumerate(strip_meta):
+            _rr = _rec_res[_si] if _si < len(_rec_res) else None
+            _txt_s = str(_rr[0]).strip() if _rr else ""
+            _conf_s = float(_rr[1]) if _rr else 0.0
+            _st = all_strips[_si]
+            if (_rr is None or _conf_s < 0.68 or not _txt_s) and _st.size > 0:
+                _cands = []
+                if _rr is not None and _txt_s:
+                    _cands.append((_txt_s, _conf_s, _ang))
+                if _was_vert:
+                    _ccw = cv2.rotate(
+                        cv2.rotate(_st, cv2.ROTATE_90_COUNTERCLOCKWISE),
+                        cv2.ROTATE_90_COUNTERCLOCKWISE,
+                    )
+                    _r_ccw = _rec_one_fn(_ccw, use_cls=False)
+                    if _r_ccw:
+                        _cands.append((str(_r_ccw[0]).strip(), float(_r_ccw[1]), _ang))
+                else:
+                    _r_cls = _rec_one_fn(_st, use_cls=True)
+                    if _r_cls:
+                        _cands.append((str(_r_cls[0]).strip(), float(_r_cls[1]), _ang))
+                if not _cands or max(c[1] for c in _cands) < 0.65:
+                    try:
+                        _sg = cv2.cvtColor(_st, cv2.COLOR_BGR2GRAY)
+                        if float(np.median(_sg)) < 115.0:
+                            _sinv = cv2.cvtColor(cv2.bitwise_not(_sg), cv2.COLOR_GRAY2BGR)
+                            _r_inv = _rec_one_fn(_sinv, use_cls=True)
+                            if _r_inv:
+                                _cands.append((str(_r_inv[0]).strip(), float(_r_inv[1]), _ang))
+                    except Exception:
+                        pass
+                if _cands:
+                    _best_c = max(
+                        _cands,
+                        key=lambda c: c[1] + (0.05 if sum(ch.isalpha() for ch in c[0]) >= 2 else 0.0),
+                    )
+                    _txt_s, _conf_s, _ang = _best_c
+            if not _txt_s or _conf_s < self.min_confidence:
+                continue
+            if self._is_non_english_script(_txt_s):
+                continue
+            _qp = uniq_quads_by_k[k][_qi]
+            _bb = uniq_bbs_by_k[k][_qi]
+            if any(MangaTranslator._dup_line_pair(_txt_s, m_[0], _bb, _bb_of(m_[2]))
+                   for m_ in merged_by_k[k] if m_[2] is not None):
+                continue
+            merged_by_k[k].append([_txt_s, _conf_s, _qp.astype(np.int32), float(_ang), -1])
+
+        # Unboxed-ink fallback strictly INSIDE each crop0 + finalize per-crop results
+        for k in todo:
+            x1, y1, x2, y2, cw0, ch0, crop0, _blk, _ck = crops_info[k]
+            _own_area = max(1.0, float(cw0 * ch0))
+            merged = merged_by_k[k]
+            try:
+                if k in gray_cache:
+                    _gray0, _med0 = gray_cache[k]
+                else:
+                    _gray0 = cv2.cvtColor(crop0, cv2.COLOR_BGR2GRAY)
+                    _med0 = float(np.median(_gray0))
+                if _med0 >= 120.0:
+                    _ink = (_gray0 < max(60.0, _med0 - 45.0))
+                elif _med0 <= 108.0:
+                    _ink = (_gray0 > min(200.0, _med0 + 45.0))
+                else:
+                    _ink = None
+                if _ink is not None:
+                    _ink_u8 = _ink.astype(np.uint8)
+                    _ncc, _labcc, _stcc, _ = cv2.connectedComponentsWithStats(_ink_u8, connectivity=8)
+                    if _ncc > 1:
+                        _bad_cc = np.zeros(_ncc, dtype=bool)
+                        for _ci in range(1, _ncc):
+                            _cx0 = int(_stcc[_ci, cv2.CC_STAT_LEFT])
+                            _cy0 = int(_stcc[_ci, cv2.CC_STAT_TOP])
+                            _ccw = int(_stcc[_ci, cv2.CC_STAT_WIDTH])
+                            _cch = int(_stcc[_ci, cv2.CC_STAT_HEIGHT])
+                            _cca = int(_stcc[_ci, cv2.CC_STAT_AREA])
+                            if (_cx0 <= 1 or _cy0 <= 1 or _cx0 + _ccw >= cw0 - 1
+                                    or _cy0 + _cch >= ch0 - 1) and (_cca > 0.04 * cw0 * ch0 or _ccw > 0.65 * cw0 or _cch > 0.65 * ch0):
+                                _bad_cc[_ci] = True
+                        _ink = _ink.copy()
+                        _ink[_bad_cc[_labcc]] = False
+                    _cov_m = np.zeros((ch0, cw0), dtype=np.uint8)
+                    for _m_item in merged:
+                        _mp = np.asarray(_m_item[2], dtype=np.float32).reshape(-1, 2).copy()
+                        _mp[:, 0] -= float(x1)
+                        _mp[:, 1] -= float(y1)
+                        cv2.fillPoly(_cov_m, [np.rint(_mp).astype(np.int32)], 255)
+                    if _cov_m.any():
+                        _cov_m = cv2.dilate(_cov_m, np.ones((11, 11), np.uint8), iterations=1)
+                    _rem = _ink & (_cov_m == 0)
+                    _rem_sum = int(_rem.sum())
+                    _tot_ink = max(1, int(_ink.sum()))
+                    if _rem_sum >= 160 and (_rem_sum / float(_tot_ink)) >= 0.20:
+                        _rem_rows = _rem.mean(axis=1)
+                        _on = (_rem_rows > 0.03) & (_rem_rows < 0.65)
+                        _bands = []
+                        _bs = None
+                        _gap = 0
+                        for _ri, _rv in enumerate(_on):
+                            if _rv:
+                                if _bs is None:
+                                    _bs = _ri
+                                _gap = 0
+                            elif _bs is not None:
+                                _gap += 1
+                                if _gap >= 3:
+                                    _bands.append((_bs, _ri - _gap))
+                                    _bs = None
+                        if _bs is not None:
+                            _bands.append((_bs, len(_on) - 1))
+                        _bands = [(_a, _b) for (_a, _b) in _bands if _b - _a >= 9]
+                        if 1 <= len(_bands) <= 3:
+                            _fb_strips = []
+                            _fb_boxes = []
+                            for _by1, _by2 in _bands:
+                                _cols = _rem[_by1:_by2 + 1].mean(axis=0)
+                                _cx = np.flatnonzero(_cols > 0.025)
+                                if len(_cx) < 10:
+                                    continue
+                                _bx1, _bx2 = int(_cx[0]), int(_cx[-1])
+                                if _bx2 - _bx1 + 1 < 18:
+                                    continue
+                                if int(_rem[_by1:_by2 + 1, _bx1:_bx2 + 1].sum()) < 100:
+                                    continue
+                                _ry1, _ry2 = max(0, _by1 - 3), min(ch0, _by2 + 4)
+                                _rx1, _rx2 = max(0, _bx1 - 4), min(cw0, _bx2 + 5)
+                                _fb_bb = (float(x1 + _rx1), float(y1 + _ry1), float(x1 + _rx2), float(y1 + _ry2))
+                                if any(_ov_frac(_fb_bb, _bb_of(m_[2])) >= 0.25 for m_ in merged if m_[2] is not None):
+                                    continue
+                                _lc = crop0[_ry1:_ry2, _rx1:_rx2]
+                                if _lc is None or _lc.size == 0:
+                                    continue
+                                if _lc.shape[0] < 32 and _lc.shape[1] >= _lc.shape[0]:
+                                    _lc = cv2.resize(_lc, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC)
+                                _fb_strips.append(_lc)
+                                _fb_boxes.append((_rx1, _ry1, _rx2, _ry2))
+                            if _fb_strips:
+                                _fb_res = _rec_batch_fn(_fb_strips, use_cls=False)
+                                for (_rx1, _ry1, _rx2, _ry2), _fr in zip(_fb_boxes, _fb_res):
+                                    if _fr is None:
+                                        continue
+                                    _ft, _fc = str(_fr[0]).strip(), float(_fr[1])
+                                    if not _ft or _fc < 0.72:
+                                        continue
+                                    if self._is_non_english_script(_ft):
+                                        continue
+                                    _lt = sum(1 for _c in _ft if _c.isascii() and _c.isalpha())
+                                    _cjk = sum(
+                                        1 for _c in _ft
+                                        if (0x3040 <= ord(_c) <= 0x30FF)
+                                        or (0x3400 <= ord(_c) <= 0x9FFF)
+                                        or (0xAC00 <= ord(_c) <= 0xD7AF)
+                                    )
+                                    if (_lt + _cjk) < 2:
+                                        continue
+                                    _fp = np.array(
+                                        [
+                                            [x1 + _rx1, y1 + _ry1],
+                                            [x1 + _rx2, y1 + _ry1],
+                                            [x1 + _rx2, y1 + _ry2],
+                                            [x1 + _rx1, y1 + _ry2],
+                                        ],
+                                        dtype=np.int32,
+                                    )
+                                    _fbb = _bb_of(_fp)
+                                    if _line_is_foreign(_fbb, _blk, _own_area):
+                                        continue
+                                    if any(
+                                        _ov_frac(_fbb, _bb_of(m_[2])) >= 0.40
+                                        or MangaTranslator._dup_line_pair(_ft, m_[0], _fbb, _bb_of(m_[2]))
+                                        for m_ in merged if m_[2] is not None
+                                    ):
+                                        continue
+                                    merged.append([_ft, _fc, _fp, 0.0, -1])
+            except Exception:
+                pass
+
+            if not merged:
+                continue
+            try:
+                _rhas = source_has_letters(" ".join(str(m_[0]) for m_ in merged))
+            except Exception:
+                _rhas = None
+            _kept = []
+            for _m in merged:
+                _j = _latin_junk_line(_m[0], _rhas) if _latin else False
+                if _j:
+                    if isinstance(_j, str):
+                        _m[0] = _j
+                    else:
+                        continue
+                _kept.append(_m)
+            merged = _kept
+            if not merged:
+                continue
+            _hts = []
+            for _m in merged:
+                _mb = _bb_of(_m[2])
+                if _mb is not None:
+                    _hts.append(_mb[3] - _mb[1])
+            _row_h = max(8.0, (float(np.median(_hts)) if _hts else 8.0) * 0.45)
+
+            def _line_sort_key(_m):
+                _mb = _bb_of(_m[2])
+                if _mb is None:
+                    return (0.0, 0.0)
+                return (((_mb[1] + _mb[3]) * 0.5) // _row_h, _mb[0])
+
+            merged.sort(key=_line_sort_key)
+            try:
+                _cg = MangaTranslator._column_line_groups(
+                    list(range(len(merged))),
+                    [_bb_of(_m[2]) for _m in merged],
+                    rtl=(getattr(self, "reading_order", "rtl") == "rtl"),
+                )
+            except Exception:
+                _cg = None
+            if _cg and len(_cg) > 1:
+                _parts = []
+                for _g3 in _cg:
+                    _gs = sorted(
+                        _g3,
+                        key=lambda _idx: (
+                            (_bb_of(merged[_idx][2])[1] if merged[_idx][2] is not None else 0.0),
+                            (_bb_of(merged[_idx][2])[0] if merged[_idx][2] is not None else 0.0),
+                        ),
+                    )
+                    _tg = " ".join(str(merged[_idx][0] or "").strip() for _idx in _gs).strip()
+                    if _tg:
+                        _parts.append(_tg)
+                _joined = "\n".join(_parts).strip()
+            else:
+                _joined = " ".join(str(_m[0] or "").strip() for _m in merged).strip()
+            _res_k = (
+                _joined,
+                [np.asarray(_m[2], dtype=np.int32) for _m in merged if _m[2] is not None],
+                [float(_m[3]) for _m in merged if _m[2] is not None],
+                [str(_m[0] or "") for _m in merged if _m[2] is not None],
+                [int(_m[4]) for _m in merged if _m[2] is not None],
+            )
+            results[k] = _res_k
+            if page_cache is not None and _ck is not None and len(page_cache) < 512:
+                page_cache[_ck] = _res_k
+
+        return results
+
     def _ocr_crop_run(self, image_bgr: np.ndarray, rect,
                       block_rects: Optional[List[Tuple[int, int, int, int]]] = None) \
             -> Tuple[str, List[np.ndarray]]:
+        if self._ocr_3stage_active():
+            return self._ocr_crop_fast_3stage(image_bgr, rect, block_rects)
         x1, y1, x2, y2 = [int(v) for v in rect]
         h, w = image_bgr.shape[:2]
         pad = 8
@@ -2420,18 +3544,21 @@ class _MangaTranslatorBody_70:
 
     def _ocr_guard_line_boxes(self, crop: np.ndarray):
         try:
-            try:
-                _res = self.ocr.ocr(crop, crop_mode=True)
-            except TypeError:
-                _res = self.ocr.ocr(crop)
-            boxes = []
-            for _pg in (_res or []):
-                for _it in (_pg or []):
-                    try:
-                        boxes.append(np.asarray(
-                            _it[0], dtype=np.float32).reshape(-1, 2))
-                    except Exception:
-                        continue
+            if self._ocr_3stage_active():
+                boxes = self.ocr.det_only(crop, white_pad=8) or []
+            else:
+                try:
+                    _res = self.ocr.ocr(crop, crop_mode=True)
+                except TypeError:
+                    _res = self.ocr.ocr(crop)
+                boxes = []
+                for _pg in (_res or []):
+                    for _it in (_pg or []):
+                        try:
+                            boxes.append(np.asarray(
+                                _it[0], dtype=np.float32).reshape(-1, 2))
+                        except Exception:
+                            continue
         except Exception:
             return []
         out = []
@@ -2457,7 +3584,7 @@ class _MangaTranslatorBody_70:
             if _ocr is None:
                 return False
             x1, y1, x2, y2 = [int(v) for v in full_rect[:4]]
-            _pad = 6
+            _pad = 0 if self._ocr_3stage_active() else 6
             _cx1 = max(0, x1 - _pad)
             _cy1 = max(0, y1 - _pad)
             _cx2 = min(int(image.shape[1]), x2 + _pad)
@@ -3255,8 +4382,8 @@ class _MangaTranslatorBody_70:
             _hs = [float(p[:, 1].max() - p[:, 1].min()) for p in _pl]
             if vert:
                 _mw = float(np.median(_ws)) if _ws else 30.0
-                pad_x = max(6.0, 0.55 * _mw)
-                pad_y = max(4.0, 0.30 * _mw)
+                pad_x = max(8.0, 0.75 * _mw)
+                pad_y = max(4.0, 0.35 * _mw)
             else:
                 _mh = float(np.median(_hs)) if _hs else 20.0
                 pad_y = max(6.0, 0.55 * _mh)
@@ -3278,6 +4405,13 @@ class _MangaTranslatorBody_70:
                         uy0, uy1 = ry, ry + rh
                     if _near_l and _near_r:
                         ux0, ux1 = rx, rx + rw
+                else:
+                    # For vertical CJK bubbles translated to horizontal Persian: use safe interior width of bubble
+                    _safe_x0 = rx + 0.07 * max(4.0, rw)
+                    _safe_x1 = rx + rw - 0.07 * max(4.0, rw)
+                    if _safe_x1 - _safe_x0 >= 24.0:
+                        ux0 = min(ux0, _safe_x0)
+                        ux1 = max(ux1, _safe_x1)
                 ux0 = max(ux0, rx)
                 uy0 = max(uy0, ry)
                 ux1 = min(ux1, rx + max(4.0, rw))
@@ -3493,12 +4627,13 @@ class _MangaTranslatorBody_70:
         return out
 
     def _extract_regions_from_bubbles(self, image: np.ndarray,
-                                       page_cache: Optional[dict] = None
+                                       page_cache: Optional[dict] = None,
+                                       pre_boxes: Optional[list] = None
                                        ) -> Tuple[List[TextRegion], list]:
 
         if self.det is None:
             return [], []
-        boxes = self.det.detect(image)
+        boxes = list(pre_boxes) if pre_boxes is not None else self.det.detect(image)
         if not boxes:
             return [], []
         n0 = len(boxes)
@@ -3692,7 +4827,10 @@ class _MangaTranslatorBody_70:
                         except Exception:
                             pass
                 _split_engs = _pool[:3]
-            if len(_split_engs) >= 2:
+            if self._ocr_3stage_active() and len(cand) >= 2 and not _sweep_hits:
+                ocr_results = self._extract_page_3stage_batched(
+                    image, cand, _block_all, page_cache=page_cache)
+            elif len(_split_engs) >= 2:
                 _order = sorted(range(len(cand)),
                                 key=lambda k: (cand[k][3], cand[k][2]))
                 _ne = min(len(_split_engs), len(cand))
@@ -3781,7 +4919,7 @@ class _MangaTranslatorBody_70:
                 ocr_results.append((full_txt, full_polys, full_angs,
                                     _full_lts, _full_blks))
 
-        if cand:
+        if cand and not self._ocr_3stage_active():
             for _k in range(len(cand)):
                 try:
                     if str(ocr_results[_k][0] or "").strip():
@@ -3948,12 +5086,12 @@ class _MangaTranslatorBody_70:
                 _eng_med = MangaTranslator._normalize_angle_deg(float(
                     np.degrees(np.arctan2(np.median(np.sin(_r2e)), np.median(np.cos(_r2e))))))
             poly_ang = self._estimate_angle_from_polys(line_polys)
-            if eng_angs and abs(_eng_med) >= 44.0:
+            if _is_vert and _has_cjk:
+                ang_ = 0.0
+                ang_src = "cjk_horiz"
+            elif eng_angs and abs(_eng_med) >= 44.0:
                 ang_ = _eng_med
                 ang_src = "rot"
-            elif _is_vert and _has_cjk and abs(poly_ang) > 45.0:
-                ang_ = 0.0
-                ang_src = "ink"
             elif abs(poly_ang) >= 3.0:
                 ang_ = poly_ang
                 ang_src = "poly"
@@ -6058,7 +7196,8 @@ class _MangaTranslatorBody_70:
                 pass
         return out
 
-    def extract_regions_phase(self, image: np.ndarray
+    def extract_regions_phase(self, image: np.ndarray,
+                              pre_boxes: Optional[list] = None
             ) -> Tuple[List[TextRegion], Optional[np.ndarray], dict]:
         _page_cache: dict = {}
         h, w = image.shape[:2]
@@ -6071,12 +7210,14 @@ class _MangaTranslatorBody_70:
         _raise_if_stop()
         if self.det is not None:
             unique_regions, page_boxes = self._extract_regions_from_bubbles(
-                image, page_cache=_page_cache)
-            try:
-                unique_regions = self._rescue_missed_det_lines(
-                    image, unique_regions, page_boxes)
-            except Exception:
-                pass
+                image, page_cache=_page_cache, pre_boxes=pre_boxes)
+            if (not self._ocr_3stage_active()) \
+                    or os.environ.get("MANGA_DET_RESCUE", "").strip().lower() == "force":
+                try:
+                    unique_regions = self._rescue_missed_det_lines(
+                        image, unique_regions, page_boxes)
+                except Exception:
+                    pass
             try:
                 _gap = self._page_det_gap_pass(
                     image, unique_regions, page_boxes)
@@ -6751,6 +7892,7 @@ class _MangaTranslatorBody_70:
     def _stitch_pages_for_efficiency(self, image_files: List[str], work_dir: str) -> List[str]:
 
         self._stitch_src_map: Dict[str, List[str]] = {}
+        self._stitch_mem: Dict[str, np.ndarray] = {}
         if not image_files:
             return image_files
         if self.stitch_max_height <= 0:
@@ -6863,6 +8005,9 @@ class _MangaTranslatorBody_70:
         def _stack_pages(pages: List[np.ndarray]) -> np.ndarray:
             return np.vstack(pages) if len(pages) > 1 else pages[0]
 
+        _write_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="stitch-wr")
+        _write_futs: list = []
+
         def _emit_array(arr: np.ndarray, label: str = "",
                         y_abs: Optional[Tuple[int, int]] = None) -> None:
             nonlocal strip_i
@@ -6882,7 +8027,11 @@ class _MangaTranslatorBody_70:
                 raise RuntimeError("نوار امن برای این فرمت بیش از حد بزرگ است؛ "
                                    "با --img-format png دوباره اجرا کنید. "
                                    "برای رعایت محدودیت فرمت از وسط متن برش زده نشد.")
-            self._write_image(arr, out_path)
+            _arr_cp = arr.copy()
+            if len(self._stitch_mem) < 10:
+                self._stitch_mem[out_path] = _arr_cp
+            _write_futs.append(_write_pool.submit(
+                self._write_image, _arr_cp, out_path, False, 96))
             result.append(out_path)
             _srcs_out: List[str] = []
             if y_abs is not None:
@@ -7093,6 +8242,14 @@ class _MangaTranslatorBody_70:
             _cut_and_emit()
 
         _cut_and_emit(final=True)
+        try:
+            for _wf in _write_futs:
+                _wf.result()
+        finally:
+            try:
+                _write_pool.shutdown(wait=True)
+            except Exception:
+                pass
 
         print(
             f"[*] چسباندن صفحات: {len(image_files)} صفحه → {len(result)} نوار "

@@ -1007,7 +1007,7 @@ class _MangaTranslatorBody_95:
                     while os.path.exists(out_n):
                         out_n = os.path.join(norm_dir, f"{_nb}-{_k}{ext_n}")
                         _k += 1
-                    self._write_image(im, out_n)
+                    self._write_image(im, out_n, quality=96)
                     if _key_n:
                         _norm_map[_key_n] = os.path.basename(out_n)
                         _norm_dirty = True
@@ -1343,7 +1343,8 @@ class _MangaTranslatorBody_95:
         for page_i, f in enumerate(image_files):
             _src_of_page[page_i] = f
             _page_of_src[f] = page_i
-            out_file = os.path.join(out_dir, os.path.splitext(os.path.basename(f))[0] + page_ext)
+            _base_f = os.path.splitext(os.path.basename(f))[0]
+            out_file = os.path.join(out_dir, f"{page_i + 1:04d}_{_base_f}{page_ext}")
             _dbg_pending = (bool(getattr(self, "debug", False))
                             and not os.path.isfile(_dbg_file_of(out_file)))
             if resume and os.path.isfile(out_file) and not _dbg_pending:
@@ -1376,11 +1377,52 @@ class _MangaTranslatorBody_95:
 
         _unreadable_streak = {"n": 0}
 
+        def _prefetch_det_one(it):
+            _pi, _pf, _pof = it
+            try:
+                if resume and os.path.isfile(os.path.join(extract_dir, f"page_{_pi:04d}.json")):
+                    return None
+                _im = MangaTranslator._imread_any(_pf)
+                if _im is None or self._is_mostly_blank(_im):
+                    return (_im, None)
+                _bx = self.det.detect(_im) if self.det is not None else None
+                return (_im, _bx)
+            except Exception:
+                return None
+
+        _det_ahead_pool = {"p": None}
+        _det_ahead_futs = {}
+        _pos_of_page = {it[0]: idx for idx, it in enumerate(pending)}
+
         def _extract_one(item):
             page_i, f, out_file = item
             _raise_if_stop()
             _t_ext = time.time()
             image = None
+            _pre_boxes = None
+            _fut_cur = _det_ahead_futs.pop(page_i, None)
+            if _fut_cur is not None:
+                try:
+                    _pf_res = _fut_cur.result()
+                    if _pf_res is not None:
+                        image, _pre_boxes = _pf_res
+                except Exception:
+                    image, _pre_boxes = None, None
+            if _pre_boxes is None:
+                _sb_map = getattr(self, "_stitch_boxes", None)
+                if isinstance(_sb_map, dict) and f in _sb_map:
+                    _pre_boxes = _sb_map.pop(f, None)
+            if _det_ahead_pool["p"] is not None:
+                _cur_pos = _pos_of_page.get(page_i, -1)
+                _nxt_pos = _cur_pos + 1
+                if 0 <= _nxt_pos < len(pending):
+                    _nxt_it = pending[_nxt_pos]
+                    if _nxt_it[0] not in _det_ahead_futs:
+                        try:
+                            _det_ahead_futs[_nxt_it[0]] = _det_ahead_pool["p"].submit(
+                                _prefetch_det_one, _nxt_it)
+                        except Exception:
+                            pass
             if page_i == 0:
                 if getattr(self, "_ocr_img_parallel", False):
                     MangaTranslator._title_tls.on = True
@@ -1446,8 +1488,12 @@ class _MangaTranslatorBody_95:
                             return page_i, out_file, image, regions, _dbg
                 except Exception:
                     pass
+            if image is None:
+                _sm_map = getattr(self, "_stitch_mem", None)
+                if isinstance(_sm_map, dict):
+                    image = _sm_map.pop(f, None)
             try:
-                image = MangaTranslator._imread_any(f)
+                image = MangaTranslator._imread_any(f) if image is None else image
                 if image is None:
                     raise ValueError(f"تصویر قابل خواندن نیست: {f}")
                 basename = os.path.basename(f)
@@ -1456,7 +1502,8 @@ class _MangaTranslatorBody_95:
                     _page_status[page_i] = "blank"
                     return page_i, out_file, None, None, None
                 print(f"[*] {basename}")
-                regions, dbg, page_ctx = self.extract_regions_phase(image)
+                regions, dbg, page_ctx = self.extract_regions_phase(
+                    image, pre_boxes=_pre_boxes)
                 _ctx_put(page_i, page_ctx)
                 try:
                     _ovl_w = getattr(dbg, "ovl", None)
@@ -1706,7 +1753,7 @@ class _MangaTranslatorBody_95:
                     return
                 if not regions:
                     try:
-                        self._write_image(image, out_file)
+                        self._write_image(image, out_file, final=True)
                         _live_page_dump(out_file, key=out_file,
                                         slot=page_i + 1)
                     except Exception:
@@ -1738,7 +1785,7 @@ class _MangaTranslatorBody_95:
                 _dbg_view_now = dbg_out if isinstance(dbg_out, np.ndarray) \
                     else _dbg_view(dbg_out, image)
                 try:
-                    self._write_image(result, out_file)
+                    self._write_image(result, out_file, final=True)
                     results_by_i[page_i] = (out_file, True,
                                             _dbg_spill(dbg_out, page_i))
                     _page_status[page_i] = "done"
@@ -2153,7 +2200,8 @@ class _MangaTranslatorBody_95:
                     pending_clean.add(_p)
                     _clean_cond.notify_all()
 
-        def _clean_sched_job() -> None:
+        def _clean_sched_job(_cidx: int = 0) -> None:
+            _from_bot = (_cidx % 2 == 1)
             while True:
                 if stop_requested() or quota_flag["dead"]:
                     return
@@ -2168,7 +2216,7 @@ class _MangaTranslatorBody_95:
                         if extraction_done["v"]:
                             return
                         _clean_cond.wait(timeout=0.5)
-                    pi = min(cand)
+                    pi = max(cand) if _from_bot else min(cand)
                     pending_clean.discard(pi)
                 _wait_clean_slot()
                 try:
@@ -2177,8 +2225,8 @@ class _MangaTranslatorBody_95:
                 finally:
                     _leave_clean_slot()
 
-        for _ in range(max(1, _CLEAN_PAGES)):
-            clean_all_futs.append(clean_pool.submit(_clean_sched_job))
+        for _cwi in range(max(1, _CLEAN_PAGES)):
+            clean_all_futs.append(clean_pool.submit(_clean_sched_job, _cwi))
 
         def _wait_clean(page_i: int) -> None:
             with _clean_cond:
@@ -2198,7 +2246,7 @@ class _MangaTranslatorBody_95:
                 _clean_pages_bg(_pgs)
 
         _ext_lock = threading.Lock()
-        _ext_next = {"i": 0}
+        _ext_range = {"lo": 0, "hi": len(pending) - 1}
         _ext_quota = {"v": False}
         _ext_err = {"exc": None}
         _qd_lock = threading.Lock()
@@ -2216,15 +2264,19 @@ class _MangaTranslatorBody_95:
             except Exception:
                 pass
 
-        def _claim_ext():
+        def _claim_ext(from_bottom: bool = False):
             with _ext_lock:
-                if _ext_next["i"] >= len(pending):
+                _lo = _ext_range["lo"]
+                _hi = _ext_range["hi"]
+                if _lo > _hi:
                     return None
-                it = pending[_ext_next["i"]]
-                _ext_next["i"] += 1
-                return it
+                if from_bottom:
+                    _ext_range["hi"] = _hi - 1
+                    return pending[_hi]
+                _ext_range["lo"] = _lo + 1
+                return pending[_lo]
 
-        def _ext_worker(first_item, engine) -> None:
+        def _ext_worker(first_item, engine, from_bottom: bool = False) -> None:
             if engine is not None:
                 self._ocr_tls.engine = engine
             item = first_item
@@ -2246,7 +2298,7 @@ class _MangaTranslatorBody_95:
                     print(f"    [!] خطای کارگرِ استخراج: {e}",
                           file=sys.stderr)
                     _ext_prog_tick()
-                    item = _claim_ext()
+                    item = _claim_ext(from_bottom=from_bottom)
                     continue
                 _ext_prog_tick()
                 with _qd_lock:
@@ -2279,7 +2331,7 @@ class _MangaTranslatorBody_95:
                 except Exception:
                     pass
                 _map_spill_page(page_i)
-                item = _claim_ext()
+                item = _claim_ext(from_bottom=from_bottom)
 
         _ocr_helper = None
         try:
@@ -2388,16 +2440,41 @@ class _MangaTranslatorBody_95:
                 print(f"[*] استخراج: ۱ عکس.")
         except Exception:
             pass
-        _ext_next["i"] = len(_specs)
+        if _ext_n == 1 and _gpu_mode and _n_pend >= 2 and self.det is not None:
+            try:
+                _det_ahead_pool["p"] = ThreadPoolExecutor(
+                    max_workers=1, thread_name_prefix="det-ahead")
+            except Exception:
+                _det_ahead_pool["p"] = None
+        _init_specs = _specs[:len(pending)]
         _ext_threads = []
-        for _wi, (_it, _eng) in enumerate(zip(pending, _specs)):
-            _t = threading.Thread(target=_ext_worker, args=(_it, _eng),
-                                  daemon=True, name=f"extract-{_wi}")
+        _lo_i = 0
+        _hi_i = len(pending) - 1
+        for _wi, _eng in enumerate(_init_specs):
+            if _lo_i > _hi_i:
+                break
+            _from_bot = (len(_init_specs) >= 2 and _wi == 1)
+            if _from_bot:
+                _it = pending[_hi_i]
+                _hi_i -= 1
+            else:
+                _it = pending[_lo_i]
+                _lo_i += 1
+            _t = threading.Thread(
+                target=_ext_worker, args=(_it, _eng, _from_bot),
+                daemon=True, name=f"extract-{_wi}")
             _ext_threads.append(_t)
+        _ext_range["lo"] = _lo_i
+        _ext_range["hi"] = _hi_i
         for _t in _ext_threads:
             _t.start()
         for _t in _ext_threads:
             _t.join()
+        if _det_ahead_pool["p"] is not None:
+            try:
+                _det_ahead_pool["p"].shutdown(wait=False)
+            except Exception:
+                pass
 
         extraction_done["v"] = True
         _set_extract_phase(False)
@@ -2516,7 +2593,7 @@ class _MangaTranslatorBody_95:
                     precleaned=None, final=True,
                     det_quads=_pctxr.get("quads"),
                     page_boxes=_pctxr.get("boxes"))
-                self._write_image(_res, _of)
+                self._write_image(_res, _of, final=True)
                 try:
                     _live_page_dump(_of, key=_of, slot=page_i + 1)
                 except Exception:
@@ -2633,7 +2710,7 @@ class _MangaTranslatorBody_95:
                 processed_files.append(out_file)
                 _page_status[page_i] = "done"
             else:
-                self._write_image(result, out_file)
+                self._write_image(result, out_file, final=True)
                 _live_page_dump(out_file, key=out_file,
                                 slot=page_i + 1)
                 processed_files.append(out_file)
@@ -2719,7 +2796,8 @@ class _MangaTranslatorBody_95:
                         if not _of_ch:
                             _of_ch = os.path.join(
                                 out_dir,
-                                os.path.splitext(
+                                f"{int(_pi_ch) + 1:04d}_"
+                                + os.path.splitext(
                                     os.path.basename(_fch))[0] + page_ext)
                         if os.path.isfile(_of_ch):
                             _pgs_ch.append(_of_ch)
@@ -2774,14 +2852,6 @@ class _MangaTranslatorBody_95:
                 return
 
         out_ext = os.path.splitext(output_path)[1].lower()
-        try:
-            _pgs = [p for p in processed_files
-                    if os.path.splitext(p)[1].lower()
-                    in (".webp", ".jpg", ".jpeg")]
-            if _pgs:
-                self._finalize_output_images(_pgs)
-        except Exception as _e:
-            print(f"    [!] فشرده‌سازی نهایی ناموفق: {_e}")
         if out_ext == ".pdf":
             self._save_as_pdf(processed_files, output_path)
             print(f"[✓] PDF نهایی ذخیره شد در: {output_path}")
@@ -2939,6 +3009,22 @@ class _MangaTranslatorBody_95:
             angle = 0.0
 
         _ang_src = str(getattr(region, "angle_src", "") or "")
+        _src_has_cjk = any(
+            (0x3040 <= ord(_ch) <= 0x30FF)
+            or (0x3400 <= ord(_ch) <= 0x9FFF)
+            or (0xAC00 <= ord(_ch) <= 0xD7AF)
+            for _ch in str(getattr(region, "source_text", "") or "")
+        )
+        _cjk_vert_force_horiz = bool(
+            _src_has_cjk
+            and (
+                _ang_src == "cjk_horiz"
+                or self._polys_vertical(getattr(region, "ocr_polys", None) or [])
+                or abs(angle) >= 65.0
+            )
+        )
+        if _cjk_vert_force_horiz:
+            angle = 0.0
         try:
             _rr = getattr(region, "rect", None) or (0, 0, 0, 0)
             _rw2, _rh2 = float(_rr[2]), float(_rr[3])
@@ -2948,7 +3034,8 @@ class _MangaTranslatorBody_95:
                 angle = 0.0
         except Exception:
             pass
-        if not bool(getattr(region, "angle_flat_veto", False)) \
+        if (not _cjk_vert_force_horiz) \
+                and not bool(getattr(region, "angle_flat_veto", False)) \
                 and _ang_src != "rot" and abs(angle) < 45.0:
             try:
                 _angs = []
@@ -2965,7 +3052,7 @@ class _MangaTranslatorBody_95:
                 pass
 
         try:
-            if 3.0 <= abs(angle) <= 45.0 and _ang_src != "rot" and original_image is not None:
+            if (not _cjk_vert_force_horiz) and 3.0 <= abs(angle) <= 45.0 and _ang_src != "rot" and original_image is not None:
                 _vpts = None
                 for _p in (getattr(region, "ocr_polys", None) or []):
                     try:
@@ -3025,7 +3112,9 @@ class _MangaTranslatorBody_95:
             pass
         angle = self._normalize_angle_deg(angle)
 
-        if original_image is not None:
+        if _cjk_vert_force_horiz:
+            angle = 0.0
+        elif original_image is not None:
             try:
                 _arc = MangaTranslator._curve_path_from_ink(
                     original_image, region)
@@ -3064,12 +3153,12 @@ class _MangaTranslatorBody_95:
             _gap = max(3, int(round(glyph_h * 0.14)))
             line_h = glyph_h + _gap
             _mf_try = int(max_font or 52)
-            for _ in range(12):
+            for _ in range(25):
                 if line_h * n + 2 * sw <= box_h:
                     break
-                _mf_try = max(13, _mf_try - 2)
-                if _mf_try >= int(max_font or 52):
+                if _mf_try <= 10:
                     break
+                _mf_try = max(10, _mf_try - 2)
                 try:
                     font, lines, sw = self._wrap_and_fit(
                         draw, region.translated_text, box_w, box_h,
@@ -3077,7 +3166,7 @@ class _MangaTranslatorBody_95:
                     n = max(1, len(lines))
                     bb = font.getbbox("آیگچ", stroke_width=sw)
                     glyph_h = bb[3] - bb[1]
-                    _gap = max(3, int(round(glyph_h * 0.14)))
+                    _gap = max(2, int(round(glyph_h * 0.14)))
                     line_h = glyph_h + _gap
                 except Exception:
                     break
@@ -3086,11 +3175,12 @@ class _MangaTranslatorBody_95:
                              (box_h - 2 * sw) // max(1, n))
 
             _olines = None
-            try:
-                _olines = MangaTranslator._group_polys_to_lines(
-                    getattr(region, "ocr_polys", None) or [])
-            except Exception:
-                _olines = None
+            if not _cjk_vert_force_horiz:
+                try:
+                    _olines = MangaTranslator._group_polys_to_lines(
+                        getattr(region, "ocr_polys", None) or [])
+                except Exception:
+                    _olines = None
             _align_ok = False
             if (_olines and len(_olines) == n):
                 try:

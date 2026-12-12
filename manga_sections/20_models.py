@@ -258,8 +258,13 @@ def _lama_opt_cache_path(model_path: str, providers) -> str:
 def _lama_session_cached(model_path, so, providers, provider_options=None):
     _t = time.time()
     _opt = None
+    _is_gpu_ep = any(
+        str(p).startswith(("Dml", "CUDA", "Tensorrt", "ROCm", "MIGraphX"))
+        for p in (providers or ())
+    )
     try:
-        if str(os.environ.get("MANGA_LAMA_OPT_CACHE", "1")).strip() == "1" \
+        if (not _is_gpu_ep) \
+                and str(os.environ.get("MANGA_LAMA_OPT_CACHE", "1")).strip() == "1" \
                 and isinstance(model_path, str):
             _opt = _lama_opt_cache_path(model_path, providers)
     except Exception:
@@ -267,15 +272,9 @@ def _lama_session_cached(model_path, so, providers, provider_options=None):
     if _opt and os.path.isfile(_opt) \
             and os.path.getsize(_opt) > 1_000_000:
         try:
-            if "DmlExecutionProvider" in (providers or []):
-                with _DML_RUN_LOCK:
-                    _s = ort.InferenceSession(_opt, sess_options=so,
-                                                providers=providers,
-                                                provider_options=provider_options)
-            else:
-                _s = ort.InferenceSession(_opt, sess_options=so,
-                                            providers=providers,
-                                            provider_options=provider_options)
+            _s = ort.InferenceSession(_opt, sess_options=so,
+                                        providers=providers,
+                                        provider_options=provider_options)
             try:
                 print(f"[TIME] lama-create={time.time() - _t:.1f}s "
                       f"(از کشِ بهینه‌شده)", flush=True)
@@ -305,15 +304,9 @@ def _lama_session_cached(model_path, so, providers, provider_options=None):
         except Exception:
             _part = None
     try:
-        if "DmlExecutionProvider" in (providers or []):
-            with _DML_RUN_LOCK:
-                _s = ort.InferenceSession(model_path, sess_options=so,
-                                            providers=providers,
-                                            provider_options=provider_options)
-        else:
-            _s = ort.InferenceSession(model_path, sess_options=so,
-                                        providers=providers,
-                                        provider_options=provider_options)
+        _s = ort.InferenceSession(model_path, sess_options=so,
+                                    providers=providers,
+                                    provider_options=provider_options)
     finally:
         try:
             if _part and os.path.isfile(_part):
@@ -2342,7 +2335,11 @@ class RTDetrV2ONNXDetector:
         priority = {"text_bubble": 2, "text_free": 1, "bubble": 0}
         boxes = sorted(
             boxes,
-            key=lambda x: (priority.get(x["class_name"], 0), x["confidence"]),
+            key=lambda x: (
+                0 if x.get("_clipped") else 1,
+                priority.get(x["class_name"], 0),
+                x["confidence"],
+            ),
             reverse=True,
         )
         keep, pool = [], list(boxes)
@@ -2369,11 +2366,12 @@ class RTDetrV2ONNXDetector:
         outputs = _dml_run(sess, feeds)
         return self._parse_outputs(outputs, h0, w0, threshold)
 
-    TILE_HEIGHT = 1600
-    TILE_OVERLAP = 360
+    TILE_HEIGHT = 1800
+    TILE_OVERLAP = 280
     TILE_MIN_GAIN = 1.25
 
-    def _det_contrast_boost(self, image_bgr: np.ndarray) -> np.ndarray:
+    def _det_contrast_boost(self, image_bgr: np.ndarray,
+                            force_manhwa: Optional[bool] = None) -> np.ndarray:
         _mode = (os.environ.get("MANGA_DET_CONTRAST") or "").strip().lower()
         if _mode in ("0", "off", "no", "false"):
             return image_bgr
@@ -2381,7 +2379,10 @@ class RTDetrV2ONNXDetector:
             h, w = image_bgr.shape[:2]
             if h <= 0 or w <= 0:
                 return image_bgr
-            _manhwa = (float(h) / max(1.0, float(w))) >= 2.3
+            if force_manhwa is not None:
+                _manhwa = bool(force_manhwa)
+            else:
+                _manhwa = (float(h) / max(1.0, float(w))) >= 2.3
             if _mode in ("1", "on", "yes", "true", "force"):
                 _manhwa = True
             if _manhwa:
@@ -2392,15 +2393,31 @@ class RTDetrV2ONNXDetector:
         except Exception:
             return image_bgr
 
+    @staticmethod
+    def _tile_has_content(tile_bgr: np.ndarray) -> bool:
+        try:
+            if tile_bgr is None or tile_bgr.size == 0:
+                return False
+            sub = tile_bgr[::4, ::4]
+            return (int(sub.max()) - int(sub.min())) > 18
+        except Exception:
+            return True
+
     def detect(self, image_bgr: np.ndarray, fast: bool = False):
-        image_bgr = self._det_contrast_boost(image_bgr)
-        h = int(image_bgr.shape[0])
-        if h > int(self.TILE_HEIGHT * self.TILE_MIN_GAIN):
-            return self._detect_tiled(image_bgr, fast=fast)
+        h, w = image_bgr.shape[:2]
+        _manhwa = (float(h) / max(1.0, float(w))) >= 2.3
+        if int(h) > int(self.TILE_HEIGHT * self.TILE_MIN_GAIN):
+            return self._detect_tiled(image_bgr, fast=fast, manhwa=_manhwa)
+        if not self._tile_has_content(image_bgr):
+            return []
+        image_bgr = self._det_contrast_boost(image_bgr, force_manhwa=_manhwa)
         return self._detect_plain(image_bgr, fast=fast)
 
-    def _detect_tiled(self, image_bgr: np.ndarray, fast: bool = False):
+    def _detect_tiled(self, image_bgr: np.ndarray, fast: bool = False,
+                      manhwa: Optional[bool] = None):
         h, w = image_bgr.shape[:2]
+        if manhwa is None:
+            manhwa = (float(h) / max(1.0, float(w))) >= 2.3
         tile_h = int(self.TILE_HEIGHT)
         overlap = int(self.TILE_OVERLAP)
         step = max(500, tile_h - overlap)
@@ -2416,6 +2433,12 @@ class RTDetrV2ONNXDetector:
                 break
             core_start += step
 
+        def _run_tile(_t_bgr):
+            if not self._tile_has_content(_t_bgr):
+                return []
+            _boosted = self._det_contrast_boost(_t_bgr, force_manhwa=manhwa)
+            return self._detect_plain(_boosted, fast=fast)
+
         _tw = 1
         try:
             _sess_chk = self._get_fast_session() if fast else self.session
@@ -2430,20 +2453,23 @@ class RTDetrV2ONNXDetector:
         if _tw > 1:
             with ThreadPoolExecutor(max_workers=_tw) as _dex:
                 _results = list(_dex.map(
-                    lambda _t: self._detect_plain(_t, fast=fast),
+                    _run_tile,
                     [image_bgr[ys:ye] for (_cs, _ce, ys, ye) in tiles]))
         else:
-            _results = [self._detect_plain(image_bgr[ys:ye], fast=fast)
+            _results = [_run_tile(image_bgr[ys:ye])
                         for (_cs, _ce, ys, ye) in tiles]
 
         all_boxes: List[dict] = []
         _edge_rejects: List[dict] = []
         for (core_start, core_end, ys, ye), tile_boxes in zip(tiles, _results):
+            _th = int(ye - ys)
             for b in tile_boxes:
                 x1, y1, x2, y2 = b["rect"]
                 cy = ys + (y1 + y2) / 2.0
                 margin = overlap * 0.35
                 nb = dict(b)
+                if (ys > 0 and y1 <= 6) or (ye < h and y2 >= _th - 6):
+                    nb["_clipped"] = True
                 nb["rect"] = [x1, y1 + ys, x2, y2 + ys]
                 if (core_start - margin) <= cy < (core_end + margin):
                     all_boxes.append(nb)
@@ -2489,7 +2515,7 @@ class RTDetrV2ONNXDetector:
         h, w = image_bgr.shape[:2]
         page_area = float(max(1, h * w))
 
-        low_th = max(0.28, self.conf_thresh * 0.75)
+        low_th = max(0.14, min(0.28, float(self.conf_thresh) * 0.85))
         all_boxes = []
         for b in self._detect_single(image_bgr, low_th, fast=fast):
             x1, y1, x2, y2 = b["rect"]
@@ -2566,7 +2592,14 @@ _RAPIDOCR_FILES = {
 
 def _pc_det_medium() -> bool:
     _v = str(os.environ.get("MANGA_OCR_DET_MEDIUM", "") or "").strip().lower()
-    return _v in ("1", "true", "yes", "on")
+    if _v in ("0", "false", "no", "off"):
+        return False
+    if _v in ("1", "true", "yes", "on"):
+        return True
+    try:
+        return not _on_android()
+    except Exception:
+        return True
 
 def _rapidocr_model_pair(lang: str, small: bool = False,
                          tiny: bool = False):
