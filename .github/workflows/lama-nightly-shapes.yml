@@ -1,0 +1,78 @@
+name: LaMa Nightly Shapes
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - ".github/workflows/lama-nightly-shapes.yml"
+
+env:
+  MODELS_URL: https://github.com/amirwolf512k/Manga-AutoTranslate/releases/download/models
+  NIGHTLY_INDEX: https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/ort-cuda-13-nightly/pypi/simple/
+
+jobs:
+  nightly:
+    name: nightly-shapes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install nightly ORT (same as HF space)
+        run: |
+          python -m pip install -q -U pip
+          pip install -q --prefer-binary --pre --force-reinstall --no-deps \
+            --index-url "$NIGHTLY_INDEX" onnxruntime-gpu
+          python -c "import onnxruntime as o; print('ORT:', o.__version__); print('providers:', o.get_available_providers())"
+
+      - name: Download model
+        run: |
+          curl -fsSL -o model.onnx "$MODELS_URL/lama-manga-nofft.onnx"
+          ls -la model.onnx
+
+      - name: Probe shapes on nightly ORT
+        run: |
+          python - <<'PY'
+          import numpy as np
+          import onnxruntime as ort
+
+          print("ORT:", ort.__version__, flush=True)
+          sess = ort.InferenceSession("model.onnx",
+                                      providers=["CPUExecutionProvider"])
+          names = [i.name for i in sess.get_inputs()]
+          img_name, msk_name = names[0], (names[1] if len(names) > 1 else "mask")
+          for n in names:
+              low = n.lower()
+              if "mask" in low:
+                  msk_name = n
+              elif "image" in low or "img" in low:
+                  img_name = n
+
+          shapes = [
+              (512, 512), (256, 256), (128, 128), (384, 384), (64, 64),
+              (136, 256), (128, 240), (168, 256), (160, 256), (264, 256),
+              (128, 160), (256, 264), (256, 272), (240, 512), (272, 512),
+              (136, 136), (240, 240), (168, 168), (264, 264), (272, 272),
+              (128, 136), (256, 240), (512, 240), (520, 512),
+              (192, 256), (192, 192), (200, 256), (208, 256), (224, 256),
+              (160, 192), (160, 224), (160, 240), (176, 240), (184, 232),
+          ]
+          fails = 0
+          for h, w in shapes:
+              img = np.random.rand(1, 3, h, w).astype(np.float32)
+              msk = np.zeros((1, 1, h, w), np.float32)
+              msk[:, :, h // 4: 3 * h // 4, w // 4: 3 * w // 4] = 1.0
+              try:
+                  sess.run(None, {img_name: img, msk_name: msk})
+                  print(f"[OK]   {h}x{w}", flush=True)
+              except Exception as e:
+                  fails += 1
+                  msg = str(e).replace("\n", " ")[:90]
+                  print(f"[FAIL] {h}x{w} :: {msg}", flush=True)
+          print(f"=== RESULT nightly {ort.__version__}: {fails} FAILS / {len(shapes)} shapes ===",
+                flush=True)
+          PY
