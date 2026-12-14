@@ -13938,7 +13938,10 @@ window.__mangaAis = {
                     batch_dir = os.path.join(OUT_DIR, sid[:12], "input_batch")
                     shutil.rmtree(batch_dir, ignore_errors=True)
                     os.makedirs(batch_dir, exist_ok=True)
-                    for bi, bf in enumerate(sorted(up_files, key=natural_key), 1):
+                    _up_sorted = sorted(
+                        up_files,
+                        key=lambda _p: natural_key(os.path.basename(_p)))
+                    for bi, bf in enumerate(_up_sorted, 1):
                         ext_b = os.path.splitext(bf)[1].lower() or ".bin"
                         try:
                             shutil.copyfile(bf, os.path.join(
@@ -13950,7 +13953,7 @@ window.__mangaAis = {
                     src = ",".join(
                         os.path.join(batch_dir, _bn) for _bn in _bf_sorted)
                     _batch_no_stitch = True
-                    _mb = smart_output_base(up_files[0]) or "batch"
+                    _mb = smart_output_base(_up_sorted[0]) or "batch"
                     multi_base = re.sub(r'[\\/:*?"<>|]+', "_", _mb)[:60] \
                         + f"_{len(up_files)}files"
 

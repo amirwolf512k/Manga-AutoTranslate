@@ -51,9 +51,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--cpu", dest="gpu", action="store_false",
                    help="اجبار به CPU (OpenCV inpaint)")
     p.add_argument("--device", choices=["auto", "cpu", "gpu"], default="auto",
-                   help="دستگاهِ استخراجِ متن و پاکسازی: auto (پیش‌فرض — با GPU: "
-                        "۲ ورکر GPU + ۲ ورکر CPU؛ بدون GPU: ۲ ورکر CPU) | "
-                        "cpu (فقط ۲ ورکر CPU) | gpu (فقط ۲ ورکر GPU)")
+                   help="دستگاه استخراج و پاکسازی. در حالت cpu تعداد کارگرها "
+                        "با توان پردازنده تنظیم می‌شود و پاکسازی پیش‌فرض OpenCV است.")
     p.add_argument("--lama", action="store_true", default=False,
                    help="حتی روی CPU هم پاک‌سازی big-lama.pt را فعال کن (کندتر، تمیزتر)")
     p.add_argument("--clean-method", dest="clean_method",
@@ -191,7 +190,7 @@ def main():
         _dev_arg = "auto"
     if _dev_arg != "auto":
         os.environ["MANGA_DEVICE"] = _dev_arg
-    _cpu_flag = args.gpu is False
+    _cpu_flag = args.gpu is False or _dev_arg == "cpu"
     if _dev_arg != "auto" and args.gpu is None:
         args.gpu = (_dev_arg == "gpu")
 

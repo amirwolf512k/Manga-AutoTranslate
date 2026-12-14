@@ -152,6 +152,11 @@ class _MangaTranslatorBody_95:
             _n = 20
         return max(0, min(200, _n))
 
+    def _ocr_cache_tag(self):
+        return "ocr2:%s:%s:%s:%s" % (
+            self.det is not None, getattr(self.ocr, "_small_models", False),
+            _pc_det_medium(), os.environ.get("MANGA_PAGE_DET_RESCUE", "auto"))
+
     def _chapter_pipeline_sig(self, trans_sig: str) -> str:
         import hashlib as _hl
         try:
@@ -174,7 +179,7 @@ class _MangaTranslatorBody_95:
             except Exception:
                 pass
             parts = [
-                "cs1",
+                "cs1", self._ocr_cache_tag(),
                 str(APP_VER),
                 trans_sig or "-",
                 ",".join(sorted(str(x) for x in (
@@ -567,8 +572,9 @@ class _MangaTranslatorBody_95:
                     return
                 self._independent_pages = True
             elif all_direct:
-                print(f"[*] {len(urls)} تصویر مستقیم — دانلود یک‌جا به عنوان یک فصل...")
+                print(f"[*] {len(urls)} تصویر مستقیم — دانلود یک‌جا به عنوان صفحاتِ مستقل...")
                 self._independent_pages = True
+                self._links_as_pages = True
                 os.makedirs(src_dir, exist_ok=True)
                 image_files = []
                 headers = {
@@ -946,8 +952,9 @@ class _MangaTranslatorBody_95:
                 valid_files.append(f)
             if valid_files:
                 _indep_keep_w = (
-                    getattr(self, "_independent_pages", False)
-                    and int(getattr(self, "stitch_max_height", 0) or 0) <= 0)
+                    (getattr(self, "_independent_pages", False)
+                     and int(getattr(self, "stitch_max_height", 0) or 0) <= 0)
+                    or bool(getattr(self, "_links_as_pages", False)))
                 if _indep_keep_w:
                     wmap = {i: widths[i] for i in range(len(valid_files))}
                 else:
@@ -1037,9 +1044,11 @@ class _MangaTranslatorBody_95:
                                 if f in _vmap]
 
         _indep_no_stitch = (
-            getattr(self, "_independent_pages", False)
-            and int(getattr(self, "stitch_max_height", 0) or 0) <= 0
-            and not getattr(self, "stitch_explicit", False))
+            (getattr(self, "_independent_pages", False)
+             and int(getattr(self, "stitch_max_height", 0) or 0) <= 0
+             and not getattr(self, "stitch_explicit", False))
+            or (bool(getattr(self, "_links_as_pages", False))
+                and not getattr(self, "stitch_explicit", False)))
         if _ch_plan:
             _n_multi_ch = sum(
                 1 for _p in _ch_plan
@@ -1105,6 +1114,7 @@ class _MangaTranslatorBody_95:
             try:
                 h = _hl.sha256()
                 h.update(("ver=" + str(APP_VER) + "\n").encode("utf-8", "ignore"))
+                h.update((self._ocr_cache_tag() + "\n").encode())
                 try:
                     h.update(("langs=" + ",".join(sorted(str(x) for x in (
                         getattr(self, "ocr_langs", None) or []))) + "\n"
@@ -1930,14 +1940,9 @@ class _MangaTranslatorBody_95:
             min_batch = 15
         else:
             _dev_style = str(getattr(self, "device_pref", "auto") or "auto").strip().lower()
-            if _dev_style == "cpu":
-                print(
-                    f"[*] سبکِ پردازش: عکس‌ها با تا سه ورکرِ CPU همزمان "
-                    f"استخراج میشوند و هر کارگرِ آزاد عکسِ بعدی را برمی‌دارد؛ "
-                    f"پاکسازی هم هم‌زمان تک‌تک از عکسِ اول تا آخر فقط با "
-                    f"LaMa روی CPU؛ بعد از اتمامِ کاملِ استخراج: ترجمهٔ همه "
-                    f"در «یک» درخواست."
-                )
+            if _dev_style == "cpu" or not self.use_gpu:
+                print(f"[*] استخراج روی CPU با حداکثر {_cpu_ocr_budget()[0]} کارگر، "
+                      f"پاکسازی با {self._clean_label()} و ترجمه پس از پایان استخراج.")
             else:
                 print(
                     f"[*] سبکِ پردازش: عکس‌ها با تا سه ورکرِ GPU همزمان "
@@ -2011,7 +2016,7 @@ class _MangaTranslatorBody_95:
                 _cpu = 4
             if _gpu:
                 return 3
-            return max(2, min(3, _cpu // 3))
+            return _cpu_ocr_budget()[0] if not _on_android() else max(2, min(3, _cpu // 3))
 
         _CLEAN_PAGES = _clean_parallel_n()
         clean_pool = ThreadPoolExecutor(
@@ -2030,7 +2035,9 @@ class _MangaTranslatorBody_95:
             _sched = str(
                 os.environ.get("MANGA_CLEAN_SCHEDULE", "") or
                 "").strip().lower()
-            _overlap = "overlap" in _sched
+            _overlap = ("overlap" in _sched or
+                        (not _sched and self.clean_method == "opencv"
+                         and not self.use_gpu and not _on_android()))
             while True:
                 with _clean_cond:
                     if _extract_phase_active():
@@ -2347,7 +2354,7 @@ class _MangaTranslatorBody_95:
         except Exception:
             _ext_n = 0
         if _ext_n <= 0:
-            _ext_n = 3
+            _ext_n = 3 if _gpu_mode or _on_android() else _cpu_ocr_budget()[0]
             if _gpu_mode and _n_pend >= 4 \
                     and (os.cpu_count() or 2) >= 4:
                 try:
@@ -2408,6 +2415,11 @@ class _MangaTranslatorBody_95:
                     _c3 = None
                 if _c3 is not None:
                     _c_pool.append(_c3)
+        # RapidOCR changes use_det/use_rec on every call. Never assign the
+        # same desktop CPU engine to two pages if a helper failed to load.
+        if not _gpu_mode and not _on_android():
+            _dev_spec = _dev_spec[:len(_c_pool)]
+            self._ocr_img_parallel = len(_dev_spec) > 1
         _specs: list = []
         if _n_pend == 1 or not _dev_spec:
             _specs = [None]
@@ -2489,12 +2501,7 @@ class _MangaTranslatorBody_95:
         with _clean_cond:
             _backlog = sorted(pending_clean)
         if _backlog:
-            if _dev_pref == "gpu":
-                print(f"[*] پاکسازیِ باقی‌مانده: {len(_backlog)} صفحه به ترتیبِ "
-                      f"بالا→پایین — LaMa فقط روی GPU…")
-            else:
-                print(f"[*] پاکسازیِ باقی‌مانده: {len(_backlog)} صفحه به ترتیبِ "
-                      f"بالا→پایین — LaMa فقط روی CPU…")
+            print(f"[*] پاکسازی باقی‌مانده با {self._clean_label()} برای {len(_backlog)} صفحه…")
 
         if stop_requested():
             trans_pool.shutdown(wait=False)

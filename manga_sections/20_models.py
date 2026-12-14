@@ -63,6 +63,30 @@ def _physical_core_count() -> int:
     except Exception:
         return 1
 
+def _cpu_ocr_budget():
+    """CPU page workers and inference threads per worker, including container limits."""
+    cores = _physical_core_count()
+    try:
+        cores = min(cores, len(os.sched_getaffinity(0)))
+    except (AttributeError, OSError):
+        pass
+    try:
+        with open("/sys/fs/cgroup/cpu.max", encoding="ascii") as f:
+            quota, period = f.read().split()
+        if quota != "max" and int(period) > 0:
+            cores = min(cores, max(1, int(quota) // int(period)))
+    except (OSError, ValueError):
+        pass
+    try:
+        workers = int(os.environ.get("MANGA_EXT_WORKERS", "0"))
+    except ValueError:
+        workers = 0
+    if workers < 1:
+        workers = max(1, cores // 2)
+    workers = min(workers, 3)
+    return workers, max(1, min(4, cores // workers))
+
+
 def _ort_session_options(threads: int = 4, low_mem: Optional[bool] = None,
                          prefer_gpu: Optional[bool] = None):
     so = ort.SessionOptions()
@@ -1353,9 +1377,9 @@ class LamaONNX:
 
 class LamaMangaONNX:
 
-    URL = ("https://github.com/amirwolf512k/Manga-AutoTranslate/"
+    URL = ("https://github.com/amirwolf5122/Manga-AutoTranslate/"
            "releases/download/models/lama-manga-dyn.onnx")
-    NOFFT_URL = ("https://github.com/amirwolf512k/Manga-AutoTranslate/"
+    NOFFT_URL = ("https://github.com/amirwolf5122/Manga-AutoTranslate/"
                  "releases/download/models/lama-manga-nofft.onnx")
     FALLBACK_URL = "https://huggingface.co/mayocream/lama-manga-onnx/resolve/main/lama-manga.onnx"
     SIZE = 512
@@ -2082,8 +2106,6 @@ class RTDetrV2ONNXDetector:
         except Exception:
             _dml_head = False
         if _dml_head and not _forced:
-            # On DirectML, detector-v4-s_int8 on CPU is ~4-5x faster than FP32 detector.onnx on DML
-            # and avoids DML lock contention with OCR; only upgrade to detector.onnx if int8 is absent.
             _int8_local = None
             for _cand_p in (
                 model_path,
@@ -2251,8 +2273,8 @@ class RTDetrV2ONNXDetector:
 
     def _preprocess(self, image_bgr: np.ndarray):
         h0, w0 = image_bgr.shape[:2]
-        rgb = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB)
-        resized = cv2.resize(rgb, (self.INPUT_SIZE, self.INPUT_SIZE), interpolation=cv2.INTER_LINEAR)
+        resized = cv2.resize(image_bgr, (self.INPUT_SIZE, self.INPUT_SIZE), interpolation=cv2.INTER_LINEAR)
+        resized = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
         arr = resized.astype(np.float32) / 255.0
         arr = arr.transpose(2, 0, 1)[None]
         orig_size = np.array([[w0, h0]], dtype=np.int64)
@@ -2403,7 +2425,10 @@ class RTDetrV2ONNXDetector:
             if tile_bgr is None or tile_bgr.size == 0:
                 return False
             sub = tile_bgr[::4, ::4]
-            return (int(sub.max()) - int(sub.min())) > 18
+            if int(sub.max()) - int(sub.min()) > 18:
+                return True
+            # Sampling can miss thin strokes on otherwise blank pages.
+            return int(tile_bgr.max()) - int(tile_bgr.min()) > 18
         except Exception:
             return True
 
@@ -2553,7 +2578,7 @@ class RTDetrV2ONNXDetector:
         cleaned = self._nms(all_boxes, max(0.42, self.iou_thresh))
         return MangaTranslator._drop_contained_boxes(cleaned, contain_thresh=0.68)
 
-_RAPIDOCR_MIRROR = ("https://github.com/amirwolf512k/Manga-AutoTranslate/"
+_RAPIDOCR_MIRROR = ("https://github.com/amirwolf5122/Manga-AutoTranslate/"
                     "releases/download/models/")
 _RAPIDOCR_MS = ("https://www.modelscope.cn/models/RapidAI/RapidOCR/"
                 "resolve/v3.9.2/onnx")
@@ -2628,9 +2653,13 @@ def _rapidocr_model_pair(lang: str, small: bool = False,
         return _det, "PP-OCRv5_korean_rec.onnx"
     return _det, "PP-OCRv6_medium_rec_onnx.onnx"
 
-def _pc_ocr_small() -> bool:
-    _v = str(os.environ.get("MANGA_OCR_SMALL", "") or "").strip().lower()
-    return _v in ("1", "true", "yes", "on")
+def _pc_ocr_small(lang="", prefer_gpu=True) -> bool:
+    _v = os.environ.get("MANGA_OCR_SMALL", "").strip().lower()
+    if _v:
+        return _v in ("1", "true", "yes", "on")
+    return (not prefer_gpu and not _on_android()
+            and str(lang).lower() in ("en", "english", "latin")
+            and not os.environ.get("MANGA_OCR_DET_MEDIUM", "").strip())
 
 def _ocr_det_pad_px() -> int:
     try:

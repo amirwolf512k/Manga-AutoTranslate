@@ -1,10 +1,5 @@
 # BUILD-STRIP-START
 # BUILD-STRIP-END
-# --- نمونه‌برداری (temperature/top_p) بر اساسِ مدل ---
-# قاعدهٔ رجیستر (ریشهٔ کتابیشدنِ خروجیِ API رسمی در دمای ۰.۷):
-#   مدلِ «lite» → 1.0 (گفتاری) | هر مدلِ دیگر → 0.7
-# فرمتِ ورودی: عددِ تکی (میانگینِ همهٔ مدلها) | رشتهٔ جفتی با مدل‌ها مثل "1.0,0.7"
-# | None/"auto" → قاعدهٔ خودکارِ بالا برای هر مدلِ درِ حالِ کار.
 def model_is_lite(name) -> bool:
     return "lite" in str(name or "").lower()
 
@@ -12,7 +7,6 @@ def default_temperature_for(model) -> float:
     return 1.0 if model_is_lite(model) else 0.7
 
 def _parse_sampling_spec(raw):
-    """→ (uniform, spec_list): مقدارِ تکی یا لیستِ جفتی با مدل‌ها یا None=خودکار."""
     if raw is None:
         return None, None
     if isinstance(raw, (int, float)):
@@ -698,7 +692,6 @@ class MangaTranslator:
 
         self.chapter_one_request = True
 
-        # شمارندهٔ درخواست‌های استریمِ ترجمه (برای QA و تشخیصِ «یک درخواست»)
         self._mt_stream_calls: int = 0
         self._mt_stream_ok: int = 0
         self._mt_rescue_calls: int = 0
@@ -713,14 +706,12 @@ class MangaTranslator:
         self.img_quality = img_quality
         self.max_workers = max(1, int(max_workers))
         self.mag_ratio = mag_ratio
-        # نمونه‌برداری: uniform / جفت‌به‌مدل / خودکار (قاعدهٔ لایت)
         self._temp_uniform, self._temp_spec_list = _parse_sampling_spec(
             translation_temperature)
         self._topp_uniform, self._topp_spec_list = _parse_sampling_spec(
             translation_top_p)
         self._temp_by_model: Dict[str, float] = {}
         self._topp_by_model: Dict[str, float] = {}
-        # رشته‌های جفتیِ "1.0,0.7" ←→ مدل‌هایِ لیست
         self._bind_sampling_specs()
         self.two_pass_ocr = bool(two_pass_ocr)
         if os.environ.get(
@@ -1017,8 +1008,7 @@ class MangaTranslator:
                 multi_scale=(self._ocr_backend_name == "rapidocr"),
             )
         except Exception as e:
-            print(f"[!] RT-DETR (detector-v4-s) لود نشد ({e}) → استخراجِ متن و "
-                  "برشِ امن کار نمیکند (مدلِ تشخیص الزامی است)")
+            print(f"[!] RT-DETR لود نشد ({e}). در صورت پشتیبانی موتور، OCR صفحه اجرا می‌شود.")
             self.det = None
 
         if self.provider_type == "gemini":
@@ -1935,7 +1925,6 @@ class MangaTranslator:
         if _cand < 0:
             if not cycle:
                 return False
-            # همه در استراحت‌اند: نزدیک‌ترینِ آماده را بردار
             _cand = min(range(_n), key=lambda i: self._key_cooldown_until.get(
                 self._api_keys[i], 0.0))
         self._key_index = _cand
@@ -2034,8 +2023,6 @@ class MangaTranslator:
             return tls.model_name
         return self.model_name
 
-    # --- نمونه‌برداریِ پویا: دما/تاپ‌پی بر اساسِ مدلِ درِ حالِ کار ---
-    # explicit (کاربر یا اپ) > uniform > قاعدهٔ خودکارِ لایت (lite→1.0 / غیرآن→0.7)
     @property
     def translation_temperature(self) -> float:
         m = ""
@@ -2081,7 +2068,6 @@ class MangaTranslator:
         self._topp_uniform = u
 
     def _bind_sampling_specs(self) -> None:
-        """رشته‌های جفتیِ "1.0,0.7" را به مدل‌هایِ لیست می‌چسباند."""
         ms = list(self.model_list or []) or [self.model_name]
         for attr, store, hi in (("_temp_spec_list", "_temp_by_model", 2.0),
                                 ("_topp_spec_list", "_topp_by_model", 1.0)):
@@ -2169,10 +2155,6 @@ class MangaTranslator:
     def _mark_key_cooldown(self, err: Exception) -> float:
         try:
             d = self._quota_retry_delay(err)
-            # حتی وقتی retryDelay کوتاه است، کلیدِ ۴۲۹شده را حداقل
-            # ۱۵ ثانیه استراحت بده؛ وگرنه چرخهٔ سریعِ کلیدها دوباره
-            # همان کلید را در پنجرهٔ سهمیه نقب می‌زند و تعدادِ
-            # درخواست‌های تکراری بالا میرود.
             d = max(15.0, min(float(d or 0.0), 300.0))
             key = getattr(self, "_tls", None) and getattr(self._tls, "api_key", None)
             if key:

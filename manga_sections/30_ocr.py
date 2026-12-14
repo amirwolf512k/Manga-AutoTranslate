@@ -230,12 +230,7 @@ def _build_openvino_ocr_engine(mdir, det_name, rec_name,
         except Exception:
             _ov_threads = 0
         if _ov_threads == 0:
-            try:
-                _w = _parallel_budget("ocr")
-                _c = os.cpu_count() or 4
-                _ov_threads = max(1, int(_c) // max(1, int(_w)))
-            except Exception:
-                _ov_threads = 0
+            _ov_threads = _cpu_ocr_budget()[1]
         try:
             _ls = int((det_speed or {}).get("Det.limit_side_len", 960))
             _lt = str((det_speed or {}).get("Det.limit_type", "max"))
@@ -1373,19 +1368,25 @@ class RapidOCRBackend:
             except Exception:
                 _mdir = None
             _base = {"Global.model_root_dir": _mdir} if _mdir else {}
+            self._small_models = _pc_ocr_small(lang, prefer_gpu)
+            _det_n, _rec_n = _rapidocr_model_pair(lang, small=self._small_models)
+            if self._small_models and not _on_android():
+                import rapidocr
+                bundled = _os.path.join(_os.path.dirname(rapidocr.__file__), "models")
+                # Prefer a complete local cache, then the matching package files.
+                if (_mdir and not all(_os.path.isfile(_os.path.join(_mdir, f))
+                                      for f in (_det_n, _rec_n))
+                        and all(_os.path.isfile(_os.path.join(bundled, f))
+                                for f in (_det_n, _rec_n, "ch_ppocr_mobile_v2.0_cls_mobile.onnx"))):
+                    _mdir = bundled
             if _mdir:
                 try:
-                    _det_n, _rec_n = _rapidocr_model_pair(
-                        lang, small=_pc_ocr_small())
-                    _ensure_rapidocr_models(_mdir,
-                                            files=[_det_n, _rec_n])
+                    _ensure_rapidocr_models(_mdir, files=[_det_n, _rec_n])
                 except Exception as _e:
                     print(f"[!] پیش‌دانلود مدل‌ها ناموفق: {_e}")
             _gpu_flags = {}
             if _mdir:
                 try:
-                    _det_n, _rec_n = _rapidocr_model_pair(
-                        lang, small=_pc_ocr_small())
                     for _sec, _fn in (
                             ("Det", _det_n),
                             ("Rec", _rec_n),
@@ -1501,6 +1502,8 @@ class RapidOCRBackend:
                 _intra = max(1, _env_ort_h4)
             elif _on_android():
                 _intra = _android_perf_threads()
+            elif not _gpu_flags:
+                _intra = _cpu_ocr_budget()[1]
             else:
                 try:
                     import platform as _pfl
@@ -1554,10 +1557,14 @@ class RapidOCRBackend:
                     _det_pad_disp = f" | pad={_ppx}"
             except Exception:
                 pass
+            if self._small_models:
+                _det_disp += " | PP-OCRv6 small"
             _intra_disp = _intra
             self.ocr_threads = int(_intra)
             _ov_eng = None
-            if not _gpu_flags:
+            # The small ONNX recognizer embeds its own alphabet. Use it
+            # directly instead of probing OpenVINO with a medium dictionary.
+            if not _gpu_flags and (not self._small_models or os.getenv("MANGA_OV_OCR")):
                 try:
                     _ov_eng = _build_openvino_ocr_engine(
                         _mdir, _det_n, _rec_n, _det_speed)

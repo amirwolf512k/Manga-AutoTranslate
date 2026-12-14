@@ -56,7 +56,6 @@ class _MangaTranslatorBody_70:
                 angs.append(best_a)
             if not angs:
                 return 0.0
-            # Doubled-angle circular median handles wrap-around near +/-90 deg
             r2 = np.deg2rad(np.asarray(angs, dtype=np.float64) * 2.0)
             mean_2 = float(np.arctan2(np.median(np.sin(r2)), np.median(np.cos(r2))))
             return float(np.degrees(mean_2) * 0.5)
@@ -901,7 +900,6 @@ class _MangaTranslatorBody_70:
                     if _fy2 >= _by2:
                         break
                     _yy = _fy2 - _OV
-            # Drop any band that contains fewer than 2 bubbles (single-bubble _ocr_crop is faster and cleaner)
             if not force and bands:
                 _multi_bands = []
                 for _bx1, _by1, _bx2, _by2 in bands:
@@ -1199,7 +1197,6 @@ class _MangaTranslatorBody_70:
             except Exception:
                 return _ov_frac(bba, bbb)
 
-        # Stage 2: PP-OCRv6_medium_det strictly inside detector crop (white_pad=8 for border letters)
         _lang_low = str(getattr(getattr(self, "ocr", None), "lang", "") or "").lower()
         _cjk_vert_lang = _lang_low in (
             "japan", "ja", "japanese", "ch", "zh", "chinese",
@@ -1259,7 +1256,6 @@ class _MangaTranslatorBody_70:
             except Exception:
                 _gray0 = None
                 _med0 = 200.0
-            # Dark / inverted bubble retry (still strictly inside crop0)
             if _gray0 is not None and _med0 < 115.0:
                 _inv = cv2.cvtColor(cv2.bitwise_not(_gray0), cv2.COLOR_GRAY2BGR)
                 _inv_in = _inv if sc <= 1.01 else cv2.resize(
@@ -1270,12 +1266,10 @@ class _MangaTranslatorBody_70:
                     if sc > 1.01:
                         _qa = _qa / sc
                     quads_crop.append(_qa)
-            # Small-crop 2x upscale retry if still empty
             if not quads_crop and sc <= 1.05 and max(ch0, cw0) < 420:
                 _up = cv2.resize(crop0, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC)
                 for _q in (_det_fn(_up, white_pad=8) or []):
                     quads_crop.append(np.asarray(_q, dtype=np.float32).reshape(-1, 2) / 2.0)
-            # Tall narrow vertical-text crop retry (90 CW / CCW)
             if not quads_crop and ch0 > 1.35 * cw0 and cw0 >= 16:
                 for _rk in (cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_90_COUNTERCLOCKWISE):
                     _rot = cv2.rotate(crop0, _rk)
@@ -1292,7 +1286,6 @@ class _MangaTranslatorBody_70:
                             quads_crop.append(np.stack([_bx, _by], axis=1))
                         break
 
-        # Map to page coords, filter foreign / out-of-box / duplicate quads BEFORE rec
         _uniq_quads: List[np.ndarray] = []
         _uniq_bbs: List[Tuple[float, float, float, float]] = []
         for _qc in quads_crop:
@@ -1322,7 +1315,6 @@ class _MangaTranslatorBody_70:
                 _uniq_quads.append(_qp)
                 _uniq_bbs.append(_bb)
 
-        # Sort detected line quads in reading order (RTL columns if _det_rot_ccw)
         if len(_uniq_quads) > 1:
             if _det_rot_ccw:
                 _order_q = sorted(
@@ -1339,7 +1331,6 @@ class _MangaTranslatorBody_70:
             _uniq_quads = [_uniq_quads[k] for k in _order_q]
             _uniq_bbs = [_uniq_bbs[k] for k in _order_q]
 
-        # Stage 3: Extract line strips via RapidOCR's native quad cropper and run PP-OCRv6_medium_rec in ONE batch
         _crop_quads_fn = getattr(self.ocr, "crop_quads", None)
         _crop_local_quads = [
             _qp - np.array([float(x1), float(y1)], dtype=np.float32)
@@ -1358,7 +1349,7 @@ class _MangaTranslatorBody_70:
                 else []
             )
         strips: List[np.ndarray] = []
-        strip_meta: List[Tuple[int, float, bool]] = []  # (orig_idx, line_ang, was_vert_rot)
+        strip_meta: List[Tuple[int, float, bool]] = []
         for _qi, _qp in enumerate(_uniq_quads):
             _qc = _crop_local_quads[_qi]
             _ang = 0.0
@@ -1396,7 +1387,6 @@ class _MangaTranslatorBody_70:
             _txt_s = str(_rr[0]).strip() if _rr else ""
             _conf_s = float(_rr[1]) if _rr else 0.0
             _strip = strips[_si]
-            # Retry ONLY this single strip if low confidence or vertical-rotated ambiguity
             if (_rr is None or _conf_s < 0.68 or not _txt_s) and _strip.size > 0:
                 _cands = []
                 if _rr is not None and _txt_s:
@@ -1440,8 +1430,6 @@ class _MangaTranslatorBody_70:
                 continue
             merged.append([_txt_s, _conf_s, _qp.astype(np.int32), float(_ang), -1])
 
-        # Unboxed-ink fallback strictly INSIDE crop0 (for text outside PP-OCRv6_medium_det boxes,
-        # without ever letting det run outside detector's box!)
         try:
             if _gray0 is None:
                 _gray0 = cv2.cvtColor(crop0, cv2.COLOR_BGR2GRAY)
@@ -1453,7 +1441,6 @@ class _MangaTranslatorBody_70:
             else:
                 _ink = None
             if _ink is not None:
-                # Remove connected components touching crop border (bubble outline / panel border)
                 _ink_u8 = _ink.astype(np.uint8)
                 _ncc, _labcc, _stcc, _ = cv2.connectedComponentsWithStats(_ink_u8, connectivity=8)
                 if _ncc > 1:
@@ -1514,7 +1501,6 @@ class _MangaTranslatorBody_70:
                                 continue
                             _ry1, _ry2 = max(0, _by1 - 3), min(ch0, _by2 + 4)
                             _rx1, _rx2 = max(0, _bx1 - 4), min(cw0, _bx2 + 5)
-                            # Skip if this band substantially overlaps an existing detected quad vertically/horizontally
                             _fb_bb = (float(x1 + _rx1), float(y1 + _ry1), float(x1 + _rx2), float(y1 + _ry2))
                             if any(_ov_frac(_fb_bb, _bb_of(m_[2])) >= 0.25 for m_ in merged if m_[2] is not None):
                                 continue
@@ -1569,7 +1555,6 @@ class _MangaTranslatorBody_70:
         if not merged:
             return "", [], [], [], []
 
-        # Clean junk Latin lines and format reading order
         try:
             _rhas = source_has_letters(" ".join(str(m_[0]) for m_ in merged))
         except Exception:
@@ -1633,6 +1618,43 @@ class _MangaTranslatorBody_70:
         _blks = [int(_m[4]) for _m in merged if _m[2] is not None]
         return (_joined, _polys, _angs, _texts, _blks)
 
+    @staticmethod
+    def _split_merged_lines(crop, quad):
+        """Separate horizontal lines joined by the detector in a light balloon."""
+        x, y, w, h = cv2.boundingRect(np.asarray(quad, np.float32))
+        if h < 32 or w < h or w > 6 * h:
+            return [quad]
+        x, y = max(x, 0), max(y, 0)
+        block = crop[y:y + h, x:x + w]
+        if not block.size:
+            return [quad]
+        gray = cv2.cvtColor(block, cv2.COLOR_BGR2GRAY)
+        if np.count_nonzero(gray > 220) < gray.size * 0.65:
+            return [quad]
+        ink = gray < 155
+        rows = np.flatnonzero(ink.sum(axis=1) >= max(2, w * 0.018))
+        if not len(rows):
+            return [quad]
+        bands = np.split(rows, np.flatnonzero(np.diff(rows) >= 5) + 1)
+        if not 2 <= len(bands) <= 6:
+            return [quad]
+        heights = [int(b[-1] - b[0] + 1) for b in bands]
+        if min(heights) < 10 or max(heights) > 1.7 * min(heights):
+            return [quad]
+        result = []
+        for band, height in zip(bands, heights):
+            top, bottom = int(band[0]), int(band[-1])
+            cols = np.flatnonzero(ink[top:bottom + 1].any(axis=0))
+            if len(cols) < height or cols[-1] - cols[0] < 1.4 * height:
+                return [quad]
+            left = x + max(0, int(cols[0]) - 4)
+            right = x + min(gray.shape[1] - 1, int(cols[-1]) + 4)
+            top = y + max(0, top - 3)
+            bottom = y + min(gray.shape[0] - 1, bottom + 3)
+            result.append(np.array([[left, top], [right, top],
+                                    [right, bottom], [left, bottom]], np.float32))
+        return result
+
     def _extract_page_3stage_batched(
         self,
         image_bgr: np.ndarray,
@@ -1685,7 +1707,6 @@ class _MangaTranslatorBody_70:
             except Exception:
                 return _ov_frac(bba, bbb)
 
-        # Prepare strict crops & check page_cache
         todo = []
         crops_info = [None] * n
         for k, _t in enumerate(cand):
@@ -1718,8 +1739,6 @@ class _MangaTranslatorBody_70:
         if not todo:
             return results
 
-        # Stage 2: Shelf-pack medium crops into white-gutter sheets (<= 960x960)
-        # For tall narrow CJK (ja/zh) bubbles, pre-rotate 90 CCW so vertical columns become horizontal lines for DBNet + Rec
         _lang_low = str(getattr(getattr(self, "ocr", None), "lang", "") or "").lower()
         _cjk_vert_lang = _lang_low in (
             "japan", "ja", "japanese", "ch", "zh", "chinese",
@@ -1747,7 +1766,7 @@ class _MangaTranslatorBody_70:
                 indiv.append(k)
 
         packable.sort(key=lambda item: (-item[0], -item[1]))
-        sheets = []  # list of (placements, sw, sh)
+        sheets = []
         cur_rows = []
         cur_y = GUT
         cur_sw = 0
@@ -1810,7 +1829,6 @@ class _MangaTranslatorBody_70:
                             raw_quads_by_k[k].append(ql)
                         break
 
-        # Validate rot_ccw_k quads (if horizontal text inside tall box, quads in rot90ccw are taller than wide -> revert to upright)
         for k, rqs in list(rot_quads_by_k.items()):
             _n_h = sum(1 for _q in rqs if np.ptp(_q[:, 0]) >= 0.85 * np.ptp(_q[:, 1]))
             if _n_h == 0:
@@ -1824,7 +1842,6 @@ class _MangaTranslatorBody_70:
                     _by = _q[:, 0].copy()
                     raw_quads_by_k[k].append(np.stack([_bx, _by], axis=1))
 
-        # Individual det for non-packable crops + fallback ONLY for crops with 0 quads
         gray_cache = {}
         for k in todo:
             if k not in indiv and raw_quads_by_k[k]:
@@ -1902,18 +1919,33 @@ class _MangaTranslatorBody_70:
                                 raw_quads_by_k[k].append(np.stack([_bx, _by], axis=1))
                             break
 
-        # Filter foreign / duplicate quads per crop & extract ALL line strips across the page
         uniq_quads_by_k = [[] for _ in range(n)]
         uniq_bbs_by_k = [[] for _ in range(n)]
         all_strips: List[np.ndarray] = []
-        strip_meta: List[Tuple[int, int, float, bool]] = []  # (k, qi, ang, was_vert)
+        strip_meta: List[Tuple[int, int, float, bool]] = []
 
         for k in todo:
             x1, y1, x2, y2, cw0, ch0, crop0, _blk, _ck = crops_info[k]
             _own_area = max(1.0, float(cw0 * ch0))
             _uqs: List[np.ndarray] = []
             _ubs: List[Tuple[float, float, float, float]] = []
-            for _qc in raw_quads_by_k[k]:
+            quads = raw_quads_by_k[k]
+            if _latin and cand[k][1].get("class_name") == "text_bubble":
+                # Packed detection can miss the top or bottom of a small
+                # balloon. Retry this crop only when the gap contains ink.
+                if quads and 80 <= ch0 <= 420 and cw0 <= 420 and self.two_pass_ocr:
+                    top = min(q[:, 1].min() for q in quads)
+                    bottom = max(q[:, 1].max() for q in quads)
+                    if top > 0.43 * ch0 or bottom < 0.57 * ch0:
+                        gray = cv2.cvtColor(crop0, cv2.COLOR_BGR2GRAY)
+                        missing = gray[:int(top)] if top > 0.43 * ch0 else gray[int(bottom):]
+                        if np.mean(missing > 180) > 0.65 and np.mean(missing < 100) >= 0.03:
+                            for q in _det_fn(crop0, white_pad=8) or []:
+                                q = np.asarray(q, np.float32).reshape(-1, 2)
+                                if not top <= q[:, 1].mean() <= bottom:
+                                    quads.append(q)
+                quads = [line for q in quads for line in self._split_merged_lines(crop0, q)]
+            for _qc in quads:
                 _qc[:, 0] = np.clip(_qc[:, 0], 0.0, float(max(0, cw0 - 1)))
                 _qc[:, 1] = np.clip(_qc[:, 1], 0.0, float(max(0, ch0 - 1)))
                 if np.ptp(_qc[:, 0]) < 4.0 or np.ptp(_qc[:, 1]) < 4.0:
@@ -1928,7 +1960,14 @@ class _MangaTranslatorBody_70:
                     continue
                 _dup_q = False
                 for _ui, _ub in enumerate(_ubs):
-                    if _poly_ov_frac(_qp, _uqs[_ui], _bb, _ub) >= 0.45:
+                    overlap = _poly_ov_frac(_qp, _uqs[_ui], _bb, _ub)
+                    if overlap >= 0.45:
+                        # Adjacent lines may have overlapping OCR padding.
+                        # Keep separate baselines for the text deduplicator.
+                        if _latin and overlap < 0.70:
+                            dy = abs((_bb[1] + _bb[3]) - (_ub[1] + _ub[3])) / 2
+                            if dy > 0.55 * min(_bb[3] - _bb[1], _ub[3] - _ub[1]):
+                                continue
                         if (_bb[2] - _bb[0]) * (_bb[3] - _bb[1]) > (_ub[2] - _ub[0]) * (_ub[3] - _ub[1]):
                             _uqs[_ui] = _qp
                             _ubs[_ui] = _bb
@@ -1939,7 +1978,6 @@ class _MangaTranslatorBody_70:
                     _ubs.append(_bb)
             if len(_uqs) > 1:
                 if rot_ccw_k.get(k):
-                    # Vertical CJK manga columns: right-to-left (descending x center)
                     _ord_q = sorted(
                         range(len(_uqs)),
                         key=lambda idx: -((_ubs[idx][0] + _ubs[idx][2]) * 0.5),
@@ -1962,7 +2000,6 @@ class _MangaTranslatorBody_70:
                 for _qp in _uqs
             ]
             if rot_ccw_k.get(k):
-                # Crop strips directly from the 90-CCW horizontal image so CJK characters are upright!
                 _rot_im = det_imgs_k[k]
                 _rot_qs = []
                 for _qc in _local_qs:
@@ -1999,7 +2036,6 @@ class _MangaTranslatorBody_70:
                 all_strips.append(_st)
                 strip_meta.append((k, _qi, _ang, _was_vert))
 
-        # Stage 3: Single batched PP-OCRv6_medium_rec across the ENTIRE page!
         _rec_res = _rec_batch_fn(all_strips, use_cls=False) if all_strips else []
         merged_by_k = [[] for _ in range(n)]
         for _si, (k, _qi, _ang, _was_vert) in enumerate(strip_meta):
@@ -2050,7 +2086,6 @@ class _MangaTranslatorBody_70:
                 continue
             merged_by_k[k].append([_txt_s, _conf_s, _qp.astype(np.int32), float(_ang), -1])
 
-        # Unboxed-ink fallback strictly INSIDE each crop0 + finalize per-crop results
         for k in todo:
             x1, y1, x2, y2, cw0, ch0, crop0, _blk, _ck = crops_info[k]
             _own_area = max(1.0, float(cw0 * ch0))
@@ -2070,19 +2105,20 @@ class _MangaTranslatorBody_70:
                 if _ink is not None:
                     _ink_u8 = _ink.astype(np.uint8)
                     _ncc, _labcc, _stcc, _ = cv2.connectedComponentsWithStats(_ink_u8, connectivity=8)
+                    _light_balloon = (_latin and _med0 >= 235 and
+                                      cand[k][1].get("class_name") == "text_bubble")
                     if _ncc > 1:
-                        _bad_cc = np.zeros(_ncc, dtype=bool)
-                        for _ci in range(1, _ncc):
-                            _cx0 = int(_stcc[_ci, cv2.CC_STAT_LEFT])
-                            _cy0 = int(_stcc[_ci, cv2.CC_STAT_TOP])
-                            _ccw = int(_stcc[_ci, cv2.CC_STAT_WIDTH])
-                            _cch = int(_stcc[_ci, cv2.CC_STAT_HEIGHT])
-                            _cca = int(_stcc[_ci, cv2.CC_STAT_AREA])
-                            if (_cx0 <= 1 or _cy0 <= 1 or _cx0 + _ccw >= cw0 - 1
-                                    or _cy0 + _cch >= ch0 - 1) and (_cca > 0.04 * cw0 * ch0 or _ccw > 0.65 * cw0 or _cch > 0.65 * ch0):
-                                _bad_cc[_ci] = True
-                        _ink = _ink.copy()
-                        _ink[_bad_cc[_labcc]] = False
+                        cx, cy, widths, heights, areas = _stcc.T
+                        edge = ((cx <= 1) | (cy <= 1) | (cx + widths >= cw0 - 1)
+                                | (cy + heights >= ch0 - 1))
+                        wide, tall = widths > 0.65 * cw0, heights > 0.65 * ch0
+                        if _light_balloon:
+                            # Exclude the balloon outline before measuring the
+                            # fraction of ink missed by detection (e.g. "GO!").
+                            bad = edge | (wide & tall) | (areas < 4)
+                        else:
+                            bad = edge & ((areas > 0.04 * cw0 * ch0) | wide | tall)
+                        _ink &= ~bad[_labcc]
                     _cov_m = np.zeros((ch0, cw0), dtype=np.uint8)
                     for _m_item in merged:
                         _mp = np.asarray(_m_item[2], dtype=np.float32).reshape(-1, 2).copy()
@@ -2094,26 +2130,14 @@ class _MangaTranslatorBody_70:
                     _rem = _ink & (_cov_m == 0)
                     _rem_sum = int(_rem.sum())
                     _tot_ink = max(1, int(_ink.sum()))
-                    if _rem_sum >= 160 and (_rem_sum / float(_tot_ink)) >= 0.20:
+                    fraction = 0.045 if _light_balloon else 0.20
+                    if _rem_sum >= 100 and _rem_sum >= _tot_ink * fraction:
                         _rem_rows = _rem.mean(axis=1)
-                        _on = (_rem_rows > 0.03) & (_rem_rows < 0.65)
-                        _bands = []
-                        _bs = None
-                        _gap = 0
-                        for _ri, _rv in enumerate(_on):
-                            if _rv:
-                                if _bs is None:
-                                    _bs = _ri
-                                _gap = 0
-                            elif _bs is not None:
-                                _gap += 1
-                                if _gap >= 3:
-                                    _bands.append((_bs, _ri - _gap))
-                                    _bs = None
-                        if _bs is not None:
-                            _bands.append((_bs, len(_on) - 1))
-                        _bands = [(_a, _b) for (_a, _b) in _bands if _b - _a >= 9]
-                        if 1 <= len(_bands) <= 3:
+                        rows = np.flatnonzero((_rem_rows > 0.03) & (_rem_rows < 0.65))
+                        _bands = [(int(b[0]), int(b[-1])) for b in
+                                  np.split(rows, np.flatnonzero(np.diff(rows) > 3) + 1)
+                                  if len(b) and b[-1] - b[0] >= 9]
+                        if 1 <= len(_bands) <= (10 if _light_balloon else 3):
                             _fb_strips = []
                             _fb_boxes = []
                             for _by1, _by2 in _bands:
@@ -2197,6 +2221,20 @@ class _MangaTranslatorBody_70:
             merged = _kept
             if not merged:
                 continue
+            # A clipped sound effect at a corner of a white balloon can
+            # otherwise be joined to the dialogue and erase the outline.
+            if len(merged) >= 3 and cand[k][1].get("class_name") == "text_bubble":
+                inside, corner = [], []
+                for item in merged:
+                    ax, ay, bx, by = map(int, _bb_of(item[2]))
+                    patch = image_bgr[ay:by, ax:bx]
+                    if (min(ax - x1, x2 - bx) <= 3 and min(ay - y1, y2 - by) <= 3
+                            and patch.size and np.mean(patch[:, :, 1] > 235) < 0.45):
+                        corner.append(item)
+                    else:
+                        inside.append(item)
+                if corner and len(inside) >= 2 and np.mean(crop0[:, :, 1] > 235) > 0.65:
+                    merged = inside
             _hts = []
             for _m in merged:
                 _mb = _bb_of(_m[2])
@@ -2459,7 +2497,6 @@ class _MangaTranslatorBody_70:
         except Exception:
             pass
 
-        # Never inset deeper than (pad - 2) so crop edges inside rect are never clipped
         inset = min(max(0, pad - 2), int(min(ch0, cw0) * 0.04)) if not _tilted0 else 0
         if (inset > 0 and min(ch0, cw0) >= 160
                 and int(rect[0]) > 4 and int(rect[1]) > 4
@@ -3292,7 +3329,6 @@ class _MangaTranslatorBody_70:
                             _keep2.append(_e4)
                         if not _keep2:
                             continue
-                        # Verify polygons in the rotated image are actually horizontal (not DBNet-rotated vertical!)
                         _horiz_ok = 0
                         for _e4 in _keep2:
                             _pp = np.asarray(_e4[2], np.float32).reshape(-1, 2)
@@ -4406,7 +4442,6 @@ class _MangaTranslatorBody_70:
                     if _near_l and _near_r:
                         ux0, ux1 = rx, rx + rw
                 else:
-                    # For vertical CJK bubbles translated to horizontal Persian: use safe interior width of bubble
                     _safe_x0 = rx + 0.07 * max(4.0, rw)
                     _safe_x1 = rx + rw - 0.07 * max(4.0, rw)
                     if _safe_x1 - _safe_x0 >= 24.0:
@@ -4773,7 +4808,9 @@ class _MangaTranslatorBody_70:
                         and str(getattr(self, "device_pref", "auto") or "auto")
                         != "cpu")
             _split_engs: list = []
-            if (not _img_par and _ocr_ts and len(cand) >= 2
+            _batch_page = self._ocr_3stage_active() and not _sweep_hits and (
+                len(cand) >= 2 or (not _dev_gpu and not _on_android()))
+            if (not _batch_page and not _img_par and _ocr_ts and len(cand) >= 2
                     and n_workers >= 2 and not _native_on):
                 _pool: list = []
                 _main = self.__dict__.get("_ocr_main")
@@ -4827,7 +4864,7 @@ class _MangaTranslatorBody_70:
                         except Exception:
                             pass
                 _split_engs = _pool[:3]
-            if self._ocr_3stage_active() and len(cand) >= 2 and not _sweep_hits:
+            if _batch_page:
                 ocr_results = self._extract_page_3stage_batched(
                     image, cand, _block_all, page_cache=page_cache)
             elif len(_split_engs) >= 2:
@@ -4867,7 +4904,7 @@ class _MangaTranslatorBody_70:
                     _t.join()
                 if _seg_errs:
                     raise _seg_errs[0]
-            elif n_workers > 1 and _ocr_ts:
+            elif n_workers > 1 and _ocr_ts and (_dev_gpu or _native_on):
                 if self.debug and not getattr(self, "_par_note", False):
                     self._par_note = True
                     print(f"    [*] استخراجِ موازی: {len(cand)} ناحیه × "
@@ -5041,6 +5078,10 @@ class _MangaTranslatorBody_70:
                     continue
 
             kind = self._classify_text(text)
+            if (kind == "dialogue" and b.get("class_name") == "text_free"
+                    and re.fullmatch(r"(?:sniff+le|sniff|cough|gasp|sigh|huff|thud|whoosh|splash)[.!…]*",
+                                     text.strip(), re.I)):
+                kind = "sfx"
 
             if b.get("banner"):
                 if MangaTranslator._is_watermark_text(text):
@@ -6942,35 +6983,31 @@ class _MangaTranslatorBody_70:
     def _page_det_gap_pass(self, image: np.ndarray,
                            regions: List[TextRegion],
                            page_boxes: list) -> List[TextRegion]:
-        _mode = str(os.environ.get("MANGA_PAGE_DET_RESCUE", "0") or
-                    "").strip().lower()
-        if _mode not in ("1", "on", "true", "yes", "force", "all"):
+        _mode = os.environ.get("MANGA_PAGE_DET_RESCUE", "auto").strip().lower()
+        if _mode == "auto":
+            if _on_android() or self._ocr_gpu_active():
+                return []
+            if any(r.kind == "dialogue" and source_has_letters(r.source_text)
+                   for r in regions):
+                return []
+        elif _mode not in ("1", "on", "true", "yes", "force", "all"):
             return []
         _fn_det = getattr(self.ocr, "det_only", None)
         _fn_rec = getattr(self.ocr, "rec_only", None)
         if not callable(_fn_det) or not callable(_fn_rec):
             return []
-        if not regions:
-            return []
-        try:
-            h_img, w_img = image.shape[:2]
-        except Exception:
-            return []
-
+        h_img, w_img = image.shape[:2]
         _t0 = time.time()
         _blocks: List[Tuple[float, float, float, float]] = []
+        if _mode == "auto":
+            regions = [r for r in regions if r.kind != "junk"]
         for _rg in regions:
             try:
                 _rx, _ry, _rw2, _rh2 = [float(v) for v in _rg.rect[:4]]
                 _blocks.append((_rx, _ry, _rx + _rw2, _ry + _rh2))
             except Exception:
                 continue
-        for _b in (page_boxes or []):
-            try:
-                _blocks.append((float(_b[0]), float(_b[1]),
-                                float(_b[2]), float(_b[3])))
-            except Exception:
-                continue
+        # A detector box without recognized text is still a gap.
         _polys: List[np.ndarray] = []
         for _rg in regions:
             try:
@@ -7005,11 +7042,11 @@ class _MangaTranslatorBody_70:
             return False
 
         bands: List[Tuple[int, int]] = []
-        if h_img <= 2200:
+        if h_img <= 1400:
             bands.append((0, h_img))
         else:
             _chunk = 1120 if (h_img <= 6400
-                              or _mode in ("force", "all")) else 2240
+                              or _mode in ("auto", "force", "all")) else 2240
             _ov = 160
             _yy = 0
             while True:
@@ -7018,15 +7055,14 @@ class _MangaTranslatorBody_70:
                 if _y2 >= h_img:
                     break
                 _yy = _y2 - _ov
-            if len(bands) > 16 and _mode not in ("force", "all"):
-                return []
 
         quads: List[np.ndarray] = []
         _gap_skip_n = 0
         for (_by1, _by2) in bands:
+            _raise_if_stop()
             try:
                 _band = image[_by1:_by2]
-                if _band is None or _band.size == 0:
+                if not RTDetrV2ONNXDetector._tile_has_content(_band):
                     continue
                 if _mode not in ("force", "all"):
                     _ba = float(max(1, (_by2 - _by1) * w_img))
@@ -7218,18 +7254,16 @@ class _MangaTranslatorBody_70:
                         image, unique_regions, page_boxes)
                 except Exception:
                     pass
-            try:
-                _gap = self._page_det_gap_pass(
-                    image, unique_regions, page_boxes)
-                if _gap:
-                    unique_regions.extend(_gap)
-                    print(f"[*] {len(_gap)} ناحیهٔ متنیِ بیرونِ حباب‌های "
-                          f"detector، با detِ صفحه برگشت "
-                          f"(detector → det → rec)")
-            except Exception:
-                pass
-        else:
-            print("    [!] detector-v4-s در دسترس نیست → ناحیهٔ متنی پیدا نشد")
+        try:
+            _gap = self._page_det_gap_pass(image, unique_regions, page_boxes)
+            if _gap:
+                unique_regions.extend(_gap)
+            elif self.det is None:
+                print("    [!] مدل حباب در دسترس نیست و OCR صفحه متنی پیدا نکرد.")
+        except JobCancelled:
+            raise
+        except Exception as exc:
+            print(f"    [!] بازیابی متن صفحه ناموفق بود: {exc}")
         _raise_if_stop()
 
         _raise_if_stop()
@@ -7649,12 +7683,18 @@ class _MangaTranslatorBody_70:
         x0, x1 = int(w * 0.1), int(w * 0.9)
         crop = image[y0:y1, x0:x1]
         gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
-        if float(np.std(gray)) < std_thresh:
-            return True
-        hist = cv2.calcHist([gray], [0], None, [64], [0, 256]).flatten()
-        if int(np.count_nonzero(hist > (gray.size * 0.002))) < unique_thresh and float(np.std(gray)) < 22:
-            return True
-        return False
+        std = float(np.std(gray))
+        if std >= 22:
+            return False
+        if std >= std_thresh:
+            hist = cv2.calcHist([gray], [0], None, [64], [0, 256]).flatten()
+            if np.count_nonzero(hist > gray.size * 0.002) >= unique_thresh:
+                return False
+        # A single caption at the edge of a long white strip barely changes
+        # its global variance. Check the margins too before skipping OCR.
+        full = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+        lo, hi, _, _ = cv2.minMaxLoc(full)
+        return hi - lo <= 18
 
     @staticmethod
     def _is_url(s: str) -> bool:
@@ -7909,9 +7949,9 @@ class _MangaTranslatorBody_70:
         result: List[str] = []
         start_idx = 0
 
-        if self.det is None and (len(image_files) > 1 or not self.stitch_keep_first):
-            raise RuntimeError("برش امن به detector-v4-s نیاز دارد؛ مدل تشخیص بارگذاری نشده است. "
-                               "برای حفظ فایل‌های اصلی --stitch-max-height 0 را بزنید.")
+        if self.det is None:
+            print("[!] مدل حباب در دسترس نیست. OCR روی صفحات اصلی بدون برش اجرا می‌شود.")
+            return image_files
 
         keep_first = bool(self.stitch_keep_first)
         current_protected: List[Tuple[int, int]] = []
@@ -8013,7 +8053,6 @@ class _MangaTranslatorBody_70:
             nonlocal strip_i
             if arr is None or arr.size == 0:
                 return
-            # Intermediate stitched strips encode ~10x faster as .jpg (up to 65500px); final output format is applied in out_dir.
             ext_s = ".png" if arr.shape[0] > 65000 else ".jpg"
             out_path = os.path.join(work_dir, f"strip_{strip_i + 1:03d}{ext_s}")
             scale = (self.max_output_width / float(arr.shape[1])
@@ -8097,7 +8136,6 @@ class _MangaTranslatorBody_70:
                     _ok = _flat & _cont
                     if not _ok.any():
                         return None
-                    # Find contiguous runs >= 88px
                     best_y = None
                     best_dist = 10 ** 9
                     _in_run = False

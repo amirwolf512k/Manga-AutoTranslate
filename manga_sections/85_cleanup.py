@@ -720,7 +720,6 @@ class _MangaTranslatorBody_85:
             structure = (areas >= min_area) \
                 & ((text_px / np.maximum(areas, 1.0)) < 0.45)
             structure[0] = False
-            # Identify genuine speech-bubble / panel outlines (touching near/outside bx or spanning >= 60% of bx)
             border_struct = np.zeros(n, dtype=bool)
             if bx is not None:
                 bx0, by0, bx1, by1 = [int(v) for v in bx]
@@ -739,7 +738,6 @@ class _MangaTranslatorBody_85:
                 k = 2 * int(grow) + 1
                 barrier = cv2.dilate(barrier, cv2.getStructuringElement(
                     cv2.MORPH_ELLIPSE, (k, k)))
-            # Never dilate non-border barrier into text_core, but always protect speech-bubble outlines
             barrier[text_core > 0] = 0
             return barrier
         except Exception:
@@ -797,7 +795,6 @@ class _MangaTranslatorBody_85:
             if not (bg_lum >= 165.0 or bg_lum <= 85.0):
                 return m
             sh, sw = sub_g.shape
-            # Also check inner core (central 70% of bubble) so translucent bubbles with textured corners still qualify
             cy0, cy1 = int(sh * 0.15), max(int(sh * 0.15) + 1, int(sh * 0.85))
             cx0, cx1 = int(sw * 0.15), max(int(sw * 0.15) + 1, int(sw * 0.85))
             core_g = sub_g[cy0:cy1, cx0:cx1]
@@ -831,7 +828,6 @@ class _MangaTranslatorBody_85:
                 ly = int(st[k, cv2.CC_STAT_TOP])
                 lw = int(st[k, cv2.CC_STAT_WIDTH])
                 lh = int(st[k, cv2.CC_STAT_HEIGHT])
-                # Skip components touching the border of the interior (bubble outline / panel art)
                 if lx <= 0 or ly <= 0 or (lx + lw) >= sw or (ly + lh) >= sh:
                     continue
                 if lw > int(0.90 * sw) and lh > int(0.90 * sh):
@@ -843,7 +839,6 @@ class _MangaTranslatorBody_85:
             if addon.any():
                 addon = cv2.dilate(addon, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
                 out_m[iy0:iy1, ix0:ix1] = cv2.bitwise_or(out_m[iy0:iy1, ix0:ix1], addon)
-            # Swallow 2px gray JPEG/antialiasing halo right outside m on bright bubbles
             if bg_lum >= 175.0:
                 halo_ring = cv2.subtract(
                     cv2.dilate(sub_m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))),
@@ -886,7 +881,6 @@ class _MangaTranslatorBody_85:
                 use_ring = ring_box
                 _inside_ok = True
             else:
-                # For tight boxes where text fills most of bx, sample all unmasked pixels inside bx
                 in_unmasked = cv2.bitwise_and(in_box, cv2.bitwise_not(m))
                 if int((in_unmasked > 0).sum()) >= 24:
                     use_ring = in_unmasked
@@ -902,10 +896,8 @@ class _MangaTranslatorBody_85:
             hist = np.bincount(r_vals // 16, minlength=16)
             mode_bin = int(np.argmax(hist))
             bg_est = float(mode_bin * 16 + 8)
-            # Never flat-fill dark/colored backgrounds (ambient rays/gradients look like a flat box; let LaMa inpaint)
             if bg_est < 200.0:
                 return None
-            # Exclude outline pixels when evaluating interior uniformity
             inliers_m = (use_ring > 0) & (np.abs(g.astype(np.int16) - int(round(bg_est))) <= 20)
             n_in = int(inliers_m.sum())
             _clean_bubble = (
@@ -924,7 +916,6 @@ class _MangaTranslatorBody_85:
             _max_bstd = 4.5 if _is_free else (8.0 if _clean_bubble else 6.2)
             if float(bgr_in.std(axis=0).max()) > _max_bstd:
                 return None
-            # Reject smooth gradients (let LaMa reconstruct gradients cleanly)
             _max_grad = 3.5 if _is_free else (7.5 if _clean_bubble else 5.5)
             ys_in, xs_in = np.nonzero(inliers_m)
             if ys_in.size >= 40:
@@ -950,12 +941,6 @@ class _MangaTranslatorBody_85:
 
     def _cc_lama_call(self, crop: np.ndarray, msk: np.ndarray) -> \
             Optional[np.ndarray]:
-        _cm = str(getattr(self, "clean_method", "") or "").strip().lower()
-        if _cm == "opencv":
-            try:
-                return cv2.inpaint(crop, msk, 3, cv2.INPAINT_TELEA)
-            except Exception:
-                return None
         lama = self.__dict__.get("_cc_lama_obj")
         if lama is None:
             try:
@@ -980,6 +965,43 @@ class _MangaTranslatorBody_85:
         except Exception:
             return None
 
+    @staticmethod
+    def _cc_plain_ink(crop, gray, core):
+        """Return a stroke mask and fill color only on a nearly solid background."""
+        values = gray[core != 0]
+        if values.size < 32:
+            return None
+        level = int(np.argmax(np.bincount(values, minlength=256)))
+        if 24 < level < 231:
+            return None
+        flat = cv2.inRange(gray, max(0, level - 6), min(255, level + 6))
+        samples = crop[cv2.bitwise_and(flat, core) != 0]
+        if len(samples) < 0.60 * values.size:
+            return None
+        # Reject colored or textured backgrounds even at constant luminance.
+        sample = samples[::max(1, len(samples) // 512)]
+        if sample.std(axis=0).max() > 3.0:
+            return None
+        color = np.rint(np.median(sample, axis=0)).astype(np.uint8)
+        ink = cv2.inRange(gray, 0, level - 32) if level >= 231 else cv2.inRange(gray, level + 32, 255)
+        n, labels, stats, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
+        if n <= 1:
+            return None
+        overlap = np.bincount(labels[core != 0], minlength=n)
+        area = stats[:, cv2.CC_STAT_AREA]
+        # Keep outlines and artwork crossing the text, even inside OCR boxes.
+        strokes = (overlap >= 0.65 * area) & (area >= 2)
+        strokes[0] = False
+        if int(overlap[strokes].sum()) < max(10, values.size * 0.012):
+            return None
+        mask = strokes[labels].astype(np.uint8) * 255
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+        mask = cv2.dilate(mask, kernel)
+        protected = (~strokes)[labels] & (labels != 0)
+        if protected.any():
+            mask[cv2.dilate(protected.astype(np.uint8), np.ones((3, 3), np.uint8)) != 0] = 0
+        return mask, color
+
     def _cc_clean_job(self, out: np.ndarray, job: dict) -> str:
         try:
             H, W = out.shape[:2]
@@ -1002,16 +1024,24 @@ class _MangaTranslatorBody_85:
             if not polys:
                 return "skip"
             m_tight = self._cc_polys_mask(ch, cw, polys, x1, y1, grow=2)
-            m = self._cc_polys_mask(ch, cw, polys, x1, y1, grow=5)
-            if int(cv2.countNonZero(m)) < 12:
+            if cv2.countNonZero(m_tight) < 12:
                 return "skip"
             bx = (max(0, rx1 - x1), max(0, ry1 - y1),
                   min(cw, rx2 - x1), min(ch, ry2 - y1))
             gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+            if job.get("det_class") in ("bubble", "text_bubble"):
+                plain = self._cc_plain_ink(crop, gray, m_tight)
+                if plain is not None:
+                    strokes, color = plain
+                    left, top, right, bottom = bx
+                    inside = strokes[top:bottom, left:right] != 0
+                    if inside.any():
+                        out[ry1:ry2, rx1:rx2][inside] = color
+                        return "bgfill"
+            m = self._cc_polys_mask(ch, cw, polys, x1, y1, grow=5)
             m = self._cc_glow_expand(crop, m)
             m = self._cc_interior_ink_addon(
                 gray, m, bx, det_class=str(job.get("det_class") or ""))
-            # Estimate interior background brightness inside job box (not dark outer art)
             _bg_sub = gray[bx[1]:bx[3], bx[0]:bx[2]]
             _bg_med = float(np.median(_bg_sub)) if _bg_sub.size else float(np.median(gray))
             if _bg_med < 85.0:
@@ -1023,10 +1053,9 @@ class _MangaTranslatorBody_85:
                 if _bg_med >= 150.0:
                     _b_dark = (gray < 75).astype(np.uint8)
                     _nb, _lb, _sb, _ = cv2.connectedComponentsWithStats(_b_dark, connectivity=8)
-                    _bguard = np.zeros_like(gray, dtype=np.uint8)
-                    for _k in range(1, _nb):
-                        if int(_sb[_k, cv2.CC_STAT_AREA]) >= 120:
-                            _bguard[_lb == _k] = 255
+                    _large = _sb[:, cv2.CC_STAT_AREA] >= 120
+                    _large[0] = False
+                    _bguard = _large[_lb].astype(np.uint8) * 255
                     _bguard[text_core > 0] = 0
                     barrier = cv2.bitwise_or(barrier, _bguard)
             erase = cv2.bitwise_and(m, cv2.bitwise_not(barrier))
@@ -1041,17 +1070,16 @@ class _MangaTranslatorBody_85:
                 sel = erase > 0
                 out[y1:y2, x1:x2][sel] = flat[sel]
                 return "bgfill"
-            # Mask out ALL neighboring text lines in crop so LaMa never smears neighbor letters into this job
             lama_msk = erase
             _g_all = self.__dict__.get("_cc_all_text_mask")
             if _g_all is not None and _bg_med >= 85.0:
                 try:
-                    _other_m = cv2.bitwise_and(_g_all[y1:y2, x1:x2], cv2.bitwise_not(barrier))
+                    _nearby = cv2.dilate(_g_all[y1:y2, x1:x2], cv2.getStructuringElement(
+                        cv2.MORPH_ELLIPSE, (11, 11)))
+                    _other_m = cv2.bitwise_and(_nearby, cv2.bitwise_not(barrier))
                     lama_msk = cv2.bitwise_or(erase, _other_m)
                 except Exception:
                     lama_msk = erase
-            # For dark jobs adjacent to a bright white speech bubble, suppress outer bright pixels in LaMa's input copy
-            # so LaMa does not bleed white from the neighboring bubble into dark art/header bars.
             lama_crop = crop
             if _bg_med < 80.0:
                 try:
@@ -1078,12 +1106,13 @@ class _MangaTranslatorBody_85:
                         lama_msk = erase
                 except Exception:
                     lama_crop = crop
-            cleaned = self._cc_lama_call(lama_crop, lama_msk)
+            use_lama = self.use_lama and self.clean_method != "opencv"
+            cleaned = self._cc_lama_call(lama_crop, lama_msk) if use_lama else None
             if cleaned is None:
-                return "skip"
-            sel = erase > 0
-            out[y1:y2, x1:x2][sel] = cleaned[sel]
-            return "lama"
+                cleaned = cv2.inpaint(lama_crop, lama_msk, 3, cv2.INPAINT_TELEA)
+                use_lama = False
+            cv2.copyTo(cleaned, erase, out[y1:y2, x1:x2])
+            return "lama" if use_lama else "telea"
         except Exception:
             return "skip"
 
@@ -1142,18 +1171,10 @@ class _MangaTranslatorBody_85:
                             cv2.fillPoly(_all_tm, [np.round(_pts).astype(np.int32)], 255)
                     except Exception:
                         continue
-            if _all_tm.any():
-                _all_tm = cv2.dilate(_all_tm, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11)))
             self._cc_all_text_mask = _all_tm
         except Exception:
             self._cc_all_text_mask = None
-        _cm = str(getattr(self, "clean_method", "") or "").strip().lower()
         self._cc_lama_obj = None
-        if _cm != "opencv" and getattr(self, "use_lama", False):
-            try:
-                self._cc_lama_obj = self._get_lama()
-            except Exception:
-                self._cc_lama_obj = None
         try:
             _dm = os.environ.get("MANGA_DUMP_MASK")
             if _dm:
@@ -1196,6 +1217,7 @@ class _MangaTranslatorBody_85:
         except Exception:
             pass
         self._page_raw_text_mask = None
+        self._cc_page_image = self._cc_all_text_mask = None
         return out
 
     def clean_image(self, image: np.ndarray, regions: List[TextRegion],
