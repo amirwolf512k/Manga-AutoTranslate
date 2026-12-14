@@ -1,5 +1,5 @@
 from pathlib import Path
-import zlib, base64, json, re
+import zlib, base64, json
 from urllib.parse import urlsplit
 import urllib.request
 
@@ -20,6 +20,7 @@ for e in a:
                 s["id"],
                 e["packageName"],
                 e.get("contentWarning", "").split("_")[-1],
+                e["resources"].get("iconUrl", ""),
             ]
         )
 data.sort(
@@ -47,4 +48,8 @@ p.write_text(
     )
     + ")\n"
 )
-root.joinpath("android/app/src/main/assets/sources.json").write_bytes(raw)
+root.joinpath("android/app/src/main/assets/sources.json").write_bytes(
+    json.dumps(
+        [r[:6] for r in data], ensure_ascii=False, separators=(",", ":")
+    ).encode()
+)

@@ -6993,6 +6993,47 @@ _MT_SOURCE_JS = r"""
       #start small{display:none}
       footer{padding-bottom:max(12px,env(safe-area-inset-bottom))}
     }
+    .badge{position:relative;flex:none;overflow:hidden}
+    .badge img,header .badge img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#182233}
+    nav .mode{border-radius:24px;padding-inline:16px}
+    .home{--hot:#ffb1d5;display:block;padding-bottom:24px}
+    .rail{display:flex;gap:12px;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#3e435d transparent;padding:4px 2px 10px;scroll-snap-type:x proximity}
+    .rail>*{flex:none;scroll-snap-align:start}
+    .rail .shortcut{display:flex;gap:8px;align-items:center;padding:6px 10px 6px 6px;border-radius:26px;background:#1a2535;font-size:13px;font-weight:600;direction:ltr}
+    .shortcut:hover{border-color:var(--hot)}
+    .shortcut .badge{width:29px;height:29px;border-radius:50%;font-size:12px}
+    .hero{isolation:isolate;overflow:hidden;position:relative;background:linear-gradient(115deg,#512c48,#1d1e35 60%,#171a25);border-radius:21px;padding:24px;min-height:256px;display:flex;align-items:center;gap:26px;margin:6px 0 17px;border:1px solid #ffffff19}
+    .hero::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,#090e1aee 5%,#151322ad 60%,#24112655);z-index:-1}
+    .backdrop{position:absolute;inset:-12%;width:124%;height:124%;object-fit:cover;filter:blur(24px) saturate(1.35);z-index:-2}
+    .poster{width:148px;aspect-ratio:2/3;object-fit:cover;border-radius:12px;background:#322b43;box-shadow:0 12px 30px #03061688}
+    .hero h2{color:#fff;font-size:clamp(19px,2.4vw,27px);line-height:1.35;font-weight:800;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;margin:12px 0 16px;overflow-wrap:anywhere}
+    .hero small{color:var(--hot);font-weight:bold;font-size:14px}
+    .hero .grow{text-align:start;min-width:0}
+    .hero .read{background:var(--hot);color:#281426;font-weight:bold;border-radius:24px;padding:11px 20px}
+    .bar{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+    .bar button{background:transparent;color:var(--hot);border-radius:20px;padding:7px 10px}
+    .bar strong{font-size:18px}
+    .hero .bar{margin-top:12px}
+    .hero .bar button{border:1px solid #ffffff3d;color:white;background:#ffffff11;font-size:18px;width:34px;height:34px;padding:0}
+    .rail .mark{width:31px;height:31px;font-size:19px;top:5px;right:5px;border-radius:10px}
+    .rail .tile{width:145px;background:transparent;padding:0;text-align:start;border-radius:12px;display:flex;flex-direction:column;gap:7px}
+    .tile img{width:100%;aspect-ratio:2/3;background:#23374c;object-fit:cover;border-radius:12px}
+    .tile b{line-height:1.45;font-size:14px;width:100%;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+    .home .sites{margin-top:10px}
+    @media(max-width:600px){
+      .hero{gap:14px;padding:15px 12px;min-height:191px;border-radius:16px}
+      .hero h2{font-size:17px;margin:6px 0 9px}
+      .hero small{font-size:12px}
+      .hero .read{padding:9px 13px;font-size:12px}
+      .hero .bar{margin-top:8px}
+      .poster{width:104px}
+      .rail{gap:9px}
+      .rail .tile{width:113px}
+      .rail .shortcut{font-size:12px}
+      .bar strong{font-size:16px}
+      .bar button{padding-inline:6px}
+      nav .mode{padding-inline:10px}
+    }
     </style>
     <button id="start" type="button"><span>منابع و فصل‌ها</span><small>انتخاب سایت، جست‌وجوی اثر و دریافت روی سرور</small><span>‹</span></button>
     <dialog dir="rtl" aria-label="منابع"><header><button id="back">برگشت</button><strong></strong><button id="close" aria-label="بستن">✕</button></header><div class="steps"><span>۱  انتخاب سایت</span><span>۲  انتخاب اثر</span><span>۳  فصل‌ها</span></div>
@@ -7036,7 +7077,7 @@ _MT_SOURCE_JS = r"""
     return data
   }
   function screen(title,back){
-    observer?.disconnect();epoch++;el('header img')?.remove();
+    observer?.disconnect();epoch++;el('header .badge')?.remove();el('header img')?.remove();
     nav.replaceChildren();list.replaceChildren();foot.replaceChildren();list.className='';list.scrollTop=0;info.textContent='';
     const step=book?2:source?1:0;
     root.querySelectorAll('.steps span').forEach((n,i)=>n.className=i===step?'current':i<step?'past':'');
@@ -7052,13 +7093,179 @@ _MT_SOURCE_JS = r"""
     if(native)button(nav,'باز کردن سایت',()=>alert('MTSITE '+url));
     else link(nav,'باز کردن سایت',url)
   }
+  const shelves=new Map();
+  let homeMode=true;
+  function siteIcon(parent,row){
+    const badge=add(parent,'span',row[0].slice(0,2).toUpperCase(),'badge');
+    const hue=(row[0].charCodeAt(0)*17+row[0].length*9)%360;
+    badge.style.background='hsl('+hue+',38%,24%)';badge.style.color='hsl('+hue+',82%,82%)';
+    const url=row[5]||'';
+    const prefix='https://cdn.jsdelivr.net/gh/keiyoushi/extensions-source@main/';
+    if(url.startsWith(prefix)||url==='https://readkuru.com/icons/favicon-96.png'){
+      const img=add(badge,'img');img.alt='';img.loading='lazy';img.referrerPolicy='no-referrer';
+      img.onerror=()=>{
+        if(img.src.startsWith(prefix))img.src='https://raw.githubusercontent.com/keiyoushi/extensions-source/main/'+url.slice(prefix.length);
+        else img.remove()
+      };
+      img.src=url
+    }
+    return badge
+  }
+  async function discover(id,pinned,allSites){
+    list.className='home';
+    const shortcuts=add(list,'div','','rail');
+    const featured=['MangaDex','Weeb Central','MangaFire','Comix','Asura Scans','MANGA Plus by SHUEISHA'];
+    const favorites=sources.filter(r=>pinned.has(r[0]+'|'+r[1]));
+    const quick=[...favorites,...featured.map(name=>sources.find(r=>r[0]===name&&r[2]==='en'))];
+    const seen=new Set();
+    function go(row,isLatest=false){
+      source=row;term='';latest=isLatest;page=1;picked.clear();browse()
+    }
+    function shortcut(row,callback){
+      const chip=button(shortcuts,'',callback,'shortcut');
+      siteIcon(chip,row);add(chip,'span',row[0])
+    }
+    for(const row of quick){
+      if(!row||seen.has(row[1]))continue;
+      seen.add(row[1]);shortcut(row,()=>go(row))
+    }
+    const kuru='https://readkuru.com/';
+    shortcut(['ReadKuru',kuru,'en','','',kuru+'icons/favicon-96.png'],()=>{
+      if(native)alert('MTSITE '+kuru);else window.open(kuru,'_blank','noopener,noreferrer')
+    });
+    shortcuts.children[0]?.after(shortcuts.lastElementChild);
+    const hero=add(list,'section','','hero');
+    const loading=add(hero,'div','در حال دریافت پیشنهادها از MangaDex…','grow');
+    const container=add(list,'div');
+    const valid=()=>id===epoch&&hero.isConnected;
+    const row=sources.find(r=>r[3]==='2499283573021220255');
+    async function getShelf(latest){
+      const key=row[3]+'/'+latest;
+      if(!shelves.has(key)){
+        shelves.set(key,api('browse',{source:row[3],page:1,latest,q:''}).then(data=>data.cards).catch(e=>{shelves.delete(key);throw e}))
+      }
+      return shelves.get(key)
+    }
+    const selections=new Map();
+    function selectable(card,parent){
+      const on=selections.has(card.id);
+      const mark=button(parent,on?'✓':'+',()=>{
+        if(selections.has(card.id))selections.delete(card.id);else selections.set(card.id,card);
+        for(const toggle of list.querySelectorAll('.mark')){
+          const checked=selections.has(toggle.record.id);
+          toggle.textContent=checked?'✓':'+';
+          toggle.setAttribute('aria-pressed',checked);
+          toggle.parentNode.classList.toggle('selected',checked)
+        }
+        foot.replaceChildren();
+        if(selections.size){
+          button(foot,'فصل‌های '+selections.size.toLocaleString('fa')+' اثر',()=>{
+            source=row;term='';page=1;latest=false;chapters([...selections.values()],directory)
+          },'primary');
+          button(foot,'لغو انتخاب',()=>{
+            selections.clear();
+            for(const toggle of list.querySelectorAll('.mark')){
+              toggle.textContent='+';toggle.setAttribute('aria-pressed',false);
+              toggle.parentNode.classList.remove('selected')
+            }
+            foot.replaceChildren()
+          })
+        }
+      },'mark');
+      mark.record=card;mark.setAttribute('aria-label','انتخاب '+card.title);mark.setAttribute('aria-pressed',on);
+      parent.classList.toggle('selected',on)
+    }
+    const covers=new Map();
+    function cover(card){
+      if(!covers.has(card.id)){
+        const task=card.cover?Promise.resolve(card.cover):api('cover',{source:row[3],manga:card.id}).then(r=>card.cover=r.cover).catch(()=>'');
+        covers.set(card.id,task)
+      }
+      return covers.get(card.id)
+    }
+    function enter(card){
+      source=row;term='';page=1;latest=false;picked.clear();
+      chapters([card],directory)
+    }
+    try{
+      const popular=await getShelf(false);
+      if(!valid())return;
+      if(!popular.length)throw Error('موردی پیدا نشد.');
+      const slides=popular.slice(0,7);
+      let current=0;
+      function slide(index){
+        current=(index+slides.length)%slides.length;
+        const card=slides[current];
+        hero.replaceChildren();
+        const bg=add(hero,'img','','backdrop');bg.alt='';
+        const poster=add(hero,'img','','poster');poster.alt='';poster.style.cursor='pointer';poster.onclick=()=>enter(card);
+        const box=add(hero,'div','','grow');
+        add(box,'small','پیشنهاد امروز  ·  MangaDex');
+        add(box,'h2',card.title).dir='auto';
+        button(box,'مشاهدهٔ فصل‌ها',()=>enter(card),'read');
+        const bar=add(box,'div','','bar');
+        button(bar,'›',()=>slide(current-1)).setAttribute('aria-label','اثر قبلی');
+        add(bar,'small',(current+1).toLocaleString('fa')+' از '+slides.length.toLocaleString('fa'));
+        button(bar,'‹',()=>slide(current+1)).setAttribute('aria-label','اثر بعدی');
+        cover(card).then(url=>{if(url){poster.src=bg.src=url}})
+      }
+      slide(0);
+      const queue=[];let active=0;
+      function pump(){
+        while(valid()&&active<3&&queue.length){
+          const img=queue.shift();active++;
+          cover(img.record).then(url=>{if(url)img.src=url}).finally(()=>{active--;pump()})
+        }
+      }
+      observer?.disconnect();
+      observer=new IntersectionObserver(entries=>{
+        if(!valid())return;
+        for(const e of entries)if(e.isIntersecting){observer.unobserve(e.target);queue.push(e.target)}
+        pump()
+      },{root:list,rootMargin:'60px'});
+      function shelf(title,cards,fresh){
+        const section=add(container,'section');
+        const bar=add(section,'div','','bar');
+        add(bar,'strong',title);add(bar,'small','MangaDex','grow');
+        button(bar,'نمایش همه ‹',()=>go(row,fresh));
+        const rail=add(section,'div','','rail');
+        for(const card of cards.slice(0,14)){
+          const wrap=add(rail,'div','','work');
+          const tile=button(wrap,'',()=>enter(card),'tile');
+          selectable(card,wrap);
+          const img=add(tile,'img');img.alt='';img.record=card;
+          add(tile,'b',card.title).dir='auto';
+          observer.observe(img)
+        }
+        return section
+      }
+      shelf('محبوب‌ها',popular,false);
+      getShelf(true).then(cards=>{
+        if(valid()&&cards.length)container.prepend(shelf('تازه‌ها',cards,true))
+      }).catch(()=>{});
+      const bar=add(list,'div','','bar');
+      add(bar,'small','برای انتخاب سایت دیگری به فهرست منابع بروید.','grow');
+      button(bar,'همهٔ سایت‌ها',allSites)
+    }catch(e){
+      if(!valid())return;
+      loading.textContent='پیشنهادها فعلاً در دسترس نیستند. یک سایت از فهرست انتخاب کنید.';
+      button(hero,'همهٔ سایت‌ها',allSites,'primary')
+    }
+  }
   async function directory(){
     source=book=null;picked.clear();
     const id=screen('منابع');info.className='loading';
     info.textContent='در حال دریافت فهرست سایت‌ها…';
     try{sources??=(await api('catalog')).sources}catch(e){failed(id,e,directory);return}
     if(id!==epoch)return;
-    search('جست‌وجوی نام یا دامنهٔ سایت',query,v=>{query=v;render()},true);
+    function mode(home){
+      homeMode=home;
+      query='';language='';
+      directory()
+    }
+    const intro=button(nav,'پیشنهادی',()=>mode(true),'mode');
+    const all=button(nav,'همهٔ سایت‌ها',()=>mode(false),'mode');
+    search('جست‌وجوی سایت',query,v=>{query=v;render()},true);
     const lang=add(nav,'select');lang.setAttribute('aria-label','زبان منبع');
     for(const code of new Set(['','fa','en',...sources.map(r=>r[2]).sort()])){
       add(lang,'option',({'':'همهٔ زبان‌ها',fa:'فارسی',en:'انگلیسی',all:'چندزبانه'})[code]||code.toUpperCase()).value=code
@@ -7068,7 +7275,19 @@ _MT_SOURCE_JS = r"""
     try{for(const key of JSON.parse(localStorage.mtPinnedSources||'[]'))pinned.add(key)}catch(e){}
     info.className='';
     function render(){
+      foot.replaceChildren();
+      const home=homeMode&&!language&&!query;
+      intro.classList.toggle('primary',home);all.classList.toggle('primary',!home);
+      lang.hidden=home;
+      if(home){
+        info.textContent='';
+        list.replaceChildren();list.scrollTop=0;
+        discover(id,pinned,()=>mode(false));return
+      }
       const groups=new Map();
+      if(query&&'readkuru.com'.includes(query.toLowerCase())&&(!language||language==='en')){
+        groups.set('ReadKuru|https://readkuru.com/',[['ReadKuru','https://readkuru.com/','en','kuru','','https://readkuru.com/icons/favicon-96.png']])
+      }
       for(const row of sources){
         if(language&&language!==row[2]||!(row[0]+' '+row[1]).toLowerCase().includes(query.toLowerCase()))continue;
         const key=row[0]+'|'+row[1];
@@ -7082,10 +7301,13 @@ _MT_SOURCE_JS = r"""
         for(const [key,options] of matches.slice(start,start+50)){
           const row=options[0],l=add(list,'div','','site');
           l.dir='ltr';
-          const badge=add(l,'span',row[0].slice(0,2).toUpperCase(),'badge');
-          const hue=(row[0].charCodeAt(0)*17+row[0].length*9)%360;
-          badge.style.background='hsl('+hue+',38%,24%)';badge.style.color='hsl('+hue+',82%,82%)';
-          const b=button(l,row[0],()=>{source=options[select.selectedIndex];term='';latest=false;page=1;browse()},'grow');
+          const badge=siteIcon(l,row);
+          const b=button(l,row[0],()=>{
+            if(row[3]==='kuru'){
+              if(native)alert('MTSITE '+row[1]);else window.open(row[1],'_blank','noopener,noreferrer');
+              return
+            }
+            source=options[select.selectedIndex];term='';latest=false;page=1;browse()},'grow');
           badge.onclick=()=>b.click();badge.style.cursor='pointer';
           add(b,'small',new URL(row[1]).hostname);
           const select=add(l,'select');select.setAttribute('aria-label','زبان '+row[0]);
@@ -7096,6 +7318,7 @@ _MT_SOURCE_JS = r"""
             try{localStorage.mtPinnedSources=JSON.stringify([...pinned])}catch(e){}
             render()
           },'star');
+          if(row[3]==='kuru'){pin.remove();add(l,'small','سایت ↗')}
           pin.title=pin.ariaLabel=pinned.has(key)?'حذف از علاقه‌مندی‌ها':'افزودن به علاقه‌مندی‌ها'
         }
         if(start+50<matches.length){
@@ -7109,6 +7332,7 @@ _MT_SOURCE_JS = r"""
   async function browse(cached=false){
     book=null;
     const id=screen(source[0]+' · '+source[2].toUpperCase(),directory);
+    const logo=siteIcon(el('header'),source);el('strong').before(logo);
     search('نام مانهو‌ا یا مانگا',term,v=>{term=v;page=1;browse()});
     button(nav,'محبوب',()=>{latest=false;term='';page=1;browse()},!term&&!latest?'primary':'');
     button(nav,'تازه‌ها',()=>{latest=true;term='';page=1;browse()},!term&&latest?'primary':'');
@@ -7252,10 +7476,10 @@ _MT_SOURCE_JS = r"""
     }
     actions()
   }
-  async function chapters(books){
+  async function chapters(books,back=()=>browse(true)){
     chosen.clear();readyFiles.clear();
     book=books.length===1?books[0]:{multi:true,title:books.length.toLocaleString('fa')+' اثر انتخاب‌شده'};
-    const id=screen(book.title,()=>browse(true));
+    const id=screen(book.title,back);
     if(!book.multi){
       const cover=document.createElement('img');cover.alt='';el('strong').before(cover);
       if(book.cover)cover.src=book.cover;
@@ -7280,13 +7504,13 @@ _MT_SOURCE_JS = r"""
     }
     if(id!==epoch)return;
     info.className='';
-    if(!rows.length&&failures.length){failed(id,Error(failures[0]),()=>chapters(books));return}
+    if(!rows.length&&failures.length){failed(id,Error(failures[0]),()=>chapters(books,back));return}
     search('جست‌وجوی فصل','',showRows,true);
     button(nav,'انتخاب همه',()=>{},'all');
     info.textContent=failures.length?failures.length+' منبع پاسخ نداد. '+failures[0]:rows.length?'با دریافت روی سرور، لینک فصل خودکار وارد فرم ترجمه می‌شود.':'فصلی برای این اثر پیدا نشد.';
     showRows()
   }
-  function open(){if(!dlg.open){dlg.showModal();directory()}}
+  function open(){if(!dlg.open){homeMode=true;query=language='';dlg.showModal();directory()}}
   el('#start').onclick=open;el('#close').onclick=leave;
   dlg.oncancel=e=>{e.preventDefault();leave()};
   dlg.onclose=()=>{epoch++;observer?.disconnect()};

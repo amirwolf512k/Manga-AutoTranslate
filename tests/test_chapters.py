@@ -35,6 +35,12 @@ class ChapterTests(unittest.TestCase):
         with patch.object(lib._KY_ENGINE, "start", side_effect=AssertionError):
             data = lib._ky_call({"op": "catalog"})["sources"]
             self.assertGreater(len(data), 2000)
+            self.assertTrue(
+                all(
+                    item[5].startswith("https://cdn.jsdelivr.net/gh/keiyoushi/")
+                    for item in data
+                )
+            )
             self.assertTrue(all(lib._ky_public_home(item[1]) for item in data))
             self.assertIn("MangaFire", [item[0] for item in data])
             with self.assertRaises(lib._KYMessage):
