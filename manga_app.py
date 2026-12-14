@@ -7101,7 +7101,7 @@ _MT_SOURCE_JS = r"""
     badge.style.background='hsl('+hue+',38%,24%)';badge.style.color='hsl('+hue+',82%,82%)';
     const url=row[5]||'';
     const prefix='https://cdn.jsdelivr.net/gh/keiyoushi/extensions-source@main/';
-    if(url.startsWith(prefix)||url==='https://readkuru.com/icons/favicon-96.png'){
+    if(url.startsWith(prefix)){
       const img=add(badge,'img');img.alt='';img.loading='lazy';img.referrerPolicy='no-referrer';
       img.onerror=()=>{
         if(img.src.startsWith(prefix))img.src='https://raw.githubusercontent.com/keiyoushi/extensions-source/main/'+url.slice(prefix.length);
@@ -7129,11 +7129,6 @@ _MT_SOURCE_JS = r"""
       if(!row||seen.has(row[1]))continue;
       seen.add(row[1]);shortcut(row,()=>go(row))
     }
-    const kuru='https://readkuru.com/';
-    shortcut(['ReadKuru',kuru,'en','','',kuru+'icons/favicon-96.png'],()=>{
-      if(native)alert('MTSITE '+kuru);else window.open(kuru,'_blank','noopener,noreferrer')
-    });
-    shortcuts.children[0]?.after(shortcuts.lastElementChild);
     const hero=add(list,'section','','hero');
     const loading=add(hero,'div','در حال دریافت پیشنهادها از MangaDex…','grow');
     const container=add(list,'div');
@@ -7285,9 +7280,6 @@ _MT_SOURCE_JS = r"""
         discover(id,pinned,()=>mode(false));return
       }
       const groups=new Map();
-      if(query&&'readkuru.com'.includes(query.toLowerCase())&&(!language||language==='en')){
-        groups.set('ReadKuru|https://readkuru.com/',[['ReadKuru','https://readkuru.com/','en','kuru','','https://readkuru.com/icons/favicon-96.png']])
-      }
       for(const row of sources){
         if(language&&language!==row[2]||!(row[0]+' '+row[1]).toLowerCase().includes(query.toLowerCase()))continue;
         const key=row[0]+'|'+row[1];
@@ -7303,10 +7295,6 @@ _MT_SOURCE_JS = r"""
           l.dir='ltr';
           const badge=siteIcon(l,row);
           const b=button(l,row[0],()=>{
-            if(row[3]==='kuru'){
-              if(native)alert('MTSITE '+row[1]);else window.open(row[1],'_blank','noopener,noreferrer');
-              return
-            }
             source=options[select.selectedIndex];term='';latest=false;page=1;browse()},'grow');
           badge.onclick=()=>b.click();badge.style.cursor='pointer';
           add(b,'small',new URL(row[1]).hostname);
@@ -7318,7 +7306,6 @@ _MT_SOURCE_JS = r"""
             try{localStorage.mtPinnedSources=JSON.stringify([...pinned])}catch(e){}
             render()
           },'star');
-          if(row[3]==='kuru'){pin.remove();add(l,'small','سایت ↗')}
           pin.title=pin.ariaLabel=pinned.has(key)?'حذف از علاقه‌مندی‌ها':'افزودن به علاقه‌مندی‌ها'
         }
         if(start+50<matches.length){
