@@ -289,36 +289,3 @@ def _chapter_read(url, directory, stopped=None):
             return _chapter_capture(page, url, directory, stopped)
         finally:
             browser.close()
-
-
-def _chapter_zip(value, output_dir, progress=None):
-    import zipfile
-
-    links = list(
-        dict.fromkeys(x.strip() for x in str(value or "").splitlines() if x.strip())
-    )
-    if not 1 <= len(links) <= 30:
-        raise ValueError("برای هر بسته ۱ تا ۳۰ لینک فصل، هر کدام در یک خط، وارد کنید.")
-    out = _ChapterPath(output_dir) / "chapters.zip"
-    count = total = 0
-    try:
-        with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_STORED) as z:
-            for i, link in enumerate(links, 1):
-                if progress:
-                    progress(
-                        (i - 1) / len(links), desc=f"دریافت فصل {i} از {len(links)}"
-                    )
-                with tempfile.TemporaryDirectory(dir=output_dir) as d:
-                    paths = _chapter_read(link, _ChapterPath(d))
-                    for j, path in enumerate(paths, 1):
-                        total += path.stat().st_size
-                        if total > 800 * 1024**2:
-                            raise ValueError(
-                                "حجم بسته بیش از ۸۰۰ مگابایت است. تعداد فصل‌ها را کم کنید."
-                            )
-                        z.write(path, f"{i:03d}/{j:04d}{path.suffix}")
-                        count += 1
-        return str(out), count
-    except Exception:
-        out.unlink(missing_ok=True)
-        raise

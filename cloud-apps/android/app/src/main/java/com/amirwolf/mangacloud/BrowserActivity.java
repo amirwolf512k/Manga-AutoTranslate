@@ -423,7 +423,6 @@ public class BrowserActivity extends Activity {
         }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
     private String chapterScript;
     private void installChapters(WebView view) {
         try {

@@ -885,6 +885,18 @@ class _MangaTranslatorBody_60:
             print(f"    {len(saved)} صفحه از مرورگر سرور دریافت شد.")
             return saved
 
+        if not _IS_ANDROID:
+            cached = _ky_cached(url)
+            if cached:
+                saved = []
+                for index, page in enumerate(cached, 1):
+                    result = _save_bytes(page.read_bytes(), index, 'page'+page.suffix)
+                    if not result:
+                        raise ValueError(f'تصویر صفحهٔ {index} قابل خواندن نیست.')
+                    saved.append(result)
+                print(f"    {len(saved)} صفحه از حافظهٔ منابع بازیابی شد.")
+                return saved
+
         if _chapter_dynamic(url) and not _IS_ANDROID and not MangaTranslator._is_direct_image_url(url):
             return rendered_chapter()
 

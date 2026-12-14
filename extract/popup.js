@@ -10,6 +10,11 @@ document.addEventListener('DOMContentLoaded', function () {
   const target=document.getElementById('target')
   chrome.storage.local.get('chapterTarget').then(r=>{target.value=r.chapterTarget || 'main'})
   target.onchange=()=>chrome.storage.local.set({chapterTarget:target.value})
+  document.getElementById('library').onclick=function(){
+    const base=target.value==='test'?'https://amirwolf512-test.hf.space/':
+        target.value==='pc'?'http://127.0.0.1:7860/':'https://amirwolf512-manga-autotranslate.hf.space/'
+    this.href=base+'#sources'
+  }
   let busy = false
 
   function setState(en, rec, count) {

@@ -203,7 +203,7 @@ function mtChapterPicker(send, doc = document, download = null) {
   }
   $('#send').onclick = async ev => {
     if (running || !ev.isTrusted || !selected.size) return
-    try { await send([...selected]); message('برای ترجمه یا دریافت ZIP به مترجم بروید') }
+    try { await send([...selected]); message('لینک‌ها به مترجم منتقل شدند') }
     catch (_) { message('ارسال انجام نشد. لینک‌ها را کپی کنید.') }
   }
   const observer = new win.MutationObserver(() => {

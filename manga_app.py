@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.570"
+APP_VER = "1.14.571"
 
 # هم‌خوانِ ۲.۵بعدی (سبکِ Live2D) — مدلِ ساخته‌شده با کد (Canvas + فیزیکِ فنری)، جایگزینِ نکو-گِرلِ SVGِ قبلی.
 # یک منبع برای هر دو نمایشگرِ وب (زنده + مستقل)؛ نسخهٔ اندروید در android/app/src/main/assets/reader.html.
@@ -3578,7 +3578,7 @@ function mtChapterPicker(send, doc = document, download = null) {
   }
   $('#send').onclick = async ev => {
     if (running || !ev.isTrusted || !selected.size) return
-    try { await send([...selected]); message('برای ترجمه یا دریافت ZIP به مترجم بروید') }
+    try { await send([...selected]); message('لینک‌ها به مترجم منتقل شدند') }
     catch (_) { message('ارسال انجام نشد. لینک‌ها را کپی کنید.') }
   }
   const observer = new win.MutationObserver(() => {
@@ -3800,7 +3800,7 @@ function mtChapterPicker(send, doc = document, download = null) {
   }
   $('#send').onclick = async ev => {
     if (running || !ev.isTrusted || !selected.size) return
-    try { await send([...selected]); message('برای ترجمه یا دریافت ZIP به مترجم بروید') }
+    try { await send([...selected]); message('لینک‌ها به مترجم منتقل شدند') }
     catch (_) { message('ارسال انجام نشد. لینک‌ها را کپی کنید.') }
   }
   const observer = new win.MutationObserver(() => {
@@ -6904,6 +6904,397 @@ _MT_BM_CODE = (
 
 
 # بوکمارکلتِ کوکی‌گیرِ AI Studio — همان کاری که افزونهٔ کوکی میکند:
+_MT_SOURCE_JS = r"""
+(function setupSources(tries=0){
+  const mount=document.getElementById('mt_source_mount');
+  if(!mount){if(tries<120)setTimeout(()=>setupSources(tries+1),250);return}
+  if(mount.shadowRoot)return;
+  const root=mount.attachShadow({mode:'open'});
+  root.innerHTML=`
+    <style>
+    :host{display:block;color-scheme:dark;direction:rtl;font-family:inherit}
+    *{box-sizing:border-box}
+    dialog{margin:auto;padding:0;border:1px solid #354354;border-radius:22px;background:#101720;color:#ebf1fa;width:min(1050px,96vw);height:min(90vh,900px);max-width:100%;max-height:100%;font:inherit;overflow:hidden}
+    dialog[open]{display:flex;flex-direction:column}
+    dialog::backdrop{background:#040916c7;backdrop-filter:blur(4px)}
+    button,a,input,select{font:inherit;font-size:14px;color:inherit;background:#243244;border:1px solid transparent;border-radius:12px;padding:10px 14px;cursor:pointer;text-decoration:none}
+    button:hover,a:hover{background:#304661;border-color:#76dfcc}
+    button:disabled{opacity:.5;cursor:wait}
+    .primary{background:#84e4cf;color:#072d2b;font-weight:bold}
+    .primary:hover{background:#a2f4e3}
+    #start{background:#1b3d42;color:#acffef;width:100%;display:flex;justify-content:space-between;font-weight:bold;align-items:center;padding:12px 16px}
+    #start small{color:#abccc9;font-weight:400}
+    header,nav,footer,.line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    header{padding:16px 18px 10px}
+    header strong,.grow{flex:1;min-width:0;overflow-wrap:anywhere}
+    header strong{font-size:18px}
+    nav,footer,#info{padding:6px 18px}
+    footer{border-top:1px solid #2a3848;padding-block:12px;background:#182330}
+    footer:empty,#info:empty,[hidden]{display:none!important}
+    input{cursor:text;flex:1;min-width:110px;background:#0b111c;border-color:#3e5062}
+    select{max-width:40%}
+    #info,small{font-size:13px;color:#aabed2;line-height:1.75}
+    #info{color:#95e3d2}
+    main{padding:8px 18px 22px;overflow:auto;overscroll-behavior:contain;flex:1;scrollbar-color:#49617c transparent}
+    .line{padding:9px 0;border-bottom:1px solid #293546}
+    .line button,.line a{font-size:13px;padding:9px}
+    .line .grow{background:transparent;text-align:start;font-size:15px;display:grid;gap:3px}
+    .line.active{background:#163237}
+    .grid{display:grid;align-content:start;grid-auto-rows:max-content;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:18px 12px}
+    .card{padding:0 0 10px;text-align:start;overflow:hidden;background:#1a2636;align-self:start}
+    .card img{width:100%;aspect-ratio:2/3;background:#23374c;display:block;object-fit:contain}
+    .card b{display:block;margin:10px 10px 0;font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+    details{padding:12px;background:#1d333e;border-radius:12px;margin-bottom:8px}
+    summary{cursor:pointer}details a{display:inline-block;margin:4px}
+    .steps{display:flex;gap:6px;padding:2px 18px 12px}
+    .steps span{flex:1;background:#1a2534;text-align:center;padding:9px 2px;color:#aabed2;border-radius:10px;font-size:13px;font-weight:600}
+    .steps .current{color:#82efd6;background:#163d3c;box-shadow:inset 0 0 0 1px #367971}
+    .steps .past{color:#94dccf}
+    .sites{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(345px,100%),1fr));align-content:start;grid-auto-rows:max-content;gap:10px}
+    .site,.chapter{background:#192432;border:1px solid #2a3848;border-radius:16px;padding:10px}
+    .site{display:flex;gap:9px;align-items:center}
+    .site .grow{background:transparent;text-align:left;direction:ltr;display:grid;gap:5px;font-weight:600;padding:7px;line-height:1.2}
+    .site small{font-weight:400;line-height:1.3}
+    .site select{direction:ltr;max-width:84px;font-size:12px;padding:9px 3px}
+    .badge{height:42px;width:42px;display:grid;place-items:center;border-radius:13px;font-weight:700;font-size:18px}
+    .site .star{color:#ffd590;font-size:22px;background:transparent;padding:4px 7px}
+    .chapter{margin-bottom:9px;gap:8px}
+    .chapter .grow{flex:1 0 100%;text-align:left;display:flex;align-items:center;padding:5px 3px;gap:10px}
+    .chapter .grow:before{content:'';flex:none;width:17px;height:17px;line-height:17px;text-align:center;border-radius:5px;border:1px solid #80a4bb}
+    .chapter.active .grow:before{content:'✓';color:#062920;background:#84e4cf}
+    .chapter button:not(.grow){flex:1;white-space:nowrap;padding:9px 5px}
+    .chapter button.primary{flex:1.45}
+    .chapter.active{border-color:#67cfb9}
+    .chapter+details{margin-top:-6px}
+    .shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(374px,100%),1fr));align-content:start;grid-auto-rows:max-content;gap:0 12px}
+    .shelf article{min-width:0}
+    .work{position:relative}
+    .work .card{width:100%}
+    .mark{position:absolute;top:7px;right:7px;border-radius:12px;width:38px;height:38px;padding:0;border:1px solid #fff9;background:#071424dc;color:#fff;font-size:23px}
+    .work.selected .mark{background:#84e4cf;color:#062920}
+    .selected .card{box-shadow:0 0 0 2px #84e4cf}
+    .series{display:flex;align-items:center;gap:12px;padding:0 2px 10px;grid-column:1/-1}
+    .series img,header img{width:46px;height:65px;object-fit:contain;background:#243244;border-radius:7px}
+    .series b{overflow-wrap:anywhere;font-size:14px}
+    .card{transition:transform .15s ease;border-radius:15px}
+    .card:hover{transform:translateY(-2px)}
+    #info.loading:before{content:'';display:inline-block;width:11px;height:11px;margin-left:8px;border:2px solid #65d8c5;border-right-color:transparent;border-radius:100%;animation:turn 1s linear infinite}
+    @keyframes turn{to{transform:rotate(360deg)}}
+    @media(max-width:600px){
+      .steps{padding-inline:10px}
+      .site .grow{font-size:15px}
+      .chapter button:not(.grow){font-size:12px}
+
+      dialog{width:100vw;height:100dvh;border:0;border-radius:0}
+      header,nav,footer,main,#info{padding-inline:10px}
+      .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+      button,a,input,select{padding:9px 10px;font-size:13px}
+      .line .grow{font-size:14px;padding:5px}
+      #start small{display:none}
+      footer{padding-bottom:max(12px,env(safe-area-inset-bottom))}
+    }
+    </style>
+    <button id="start" type="button"><span>منابع و فصل‌ها</span><small>انتخاب سایت، جست‌وجوی اثر و دریافت روی سرور</small><span>‹</span></button>
+    <dialog dir="rtl" aria-label="منابع"><header><button id="back">برگشت</button><strong></strong><button id="close" aria-label="بستن">✕</button></header><div class="steps"><span>۱  انتخاب سایت</span><span>۲  انتخاب اثر</span><span>۳  فصل‌ها</span></div>
+    <nav></nav><div id="info" role="status"></div><main></main><footer></footer></dialog>`;
+  const el=q=>root.querySelector(q), dlg=el('dialog'), nav=el('nav'), info=el('#info'), list=el('main'), foot=el('footer');
+  const native=location.hash==='#sources-native';
+  let sources,source,book,results,rows,query='',language='',term='',latest=false,page=1,epoch=0,observer,busy=false;
+  const chosen=new Map(), readyFiles=new Map(), picked=new Map();
+  function add(parent,tag,text='',cls=''){
+    const node=document.createElement(tag);node.textContent=text;node.className=cls;parent.append(node);return node
+  }
+  function button(parent,text,action,cls=''){
+    const b=add(parent,'button',text,cls);b.type='button';b.onclick=action;return b
+  }
+  function link(parent,title,url){
+    const a=add(parent,'a',title);a.href=url;a.rel='noopener noreferrer';a.target='_blank';return a
+  }
+  function search(label,value,run,instant){
+    const field=add(nav,'input');field.placeholder=label;field.setAttribute('aria-label',label);
+    field.dir='auto';field.value=value;field.type='search';
+    field.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();run(field.value.trim())}};
+    if(instant)field.oninput=()=>run(field.value.trim());
+    else button(nav,'جست‌وجو',()=>run(field.value.trim()),'primary');
+    return field
+  }
+  async function copy(url){
+    try{await navigator.clipboard.writeText(url);info.textContent='لینک کپی شد.'}
+    catch(e){window.prompt('کپی لینک',url)}
+  }
+  async function api(op,args={}){
+    const base=location.pathname.replace(/\/$/,'')+'/gradio_api/call/mt_library';
+    const payload={op,source:source?.[3],manga:book?.id,...args};
+    const req=await fetch(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:[JSON.stringify(payload)]})});
+    if(!req.ok)throw Error('ارتباط با کتابخانه برقرار نشد.');
+    const {event_id}=await req.json();
+    const response=await fetch(base+'/'+event_id);
+    const match=(await response.text()).match(/event:\s*complete\s+data:\s*([^\n]+)/);
+    if(!match)throw Error('پاسخ سرور ناقص بود. دوباره امتحان کنید.');
+    const data=JSON.parse(JSON.parse(match[1])[0]);
+    if(!data.ok)throw Error(data.error);
+    return data
+  }
+  function screen(title,back){
+    observer?.disconnect();epoch++;el('header img')?.remove();
+    nav.replaceChildren();list.replaceChildren();foot.replaceChildren();list.className='';list.scrollTop=0;info.textContent='';
+    const step=book?2:source?1:0;
+    root.querySelectorAll('.steps span').forEach((n,i)=>n.className=i===step?'current':i<step?'past':'');
+    info.className='';
+    el('strong').textContent=title;el('#back').hidden=!back;el('#back').onclick=back;
+    return epoch
+  }
+  function failed(id,error,retry){
+    if(id!==epoch)return;
+    info.className='';info.textContent=error.message;button(foot,'تلاش دوباره',retry)
+  }
+  function openSite(url){
+    if(native)button(nav,'باز کردن سایت',()=>alert('MTSITE '+url));
+    else link(nav,'باز کردن سایت',url)
+  }
+  async function directory(){
+    source=book=null;picked.clear();
+    const id=screen('منابع');info.className='loading';
+    info.textContent='در حال دریافت فهرست سایت‌ها…';
+    try{sources??=(await api('catalog')).sources}catch(e){failed(id,e,directory);return}
+    if(id!==epoch)return;
+    search('جست‌وجوی نام یا دامنهٔ سایت',query,v=>{query=v;render()},true);
+    const lang=add(nav,'select');lang.setAttribute('aria-label','زبان منبع');
+    for(const code of new Set(['','fa','en',...sources.map(r=>r[2]).sort()])){
+      add(lang,'option',({'':'همهٔ زبان‌ها',fa:'فارسی',en:'انگلیسی',all:'چندزبانه'})[code]||code.toUpperCase()).value=code
+    }
+    lang.value=language;lang.onchange=()=>{language=lang.value;render()};
+    const pinned=new Set();
+    try{for(const key of JSON.parse(localStorage.mtPinnedSources||'[]'))pinned.add(key)}catch(e){}
+    info.className='';
+    function render(){
+      const groups=new Map();
+      for(const row of sources){
+        if(language&&language!==row[2]||!(row[0]+' '+row[1]).toLowerCase().includes(query.toLowerCase()))continue;
+        const key=row[0]+'|'+row[1];
+        if(!groups.has(key))groups.set(key,[]);
+        groups.get(key).push(row)
+      }
+      const matches=[...groups].sort(([a],[b])=>Number(pinned.has(b))-Number(pinned.has(a)));
+      info.textContent=matches.length?matches.length.toLocaleString('fa')+' سایت · نام سایت را بزنید تا جلدها را ببینید.':'سایتی پیدا نشد. زبان یا عبارت جست‌وجو را تغییر دهید.';
+      list.replaceChildren();list.className='sites';list.scrollTop=0;
+      function batch(start){
+        for(const [key,options] of matches.slice(start,start+50)){
+          const row=options[0],l=add(list,'div','','site');
+          l.dir='ltr';
+          const badge=add(l,'span',row[0].slice(0,2).toUpperCase(),'badge');
+          const hue=(row[0].charCodeAt(0)*17+row[0].length*9)%360;
+          badge.style.background='hsl('+hue+',38%,24%)';badge.style.color='hsl('+hue+',82%,82%)';
+          const b=button(l,row[0],()=>{source=options[select.selectedIndex];term='';latest=false;page=1;browse()},'grow');
+          badge.onclick=()=>b.click();badge.style.cursor='pointer';
+          add(b,'small',new URL(row[1]).hostname);
+          const select=add(l,'select');select.setAttribute('aria-label','زبان '+row[0]);
+          for(const opt of options)add(select,'option',opt[2].toUpperCase());
+          if(options.length===1){select.hidden=true;add(l,'small',row[2].toUpperCase())}
+          const pin=button(l,pinned.has(key)?'★':'☆',()=>{
+            if(pinned.has(key))pinned.delete(key);else pinned.add(key);
+            try{localStorage.mtPinnedSources=JSON.stringify([...pinned])}catch(e){}
+            render()
+          },'star');
+          pin.title=pin.ariaLabel=pinned.has(key)?'حذف از علاقه‌مندی‌ها':'افزودن به علاقه‌مندی‌ها'
+        }
+        if(start+50<matches.length){
+          const more=button(list,'نمایش بیشتر',()=>{more.remove();batch(start+50)})
+        }
+      }
+      batch(0)
+    }
+    render()
+  }
+  async function browse(cached=false){
+    book=null;
+    const id=screen(source[0]+' · '+source[2].toUpperCase(),directory);
+    search('نام مانهو‌ا یا مانگا',term,v=>{term=v;page=1;browse()});
+    button(nav,'محبوب',()=>{latest=false;term='';page=1;browse()},!term&&!latest?'primary':'');
+    button(nav,'تازه‌ها',()=>{latest=true;term='';page=1;browse()},!term&&latest?'primary':'');
+    openSite(source[1]);button(nav,'کپی لینک سایت',()=>copy(source[1]));info.className='loading';
+    info.textContent='در حال خواندن منبع… اولین اجرا برای آماده‌سازی موتور و افزونه زمان می‌برد.';
+    try{
+      const data=cached?results:await api('browse',{q:term,latest,page});
+      if(id!==epoch)return;
+      results=data;info.className='';info.textContent=data.cards.length?'جلد را بزنید تا فصل‌ها را ببینید. با + چند اثر را انتخاب کنید.':'اثری پیدا نشد. نام دیگری را امتحان کنید.';
+      list.className='grid';
+      let active=0;const queue=[];
+      function pump(){
+        while(id===epoch&&active<3&&queue.length){
+          const img=queue.shift(),card=img.record;active++;
+          api('cover',{manga:card.id}).then(r=>{if(r.cover){img.src=card.cover=r.cover}}).catch(()=>{}).finally(()=>{active--;pump()})
+        }
+      }
+      observer=new IntersectionObserver(entries=>{
+        if(id!==epoch)return;
+        for(const e of entries)if(e.isIntersecting){observer.unobserve(e.target);queue.push(e.target)}
+        pump()
+      },{root:list,rootMargin:'100px'});
+      function picks(){
+        foot.replaceChildren();
+        const all=data.cards.length&&data.cards.every(c=>picked.has(c.id));
+        if(data.cards.length)button(foot,all?'لغو انتخاب صفحه':'انتخاب همهٔ صفحه',()=>{
+          for(const c of data.cards){if(all)picked.delete(c.id);else picked.set(c.id,c)}
+          picks()
+        });
+        if(picked.size){
+          button(foot,'فصل‌های '+picked.size.toLocaleString('fa')+' اثر',()=>chapters([...picked.values()]),'primary');
+          button(foot,'لغو همه',()=>{picked.clear();picks()})
+        }
+        if(page>1)button(foot,'قبلی',()=>{page--;browse()});
+        if(!picked.size)add(foot,'small','صفحهٔ '+page.toLocaleString('fa'),'grow');
+        if(data.more)button(foot,'بعدی',()=>{page++;browse()});
+        for(const node of list.querySelectorAll('.work')){
+          const on=picked.has(node.record.id);
+          node.classList.toggle('selected',on);
+          const mark=node.querySelector('.mark');
+          mark.textContent=on?'✓':'+';
+          mark.setAttribute('aria-pressed',on)
+        }
+      }
+      for(const card of data.cards){
+        const item=add(list,'div','','work');item.record=card;
+        const b=button(item,'',()=>chapters([card]),'card');
+        const mark=button(item,'+',()=>{
+          if(picked.has(card.id))picked.delete(card.id);else picked.set(card.id,card);
+          picks()
+        },'mark');
+        mark.title='انتخاب '+card.title;mark.setAttribute('aria-label',mark.title);
+        const img=add(b,'img');img.alt='';img.title='جلد '+card.title;img.record=card;
+        if(card.cover)img.src=card.cover;else observer.observe(img);
+        add(b,'b',card.title).dir='auto'
+      }
+      picks()
+    }catch(e){failed(id,e,()=>browse())}
+  }
+  function put(urls){
+    const links=[...new Set([...(findLinksEl()?.value||'').split('\n'),...urls].filter(Boolean))].join('\n');
+    if(!window.__mtFillLinks(links))throw Error('کادر لینک پیدا نشد.');
+  }
+  function leave(){
+    if(busy)return;
+    if(native&&findLinksEl()?.value)alert('MTLINKS '+findLinksEl().value);
+    dlg.close()
+  }
+  async function receive(items){
+    if(busy)return;
+    info.className='loading';busy=true;el('#back').disabled=el('#close').disabled=true;
+    nav.inert=list.inert=true;
+    foot.replaceChildren();
+    let stop=false;
+    const cancel=button(foot,'توقف بعد از این فصل',()=>{stop=true;cancel.disabled=true});
+    let done=0;
+    try{
+      for(const item of items){
+        if(stop)break;
+        info.textContent='دریافت روی سرور · '+(done+1)+' از '+items.length+' · '+item.name;
+        const data=await api('get',{chapter:item.id,manga:item.work.id});
+        put([data.url]);readyFiles.set(item.id,data.downloads);chosen.delete(item.id);done++;
+      }
+      info.textContent=stop?'دریافت متوقف شد. '+done+' فصل در ورودی است.':'✓ دریافت روی سرور انجام شد و لینک‌ها در ورودی قرار گرفتند. برای ترجمه، دکمهٔ پایین را بزنید.'
+    }catch(e){info.textContent=e.message+' · '+done+' فصل دریافت شد.'}
+    finally{
+      info.className='';busy=false;el('#back').disabled=el('#close').disabled=false;
+      nav.inert=list.inert=foot.inert=false;
+      showRows()
+    }
+  }
+  function showRows(){
+    const filter=el('nav input').value.trim().toLowerCase();
+    const matches=rows.filter(r=>(r.name+' '+r.work.title).toLowerCase().includes(filter));
+    const select=el('nav .all');
+    function selected(){return matches.length&&matches.every(r=>chosen.has(r.id))}
+    select.disabled=!matches.length;
+    select.onclick=()=>{
+      const clear=selected();
+      for(const r of matches){if(clear)chosen.delete(r.id);else chosen.set(r.id,r)}
+      showRows()
+    };
+    list.replaceChildren();list.className='shelf';
+    function actions(){
+      select.textContent=selected()?'لغو انتخاب نتایج':'انتخاب همه ('+matches.length.toLocaleString('fa')+')';
+      foot.replaceChildren();
+      if(chosen.size){
+        button(foot,'دریافت '+chosen.size.toLocaleString('fa')+' فصل روی سرور',()=>receive([...chosen.values()]),'primary');
+        button(foot,'فقط افزودن لینک',()=>{put([...chosen.values()].map(r=>r.url));leave()});
+        button(foot,'لغو انتخاب',()=>{chosen.clear();showRows()})
+      }else{
+        add(foot,'small',matches.length.toLocaleString('fa')+' فصل','grow');
+        if(readyFiles.size)button(foot,'ادامه در فرم ترجمه',leave,'primary');else add(foot,'small','انتخاب چند فصل با تیک کنار نام')
+      }
+    }
+    let last=null;
+    for(const r of matches){
+      if(r.work!==last&&book.multi){
+        last=r.work;
+        const head=add(list,'div','','series');
+        const img=add(head,'img');img.alt='';img.record=last;if(last.cover)img.src=last.cover;
+        add(head,'b',last.title,'grow').dir='auto';
+        const work=last;
+        button(head,'انتخاب این اثر',()=>{
+          for(const item of matches)if(item.work===work)chosen.set(item.id,item);
+          showRows()
+        })
+      }
+      const block=add(list,'article'),line=add(block,'div','','line chapter'+(chosen.has(r.id)?' active':''));
+      const check=button(line,r.name,()=>{
+        if(chosen.has(r.id))chosen.delete(r.id);else chosen.set(r.id,r);
+        check.setAttribute('aria-pressed',chosen.has(r.id));line.classList.toggle('active');actions()
+      },'grow');
+      check.setAttribute('aria-pressed',chosen.has(r.id));check.dir='ltr';button(line,'کپی لینک',()=>copy(r.url));button(line,'فقط افزودن لینک',()=>{put([r.url]);leave()});
+      if(!readyFiles.has(r.id))button(line,'دریافت روی سرور',()=>receive([r]),'primary');
+      else{
+        const files=readyFiles.get(r.id),details=add(block,'details');
+        add(details,'summary','✓ '+files.length+' صفحه روی سرور · لینک‌های دانلود');
+        files.forEach((url,i)=>{link(details,'صفحهٔ '+(i+1),url).download=url.split('/').pop()})
+      }
+    }
+    actions()
+  }
+  async function chapters(books){
+    chosen.clear();readyFiles.clear();
+    book=books.length===1?books[0]:{multi:true,title:books.length.toLocaleString('fa')+' اثر انتخاب‌شده'};
+    const id=screen(book.title,()=>browse(true));
+    if(!book.multi){
+      const cover=document.createElement('img');cover.alt='';el('strong').before(cover);
+      if(book.cover)cover.src=book.cover;
+      else api('cover',{manga:book.id}).then(r=>{if(r.cover)cover.src=r.cover}).catch(()=>{});
+      if(book.url)openSite(book.url)
+    }
+    info.className='loading';
+    rows=[];const failures=[];
+    for(const work of books){
+      if(id!==epoch)return;
+      info.textContent='در حال دریافت فهرست فصل‌ها · '+work.title;
+      try{
+        const data=await api('chapters',{manga:work.id});
+        if(id!==epoch)return;
+        for(const item of data.chapters)rows.push({...item,work});
+        if(!work.cover&&book.multi)api('cover',{manga:work.id}).then(r=>{
+          if(id!==epoch||!r.cover)return;
+          work.cover=r.cover;
+          for(const img of list.querySelectorAll('.series img'))if(img.record===work)img.src=r.cover
+        }).catch(()=>{})
+      }catch(e){failures.push(work.title+' · '+e.message)}
+    }
+    if(id!==epoch)return;
+    info.className='';
+    if(!rows.length&&failures.length){failed(id,Error(failures[0]),()=>chapters(books));return}
+    search('جست‌وجوی فصل','',showRows,true);
+    button(nav,'انتخاب همه',()=>{},'all');
+    info.textContent=failures.length?failures.length+' منبع پاسخ نداد. '+failures[0]:rows.length?'با دریافت روی سرور، لینک فصل خودکار وارد فرم ترجمه می‌شود.':'فصلی برای این اثر پیدا نشد.';
+    showRows()
+  }
+  function open(){if(!dlg.open){dlg.showModal();directory()}}
+  el('#start').onclick=open;el('#close').onclick=leave;
+  dlg.oncancel=e=>{e.preventDefault();leave()};
+  dlg.onclose=()=>{epoch++;observer?.disconnect()};
+  if(native||location.hash==='#sources')open();
+  window.addEventListener('hashchange',()=>{if(location.hash==='#sources')open()})
+})();
+"""
+
 def _browser_extract_js() -> str:
     import json as _json
     tpl = """() => {
@@ -8097,6 +8488,7 @@ def _browser_extract_js() -> str:
         } catch (e) {}
       };
 
+      __KY_UI__
       const ready = () => {
         buildBmk(); applyHash(); hostToggle(); installWebBrowser();
       };
@@ -8120,6 +8512,7 @@ def _browser_extract_js() -> str:
 }
 """
     return (tpl
+            .replace("__KY_UI__", _MT_SOURCE_JS)
             .replace("__BM_CODE__", _json.dumps(_MT_BM_CODE))
             .replace("__CHAPTER_PICKER__", _MT_CHAPTER_PICKER)
             .replace("__WEB_HOST__",
@@ -11515,41 +11908,28 @@ window.MT_RT = (function () {
             inp_path = gr.Textbox(label=TX("app.url", "یا URL تصویر/مانهوا (چند لینک = هر لینک در یک خط با اینتر)"),
                                   placeholder=TX("app.url_ph", "https://mgread.io/manga/cute-war/chapter-20/ > https://mgread.io/manga/cute-war/chapter-24/\nیا هر لینک در یک خط:\nhttps://cdn.example.com/chapter/1/001.webp"),
                                   elem_id="manga_inp_path")
-            with gr.Row():
-                chapter_btn = gr.Button("دریافت فصل‌ها به‌صورت ZIP", elem_id="mt_zip_chapters")
-                chapter_zip = gr.File(label="فایل فصل‌ها", visible=False, interactive=False)
-            chapter_note = gr.Markdown("هر لینک فصل در یک خط. برای ترجمه، «شروع ترجمه» را بزنید. برای دریافت تصاویر اصلی، ZIP را انتخاب کنید.")
+            gr.HTML('<div id="mt_source_mount"></div>')
+            library_input = gr.Textbox(visible=False, elem_id="mt_library_request")
+            library_output = gr.Textbox(visible=False, elem_id="mt_library_response")
 
-            def zip_chapters(links, progress=gr.Progress()):
-                import importlib
-                import tempfile
-                export_dir = os.path.join(OUT_DIR, ".mt-chapter-exports")
-                os.makedirs(export_dir, exist_ok=True)
-                directory = tempfile.mkdtemp(prefix="chapters-", dir=export_dir)
+            def source_library(payload):
+                import importlib, json
+                lib = importlib.import_module("manga_sections.47_library")
                 try:
-                    # Only remove stale, app-owned exports, never user output folders.
-                    for entry in os.scandir(export_dir):
-                        if entry.name.startswith("chapters-") and entry.is_dir(follow_symlinks=False):
-                            try:
-                                archive = os.path.join(entry.path, "chapters.zip")
-                                if time.time() - os.stat(archive).st_mtime > 86400:
-                                    os.unlink(archive)
-                                    os.rmdir(entry.path)
-                            except OSError:
-                                pass
-                    reader = importlib.import_module("manga_sections.48_chapters")
-                    target, count = reader._chapter_zip(links, directory, progress)
-                    return gr.update(value=target, visible=True), f"✓ {count} تصویر آماده است. برای ذخیره روی دستگاه، فایل ZIP را بگیرید."
+                    if not isinstance(payload, str) or len(payload) > 4096:
+                        raise lib._KYMessage("درخواست نامعتبر است.")
+                    data = lib._ky_call(json.loads(payload))
+                    if "paths" in data:
+                        data["downloads"] = lib._ky_publish(data.pop("paths"), OUT_DIR)
+                    return json.dumps(dict(ok=True, **data), ensure_ascii=False)
+                except lib._KYMessage as exc:
+                    return json.dumps(dict(ok=False, error=str(exc)), ensure_ascii=False)
                 except Exception as exc:
-                    shutil.rmtree(directory, ignore_errors=True)
-                    reason = str(exc) if isinstance(exc, (ValueError, RuntimeError, TimeoutError)) else ""
-                    if not reason or not re.search("[آ-ی]", reason):
-                        reason = "دریافت فصل ممکن نشد. لینک و دسترسی سایت را بررسی کنید یا از استخراج مرورگر استفاده کنید."
-                    print("[chapters]",type(exc).__name__,str(exc)[:160].splitlines()[0] if str(exc) else "",flush=True)
-                    return gr.update(value=None, visible=False), "⚠ " + reason[:220]
+                    print("[library]", type(exc).__name__, flush=True)
+                    return json.dumps(dict(ok=False, error="ارتباط با منبع برقرار نشد. دوباره امتحان کنید یا سایت را باز کنید. (" + type(exc).__name__ + ")"), ensure_ascii=False)
 
-            chapter_btn.click(zip_chapters, inputs=[inp_path], outputs=[chapter_zip,chapter_note],
-                              api_name="chapter_zip", concurrency_limit=2)
+            gr.Button(visible=False).click(source_library, inputs=[library_input],
+                outputs=[library_output], api_name="mt_library", concurrency_limit=5)
             if _web_host():
                 gr.HTML(
                     '<details class="mt-browser" style="margin-top:8px;'

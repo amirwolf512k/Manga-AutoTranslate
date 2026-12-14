@@ -1,4 +1,4 @@
-"""Public chapter input and packaging regressions (offline)."""
+"""Public chapter input and library regressions (offline)."""
 
 import importlib
 from pathlib import Path
@@ -30,30 +30,50 @@ class ChapterTests(unittest.TestCase):
         )
         self.assertFalse(reader._chapter_dynamic("https://notcomix.li/title/a/3"))
 
-    def test_order_and_duplicates(self):
-        def fake_read(link, folder):
-            f = folder / "page.jpg"
-            f.write_bytes(link.encode())
-            return [f]
+    def test_catalog_offline(self):
+        lib = importlib.import_module("manga_sections.47_library")
+        with patch.object(lib._KY_ENGINE, "start", side_effect=AssertionError):
+            data = lib._ky_call({"op": "catalog"})["sources"]
+            self.assertGreater(len(data), 2000)
+            self.assertTrue(all(lib._ky_public_home(item[1]) for item in data))
+            self.assertIn("MangaFire", [item[0] for item in data])
+            with self.assertRaises(lib._KYMessage):
+                lib._ky_call({"op": "browse", "source": "invalid"})
+            with self.assertRaises(lib._KYMessage):
+                lib._ky_call(
+                    {"op": "browse", "source": data[0][3], "q": "http://localhost"}
+                )
 
-        with (
-            TemporaryDirectory() as d,
-            patch.object(reader, "_chapter_read", fake_read),
-        ):
-            out, count = reader._chapter_zip("second\nfirst\nsecond", d)
-            self.assertEqual(count, 2)
-            with ZipFile(out) as z:
-                self.assertEqual(z.namelist(), ["001/0001.jpg", "002/0001.jpg"])
-                self.assertEqual(z.read(z.namelist()[0]), b"second")
+    def test_cached_chapter_and_individual_downloads(self):
+        import os, hashlib
+        from urllib.parse import unquote
 
-    def test_missing_page_aborts_export(self):
-        with (
-            TemporaryDirectory() as d,
-            patch.object(reader, "_chapter_read", side_effect=ValueError),
-        ):
-            with self.assertRaises(ValueError):
-                reader._chapter_zip("one", d)
-            self.assertEqual(list(Path(d).iterdir()), [])
+        lib = importlib.import_module("manga_sections.47_library")
+        url = "https://example.com/chapters/1"
+        with TemporaryDirectory() as d, patch.dict(os.environ, MANGA_CHAPTER_CACHE=d):
+            folder = Path(d) / hashlib.sha256(url.encode()).hexdigest()
+            folder.mkdir()
+            for index in (2, 1):
+                (folder / f"p{index:04d}.jpg").write_bytes(str(index).encode())
+            with patch.object(lib._KY_ENGINE, "query", side_effect=AssertionError):
+                paths = lib._ky_pages(1, url)
+                self.assertEqual([x.read_bytes() for x in paths], [b"1", b"2"])
+                links = lib._ky_publish(paths, d)
+                self.assertEqual(
+                    [Path(unquote(x.split("=", 1)[1])).read_bytes() for x in links],
+                    [b"1", b"2"],
+                )
+            os.utime(folder, (1, 1))
+            self.assertEqual(lib._ky_cached(url), [])
+            lib._ky_prune(Path(d), r"[0-9a-f]{64}")
+            self.assertFalse(folder.exists())
+
+    def test_web_library(self):
+        app = (Path(__file__).resolve().parents[1] / "manga_app.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('api_name="mt_library"', app)
+        self.assertNotIn("mt_zip_chapters", app)
 
     def test_adapters_are_synced(self):
         root = Path(__file__).resolve().parents[1]

@@ -207,7 +207,7 @@ function mtChapterPicker(send, doc = document, download = null) {
   }
   $('#send').onclick = async ev => {
     if (running || !ev.isTrusted || !selected.size) return
-    try { await send([...selected]); message('\u0628\u0631\u0627\u06cc \u062a\u0631\u062c\u0645\u0647 \u06cc\u0627 \u062f\u0631\u06cc\u0627\u0641\u062a ZIP \u0628\u0647 \u0645\u062a\u0631\u062c\u0645 \u0628\u0631\u0648\u06cc\u062f') }
+    try { await send([...selected]); message('\u0644\u06cc\u0646\u06a9\u200c\u0647\u0627 \u0628\u0647 \u0645\u062a\u0631\u062c\u0645 \u0645\u0646\u062a\u0642\u0644 \u0634\u062f\u0646\u062f') }
     catch (_) { message('\u0627\u0631\u0633\u0627\u0644 \u0627\u0646\u062c\u0627\u0645 \u0646\u0634\u062f. \u0644\u06cc\u0646\u06a9\u200c\u0647\u0627 \u0631\u0627 \u06a9\u067e\u06cc \u06a9\u0646\u06cc\u062f.') }
   }
   const observer = new win.MutationObserver(() => {

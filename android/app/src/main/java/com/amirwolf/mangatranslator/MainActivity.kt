@@ -1699,6 +1699,24 @@ class MainActivity : AppCompatActivity() {
             row.addView(btn, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT))
+            row.addView(Button(this).apply {
+                text = "منابع و سایت‌ها"
+                setOnClickListener {
+                    SourceDirectory.show(this@MainActivity,
+                        open = { url ->
+                            val intent = Intent(this@MainActivity, BrowserActivity::class.java)
+                            intent.putExtra(BrowserActivity.EXTRA_URL, url)
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(intent, REQ_BROWSER)
+                        },
+                        fill = { url ->
+                            for (fid in listOf("manga_inp_path", "inp_path", "url")) {
+                                val input = fieldViews[fid]
+                                if (input is EditText) { input.setText(url); break }
+                            }
+                        })
+                }
+            })
             val hint = TextView(this).apply {
                 text = "برای سایت‌هایی که کپچا دارند: خودت وارد شو، فصل را " +
                         "باز کن و «🖼 استخراج عکس» را بزن — لینکِ عکس‌ها " +
@@ -5932,7 +5950,7 @@ override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) 
                 }
                 val n = links.split("\n").count { it.isNotBlank() }
                 Toast.makeText(this,
-                    if (filled) "✅ $n لینک عکس در فیلدِ ورودی نشست — «شروع ترجمه» را بزن"
+                    if (filled) "✅ $n لینک در فیلدِ ورودی نشست — «شروع ترجمه» را بزن"
                     else "⚠ فیلدِ ورودی پیدا نشد — لینک‌ها کپی شد",
                     Toast.LENGTH_LONG).show()
                 if (!filled) {

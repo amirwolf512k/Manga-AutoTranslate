@@ -945,7 +945,6 @@ tick()
         }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
     private val chapterScript by lazy {
         assets.open("chapters.js").bufferedReader().use { it.readText() }
     }
