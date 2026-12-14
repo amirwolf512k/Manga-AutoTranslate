@@ -242,7 +242,6 @@ public class BrowserActivity extends Activity {
         return null;
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -425,6 +424,47 @@ public class BrowserActivity extends Activity {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
+    private String chapterScript;
+    private void installChapters(WebView view) {
+        try {
+            if (chapterScript == null) {
+                try (java.io.BufferedReader in = new java.io.BufferedReader(
+                        new java.io.InputStreamReader(getAssets().open("chapters.js"), "UTF-8"))) {
+                    StringBuilder js = new StringBuilder();
+                    String line;
+                    while ((line = in.readLine()) != null) js.append(line).append('\n');
+                    chapterScript = js.toString();
+                }
+            }
+            view.evaluateJavascript(chapterScript, null);
+        } catch (Exception ignored) {}
+    }
+
+    private void offerChapters(String raw) {
+        try {
+            if (raw.length() > 70000 || isFinishing() || web.getUrl() == null) return;
+            Uri origin = Uri.parse(web.getUrl());
+            JSONArray arr = new JSONArray(raw);
+            if (arr.length() < 1 || arr.length() > 30) return;
+            java.util.List<String> urls = new java.util.ArrayList<>();
+            for (int i=0; i<arr.length(); ++i) {
+                String text = arr.getString(i);
+                Uri uri = Uri.parse(text);
+                if (!("http".equals(uri.getScheme()) || "https".equals(uri.getScheme()))
+                        || !uri.getScheme().equals(origin.getScheme()) || uri.getAuthority()==null
+                        || !uri.getAuthority().equals(origin.getAuthority()) || uri.getUserInfo()!=null
+                        || text.length()>2048 || text.matches("(?s).*\\s.*")) return;
+                if (!urls.contains(text)) urls.add(text);
+            }
+            new android.app.AlertDialog.Builder(this)
+                .setTitle("ارسال " + urls.size() + " فصل به مترجم")
+                .setMessage("فقط لینک فصل‌ها از " + origin.getHost() + " به ورودی مترجم منتقل می‌شود.")
+                .setPositiveButton("انتقال", (d,w) -> finishWithLinks(urls))
+                .setNegativeButton("لغو", null).show();
+        } catch (Exception ignored) {}
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
     private void setupWebView() {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -538,6 +578,7 @@ public class BrowserActivity extends Activity {
                     if (url != null && url.startsWith("http")) lastSite = url;
                     urlBox.setText(url != null ? url : "");
                 } catch (Exception ignored) {}
+                if (url != null && url.startsWith("http")) installChapters(view);
                 recountAsync();
                 maybeCaptureAis(view, url);
             }
@@ -562,6 +603,28 @@ public class BrowserActivity extends Activity {
             @Override
             public boolean onJsAlert(WebView view, String url, String message,
                                      JsResult result) {
+                if (message != null && message.startsWith("MTPAGES ") && message.length()<=300008) {
+                    result.confirm();
+                    try {
+                        JSONArray rows = new JSONArray(message.substring(8));
+                        if (rows.length()>0 && rows.length()<=400) {
+                            java.util.List<String> pages = new java.util.ArrayList<>();
+                            for(int i=0; i<rows.length(); i++) {
+                                String item = rows.getString(i);
+                                if (!item.startsWith("https://") && !item.startsWith("http://")) return true;
+                                pages.add(item);
+                            }
+                            showLinkDownloadChoice(pages);
+                        }
+                    } catch (Exception ignored) {}
+                    return true;
+                }
+                if (message != null && message.startsWith("MTCHAPTER ") &&
+                        url != null && view.getUrl()!=null && java.util.Objects.equals(Uri.parse(url).getAuthority(),Uri.parse(view.getUrl()).getAuthority())) {
+                    result.confirm();
+                    offerChapters(message.substring(10));
+                    return true;
+                }
                 try {
                     Toast.makeText(BrowserActivity.this,
                             message != null ? message : "", Toast.LENGTH_SHORT).show();

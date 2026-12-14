@@ -141,7 +141,9 @@ def _chapter_capture(page, url, directory, stopped):
     page.on("requestfinished", finished)
     result = page.goto(url, wait_until="domcontentloaded", timeout=30000)
     if not result or not result.ok:
-        raise ValueError("سرور اجازهٔ نمایش این فصل را نداد.")
+        raise ValueError(
+            "سایت اجازهٔ دریافت این فصل را به سرور نداد. در فهرست فصل‌ها «دریافت با دستگاه» را بزنید."
+        )
     try:
         page.wait_for_selector(
             'img[alt^="Page "],.reading-content img,#readerarea img,main img,article img',

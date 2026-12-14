@@ -278,6 +278,22 @@ function saveFile(blobUrl, filename) {
 
 chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   const type = msg && msg.type
+  if (type === 'MT_CHAPTERS') {
+    const links = msg.links
+    try {
+      const origin = new URL(sender.url).origin
+      if (!sender.tab || !Array.isArray(links) || !links.length || links.length > 30 ||
+          !links.every(s => typeof s === 'string' && s.length <= 2048 && /^https?:/.test(s) &&
+            new URL(s).origin === origin && !new URL(s).username && !new URL(s).password)) throw Error()
+      chrome.storage.local.get('chapterTarget').then(r=>{
+        const site = r.chapterTarget==='test' ? 'https://amirwolf512-test.hf.space/' :
+          r.chapterTarget==='pc' ? 'http://127.0.0.1:7860/' : 'https://amirwolf512-manga-autotranslate.hf.space/'
+        return chrome.tabs.create({url:site+'#imgs='+encodeURIComponent([...new Set(links)].join('\n'))})
+      })
+        .then(()=>sendResponse({ok:true}),()=>sendResponse({ok:false}))
+      return true
+    } catch (_) { sendResponse({ok:false}); return }
+  }
   if (type === 'MT_WHOAMI') {
     sendResponse({ tab: sender && sender.tab ? sender.tab.id : -1 })
     return

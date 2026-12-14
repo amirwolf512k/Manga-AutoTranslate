@@ -163,6 +163,7 @@ static const COLORREF CLR_EXTR   = RGB(228, 60, 47);
 static const COLORREF CLR_EXTR_DN = RGB(178, 42, 33);
 static const COLORREF CLR_CNT    = RGB(151, 148, 140);
 
+#include "chapters.h"
 static const wchar_t *MT_DOC_START_JS =
 L"(function(){try{"
 L"var W=window;if(W.__mtDocHook)return;W.__mtDocHook=1;"
@@ -1722,6 +1723,18 @@ HRESULT MtMsgHandler::Impl(
             std::wstring d = (e2 && *e2 == L' ')
                 ? std::wstring(e2 + 1) : std::wstring();
             MtOnDlItem(idx, slot, d);
+            return S_OK;
+        }
+        if (m.compare(0, 10, L"MTCHAPTER ") == 0) {
+            if (m.size() > 70000 || !MtParseMaybeWrapped(m.c_str()+10, links)
+                || links.empty() || links.size() > 30) return S_OK;
+            for (const auto &link : links)
+                if ((link.compare(0,8,L"https://") && link.compare(0,7,L"http://"))
+                    || link.size()>2048 || link.find_first_of(L"\r\n\t ") != std::wstring::npos)
+                    return S_OK;
+            if (MessageBoxW(g_hwndBr, L"Send selected chapter links to Manga Translator?",
+                            L"Manga Cloud", MB_OKCANCEL | MB_ICONQUESTION) == IDOK)
+                MtFillFieldAndClose(links);
             return S_OK;
         }
         MtParseMaybeWrapped(m.c_str(), links);
@@ -3754,6 +3767,7 @@ struct MtCtlHandler : MtHandlerBase<ICoreWebView2CreateCoreWebView2ControllerCom
             wv->add_SourceChanged(&g_srcHandler, &g_evTokBrSrc);
             wv->AddScriptToExecuteOnDocumentCreated(MT_DOC_START_JS,
                                                     &g_noopScript);
+            wv->AddScriptToExecuteOnDocumentCreated(MT_CHAPTER_JS, &g_noopScript);
             wv->add_WebMessageReceived(&g_msgHandler, &g_evTokMsg);
             ICoreWebView2_2 *wv2 = NULL;
             if (SUCCEEDED(wv->QueryInterface(__uuidof(ICoreWebView2_2),

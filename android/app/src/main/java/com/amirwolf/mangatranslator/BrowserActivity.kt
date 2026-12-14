@@ -815,7 +815,6 @@ tick()
         }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -947,6 +946,38 @@ tick()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
+    private val chapterScript by lazy {
+        assets.open("chapters.js").bufferedReader().use { it.readText() }
+    }
+
+    private fun offerChapters(raw: String) {
+        try {
+            if (raw.length > 70000 || isFinishing) return
+            val origin = android.net.Uri.parse(web.url ?: return)
+            val a = JSONArray(raw)
+            if (a.length() !in 1..30) return
+            val urls = (0 until a.length()).map { a.getString(it) }.distinct()
+            for (s in urls) {
+                val u = android.net.Uri.parse(s)
+                if (u.scheme !in listOf("https", "http") || u.scheme != origin.scheme ||
+                    u.authority != origin.authority || u.userInfo != null || s.length > 2048 ||
+                    s.any { it.isWhitespace() }) return
+            }
+            android.app.AlertDialog.Builder(this)
+                .setTitle("دریافت ${urls.size} فصل از ${origin.host}")
+                .setMessage("برای دریافت تصاویر در سرور، نسخهٔ وب را باز کنید. در پردازش محلی، دانلود با اینترنت گوشی انجام می‌شود.")
+                .setPositiveButton("باز کردن سرور") { _, _ ->
+                    val target = "https://amirwolf512-manga-autotranslate.hf.space/#imgs=" +
+                        android.net.Uri.encode(urls.joinToString("\n"))
+                    try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(target))) }
+                    catch (_: Exception) { Toast.makeText(this, "مرورگر در دسترس نیست", Toast.LENGTH_SHORT).show() }
+                }
+                .setNeutralButton("ورودی محلی") { _, _ -> finishWithLinks(urls) }
+                .setNegativeButton("لغو", null).show()
+        } catch (_: Exception) {}
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
     private fun setupWebView() {
         web.settings.apply {
             javaScriptEnabled = true
@@ -1046,6 +1077,9 @@ tick()
                     if (url != null && url.startsWith("http")) lastSite = url
                     urlBox.setText(url ?: "")
                 } catch (_: Exception) {}
+                if (url?.startsWith("http") == true) {
+                    try { view?.evaluateJavascript(chapterScript, null) } catch (_: Exception) {}
+                }
                 recountAsync()
             }
 
@@ -1070,6 +1104,24 @@ tick()
             override fun onJsAlert(
                 view: WebView?, url: String?, message: String?,
                 result: JsResult): Boolean {
+                if (message?.startsWith("MTPAGES ") == true && message.length <= 300008) {
+                    result.confirm()
+                    try {
+                        val rows = JSONArray(message.removePrefix("MTPAGES "))
+                        if (rows.length() in 1..400) {
+                            val pages = (0 until rows.length()).map { rows.getString(it) }
+                            if (pages.all { it.startsWith("https://") || it.startsWith("http://") })
+                                showLinkDownloadChoice(pages)
+                        }
+                    } catch (_: Exception) {}
+                    return true
+                }
+                if (message?.startsWith("MTCHAPTER ") == true && url != null &&
+                    android.net.Uri.parse(url).authority == android.net.Uri.parse(view?.url ?: "").authority) {
+                    result.confirm()
+                    offerChapters(message.removePrefix("MTCHAPTER "))
+                    return true
+                }
                 try {
                     Toast.makeText(this@BrowserActivity,
                         message ?: "", Toast.LENGTH_SHORT).show()

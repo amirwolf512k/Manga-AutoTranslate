@@ -7,6 +7,9 @@ document.addEventListener('DOMContentLoaded', function () {
     verEl.textContent = 'نسخهٔ ' + chrome.runtime.getManifest().version
   } catch (err) { verEl.textContent = '' }
 
+  const target=document.getElementById('target')
+  chrome.storage.local.get('chapterTarget').then(r=>{target.value=r.chapterTarget || 'main'})
+  target.onchange=()=>chrome.storage.local.set({chapterTarget:target.value})
   let busy = false
 
   function setState(en, rec, count) {
@@ -14,7 +17,7 @@ document.addEventListener('DOMContentLoaded', function () {
     togtxt.textContent = en ? 'روشن' : 'خاموش'
     if (!en) statusEl.textContent = ''
     else if (rec) statusEl.textContent = '● ضبط فعال' + (typeof count === 'number' ? ' — ' + count + ' عکس' : '')
-    else statusEl.textContent = 'فعال — دکمهٔ «ضبط» پایین صفحه'
+    else statusEl.textContent = 'فعال — کنار فصل‌ها «انتخاب» را بزنید یا از «ضبط» استفاده کنید'
   }
 
   function refresh() {

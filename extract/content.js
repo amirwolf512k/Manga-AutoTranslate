@@ -518,7 +518,28 @@
     } catch (err) { return false }
   }
 
+  let removeChapterPicker = null
   function applyUI(count) {
+    if (enabled && !removeChapterPicker) {
+      removeChapterPicker = mtChapterPicker(async links => {
+        const response = await bg({type:'MT_CHAPTERS',links},6000)
+        if (!response || !response.ok) throw new Error('transfer failed')
+      }, document, async chapters => {
+        const items=[]
+        for (const [i,chapter] of chapters.entries()) {
+          for (const [j,url] of chapter.images.entries()) {
+            const item=makeItem(url,url,'chapter',0,chapter.url)
+            if (!item) throw Error()
+            item.entry=String(i+1).padStart(3,'0')+'/'+String(j+1).padStart(4,'0')
+            items.push(item)
+          }
+        }
+        await startDownload(items)
+      })
+    } else if (!enabled && removeChapterPicker) {
+      removeChapterPicker()
+      removeChapterPicker = null
+    }
     fab.style.display = enabled ? 'flex' : 'none'
     fab.classList.toggle('mtrec', recording)
     fabLabel.textContent = recording ? 'استخراج' : 'ضبط'
@@ -1183,7 +1204,7 @@
         } else {
           out = r.u8
         }
-        if (out) { zip.add((i + 1) + '.' + ext, out); ok++ }
+        if (out) { zip.add((item.entry || (i + 1)) + '.' + ext, out); ok++ }
       } else {
         fail++
         failed.push(item.show + ' — دریافت نشد (سایت اجازه نداد)')

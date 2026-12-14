@@ -6,7 +6,7 @@
 [![Open In marimo](https://marimo.io/shield.svg)](https://molab.marimo.io/github/amirwolf5122/Manga-AutoTranslate/blob/main/Manga-AutoTranslate.py/server)
 [![Hugging Face](https://img.shields.io/badge/Hugging%20Face-Space-FFD21E?logo=huggingface&logoColor=black)](https://amirwolf512-manga-autotranslate.hf.space/)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
-[![APK](https://img.shields.io/badge/APK-%D8%AF%D8%A7%D9%86%D9%84%D9%88%D8%AF-3DDC84?logo=android&logoColor=white)](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/tag/apks)
+[![APK](https://img.shields.io/badge/APK-%D8%AF%D8%A7%D9%86%D9%84%D9%88%D8%AF-3DDC84?logo=android&logoColor=white)](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/tag/app)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 ![app](examples/app.jpg)
@@ -97,6 +97,18 @@
 
 ---
 
+## انتخاب فصل و دریافت تصاویر
+
+[افزونهٔ کروم](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/models/manga-autoextract.zip) را از ZIP بیرون بیاورید و پوشهٔ دارای `manifest.json` را از گزینهٔ Load unpacked در `chrome://extensions` باز کنید. افزونه را روشن کنید، یا صفحهٔ اثر را در مرورگر داخلی باز کنید.
+
+۱. کنار هر فصل «انتخاب» را بزنید. ترتیب لمس، ترتیب فصل‌ها را مشخص می‌کند. «همه» حداکثر ۳۰ فصل از لینک‌های نمایش‌داده‌شده را انتخاب می‌کند.
+
+۲. «ارسال به مترجم» فقط لینک‌ها را به ورودی می‌برد. برای ترجمه، دکمهٔ شروع و برای دریافت تصاویر اصلی، «دریافت فصل‌ها به‌صورت ZIP» را بزنید. مقصد افزونه از منوی آن قابل انتخاب است.
+
+۳. اگر سایت به سرور اجازه نداد، «دریافت با دستگاه» را انتخاب کنید. این روش با تأیید شما از اینترنت دستگاه استفاده می‌کند. در افزونه برای هر فصل پوشهٔ جداگانه داخل ZIP ساخته می‌شود. در مرورگر داخلی پس از جمع‌آوری، انتخاب انتقال لینک یا دانلود نمایش داده می‌شود. اگر سایت اجازهٔ بارگذاری فصل در قاب ندهد، فصل را باز کنید و از «ضبط» استفاده کنید.
+
+پشتیبانی خودکار به ساختار سایت، وجود لینک‌های عمومی و امکان مشاهدهٔ تصاویر در مرورگر بستگی دارد. بارگذاری فهرست، دریافت ZIP نهایی و مشاهدهٔ ترجمه همچنان ترافیک مصرف می‌کند. برای اجرای محلی دانلود فصل‌های پویا، `pip install -r requirements.txt` و سپس `python -m playwright install chromium` را اجرا کنید. در Space، بستهٔ سیستمی `chromium` را در `packages.txt` قرار دهید.
+
 ## ⚡ اجرا
 
 | روش | لینک / دستور |
@@ -104,7 +116,7 @@
 | 🤗 **Hugging Face** (پیشنهادی) | [amirwolf512-manga-autotranslate.hf.space](https://amirwolf512-manga-autotranslate.hf.space/) |
 | 📓 **Google Colab** (پیشنهادی) | [باز کردن نوت‌بوک](https://colab.research.google.com/github/amirwolf5122/Manga-AutoTranslate/blob/main/Manga_Translator_Colab.ipynb) ← `!bash manga.sh` |
 | 🌐 **Molab Marimo** (پیشنهادی) | [باز کردن](https://molab.marimo.io/github/amirwolf5122/Manga-AutoTranslate/blob/main/Manga-AutoTranslate.py/server) ← `bash manga.sh` |
-| 🤖 **اندروید — کامل** | [دانلود APK](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/tag/apks) (arm64 ~۸۸MB / armv7a ~۷۱MB / universal ~۱۳۷MB) — راهنما: [`android/README.md`](android/README.md) |
+| 🤖 **اندروید — کامل** | [دانلود APK](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/tag/app) (arm64 ~۸۸MB / armv7a ~۷۱MB / universal ~۱۳۷MB) — راهنما: [`android/README.md`](android/README.md) |
 | ☁️ **مانگا کلود — سبک** | [Android ~۰٫۱MB · Windows x64/x86 · Linux x64/arm64/armhf](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/tag/clouds) |
 | 🛠 **Codespaces / Actions** | `bash manga.sh` — لینکِ عمومیِ خودکار |
 | 💻 **لوکال** | پایین ⬇️ |
