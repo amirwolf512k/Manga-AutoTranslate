@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.569"
+APP_VER = "1.14.570"
 
 # هم‌خوانِ ۲.۵بعدی (سبکِ Live2D) — مدلِ ساخته‌شده با کد (Canvas + فیزیکِ فنری)، جایگزینِ نکو-گِرلِ SVGِ قبلی.
 # یک منبع برای هر دو نمایشگرِ وب (زنده + مستقل)؛ نسخهٔ اندروید در android/app/src/main/assets/reader.html.
@@ -11050,6 +11050,29 @@ window.MT_RT = (function () {
             inp_path = gr.Textbox(label=TX("app.url", "یا URL تصویر/مانهوا (چند لینک = هر لینک در یک خط با اینتر)"),
                                   placeholder=TX("app.url_ph", "https://mgread.io/manga/cute-war/chapter-20/ > https://mgread.io/manga/cute-war/chapter-24/\nیا هر لینک در یک خط:\nhttps://cdn.example.com/chapter/1/001.webp"),
                                   elem_id="manga_inp_path")
+            with gr.Row():
+                chapter_btn = gr.Button("دریافت فصل‌ها به‌صورت ZIP", elem_id="mt_zip_chapters")
+                chapter_zip = gr.File(label="فایل فصل‌ها", visible=False, interactive=False)
+            chapter_note = gr.Markdown("هر لینک فصل در یک خط. برای ترجمه، «شروع ترجمه» را بزنید. برای دریافت تصاویر اصلی، ZIP را انتخاب کنید.")
+
+            def zip_chapters(links, progress=gr.Progress()):
+                import importlib
+                import tempfile
+                directory = tempfile.mkdtemp(prefix="chapters-", dir=OUT_DIR)
+                try:
+                    reader = importlib.import_module("manga_sections.48_chapters")
+                    target, count = reader._chapter_zip(links, directory, progress)
+                    return gr.update(value=target, visible=True), f"✓ {count} تصویر آماده است. برای ذخیره روی دستگاه، فایل ZIP را بگیرید."
+                except Exception as exc:
+                    shutil.rmtree(directory, ignore_errors=True)
+                    reason = str(exc) if isinstance(exc, (ValueError, RuntimeError, TimeoutError)) else ""
+                    if not reason or not re.search("[آ-ی]", reason):
+                        reason = "دریافت فصل ممکن نشد. لینک و دسترسی سایت را بررسی کنید یا از استخراج مرورگر استفاده کنید."
+                    print("[chapters]",type(exc).__name__,str(exc)[:160].splitlines()[0] if str(exc) else "",flush=True)
+                    return gr.update(value=None, visible=False), "⚠ " + reason[:220]
+
+            chapter_btn.click(zip_chapters, inputs=[inp_path], outputs=[chapter_zip,chapter_note],
+                              api_name="chapter_zip", concurrency_limit=2)
             if _web_host():
                 gr.HTML(
                     '<details class="mt-browser" style="margin-top:8px;'
@@ -11058,7 +11081,7 @@ window.MT_RT = (function () {
                     '<summary style="cursor:pointer;font-weight:700;'
                     'font-size:.95em;color:inherit">'
                     '🧩 ' + TX("app.ext_title",
-                               "افزونهٔ کروم — برای سایت‌هایی که کپچا دارند") +
+                               "افزونهٔ کروم — انتخاب فصل و ارسال لینک به سرور") +
                     '</summary>'
                     '<div style="font-size:.86em;line-height:2;margin-top:8px;'
                     'opacity:.92">'

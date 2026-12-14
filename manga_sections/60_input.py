@@ -872,6 +872,22 @@ class _MangaTranslatorBody_60:
                 f.write(content)
             return out_file
 
+        def rendered_chapter():
+            import tempfile as _tmp
+            with _tmp.TemporaryDirectory(dir=dest_dir) as root:
+                pages = _chapter_read(url, _ChapterPath(root), stopped=stop_requested)
+                saved = []
+                for index, page in enumerate(pages, 1):
+                    result = _save_bytes(page.read_bytes(), index, 'page'+page.suffix)
+                    if not result:
+                        raise ValueError(f'تصویر صفحهٔ {index} قابل خواندن نیست.')
+                    saved.append(result)
+            print(f"    {len(saved)} صفحه از مرورگر سرور دریافت شد.")
+            return saved
+
+        if _chapter_dynamic(url) and not _IS_ANDROID and not MangaTranslator._is_direct_image_url(url):
+            return rendered_chapter()
+
         path_ext = os.path.splitext(urlparse(url).path)[1].lower()
         resp = _HTTP_GET(url, headers=headers, timeout=60)
         resp.raise_for_status()
@@ -958,6 +974,8 @@ class _MangaTranslatorBody_60:
                     img_urls.append(full_url)
 
         if not img_urls:
+            if not _IS_ANDROID and soup.find('script'):
+                return rendered_chapter()
             print("    [!] هیچ تگ تصویری معتبری در صفحه پیدا نشد.")
             return []
 
