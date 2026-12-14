@@ -54,7 +54,7 @@ def _fix_input_ext(path):
         return path
 
 _ENGINE_FILES = ("manga.py", "manga_app.py", "bridge.py", "extract_ui.py",
-                 "app_server.py", "retouch_core.py")
+                 "app_server.py", "manga_sections/retouch_core.py")
 
 def _files_dir():
     return os.environ.get("MANGA_FILES_DIR") or os.getcwd()
@@ -233,6 +233,10 @@ def start_job(params_json, files_dir):
 def _delegate_start(params_json, files_dir):
     import bridge
     return bridge.start_job(params_json, files_dir)
+
+def retouch_api(op, params_json=""):
+    import bridge
+    return bridge.retouch_api(op, params_json)
 
 def poll():
     import bridge

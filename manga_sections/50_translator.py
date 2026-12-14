@@ -1371,15 +1371,7 @@ class MangaTranslator:
                 print("    [*] بارگذاری lama.onnx ...")
             if self._lama is None and self.use_lama:
                 try:
-                    try:
-                        _awa = int(self._lama_workers_auto())
-                    except Exception:
-                        _awa = 2
-                    try:
-                        _nc = int(self._cpu_core_count())
-                    except Exception:
-                        _nc = os.cpu_count() or 4
-                    _thr = max(1, min(8, _nc))
+                    _thr = min(8, _available_cpu_cores())
                     self._lama = LamaMangaONNX(
                         prefer_gpu=self.use_gpu,
                         threads=_thr,

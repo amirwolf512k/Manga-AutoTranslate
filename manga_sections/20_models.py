@@ -63,8 +63,8 @@ def _physical_core_count() -> int:
     except Exception:
         return 1
 
-def _cpu_ocr_budget():
-    """CPU page workers and inference threads per worker, including container limits."""
+def _available_cpu_cores():
+    """Physical cores available to the process including container limits."""
     cores = _physical_core_count()
     try:
         cores = min(cores, len(os.sched_getaffinity(0)))
@@ -77,6 +77,11 @@ def _cpu_ocr_budget():
             cores = min(cores, max(1, int(quota) // int(period)))
     except (OSError, ValueError):
         pass
+    return max(1, cores)
+
+
+def _cpu_ocr_budget():
+    cores = _available_cpu_cores()
     try:
         workers = int(os.environ.get("MANGA_EXT_WORKERS", "0"))
     except ValueError:
@@ -1222,7 +1227,9 @@ def _cpu_thread_fallback(session, model_path: str, use_threads: int,
             return session, use_threads
         provs = list(session.get_providers())
         _cap = 4 if _on_android() else 8
-        cpu_n = max(1, min(_cap, os.cpu_count() or 4))
+        cpu_n = min(_cap, _available_cpu_cores())
+        if int(os.environ.get("MANGA_LAMA_THREADS", "0") or 0) > 0:
+            return session, use_threads
         _accel = [p for p in provs
                   if not str(p).lower().startswith("cpu")]
         if (allow_bump and not _accel
@@ -1409,7 +1416,7 @@ class LamaMangaONNX:
         _env_dis = str(os.environ.get("MANGA_LAMA_CPU_FAST", "") or "").strip()
         if _env_dis.lower() in ("0", "off", "no", "false"):
             return 0
-        return 256
+        return 256 if _on_android() else 192
 
     def _lama_session_is_cpu(self) -> bool:
         try:
@@ -1483,8 +1490,7 @@ class LamaMangaONNX:
                 and self._lama_cpu_side() > 0):
             self._input_cap = self._lama_cpu_side()
             try:
-                print(f"[*] LaMa روی CPU → پچِ 256 (حالتِ سریعِ "
-                      f"نسخهٔ قدیمی؛ GPU می‌ماند 512)", flush=True)
+                print(f"[*] LaMa روی CPU → سقف ورودی {self._input_cap}", flush=True)
             except Exception:
                 pass
         self._fixed_size = False
@@ -1785,13 +1791,13 @@ class LamaMangaONNX:
                 msk = cv2.copyMakeBorder(msk, 0, s - rh, 0, s - rw,
                                          cv2.BORDER_CONSTANT, value=0)
         elif not self._fixed_size and _mx <= s:
-            _min_side = 256
+            _min_side = min(s, 128 if s <= 192 else 256)
             try:
                 _env_ms = int(os.environ.get("MANGA_LAMA_MIN_SIDE", "0") or 0)
                 if _env_ms > 0:
-                    _min_side = _env_ms
-            except Exception:
-                _min_side = 256
+                    _min_side = min(s, _env_ms)
+            except ValueError:
+                pass
             _tgt = max(_mx, _min_side)
             _sc = _tgt / _mx
             if abs(_sc - 1.0) < 1e-6:

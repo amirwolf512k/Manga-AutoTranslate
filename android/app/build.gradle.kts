@@ -12,8 +12,8 @@ android {
         applicationId = "com.amirwolf.mangatranslator"
         minSdk = 24
         targetSdk = 34
-        versionCode = 567
-        versionName = "1.14.567"
+        versionCode = 568
+        versionName = "1.14.568"
 
         val buildAbis = ((findProperty("appAbis") as String?)
             ?: "arm64-v8a,armeabi-v7a")
@@ -68,7 +68,7 @@ android {
 val engineRoot = rootProject.projectDir.parentFile
 tasks.register<Copy>("copyEngineSources") {
     from(engineRoot) {
-        include("manga.py", "manga_app.py")
+        include("manga.py", "manga_app.py", "retouch_core.py")
         include("manga_sections/*.py")
         include("manga_sections/MANIFEST")
     }

@@ -2235,6 +2235,7 @@ class _MangaTranslatorBody_70:
                         inside.append(item)
                 if corner and len(inside) >= 2 and np.mean(crop0[:, :, 1] > 235) > 0.65:
                     merged = inside
+            cand[k][1]["_rec_score"] = float(np.mean([m_[1] for m_ in merged]))
             _hts = []
             for _m in merged:
                 _mb = _bb_of(_m[2])
@@ -5232,6 +5233,8 @@ class _MangaTranslatorBody_70:
                 det_class=b.get("class_name", "") or "",
             ))
             regions[-1].angle_src = ang_src
+            if "_rec_score" in b:
+                regions[-1].ocr_score = b["_rec_score"]
             try:
                 regions[-1].line_texts = list(line_texts or [])
                 regions[-1].line_angs = list(line_angs or [])
@@ -7232,6 +7235,53 @@ class _MangaTranslatorBody_70:
                 pass
         return out
 
+    def _isolated_arc(self, image):
+        """Rectify one curved caption on a blank page before line recognition."""
+        rec = getattr(self.ocr, "rec_only", None)
+        if not callable(rec) or np.mean(image[::6, ::6, 1] < 242) > .05:
+            return None
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        n, _, stats, _ = cv2.connectedComponentsWithStats(cv2.inRange(gray, 0, 185))
+        if not 7 <= n <= 70:
+            return None
+        x, y, w, h, _ = stats[1:].T
+        mh = float(np.median(h))
+        if mh < 10 or min(h) < .45 * mh or max(h) > 2 * mh or max(w) > 2.5 * mh:
+            return None
+        # Fit a circle through the character centers and reject straight or
+        # multi-line samples before invoking the recognizer.
+        u, v = x + w / 2, y + h / 2
+        cx, cy, _ = np.linalg.lstsq(
+            np.column_stack([2*u, 2*v, np.ones_like(u)]), u*u + v*v, rcond=None)[0]
+        radii = np.hypot(u-cx, v-cy)
+        radius = np.median(radii)
+        if not (3 * mh < radius < 45 * mh and np.max(abs(radii-radius)) < .22 * mh):
+            return None
+        sign = 1 if np.mean(v) > cy else -1
+        angles = np.arctan2(u-cx, sign*(v-cy))
+        if max(abs(angles)) > 1.25 or np.ptp(angles) < .45:
+            return None
+        start = min(angles - w/(2*radius)) - .25*mh/radius
+        stop = max(angles + w/(2*radius)) + .25*mh/radius
+        theta = np.linspace(start, stop, max(2, round(radius*(stop-start))))
+        radial = radius + sign*np.linspace(-.75*mh, .75*mh, round(1.5*mh))[:, None]
+        strip = cv2.remap(image, (cx + radial*np.sin(theta)).astype(np.float32),
+                          (cy + sign*radial*np.cos(theta)).astype(np.float32),
+                          cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        try:
+            result = rec(strip)
+        except JobCancelled:
+            raise
+        except Exception:
+            return None
+        if not result or not result[0] or float(result[1]) < .88:
+            return None
+        x0, y0, x1, y1 = map(int, (min(x), min(y), max(x+w), max(y+h)))
+        poly = np.array([[x0,y0],[x1,y0],[x1,y1],[x0,y1]], np.int32)
+        return TextRegion(id=0, boxes=[poly], source_text=str(result[0]).strip(),
+                          rect=(x0, y0, x1-x0, y1-y0), kind="dialogue",
+                          ocr_polys=[poly], det_class="text_free")
+
     def extract_regions_phase(self, image: np.ndarray,
                               pre_boxes: Optional[list] = None
             ) -> Tuple[List[TextRegion], Optional[np.ndarray], dict]:
@@ -7244,7 +7294,17 @@ class _MangaTranslatorBody_70:
         page_boxes: list = []
 
         _raise_if_stop()
-        if self.det is not None:
+        arc = None
+        if image.ndim == 3 and image.shape[2] >= 3:
+            try:
+                arc = self._isolated_arc(image)
+            except JobCancelled:
+                raise
+            except (cv2.error, ValueError, np.linalg.LinAlgError):
+                pass
+        if arc is not None:
+            unique_regions = [arc]
+        elif self.det is not None:
             unique_regions, page_boxes = self._extract_regions_from_bubbles(
                 image, page_cache=_page_cache, pre_boxes=pre_boxes)
             if (not self._ocr_3stage_active()) \
@@ -7271,7 +7331,14 @@ class _MangaTranslatorBody_70:
         _nt_n = 0
         for _r in unique_regions:
             _t = (_r.source_text or "").strip()
-            if _t and not source_has_letters(_t):
+            # Keep uncertain OCR in the export, but avoid erasing decorative
+            # flourishes and small printed background details as dialogue.
+            score = getattr(_r, "ocr_score", 1.0)
+            free = getattr(_r, "det_class", "") == "text_free"
+            if (score < .80 and _t.isascii() and
+                    (free or (len(_t) < 14 and any(c.isdigit() for c in _t)))):
+                _r.no_touch = True
+            elif _t and not source_has_letters(_t):
                 _r.no_touch = True
                 _nt_n += 1
             else:

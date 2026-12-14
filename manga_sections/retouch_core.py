@@ -1,25 +1,16 @@
 # -*- coding: utf-8 -*-
-"""retouch_core — قابلیتِ «مداد» در نمایشگر.
-
-کاربر روی صفحهٔ خروجی، ناحیهٔ ترجمه‌نشده را برمی‌کشد؛ همان ناحیه
-بریده می‌شود، به استخراج (OCR) داده می‌شود، پاکسازی (inpaint) می‌شود،
-با مدلِ منتخب در «یک درخواستِ» پایدارِ سشن ترجمه می‌شود (استریم) و
-ترجمه در همان جایگاه روی صفحه رندر و ذخیره می‌شود؛ نمایشگر هم
-خودش تصویر تازه را می‌گیرد.
-
-پلتفرم‌ها:
-  web    — در پروسهٔ اپِ گرادیو (manga_app.py)؛ رویدادها از طریق فایلِ
-            rt_events.jsonl در پوشهٔ live.
-  android — در پروسهٔ Chaquopy (bridge.py)؛ رویدادها با /rt/api?op=events.
-"""
+"""Reader corrections. One worker per viewer, one provider call per ready batch."""
+from collections import deque
+import secrets
 import json
 import os
 import re
 import threading
 import time
 
-EV_NAME = "rt_events.jsonl"
-EV_MAX = 400_000
+APP_VER = "1.14.568"
+BATCH_WINDOW = 0.32
+SESSION_TTL = 3600
 
 _LOCK = threading.RLock()
 _BY_TOKEN = {}
@@ -62,7 +53,7 @@ def _gc_sessions():
     dead = []
     with _LOCK:
         for tok, s in _BY_TOKEN.items():
-            if s.closed or (now - s.last_busy) > 900:
+            if s.closed or (s.phase == "idle" and now - s.last_busy > SESSION_TTL):
                 dead.append(tok)
         for tok in dead:
             s = _BY_TOKEN.pop(tok)
@@ -102,13 +93,13 @@ def _fint(v, d=0):
 # ---------------------------------------------------------------------------
 # محدودسازی ناحیه روی تصویرِ زندهٔ نمایشگر (وب: برش‌های ۲۰۰۰ پیکسلی)
 # ---------------------------------------------------------------------------
-def _rect_from_fractions_web(page_img, live_img, k, fx, fy, fw, fh):
+def _rect_from_fractions_web(page_img, live_img, k, fx, fy, fw, fh, sliced=True):
     lh, lw = live_img.shape[:2]
     k = max(0, int(k or 0))
-    base = k * 2000
-    slice_h = min(2000, lh - base)
-    if slice_h <= 8:
-        slice_h = max(8, lh - base)
+    base = k * 2000 if sliced else 0
+    slice_h = min(2000, lh - base) if sliced else lh
+    if slice_h <= 0:
+        raise ValueError("برش تصویر معتبر نیست")
     x1 = _fsj(fx) * lw
     x2 = (_fsj(fx) + _fsj(fw)) * lw
     y1 = base + _fsj(fy) * slice_h
@@ -116,12 +107,13 @@ def _rect_from_fractions_web(page_img, live_img, k, fx, fy, fw, fh):
     scale = float(page_img.shape[1]) / float(lw)
     rx1 = int(max(0, round(x1 * scale)))
     rx2 = int(round(x2 * scale))
-    ry1 = int(max(0, round(y1 * scale)))
-    ry2 = int(round(y2 * scale))
+    sy = page_img.shape[0] / float(lh)
+    ry1 = int(max(0, round(y1 * sy)))
+    ry2 = int(round(y2 * sy))
     ph, pw = page_img.shape[:2]
-    rx1 = max(0, min(pw - 2, rx1))
+    rx1 = max(0, min(pw - 8, rx1))
     rx2 = max(rx1 + 8, min(pw, rx2))
-    ry1 = max(0, min(ph - 2, ry1))
+    ry1 = max(0, min(ph - 8, ry1))
     ry2 = max(ry1 + 8, min(ph, ry2))
     return (rx1, ry1, rx2, ry2), scale
 
@@ -144,11 +136,11 @@ class _Session:
         self.hist = []
         self.eng_key = None
         self.eng = None
-        self.ev_dir = self._ev_dir()
-        try:
-            os.makedirs(self.ev_dir, exist_ok=True)
-        except Exception:
-            pass
+        self.events = deque(maxlen=512)
+        self.event_lock = threading.Lock()
+        self.next_id = 0
+        self.initial_cfg = dict(self.cfg)
+        self.providers = {self.cfg.get("provider", "gemini"): dict(self.cfg)}
         threading.Thread(target=self._worker, daemon=True,
                          name="mt-retouch-" + token[:8]).start()
 
@@ -162,26 +154,6 @@ class _Session:
         if ld and os.path.isdir(ld):
             return str(ld)
         return ""
-
-    def _ev_dir(self):
-        d = self._live_dir()
-        if d:
-            return d
-        c = self.ctx
-        out_v = c.get("out_v") or ""
-        if out_v:
-            base = os.path.dirname(os.path.abspath(out_v))
-            if os.path.isdir(base):
-                return base
-        j = c.get("job") or {}
-        for k in ("out", "out_file_path"):
-            p = j.get(k) or ""
-            if p and os.path.isdir(os.path.dirname(os.path.abspath(p))):
-                return os.path.dirname(os.path.abspath(p))
-        try:
-            return os.getcwd()
-        except Exception:
-            return "/tmp"
 
     def _live_page(self, page_i):
         d = self._live_dir()
@@ -250,46 +222,17 @@ class _Session:
 
     # -- رویدادها ----------------------------------------------------------
     def _emit(self, obj):
-        obj = dict(obj or {})
-        with _LOCK:
+        with self.event_lock:
             self.ev_seq += 1
-            obj["seq"] = self.ev_seq
-            obj["t"] = int(time.time() * 1000)
-        line = json.dumps(obj, ensure_ascii=False)
-        path = os.path.join(self.ev_dir, EV_NAME)
-        try:
-            with open(path, "a", encoding="utf-8") as f:
-                f.write(line + "\n")
-            try:
-                if os.path.getsize(path) > EV_MAX:
-                    with open(path, encoding="utf-8") as f:
-                        keep = f.readlines()[-300:]
-                    tmp = path + ".tmp"
-                    with open(tmp, "w", encoding="utf-8") as f:
-                        f.writelines(keep)
-                    os.replace(tmp, path)
-            except Exception:
-                pass
-        except Exception:
-            pass
+            self.events.append(dict(obj, seq=self.ev_seq))
 
     def events_tail(self, off):
-        path = os.path.join(self.ev_dir, EV_NAME)
-        off = _fint(off, 0)
-        try:
-            size = os.path.getsize(path)
-        except OSError:
-            return {"ok": True, "off": off, "data": ""}
-        if off < 0 or off > size:
-            off = 0
-        try:
-            with open(path, "rb") as f:
-                f.seek(off)
-                data = f.read()
-        except Exception:
-            return {"ok": True, "off": off, "data": ""}
-        return {"ok": True, "off": off + len(data),
-                "data": data.decode("utf-8", "replace")}
+        self.last_busy = time.time()
+        with self.event_lock:
+            after = _fint(off, 0)
+            rows = [x for x in self.events if x["seq"] > after]
+            return {"ok": True, "off": self.ev_seq, "phase": self.phase,
+                    "data": "\n".join(json.dumps(x, ensure_ascii=False) for x in rows)}
 
     # -- موتور -------------------------------------------------------------
     def _engine(self):
@@ -319,7 +262,7 @@ class _Session:
                 api_base=base,
                 font_path=font,
                 ocr_langs=langs,
-                gpu=False,
+                gpu=False, device_pref="cpu", clean_method="lama-manga",
                 reading_order=str(cfg.get("reading_order") or "rtl"),
             )
             try:
@@ -338,52 +281,34 @@ class _Session:
         self.eng_key = key
         return inst
 
-    def _switch_model(self, model, provider=None, api_base=None,
-                      api_key=None, temperature=None, top_p=None):
-        inst = self.eng
-        self.cfg["model"] = str(model or "").strip()
-        if provider is not None:
-            self.cfg["provider"] = str(provider)
-        if api_base is not None:
-            self.cfg["api_base"] = str(api_base)
-        if api_key is not None:
-            self.cfg["api_key"] = str(api_key)
-        if temperature is not None:
-            self.cfg["temperature"] = temperature
-        if top_p is not None:
-            self.cfg["top_p"] = top_p
-        if inst is None:
-            return
-        m = _manga()
-        try:
-            inst.model_name = self.cfg.get("model") or inst.model_name
-            try:
-                inst._model_cascade = inst._build_model_cascade(inst.model_name)
-            except Exception:
-                inst._model_cascade = [inst.model_name]
-            try:
-                inst._set_thread_model(inst.model_name, 0)
-            except Exception:
-                pass
-            if provider is not None:
-                try:
-                    presets = m.PROVIDER_PRESETS
-                    p = str(provider)
-                    if p in presets:
-                        inst.provider = p
-                        inst.provider_type = presets[p]["type"]
-                        if presets[p].get("base_url"):
-                            inst.api_base = presets[p]["base_url"]
-                except Exception:
-                    pass
-        except Exception:
-            pass
+    def _switch_model(self, change):
+        # Only the worker can change the active engine. Never forward the old
+        # provider's key or endpoint to another provider.
+        if change.get("model") == "__initial__":
+            cfg = dict(self.initial_cfg)
+        else:
+            provider = change.get("provider") or self.cfg.get("provider", "gemini")
+            cfg = dict(self.providers.get(provider, self.initial_cfg))
+            if provider not in self.providers:
+                cfg.update(provider=provider, api_base="", api_key="")
+            cfg.update({k: change[k] for k in ("model", "api_key", "api_base",
+                        "temperature", "top_p") if change.get(k) is not None})
+        self.cfg = cfg
+        self.providers[cfg.get("provider", "gemini")] = dict(cfg)
+        self.eng = None
+        self.eng_key = None
+        self._emit({"kind": "model", "model": cfg.get("model", "")})
 
-    # -- صف و کارگر --------------------------------------------------------
     def add(self, item):
         with self.qcond:
+            if self.closed:
+                raise RuntimeError("نمایشگر بسته شده است")
+            self.next_id += 1
+            item["rid"] = self.next_id
+            self.last_busy = time.time()
             self.queue.append(item)
             self.qcond.notify_all()
+            return item["rid"]
 
     def close(self):
         if self.closed:
@@ -401,11 +326,24 @@ class _Session:
             batch = []
             with self.qcond:
                 while not self.queue and not self.closed:
-                    self.qcond.wait(timeout=20.0)
+                    self.qcond.wait(timeout=30)
+                    if time.time() - self.last_busy > SESSION_TTL and not self.queue:
+                        self.closed = True
                 if self.closed:
                     return
-                batch = self.queue[:]
-                self.queue.clear()
+                if "switch" in self.queue[0]:
+                    self._switch_model(self.queue.pop(0)["switch"])
+                    continue
+                deadline = time.monotonic() + BATCH_WINDOW
+                while not self.closed and len(self.queue) < 24 and not any("switch" in i for i in self.queue):
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    self.qcond.wait(remaining)
+                if self.closed:
+                    return
+                while self.queue and len(batch) < 24 and "switch" not in self.queue[0]:
+                    batch.append(self.queue.pop(0))
             if not batch:
                 continue
             self.last_busy = time.time()
@@ -463,11 +401,13 @@ class _Session:
                 if ent["regions"]:
                     for r in ent["regions"]:
                         all_items.append((ent["rid"], r))
-        if all_items:
+        if all_items and not self.closed:
             self._translate_turn(inst, all_items)
 
         # ۴) رندر و نوشتن
         for st in page_states:
+            if self.closed:
+                return
             try:
                 self._page_render_write(inst, st)
             except Exception as e:
@@ -491,7 +431,6 @@ class _Session:
         if live_path and os.path.isfile(live_path):
             live_img = self._imread(live_path)
         entries = []
-        all_regs = []
         for it in items:
             rid = it["rid"]
             try:
@@ -507,7 +446,7 @@ class _Session:
                     rect, _sc = _rect_from_fractions_web(
                         img, live_img, it.get("k", 0),
                         it.get("fx", 0), it.get("fy", 0),
-                        it.get("fw", 0), it.get("fh", 0))
+                        it.get("fw", 0), it.get("fh", 0), it.get("sliced", True))
                 self._emit({"kind": "region", "rid": rid, "phase": "ocr"})
                 regs = self._ocr_region(inst, img, rect)
                 if not regs:
@@ -515,39 +454,38 @@ class _Session:
                                 "msg": "متنی در این ناحیه پیدا نشد"})
                     entries.append({"rid": rid, "rect": rect, "regions": []})
                     continue
-                self._emit({"kind": "region", "rid": rid, "phase": "clean",
+                self._emit({"kind": "region", "rid": rid, "phase": "translating",
                             "src": "\n".join(r.source_text for r in regs)})
                 entries.append({"rid": rid, "rect": rect, "regions": regs})
-                all_regs.extend(regs)
             except Exception as e:
                 self._emit({"kind": "region", "rid": rid, "phase": "error",
                             "msg": str(e)[:160]})
-        if not all_regs:
-            return {"page_i": page_i, "page_path": page_path,
-                    "live_path": live_path, "img": img,
-                    "cleaned": None, "entries": entries,
-                    "slices": first.get("slices") or []}
-        self.phase = "clean"
-        try:
-            cleaned = inst.clean_image(img, all_regs)
-        except Exception:
-            cleaned = img
         return {"page_i": page_i, "page_path": page_path,
-                "live_path": live_path, "img": img, "cleaned": cleaned,
-                "entries": entries, "slices": first.get("slices") or []}
+                "live_path": live_path, "img": img, "entries": entries,
+                "slices": first.get("slices") or []}
 
     def _ocr_region(self, inst, img, rect):
         m = _manga()
         try:
-            res = inst._ocr_crop(img, tuple(int(v) for v in rect))
+            h, w = img.shape[:2]
+            x0, y0, x1, y1 = map(int, rect)
+            rect = (max(0, x0), max(0, y0), min(w, x1), min(h, y1))
+            if rect[2] - rect[0] < 5 or rect[3] - rect[1] < 5:
+                return []
+            res = tuple(inst._ocr_crop(img, rect, page_cache={}))
         except Exception:
             return []
         try:
             text, polys, angs, ltexts, blks = (res + ("", [], [], [], []))[:5]
         except Exception:
             return []
-        if not polys:
+        if not polys or not str(text).strip():
             return []
+        if not ltexts or len(ltexts) != len(polys):
+            ltexts = [text] + [""] * (len(polys) - 1)
+            blks = []
+        if not blks or len(blks) != len(polys):
+            blks = [0] * len(polys)
         groups = {}
         for i, b in enumerate(blks):
             try:
@@ -595,7 +533,9 @@ class _Session:
         m = _manga()
         self.phase = "translating"
         payload = [[i + 1, r.source_text] for i, (rid, r) in enumerate(all_items)]
-        pages = [["p1", payload]]
+        for idx, (_, region) in enumerate(all_items, 1):
+            region.id = idx
+        pages = [{"filename": "p1", "dialogues": payload}]
         ctx_txt = ""
         try:
             if self.hist:
@@ -621,6 +561,7 @@ class _Session:
             sys_i = ""
 
         state = self
+        partials = {}
 
         def on_item(pages2):
             try:
@@ -634,8 +575,8 @@ class _Session:
                         if 0 <= i < len(all_items):
                             rid, r = all_items[i]
                             fa = str(tr.get("fa") or tr.get("fa_text") or "").strip()
-                            if fa and fa != (r.translated_text or ""):
-                                r.translated_text = fa
+                            if fa and fa != partials.get(i):
+                                partials[i] = fa
                                 state._emit({"kind": "region", "rid": rid,
                                              "phase": "translating",
                                              "partial": fa})
@@ -661,6 +602,7 @@ class _Session:
             fa = (r.translated_text or "").strip()
             if fa:
                 self.hist.append((r.source_text or "", fa))
+                self.hist = self.hist[-6:]
                 self._emit({"kind": "region", "rid": rid,
                             "phase": "translating", "partial": fa})
             else:
@@ -669,29 +611,46 @@ class _Session:
 
     def _page_render_write(self, inst, st):
         img = st["img"]
-        cleaned = st["cleaned"] if st["cleaned"] is not None else img
-        regs = []
-        rids = []
-        for ent in st["entries"]:
-            for r in ent["regions"]:
-                regs.append(r)
-                rids.append(ent["rid"])
-        if not regs:
+        entries = [ent for ent in st["entries"] if ent["regions"] and
+                   all(str(r.translated_text or "").strip() for r in ent["regions"])]
+        if not entries or self.closed:
             return
+        # A failed translation must never leave an empty balloon. Confine
+        # both inpainting and rendering to confirmed, translated rectangles.
+        self.phase = "clean"
+        regs = [r for ent in entries for r in ent["regions"]]
+        for ent in entries:
+            self._emit({"kind": "region", "rid": ent["rid"], "phase": "clean"})
+        cleaned = inst.clean_image(img, regs)
         self.phase = "render"
-        rendered = inst.render_translations(cleaned, regs, img)
+        result = inst.render_translations(cleaned, regs, img)
+        rendered = img.copy()
+        rids = []
+        for ent in entries:
+            x, y, r, b = ent["rect"]
+            rendered[y:b, x:r] = result[y:b, x:r]
+            rids.append(ent["rid"])
+        if self.closed:
+            return
         page_path = st["page_path"]
+        base, ext = os.path.splitext(page_path)
+        tmp = base + ".rt-" + self.token[:8] + ext
         try:
-            inst._write_image(rendered, page_path, final=True)
-        except Exception:
-            _imwrite_fallback(page_path, rendered)
+            inst._write_image(rendered, tmp, final=False)
+            if self.closed:
+                return
+            os.replace(tmp, page_path)
+        finally:
+            if os.path.isfile(tmp):
+                os.unlink(tmp)
 
         # به‌روزرسانی live و برش‌های نمایشگر
         slot = self._slot_of_page(st["page_i"])
         live_path = st.get("live_path") or ""
         live_dir = self._live_dir()
         updated_live = None
-        if slot > 0 and live_dir:
+        if slot > 0 and live_dir and (self.ctx.get("platform") == "web" or
+                                      os.path.abspath(page_path) != os.path.abspath(live_path)):
             try:
                 _live_write(live_dir, slot, rendered)
                 if live_path:
@@ -699,7 +658,10 @@ class _Session:
             except Exception:
                 pass
 
-        slices = st.get("slices") or []
+        # Android maps unsliced pages to themselves. Do not encode a second
+        # time as JPEG over a PNG or WebP output.
+        slices = [sl for sl in (st.get("slices") or [])
+                  if os.path.abspath(sl["p"]) != os.path.abspath(page_path)]
         if slices:
             src_img = updated_live if updated_live is not None else rendered
             if (not live_path) or (not os.path.abspath(live_path) ==
@@ -709,7 +671,7 @@ class _Session:
 
         for rid in rids:
             self._emit({"kind": "region", "rid": rid, "phase": "rendered"})
-        if slot > 0:
+        if slot > 0 or self.ctx.get("platform") == "android":
             self._emit({"kind": "page", "slot": slot,
                         "page": st["page_i"],
                         "page_path": str(page_path)})
@@ -732,6 +694,11 @@ def _live_write(d, slot, bgr):
             out, format="JPEG", quality=80, optimize=True, progressive=True)
     except Exception:
         cv2.imwrite(out, bgr, [cv2.IMWRITE_JPEG_QUALITY, 80])
+    # Readers display the split files, not just the full live page.
+    if bgr.shape[0] > 2000:
+        _rewrite_slices([{"p": os.path.join(d, "w_%04d_%d.jpg" % (slot, 1 + y//2000)),
+                          "y0": y, "y1": min(y+2000, bgr.shape[0])}
+                         for y in range(0, bgr.shape[0], 2000)], bgr)
     try:
         cnt = os.path.join(d, ".count")
         n = 0
@@ -753,7 +720,7 @@ def _live_write(d, slot, bgr):
 
 def _rewrite_slices(slices, page_bgr):
     import cv2
-    if not page_bgr is None and (not hasattr(page_bgr, "shape")):
+    if page_bgr is None or not hasattr(page_bgr, "shape"):
         return
     ph, pw = page_bgr.shape[:2]
     for s in (slices or []):
@@ -770,7 +737,7 @@ def _rewrite_slices(slices, page_bgr):
             crop = page_bgr[y0:y1, 0:pw]
             if crop is None or crop.size == 0:
                 continue
-            tmp = p + ".tmp"
+            tmp = p + ".tmp.jpg"
             cv2.imwrite(tmp, crop, [cv2.IMWRITE_JPEG_QUALITY, 88])
             if os.path.isfile(tmp):
                 os.replace(tmp, p)
@@ -823,25 +790,13 @@ def api(op, params):
 
 
 def _api_open(params):
-    token = "rt" + ("%x" % int(time.time() * 1000))[-8:] + \
-        re.sub(r"[^a-z0-9]", "", os.urandom(6).hex())[:6]
+    token = secrets.token_hex(16)
     ctx = dict(params.get("ctx") or {})
     cfg = dict(params.get("cfg") or {})
     with _LOCK:
-        old_same_job = None
-        for t, s in _BY_TOKEN.items():
-            if s.ctx.get("sid") and ctx.get("sid") \
-                    and s.ctx.get("sid") == ctx.get("sid"):
-                old_same_job = t
-                break
-        if old_same_job:
-            try:
-                _BY_TOKEN.pop(old_same_job).close()
-            except Exception:
-                pass
         sess = _Session(token, ctx, cfg)
         _BY_TOKEN[token] = sess
-    sess._emit({"kind": "open", "token": token})
+    sess._emit({"kind": "open"})
     return {"ok": True, "token": token,
             "models": sess.models,
             "cur": sess.cfg.get("model") or ""}
@@ -850,7 +805,7 @@ def _api_open(params):
 def _api_add(sess, params):
     if sess.closed:
         return {"ok": False, "error": "سشن بسته است"}
-    rid = int(time.time() * 1000) % 100000000
+    rid = None
     platform = sess.ctx.get("platform") or "web"
     item = None
     if platform == "android":
@@ -858,7 +813,7 @@ def _api_add(sess, params):
         if not page_path or not os.path.isfile(page_path):
             return {"ok": False, "error": "صفحهٔ هدف پیدا نشد"}
         out_path, page_i = sess._out_page_android(page_path)
-        live_path = sess._live_page((page_i - 1) if page_i > 0 else 0)
+        live_path = sess._live_page(page_i - 1) if page_i > 0 else ""
         img = sess._imread(out_path or page_path)
         if img is None:
             return {"ok": False, "error": "تصویر صفحه خوانده نشد"}
@@ -872,12 +827,14 @@ def _api_add(sess, params):
         x2 = (_fsj(params.get("fx")) + _fsj(params.get("fw"))) * w
         yy1 = y0 + _fsj(params.get("fy")) * sh
         yy2 = y0 + (_fsj(params.get("fy")) + _fsj(params.get("fh"))) * sh
-        x1, x2 = int(max(0, min(w - 2, x1))), int(max(x1 + 8, min(w, x2)))
-        yy1, yy2 = int(max(0, min(h - 2, yy1))), int(max(yy1 + 8, min(h, yy2)))
+        x1 = int(max(0, min(w - 8, x1)))
+        x2 = int(min(w, max(x1 + 8, x2)))
+        yy1 = int(max(0, min(h - 8, yy1)))
+        yy2 = int(min(h, max(yy1 + 8, yy2)))
         item = {
             "rid": rid, "page_key": "p%s" % out_path,
             "page_path": out_path or page_path,
-            "live_path": live_path, "page_i": (page_i - 1) if page_i > 0 else 0,
+            "live_path": live_path, "page_i": page_i - 1,
             "rect": (x1, yy1, x2, yy2), "from_live": False, "k": 0,
             "slices": _slices_of(params),
         }
@@ -891,12 +848,12 @@ def _api_add(sess, params):
             "rid": rid, "page_key": "p%d" % page_i, "page_path": page_path,
             "live_path": live_path, "page_i": page_i, "from_live": True,
             "k": _fint(params.get("k"), 0),
+            "sliced": params.get("sliced", True),
             "fx": _fsj(params.get("fx")), "fy": _fsj(params.get("fy")),
             "fw": _fsj(params.get("fw")), "fh": _fsj(params.get("fh")),
             "slices": [],
         }
-    sess.add(item)
-    return {"ok": True, "rid": rid}
+    return {"ok": True, "rid": sess.add(item)}
 
 
 def _slices_of(params):
@@ -918,14 +875,7 @@ def _api_model(sess, params):
     model = str(params.get("model") or "").strip()
     if not model:
         return {"ok": False, "error": "نام مدل خالی است"}
-    sess._switch_model(
-        model,
-        provider=params.get("provider"),
-        api_base=params.get("api_base"),
-        api_key=params.get("api_key"),
-        temperature=params.get("temperature"),
-        top_p=params.get("top_p"))
-    sess._emit({"kind": "model", "model": model})
+    sess.add({"switch": dict(params, model=model)})
     return {"ok": True, "model": model}
 
 

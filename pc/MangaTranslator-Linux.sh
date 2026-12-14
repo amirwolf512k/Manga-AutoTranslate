@@ -40,6 +40,7 @@ mirrors = [
 files = {
     "manga.py": b"APP_VER",
     "manga_app.py": b"def run_web",
+    "retouch_core.py": b"def retouch_api",
     "requirements.txt": b"numpy",
     "VERSION": b"versionCode",
 }

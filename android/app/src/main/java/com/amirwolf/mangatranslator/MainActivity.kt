@@ -5035,6 +5035,7 @@ class MainActivity : AppCompatActivity() {
                             } else {
                                 val pj = org.json.JSONObject()
                                 if (op == "add") {
+                                    pj.put("token", u.getQueryParameter("token") ?: "")
                                     val ii = u.getQueryParameter("i")?.toIntOrNull() ?: -1
                                     val target = if (ii in paths.indices) paths[ii] else ""
                                     if (target.isNotBlank()) {

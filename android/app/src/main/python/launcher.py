@@ -8,7 +8,7 @@ LOGS = []
 
 _GITHUB_RAW = ("https://raw.githubusercontent.com/"
                "amirwolf512k/Manga-AutoTranslate/main/")
-_UPDATE_FILES = ("manga.py", "manga_app.py")
+_UPDATE_FILES = ("manga.py", "manga_app.py", "manga_sections/retouch_core.py")
 
 _UPDATE_MIRRORS = (
     "https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/",
@@ -43,7 +43,7 @@ def status():
         files_dir = os.environ.get("MANGA_FILES_DIR") or os.getcwd()
         upd = os.path.join(files_dir, "updates")
         out = list(LOGS)
-        for n in ("manga.py", "manga_app.py"):
+        for n in ("manga.py", "manga_app.py", "manga_sections/retouch_core.py"):
             p = os.path.join(upd, n)
             if os.path.isfile(p):
                 out.append("%s: هست (%d بایت)" % (n, os.path.getsize(p)))
@@ -71,14 +71,14 @@ def _cmp_ver(a, b):
 
 def _file_ver(upd_dir, name):
     try:
-        with open(os.path.join(upd_dir, ".ver_" + name), encoding="utf-8") as f:
+        with open(os.path.join(upd_dir, ".ver_" + name.replace("/", "_")), encoding="utf-8") as f:
             return f.read().strip()
     except Exception:
         return "0"
 
 def _stamp(upd_dir, name, ver):
     try:
-        with open(os.path.join(upd_dir, ".ver_" + name), "w", encoding="utf-8") as f:
+        with open(os.path.join(upd_dir, ".ver_" + name.replace("/", "_")), "w", encoding="utf-8") as f:
             f.write(ver)
     except Exception:
         pass
@@ -94,7 +94,7 @@ def check_bundled(files_dir):
 
     upd = os.path.join(files_dir, "updates")
     os.makedirs(upd, exist_ok=True)
-    for n in ("manga.py", "manga_app.py"):
+    for n in ("manga.py", "manga_app.py", "manga_sections/retouch_core.py"):
         p = os.path.join(upd, n)
         if os.path.isfile(p) and os.path.getsize(p) < 1000:
             try:
@@ -237,6 +237,7 @@ def apply_updates(files_dir):
     downloads = {}
     for name in _UPDATE_FILES:
         new_p = os.path.join(upd_dir, name + ".new")
+        os.makedirs(os.path.dirname(new_p), exist_ok=True)
         try:
             data = _download(name, new_p)
         except Exception as e:
@@ -284,6 +285,7 @@ def apply_updates(files_dir):
             continue
         data, remote_ver = downloads[name]
         new_p = os.path.join(upd_dir, name + ".new")
+        os.makedirs(os.path.dirname(new_p), exist_ok=True)
         try:
             cur = _file_ver(upd_dir, name)
             if cur == "0":

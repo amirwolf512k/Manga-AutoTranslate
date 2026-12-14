@@ -13,11 +13,11 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.567"
+APP_VER = "1.14.568"
 
 # هم‌خوانِ ۲.۵بعدی (سبکِ Live2D) — مدلِ ساخته‌شده با کد (Canvas + فیزیکِ فنری)، جایگزینِ نکو-گِرلِ SVGِ قبلی.
 # یک منبع برای هر دو نمایشگرِ وب (زنده + مستقل)؛ نسخهٔ اندروید در android/app/src/main/assets/reader.html.
-_NEKO2D_JS = r"""/* Neko2D v16 — خوراکی، پروانه، برف و گلبرگ، سطح علاقه، پیژامهٔ شب — هم‌خوانِ Live2D-سبک با همان طراحیِ مرجع (شیتِ «LIVE2D MODEL DESIGN»).
+_NEKO2D_JS = r"""/* Neko2D v17 — خوراکی، پروانه، برف و گلبرگ، سطح علاقه، پیژامهٔ شب — هم‌خوانِ Live2D-سبک با همان طراحیِ مرجع (شیتِ «LIVE2D MODEL DESIGN»).
    روش: خودِ تصویرِ کاراکتر روی یک مشِ ۲۸×۵۶ (WebGL) سوار شده و با «دفورمرها» مثلِ Live2D تغییرشکل می‌دهد:
    چرخشِ سه‌بعدیِ سر (پارالاکس)، پلک‌زدنِ واقعی، دهانِ متحرک، نفس، تابِ مو/دُم/گوش با فیزیکِ فنری.
    استفاده:  Neko2D.init({ scroller: el|null, page: function(){ return [cur, total]; }, ut: UT })
@@ -113,7 +113,7 @@ _NEKO2D_JS = r"""/* Neko2D v16 — خوراکی، پروانه، برف و گل�
     '#nk2d.glide{transition:left .8s cubic-bezier(.3,1.2,.5,1),top .8s cubic-bezier(.3,1.2,.5,1),opacity .4s,transform .6s}' +
     '#nk2d.away{opacity:0;pointer-events:none}' +
     '#nk2d.off{display:none}' +
-    '@media (min-width:768px){#nk2d{top:auto;bottom:96px;right:14px}}' +
+    '@media (min-width:768px){#nk2d{top:auto;bottom:166px;right:14px}}' +
     '.nk-say{position:absolute;bottom:calc(100% - 22px);right:6px;max-width:190px;width:max-content;background:#fff;color:#24222b;border-radius:14px;padding:6px 11px;font:500 12.5px/1.55 Vazirmatn,Sahel,Tahoma,sans-serif;direction:rtl;text-align:right;box-shadow:0 5px 16px rgba(0,0,0,.3);opacity:0;transform:translateY(6px) scale(.9);transition:opacity .2s,transform .2s;pointer-events:none;z-index:2}' +
     '.nk-say.show{opacity:1;transform:none}' +
     '.nk-say:after{content:"";position:absolute;bottom:-5px;right:22px;width:10px;height:10px;background:#fff;transform:rotate(45deg)}' +
@@ -121,12 +121,15 @@ _NEKO2D_JS = r"""/* Neko2D v16 — خوراکی، پروانه، برف و گل�
     '#nk2d.sd .nk-say{bottom:auto;top:calc(100% + 8px)}#nk2d.sd .nk-say:after{bottom:auto;top:-5px}' +
     '.nk-pill{position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:-12px;background:rgba(16,16,22,.88);color:#eef0f6;border:1px solid rgba(255,255,255,.13);border-radius:10px;padding:1px 9px;font:600 11px/1.6 Vazirmatn,Sahel,Tahoma,sans-serif;white-space:nowrap;direction:rtl;pointer-events:none;transition:opacity .4s}' +
     '.nk-pill span{unicode-bidi:isolate;direction:rtl}.nk-pill.dim{opacity:0}#nk2d.sd .nk-pill{opacity:0}' +
-    '#nk2d-menu{position:fixed;z-index:86;display:none;grid-template-columns:repeat(5,52px);gap:6px;padding:10px;background:rgba(20,20,28,.94);border:1px solid rgba(255,255,255,.12);border-radius:18px;box-shadow:0 10px 30px rgba(0,0,0,.5);direction:rtl;font-family:Vazirmatn,Sahel,Tahoma,sans-serif}' +
-    '#nk2d-menu.show{display:grid}' +
-    '#nk2d-menu .nk-h{grid-column:1/-1;color:#cfd3dd;font-size:12px;text-align:center;padding-bottom:2px}' +
-    '#nk2d-menu button{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;border-radius:12px;background:rgba(255,255,255,.06);color:#e9ebf2;font-size:10.5px}' +
-    '#nk2d-menu button:active,#nk2d-menu button:hover{background:rgba(120,170,255,.22)}' +
-    '#nk2d-menu button b{font-size:20px;line-height:1.1;font-weight:400}' +
+    '#nk2d-menu{position:fixed;z-index:100;display:none;width:min(342px,96vw);max-height:90vh;overflow:auto;overscroll-behavior:contain;box-sizing:border-box;padding:13px;border-radius:22px;border:1px solid #c7bcff45;background:linear-gradient(145deg,#302749fa,#131a2afb 65%);box-shadow:0 16px 50px #08091977;color:#f7f5ff;font-size:14px;line-height:1.6;direction:rtl;touch-action:pan-y}' +
+    '#nk2d-menu.show{display:block}#nk2d-menu .nk-h{display:flex;align-items:center;gap:10px;padding:0 3px 10px;font-size:16px;font-weight:700}' +
+    '#nk2d-menu .nk-h span{color:#ffbbcc;font-size:13px;flex:1}' +
+    '#nk2d-menu .nk-tabs,#nk2d-menu .nk-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}' +
+    '#nk2d-menu .nk-tabs{background:#080e214d;border-radius:13px;padding:4px;margin-bottom:10px;gap:2px}' +
+    '#nk2d-menu button{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:4px;border-radius:11px;min-height:36px;font-size:12px;color:#dad6ee}' +
+    '#nk2d-menu .nk-h button{width:36px;font-size:22px}#nk2d-menu .nk-grid button{background:#ffffff0c;min-height:70px;line-height:1.45}' +
+    '#nk2d-menu button:hover,#nk2d-menu button:active{background:#b8a6ff33;color:white}#nk2d-menu button:focus-visible{outline:2px solid #86f5dc}' +
+    '#nk2d-menu button[aria-pressed=true]{background:#a1eadc;color:#102537;font-weight:bold}#nk2d-menu button b{font-size:24px;line-height:1.2;font-weight:400}' +
     '#nk2d-back{position:fixed;z-index:57;right:0;top:42%;width:30px;height:44px;border-radius:16px 0 0 16px;background:rgba(30,30,38,.88);border:1px solid rgba(255,255,255,.15);border-right:0;display:none;align-items:center;justify-content:center;cursor:pointer;font-size:17px;color:#fff}' +
     '#nk2d-back.show{display:flex}';
 
@@ -164,6 +167,7 @@ _NEKO2D_JS = r"""/* Neko2D v16 — خوراکی، پروانه، برف و گل�
 
     var SIZES = [0.8, 1, 1.3];
     var sizeI = LSget('nk2dSize', 1); if (!(sizeI >= 0 && sizeI <= 2)) sizeI = 1;
+    var quiet = !!LSget('nk2dQuiet', false);
     var soundOn = !!LSget('nk2dSound', false);
     var aff = LSget('nk2dAff', 0) | 0;
     var cssW = 110, cssH = 198, dpr = 1;
@@ -525,18 +529,18 @@ _NEKO2D_JS = r"""/* Neko2D v16 — خوراکی، پروانه، برف و گل�
       var h = '<span>' + fa(Math.round(inf.pct * 100)) + '٪</span>';
       var pg = pageInfo();
       if (pg) { var pct = pg[0] / pg[1], mile = pct >= 0.99 ? 4 : pct >= 0.75 ? 3 : pct >= 0.5 ? 2 : pct >= 0.25 ? 1 : 0;
-        if (mile > lastMile && lastMile >= 0 && S !== 'sleep') { say(L('mile')[mile - 1], 3600); if (mile === 4) confetti(22); }
+        if (mile > lastMile && lastMile >= 0 && !quiet && curS !== 'sleep') { say(L('mile')[mile - 1], 3600); if (mile === 4) confetti(22); }
         if (pct < 0.1) lastMile = 0; else lastMile = Math.max(lastMile, mile); } if (pg) h += ' · <span>' + fa(pg[0]) + ' از ' + fa(pg[1]) + '</span>';
       pill.innerHTML = h;
     }
 
     /* ---------- گفتار و صدا ---------- */
     var sayTill = 0;
-    function say(txt, ms) { if (!txt) return; sayEl.textContent = txt; sayEl.classList.add('show'); sayTill = now() + (ms || 3200); talkTill = now() + Math.min(1600, 220 + txt.length * 70); }
+    function say(txt, ms) { if (quiet || !txt) return; sayEl.textContent = txt; sayEl.classList.add('show'); sayTill = now() + (ms || 3200); talkTill = now() + Math.min(1600, 220 + txt.length * 70); }
     function sayK(key, ms, prob) { if (prob != null && Math.random() > prob) return; say(pick(L(key)), ms); }
     var talkTill = 0, AC = null;
     function meow(pitch, len) {
-      if (!soundOn) return;
+      if (quiet || !soundOn) return;
       try {
         AC = AC || new (window.AudioContext || window.webkitAudioContext)();
         var t = AC.currentTime, o = AC.createOscillator(), f = AC.createBiquadFilter(), g = AC.createGain();
@@ -949,6 +953,7 @@ _NEKO2D_JS = r"""/* Neko2D v16 — خوراکی، پروانه، برف و گل�
       if (yarnOn && !root.classList.contains('off')) return 'yarn';
       if (bookOn && !root.classList.contains('off')) return 'book';
       if (state === 'sleep') return 'sleep';
+      if (quiet) return 'focus';
       var inf = info();
       if (inf.atEnd) { if (!endT) endT = t; if (t - endT > 2200) return 'sad'; } else { endT = 0; sadSaid = false; }
       if (scrollV > 0.9 && t - lastScrollT < 600) return 'excited';
@@ -1036,6 +1041,11 @@ _NEKO2D_JS = r"""/* Neko2D v16 — خوراکی، پروانه، برف و گل�
       }
       tg.ax = gx * 0.85 + Math.sin(t / 470) * 0.03; tg.ay = gy * 0.6; if (bfOn && S === 'idle') { tg.ax = Math.sin(tm * 0.9 + bfSeed) * 0.95; tg.ay = -0.25 + Math.sin(tm * 2.3 + bfSeed) * 0.3; tg.earT = 0.7; } tg.az = Math.sin(t / 1400) * 0.045 - gx * 0.05; tg.bx = Math.sin(t / 1900) * 0.022; tg.lean = Math.sin(t / 2600 + 0.8) * 0.014; tg.shift = Math.sin(t / 3400) * 7; spinFlare = 0; turnA = 0;
       switch (S) {
+        case 'focus': tg.ay = 0.5; tg.az = 0.06; tg.tailAmp = 0.25; tg.ax = reduced ? 0 : Math.sin(t / 780) * 0.38; break;
+        case 'think': tg.ay = -0.5; tg.az = -0.16; tg.ax = 0.52; tg.earT = 0.6; tg.tailWag = 0.55; break;
+        case 'proud': hl = hr = 1; mm = 1; tg.ay = -0.26; tg.blush = 0.66; tg.az = 0.1; tg.tailWag = 1.9; break;
+        case 'cheer': hl = hr = 1; mm = 1; tg.mOpen = 0.42; tg.hop = reduced ? 0 : -12 * Math.abs(Math.sin(t / 185)); tg.earT = 0.8; break;
+        case 'bow': lid = 1; tg.ay = 0.8; tg.lean = 0.16; tg.blush = 0.42; tg.hop = reduced ? 0 : 8 * Math.sin(t / 380); break;
         case 'excited': hl = hr = 1; mm = 1; tg.mOpen = 0.6; tg.hop = reduced ? 0 : -Math.abs(Math.sin(t / 110)) * 17; tg.sq = Math.sin(t / 110) * 0.35; tg.az = Math.sin(t / 220) * 0.07; tg.bx = Math.sin(t / 220) * 0.04; tg.shift = Math.sin(t / 220) * 8; tg.tailWag = 3; tg.tailAmp = 1.6; tg.blush = 0.6; if (Math.random() < dt * 4) addFx('spark', rnd(60, 500), rnd(40, 500), { max: 0.8 }); break;
         case 'stress': mm = 3; tg.earT = -0.3; tg.tailWag = 2.4; tg.tailAmp = 1.5; tg.ax = Math.sin(t / 160) * 0.5; tg.ay = 0.3; tg.az = Math.sin(t / 90) * 0.03; tg.shake = 0.8; tg.sq = 0.3; tg.shift = Math.sin(t / 130) * 4; if (Math.random() < dt * 0.6) addFxH('drop', -95, -40, { vy: 40, max: 1.2, s: 1.2 }); break;
         case 'sad': mm = 4; lid = 0.45; tg.ay = 0.95; tg.az = 0.07; tg.bx = 0.035; tg.lean = 0.03; tg.sq = 0.4; tg.hop = 5; tg.shift = -5; tg.earT = -0.55; tg.tailWag = 0.25; tg.tailAmp = 0.4; if (Math.random() < dt * 1.4) { var e = Math.random() < 0.5 ? EYE_L : EYE_R, ep = deform(e[0], e[1] + 12, -1); addFx('drop', ep[0], ep[1], { vy: 60, g: 140, max: 1.1, s: 0.8 }); } break;
@@ -1083,6 +1093,11 @@ _NEKO2D_JS = r"""/* Neko2D v16 — خوراکی، پروانه، برف و گل�
       var w1 = Math.sin(t / 230), e0 = (t - reactT0) / 1000, sn;
       function L_(x, y) { ik(tg, -1, x, y); } function R_(x, y) { ik(tg, 1, x, y); }
       switch (S) {
+        case 'focus': L_(185, 410); R_(285, 410); break;
+        case 'think': L_(178, 428); R_(275, 314 + (reduced ? 0 : Math.sin(t / 250) * 6)); break;
+        case 'proud': L_(102, 454); R_(374, 454); tg.lgL = -0.09; tg.lgR = 0.09; break;
+        case 'cheer': sn = reduced ? 0 : Math.sin(t / 185) * 55; L_(84, 184 + sn); R_(386, 184 - sn); break;
+        case 'bow': L_(222, 496); R_(248, 496); break;
         case 'excited': sn = Math.sin(t / 110) * 20; L_(112, 248 + sn); R_(358, 248 - sn); tg.liftL = Math.max(0, Math.sin(t / 110)) * 0.5; tg.liftR = Math.max(0, -Math.sin(t / 110)) * 0.5; tg.footL = Math.sin(t / 110) * 0.7; tg.footR = -Math.sin(t / 110) * 0.7; break;
         case 'stress': sn = Math.sin(t / 45) * 3; L_(203 + sn, 348); R_(269 - sn, 348); tg.lgL = tg.lgR = -0.05; tg.footL = -0.3; tg.footR = 0.3; break;
         case 'sad': sn = Math.sin(t / 700) * 6; L_(88 + sn, 614); R_(382 + sn, 614); tg.lgL = tg.lgR = -0.04; tg.footL = -0.25; tg.footR = 0.25; break;
@@ -1290,24 +1305,57 @@ _NEKO2D_JS = r"""/* Neko2D v16 — خوراکی، پروانه، برف و گل�
       [null, null, function () { soundOn = !soundOn; LSset('nk2dSound', soundOn); if (soundOn) meow(1); }],
       ['👁', 'مخفی کن', function () { sayK('hide', 1800); setTimeout(function () { root.classList.add('off'); backBtn.classList.add('show'); LSset('nk2dOff', true); }, 1500); }]
     ];
+    var poses = [
+      ['📚','تمرکز','focus','با هم بخونیم!'],
+      ['💭','فکر کردن','think','بذار یه کم فکر کنم…'],
+      ['🏅','افتخار','proud','دیدی از پسش بر اومدیم؟'],
+      ['🎉','تشویق','cheer','آفرین!'],
+      ['🌸','تعظیم','bow','ممنون که همراهمی!']
+    ];
+    function pose(p) { setReact(p[2], 3500); say(p[3], 2000); if (!reduced && p[2] === 'cheer') confetti(); }
+    api.feedback = function (phase) {
+      if (!quiet && !root.classList.contains('off') && !held) setReact(phase === 'rendered' ? 'proud' : 'think', 2300);
+    };
+    var activeGroup = 0;
     function openMenu() {
+      var groups = [
+        ['حرکت‌ها', [0, 1, 2, 3, 5, 13, 14, 15]],
+        ['حالت‌ها', poses.map(function (p) { return [p[0],p[1],function () { pose(p); }]; }).concat([4,16,17])],
+        ['بازی', [6,7,8,10,11,12,18]],
+        ['تنظیمات', [9,19,20, ['📕', quiet ? 'مطالعهٔ آرام ✓' : 'مطالعهٔ آرام', function () {
+          quiet = !quiet; LSset('nk2dQuiet', quiet); sayEl.classList.remove('show'); react = ''; state = 'idle';
+        }],21]]
+      ];
       menu.innerHTML = '';
-      var h = document.createElement('div'); h.className = 'nk-h'; h.textContent = '❤ ' + fa(Math.max(0, aff)) + ' · ' + pick(L('menu')); menu.appendChild(h);
-      MENU.forEach(function (m) {
-        var b = document.createElement('button'); b.type = 'button';
-        var ic = m[0], lb = m[1];
-        if (ic === null) { ic = soundOn ? '🔊' : '🔇'; lb = soundOn ? 'صدا روشن' : 'بی‌صدا'; }
-        b.innerHTML = '<b>' + ic + '</b>' + lb;
-        b.addEventListener('click', function (ev) { ev.stopPropagation(); closeMenu(); m[2](); });
-        menu.appendChild(b);
-      });
-      menu.classList.add('show');
-      var r = rect(), mw = menu.offsetWidth, mh = menu.offsetHeight;
-      var x = clamp(r.left + r.width / 2 - mw / 2, 6, window.innerWidth - mw - 6);
-      var y = r.top > mh + 20 ? r.top - mh + 30 : Math.min(r.bottom - 10, window.innerHeight - mh - 6);
-      menu.style.left = x + 'px'; menu.style.top = Math.max(6, y) + 'px';
-      setReact('curious', 1200);
+      menu.setAttribute('role','dialog'); menu.setAttribute('aria-label','نکو');
+      function node(parent, tag, cls, text) {
+        var n = document.createElement(tag); n.className = cls; n.textContent = text || ''; parent.appendChild(n); return n;
+      }
+      var h = node(menu,'div','nk-h','نکو');
+      node(h,'span','','♥ ' + fa(Math.max(0,aff)));
+      var exit = node(h,'button','','×'); exit.setAttribute('aria-label','بستن'); exit.onclick = closeMenu;
+      var tabs = node(menu,'div','nk-tabs'), grid = node(menu,'div','nk-grid');
+      function show(i) {
+        activeGroup = i; grid.innerHTML = '';
+        Array.from(tabs.children).forEach(function (btn,k) { btn.setAttribute('aria-pressed',String(i === k)); });
+        groups[i][1].forEach(function (entry) {
+          var m = typeof entry === 'number' ? MENU[entry] : entry;
+          var b = node(grid,'button',''); b.type = 'button';
+          var icon = m[0] || (soundOn ? '🔊' : '🔇'), label = m[1] || (soundOn ? 'صدا روشن' : 'بی‌صدا');
+          node(b,'b','',icon).setAttribute('aria-hidden','true'); node(b,'span','',label);
+          b.onclick = function (e) { e.stopPropagation(); closeMenu(); m[2](); };
+        });
+        var r = rect(), mw = menu.offsetWidth, mh = menu.offsetHeight;
+        menu.style.left = clamp(r.left + r.width/2 - mw/2, 6, window.innerWidth - mw - 6) + 'px';
+        menu.style.top = clamp(r.top > mh + 20 ? r.top - mh + 10 : r.bottom - 10, 6, window.innerHeight - mh - 6) + 'px';
+      }
+      groups.forEach(function (g,i) { node(tabs,'button','',g[0]).onclick = function () { show(i); }; });
+      menu.classList.add('show'); show(activeGroup); setReact('curious', 1200);
+      tabs.children[activeGroup].focus({preventScroll:true});
     }
+    root.tabIndex = 0; root.setAttribute('role','button'); root.setAttribute('aria-label','منوی نکو');
+    root.addEventListener('keydown',function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openMenu(); } });
+    menu.addEventListener('keydown',function (e) { if (e.key === 'Escape') { closeMenu(); root.focus({preventScroll:true}); } });
     function closeMenu() { menu.classList.remove('show'); }
     document.addEventListener('pointerdown', function (e) { if (menu.classList.contains('show') && !menu.contains(e.target) && !root.contains(e.target)) closeMenu(); }, true);
     backBtn.addEventListener('click', function () { root.classList.remove('off'); backBtn.classList.remove('show'); LSset('nk2dOff', false); kick(); setReact('wave', 2400, 'unhide'); });
@@ -1332,7 +1380,7 @@ _NEKO2D_JS = r"""/* Neko2D v16 — خوراکی، پروانه، برف و گل�
     imgBase.onload = onImg; imgPatch.onload = onImg; imgArms.onload = onImg; imgBack.onload = onImg; imgArms.src = ARMS_SRC;
     imgBase.src = BASE_SRC; imgPatch.src = PATCH_SRC; imgBack.src = BACK_SRC;
     bubbleSide(); updatePill();
-    setTimeout(function () { if (!root.classList.contains('off')) { idleAct('wave'); say(greet(), 3000); } }, 900);
+    setTimeout(function () { if (!quiet && !root.classList.contains('off')) { idleAct('wave'); say(greet(), 3000); } }, 900);
     kick();
 
     window.__nekoForce = function (s, ms) {
@@ -1511,7 +1559,7 @@ def _ui_t_json_file():
 
 
 _UT_JS_HELPER = (
-    "<script>function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}"
+    "<script>function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d"
     "}catch(e){return d}}"
     "(function(){function p(){try{"
     "if(!window.UI_T)return;"
@@ -2452,7 +2500,7 @@ def download_fonts(log=print) -> int:
 
 GITHUB_RAW_BASE = ("https://raw.githubusercontent.com/"
                    "amirwolf512k/Manga-AutoTranslate/main/")
-UPDATE_FILES = ("manga.py", "manga_app.py", "Manga.bat", "manga.sh")
+UPDATE_FILES = ("manga.py", "manga_app.py", "manga_sections/retouch_core.py", "Manga.bat", "manga.sh")
 UPDATE_INTERVAL_S = 30 * 60
 UPD_DIR = os.path.join(WORK_DIR, "updates")
 
@@ -7854,187 +7902,11 @@ _REFRESH_FAB_JS = """
       } catch (e) { location.reload(); }
     };
     (document.body || document.documentElement).appendChild(b);
+    css.textContent += 'body:has(#mangaReaderOverlay) #mtRefreshFab{display:none}';
   } catch (e) {}
   return [];
 }
 """
-
-# مدادِ ترجمهٔ ناحیه‌ها — روی صفحهٔ اصلی، بالای دکمهٔ رفرش (چپِ پایین).
-# سشن را با مقادیرِ فرم باز میکند و توکن را به نمایشگرِ داخلِ iframe میرساند.
-_PENCIL_FAB_JS = """
-() => {
-  try {
-    if (document.getElementById('mtPencilFab')) return [];
-    var css = document.createElement('style');
-    css.textContent = ""
-      + "#mtPencilFab{position:fixed;left:16px;bottom:136px;width:46px;"
-      + "height:46px;border-radius:50%;background:rgba(13,13,16,.97);"
-      + "border:2px solid #3a8bff;cursor:pointer;z-index:2147483640;"
-      + "display:flex;align-items:center;justify-content:center;"
-      + "box-shadow:0 6px 18px rgba(0,0,0,.55);padding:0;"
-      + "transition:transform .15s}"
-      + "#mtPencilFab:hover{transform:scale(1.08)}"
-      + "#mtPencilFab:active{transform:scale(.95)}"
-      + "#mtPencilFab.on{background:#101f38;border-color:#6fb3ff}"
-      + "#mtPencilFab svg{pointer-events:none}"
-      + "#mtPencilFab .spin{display:none}"
-      + "#mtPencilFab.busy .spin{display:block}"
-      + "#mtPencilFab.busy .ic{display:none}"
-      + ".mtRtToast{position:fixed;top:14px;left:50%;transform:translateX(-50%);"
-      + "background:rgba(16,22,38,.96);color:#dfe8ff;border:1px solid #3a8bff;"
-      + "border-radius:12px;padding:9px 16px;font-size:.9rem;z-index:2147483645;"
-      + "direction:rtl;font-family:inherit;box-shadow:0 8px 24px rgba(0,0,0,.5);"
-      + "max-width:86vw;text-align:center}";
-    (document.head || document.documentElement).appendChild(css);
-
-    function toast(msg){
-      try {
-        var d = document.createElement('div');
-        d.className = 'mtRtToast';
-        d.textContent = msg;
-        (document.body || document.documentElement).appendChild(d);
-        setTimeout(function(){ try{ d.remove(); }catch(e){} }, 2600);
-      } catch (e) {}
-    }
-    function gv(id){
-      try {
-        var el = document.getElementById(id);
-        if (!el) return '';
-        var inp = el.querySelector('input:not([type=hidden]),textarea');
-        if (inp) return (inp.value || '').trim();
-        var lbl = el.querySelector('.selected, [aria-selected=true]');
-        return lbl ? (lbl.textContent || '').trim() : '';
-      } catch (e) { return ''; }
-    }
-    function apiRoot(){
-      try {
-        var r = (window.gradio_config && window.gradio_config.root) || '';
-        return String(r).replace(/\\/$/, '');
-      } catch (e) { return ''; }
-    }
-    function callApi(name, data){
-      var root = apiRoot();
-      var urls = [root + '/gradio_api/call/' + name,
-                  root + '/call/' + name];
-      var i = 0;
-      return new Promise(function(res, rej){
-        function tryNext(){
-          if (i >= urls.length) { rej(new Error('unreachable')); return; }
-          var u = urls[i++];
-          fetch(u, {method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({data: data})})
-            .then(function(r){
-              if (r.status === 404 || r.status === 405) throw 0;
-              return r.json();
-            })
-            .then(function(j){
-              fetch(u + '/' + j.event_id).then(function(r){ return r.text(); })
-                .then(function(txt){
-                  var mm = txt.match(/event:\\s*complete[\\s\\S]*?data:\\s*(.*)/);
-                  if (mm) {
-                    try { res(JSON.parse(mm[1])); }
-                    catch (e) { rej(new Error('parse')); }
-                    return;
-                  }
-                  var me = txt.match(/event:\\s*error[\\s\\S]*?data:\\s*(.*)/);
-                  rej(new Error(me ? me[1] : 'err'));
-                }).catch(function(){ rej(new Error('sse')); });
-            })
-            .catch(function(){ tryNext(); });
-        }
-        tryNext();
-      });
-    }
-    function readerWin(){
-      try {
-        var ov = document.getElementById('mangaReaderOverlay');
-        if (!ov) return null;
-        var fr = ov.querySelector('iframe');
-        return fr ? (fr.contentWindow || null) : null;
-      } catch (e) { return null; }
-    }
-    var S = { on: false, token: '', models: [], cur: '' };
-    var b = document.createElement('button');
-    b.type = 'button';
-    b.id = 'mtPencilFab';
-    b.title = 'مداد — ترجمهٔ ناحیهٔ ناتمام';
-    b.setAttribute('aria-label', 'مداد — ترجمهٔ ناحیهٔ ناتمام');
-    b.innerHTML = ""
-      + "<svg class='ic' viewBox='0 0 24 24' width='22' height='22' "
-      + "fill='none' stroke='#cfe1ff' stroke-width='2' stroke-linecap='round' "
-      + "stroke-linejoin='round'>"
-      + "<path d='M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z'/>"
-      + "<path d='M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34"
-      + "a.9959.9959 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z'/>"
-      + "</svg>"
-      + "<svg class='spin' viewBox='0 0 24 24' width='22' height='22' "
-      + "fill='none' stroke='#6fb3ff' stroke-width='2.4' "
-      + "stroke-linecap='round'><path d='M21 12a9 9 0 1 1-2.64-6.36'/>"
-      + "<path d='M21 3v6h-6'/></svg>";
-    b.onclick = function(){
-      var w = readerWin();
-      if (!w) { toast('اول «نمایش» را باز کنید'); return; }
-      if (S.on) {
-        S.on = false;
-        b.classList.remove('on');
-        try { w.postMessage({ type: 'mtRtToggle', on: 0 }, '*'); } catch (e) {}
-        toast('مداد خاموش شد');
-        return;
-      }
-      var cfg = {
-        prov: gv('manga_provider'),
-        model: gv('manga_model'),
-        keys: gv('manga_api_keys'),
-        base: gv('manga_api_base'),
-        ais: gv('manga_aistudio_cookie'),
-        lang: gv('manga_ocr_lang') || 'en'
-      };
-      b.classList.add('busy');
-      callApi('retouch_open', [JSON.stringify(cfg), '', ''])
-        .then(function(out){
-          b.classList.remove('busy');
-          var j = {};
-          try { j = JSON.parse((out && out[0]) || '{}') || {}; } catch (e) {}
-          if (!j.ok) { toast(j.error || 'مداد باز نشد'); return; }
-          S.on = true; S.token = j.token || '';
-          S.models = j.models || []; S.cur = j.cur || '';
-          b.classList.add('on');
-          try {
-            w.postMessage({ type: 'mtRtSession', token: S.token,
-                            models: S.models, cur: S.cur }, '*');
-          } catch (e) {}
-          toast('مداد روشن شد — ناحیهٔ ناتمام را بکشید');
-        })
-        .catch(function(){
-          b.classList.remove('busy');
-          toast('مداد باز نشد — بعد از یک ترجمه دوباره بزنید');
-        });
-    };
-    (document.body || document.documentElement).appendChild(b);
-    // بستنِ خودکار وقتی نمایشگر بسته میشود
-    setInterval(function(){
-      try {
-        if (!S.on) return;
-        if (document.getElementById('mangaReaderOverlay')) return;
-        S.on = false;
-        b.classList.remove('on');
-        if (S.token) {
-          var token = S.token;
-          try { callApi('retouch_close', [token, '', ''])
-            .catch(function(){}); } catch (e) {}
-        }
-        S.token = '';
-      } catch (e) {}
-    }, 2000);
-  } catch (e) {}
-  return [];
-}
-"""
-
-
-BORE_SERVER = (os.environ.get("MANGA_BORE_SERVER") or "bore.pub").strip() or "bore.pub"
-
 
 # --- مدادِ retouch: حلِ provider/model و فهرستِ مدلها (سمتِ اپ) -----------
 
@@ -8129,21 +8001,21 @@ def _rt_langs_of(cfg: dict):
     return [x for x in raw.replace(",", " ").split() if x] or ["en"]
 
 
-def _rt_add_fn(payload_v, sess, sid_box):
-    import retouch_core as _rc
+def _rt_add_fn(payload_v):
+    from manga_sections import retouch_core as _rc
     p = _rt_parse_payload(payload_v)
     res = _rc.api("add", p)
-    return (json.dumps(res, ensure_ascii=False),)
+    return json.dumps(res, ensure_ascii=False)
 
 
-def _rt_model_fn(payload_v, sess, sid_box):
-    import retouch_core as _rc
+def _rt_model_fn(payload_v):
+    from manga_sections import retouch_core as _rc
     p = _rt_parse_payload(payload_v)
     v = str(p.get("v") or "").strip()
     tok = str(p.get("token") or "")
     if not v:
-        return (json.dumps({"ok": False, "error": "مدل خالی است"},
-                           ensure_ascii=False),)
+        return json.dumps({"ok": False, "error": "مدل خالی است"},
+                           ensure_ascii=False)
     model = ""
     prov = base = keys = None
     temp = top_p = None
@@ -8160,8 +8032,8 @@ def _rt_model_fn(payload_v, sess, sid_box):
         except Exception:
             pass
         if not model:
-            return (json.dumps({"ok": False, "error": "مدلِ سفارشی پیدا نشد"},
-                               ensure_ascii=False),)
+            return json.dumps({"ok": False, "error": "مدلِ سفارشی پیدا نشد"},
+                               ensure_ascii=False)
     elif "::" in v:
         eng, nm = v.split("::", 1)
         model = nm
@@ -8176,22 +8048,22 @@ def _rt_model_fn(payload_v, sess, sid_box):
             except Exception:
                 keys = None
         else:
-            prov = "gemini"
+            prov = eng if eng in ("gemini", "custom") else None
     else:
         model = v
     res = _rc.api("model", {"token": tok, "model": model,
                             "provider": prov, "api_base": base,
                             "api_key": keys,
                             "temperature": temp, "top_p": top_p})
-    return (json.dumps(res, ensure_ascii=False),)
+    return json.dumps(res, ensure_ascii=False)
 
 
-def _rt_close_fn(payload_v, sess, sid_box):
-    import retouch_core as _rc
+def _rt_close_fn(payload_v):
+    from manga_sections import retouch_core as _rc
     p = _rt_parse_payload(payload_v)
     tok = str(p.get("token") or (payload_v if isinstance(payload_v, str) else ""))
     res = _rc.api("close", {"token": tok})
-    return (json.dumps(res, ensure_ascii=False),)
+    return json.dumps(res, ensure_ascii=False)
 _BORE_LOCK = threading.Lock()
 _BORE = {"url": "", "status": "off", "proc": None, "tee": False,
          "fail_seen": False, "port": None}
@@ -8927,6 +8799,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
         .catch(function(e){ fails.set(url, Date.now()); throw e; });
     });
   }
+  window.__mtFreshImage = function(url){ return imgGet(url, true); };
   var ovlMem = new Map();
   function ovlGet(url, fresh){
     if (!fresh && ovlMem.has(url)) return Promise.resolve(ovlMem.get(url));
@@ -9529,7 +9402,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
             imgGet(imgSrc(a, false), false, true)
               .then(function(){ probeMiss = 0; done(true); })
               .catch(function(){ done(false); });
-          } else if (probeMiss >= 5) {
+          } else if (probeMiss === 1 || probeMiss >= 5) {
             fetch(imgSrc(a, false), { method: 'HEAD', cache: 'no-store' })
               .then(function(r2){ done(r2.ok); })
               .catch(function(){ done(false); });
@@ -9911,502 +9784,232 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
 })();
 </script>
 <script>
-/* MT_RT — مدادِ ترجمهٔ ناحیه‌های ناتمام (نسخهٔ وب) */
-window.MT_RT = (function(){
-  var P = "__PREFIX__", D = "__DIR__";
-  var st = { on: false, token: '', models: [], cur: '', seq: 0,
-             sel: null, chips: {}, timer: null, bar: null, busy: false };
-  function T(k, d){ try { var t = window.UI_T; return (t && t[k] != null) ? t[k] : d; } catch (e) { return d; } }
-
-  function callApi(name, data){
-    var root = '';
-    try { root = String((window.gradio_config && window.gradio_config.root) || '').replace(/\/$/, ''); } catch (e) {}
-    var urls = [root + '/gradio_api/call/' + name, root + '/call/' + name];
-    var i = 0;
-    return new Promise(function(res, rej){
-      function tryNext(){
-        if (i >= urls.length) { rej(new Error('unreachable')); return; }
-        var u = urls[i++];
-        fetch(u, {method: 'POST', headers: {'Content-Type': 'application/json'},
-                  body: JSON.stringify({data: data})})
-          .then(function(r){ if (r.status === 404 || r.status === 405) throw 0; return r.json(); })
-          .then(function(j){
-            fetch(u + '/' + j.event_id).then(function(r){ return r.text(); })
-              .then(function(txt){
-                var mm = txt.match(/event:\s*complete[\s\S]*?data:\s*(.*)/);
-                if (mm) { try { res(JSON.parse(mm[1])); } catch (e) { rej(new Error('parse')); } return; }
-                var me = txt.match(/event:\s*error[\s\S]*?data:\s*(.*)/);
-                rej(new Error(me ? me[1] : 'err'));
-              }).catch(rej);
-          })
-          .catch(function(){ tryNext(); });
+/* Shared region editor. Embedded in both readers by scripts/sync_reader.py. */
+window.MT_RT = (function () {
+  'use strict';
+  const android = !!window.__MT_RT_ANDROID;
+  const view = () => document.querySelector(android ? '.lgF' : '#cF');
+  const s = {token:'', on:false, models:[], choice:'', off:0, map:[], pending:new Map()};
+  const style = document.createElement('style');
+  style.textContent = `
+    .rt-fab,#mtRtActs button{position:fixed;right:max(15px,env(safe-area-inset-right));width:49px;height:49px;
+      border-radius:50%;border:1px solid #ffffff44;color:white;background:#1b2639;box-shadow:0 3px 14px #0006;
+      z-index:93;display:grid;place-items:center;padding:0;cursor:pointer;touch-action:manipulation}
+    .rt-fab svg{width:23px;height:23px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+    #mtRtFab{bottom:calc(90px + env(safe-area-inset-bottom));background:#285ac4}
+    #mtRtFab[aria-pressed=true]{background:#067d69;box-shadow:0 0 0 3px #78ffcf7a}
+    #mtRtRefresh{bottom:calc(30px + env(safe-area-inset-bottom))}
+    #mtRtBar,#mtRtInfo{position:fixed;z-index:94;left:50%;transform:translateX(-50%);direction:rtl;
+      color:#f6f9ff;background:#121b2ff2;border:1px solid #aac3ff44;border-radius:18px;
+      padding:9px 14px;font-size:14px;line-height:1.5;box-shadow:0 5px 20px #0004;max-width:90vw}
+    #mtRtBar{top:calc(57px + env(safe-area-inset-top));white-space:nowrap;align-items:center;gap:9px}
+    #mtRtBar select{color:#ecf2ff;background:#24324f;border:1px solid #91acdb70;border-radius:10px;padding:7px;
+      font:inherit;max-width:min(45vw,320px);direction:ltr}
+    #mtRtInfo{bottom:calc(92px + env(safe-area-inset-bottom));max-width:calc(100vw - 155px);pointer-events:none}
+    #mtRtBox{position:fixed;z-index:90;box-sizing:border-box;border:2px solid #52d8ff;border-radius:6px;
+      background:#3c9eff26;box-shadow:0 0 0 1px #16325190,0 0 0 200vmax #0004;pointer-events:none}
+    #mtRtActs{position:fixed;z-index:95;gap:6px;direction:ltr}
+    #mtRtActs button{position:static;touch-action:manipulation;width:44px;height:44px;font:24px sans-serif}
+    #mtRtOk{background:#057559!important}#mtRtNo{background:#ac3342!important}
+    .rt-drawing #cF,.rt-drawing .lgF,.rt-drawing .lgF img,.rt-drawing #cF img{pointer-events:auto!important;touch-action:none!important;user-select:none;-webkit-user-drag:none}
+    .rt-drawing #nk2d,.rt-drawing #nk2d-menu,.rt-drawing #nk2d-back{opacity:0;pointer-events:none}
+    #mtRtBar[hidden],#mtRtInfo[hidden],#mtRtBox[hidden],#mtRtActs[hidden]{display:none!important}
+    #mtRtBar:not([hidden]),#mtRtActs:not([hidden]){display:flex}
+    @media(max-width:500px){#mtRtBar{font-size:12px;padding:6px 9px;gap:6px}#mtRtBar select{max-width:40vw}}
+  `;
+  document.head.appendChild(style);
+  function el(tag,id,parent=document.body,label=''){
+    const n=document.createElement(tag); n.id=id; parent.appendChild(n);
+    if(label){ n.title=label; n.setAttribute('aria-label',label); }
+    if(tag==='button') n.type='button';
+    return n;
+  }
+  function fab(id,label,path){
+    const btn=el('button',id,document.body,label); btn.className='rt-fab';
+    btn.innerHTML='<svg viewBox="0 0 24 24"><path d="'+path+'"/></svg>'; return btn;
+  }
+  const pencil=fab('mtRtFab','انتخاب متن برای ترجمه','M15 5l4 4M4 16L17 3q1-1 2 0l2 2q1 1 0 2L8 20l-5 1z');
+  const refresh=fab('mtRtRefresh','تازه‌سازی تصویر','M20 11a8 8 0 1 0-1.6 6M20 4v7h-7');
+  const bar=el('div','mtRtBar'), box=el('div','mtRtBox'), acts=el('div','mtRtActs');
+  const info=el('div','mtRtInfo'); info.setAttribute('role','status');
+  bar.appendChild(document.createTextNode('مدل'));
+  const select=el('select','mtRtModelSel',bar,'مدل ترجمه'), badge=el('span','mtRtCount',bar);
+  const yes=el('button','mtRtOk',acts,'ارسال برای ترجمه'), no=el('button','mtRtNo',acts,'لغو');
+  yes.textContent='✓'; no.textContent='✕'; bar.hidden=box.hidden=acts.hidden=info.hidden=true;
+  function message(text){
+    clearTimeout(s.msgTimer); info.textContent=text; info.hidden=false;
+    s.msgTimer=setTimeout(()=>info.hidden=true,3000);
+  }
+  const labels={queued:'در صف',ocr:'استخراج',clean:'پاک‌سازی',translating:'ترجمه'};
+  function status(){
+    badge.textContent=s.pending.size ? (labels[s.pending.values().next().value]||'پردازش')+' · '+s.pending.size : 'آماده';
+  }
+  async function api(op,data={}){
+    let reply;
+    if(android){
+      const params=new URLSearchParams({op,...data});
+      const r=await fetch('/rt/api?'+params,{cache:'no-store',keepalive:op==='close'});
+      reply=await r.json();
+    } else {
+      const base=location.pathname.split(/\/(?:gradio_api\/)?file=/)[0];
+      const path=base+('__PREFIX__'.includes('gradio_api')?'/gradio_api':'')+'/call/retouch_'+op;
+      const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({data:[JSON.stringify(data)]}),keepalive:op==='close'});
+      if(!r.ok) throw Error('ارتباط با برنامه برقرار نشد');
+      const ticket=await r.json();
+      const stream=await fetch(path+'/'+ticket.event_id);
+      const done=(await stream.text()).match(/event:\s*complete[\s\S]*?data:\s*(.*)/);
+      if(!done) throw Error('پاسخ برنامه دریافت نشد');
+      reply=JSON.parse(done[1])[0];
+      if(typeof reply==='string') reply=JSON.parse(reply);
+    }
+    if(!reply || !reply.ok) throw Error((reply||{}).error||'درخواست ناموفق بود');
+    return reply;
+  }
+  function cancel(){ s.draw=s.sel=null; box.hidden=acts.hidden=true; }
+  function drawing(on){
+    cancel(); s.on=on; bar.hidden=!on; pencil.setAttribute('aria-pressed',String(on));
+    document.documentElement.classList.toggle('rt-drawing',on);
+    status();
+  }
+  async function open(){
+    if(s.opening) return;
+    if(s.token) return drawing(!s.on);
+    s.opening=true;
+    try {
+      if(android) s.map=(await api('map')).map||[];
+      const result=await api('open',android?{}:{run:'__RUN__'});
+      s.token=result.token; s.off=0; s.models=result.models||[];
+      select.replaceChildren(new Option(result.cur||'مدل فعلی','__initial__'));
+      for(const model of s.models) select.add(new Option(model.g ? model.label+' · '+model.g : model.label,model.v));
+      s.choice=select.value;
+      drawing(true); schedule(); message('روی متن جاافتاده کادر بکشید');
+    } catch(err){ message(err.message); } finally {s.opening=false;}
+  }
+  pencil.onclick=open;
+  select.onchange=async ()=>{
+    select.disabled=yes.disabled=true;
+    try {
+      await api('model',{token:s.token,v:select.value});
+      s.choice=select.value; message('مدل برای انتخاب بعدی تغییر کرد');
+    } catch(err){select.value=s.choice;message(err.message);}
+    finally {select.disabled=yes.disabled=false;}
+  };
+  function images(){return view() ? Array.from(view().querySelectorAll('img')):[];}
+  function indexOfImage(im){
+    const m=/i\/(\d+)/.exec(im.getAttribute('data-src')||im.src||'');
+    return m ? Number(m[1]) : images().indexOf(im);
+  }
+  function slot(im){
+    const wrap=im.closest('.slotw');
+    const list=Array.from(view().children).filter(n=>!n.classList.contains('hint'));
+    return {page:list.indexOf(wrap||im), k:wrap?Array.from(wrap.querySelectorAll('img')).indexOf(im):0, sliced:!!wrap};
+  }
+  function reload(event){
+    images().forEach(im=>{
+      let url;
+      if(android){
+        const i=indexOfImage(im);
+        if(event && !s.map.some(m=>m.i===i && m.page===event.page_path)) return;
+        url='i/'+i;
+      } else {
+        const {page,k,sliced}=slot(im);
+        if(page<0 || (event && page+1!==event.slot)) return;
+        const key=String(page+1).padStart(4,'0');
+        url='__PREFIX____DIR__'+(sliced?'w_'+key+'_'+(k+1):'live_'+key)+'.jpg';
       }
-      tryNext();
+      if(!event && (im.getBoundingClientRect().bottom<0 || im.getBoundingClientRect().top>innerHeight))return;
+      const fresh=window.__mtFreshImage;
+      if(!fresh){im.src=url+'?rt='+Date.now();return;}
+      fresh(url).then(src=>{
+        if(android){ im.__blob=im.__cur=src; im.dataset.src=url; }
+        im.src=src;
+      }).catch(()=>{message('تازه‌سازی تصویر ناموفق بود');});
     });
   }
-  function parseOut(out){
-    try { return JSON.parse((out && out[0]) || '{}') || {}; } catch (e) { return {}; }
+  refresh.onclick=()=>{cancel();reload();};
+  document.addEventListener('pointerdown',e=>{
+    if(!s.on || !e.isPrimary || e.button!==0 || !view() || !view().contains(e.target))return;
+    if(e.target.tagName!=='IMG')return;
+    e.preventDefault(); e.stopPropagation(); cancel();
+    const im=e.target;
+    s.draw={im,id:e.pointerId,x:e.clientX,y:e.clientY,r:im.getBoundingClientRect()};
+    try{im.setPointerCapture(e.pointerId);}catch(_){}
+  },true);
+  function move(e){
+    const d=s.draw;
+    if(!d||d.id!==e.pointerId)return;
+    const x=Math.min(d.r.right,Math.max(d.r.left,e.clientX)),y=Math.min(d.r.bottom,Math.max(d.r.top,e.clientY));
+    d.left=Math.min(x,d.x);d.top=Math.min(y,d.y);d.w=Math.abs(x-d.x);d.h=Math.abs(y-d.y);
+    Object.assign(box.style,{left:d.left+'px',top:d.top+'px',width:d.w+'px',height:d.h+'px'});box.hidden=false;
   }
-
-  window.addEventListener('message', function(ev){
-    try {
-      var m = ev.data;
-      if (!m || typeof m !== 'object') return;
-      if (m.type === 'mtRtSession') {
-        st.token = m.token || ''; st.models = m.models || []; st.cur = m.cur || '';
-        turnOn();
-      } else if (m.type === 'mtRtToggle' && !m.on) {
-        turnOff();
-      }
-    } catch (e) {}
-  }, false);
-
-  function finalCont(){ return document.getElementById('cF'); }
-  function dbgActive(){
-    try { return !document.getElementById('cD').classList.contains('hide'); }
-    catch (e) { return false; }
-  }
-  function forceFinal(){
-    if (dbgActive()) {
-      var mt = document.getElementById('mtoggle');
-      if (mt) { try { mt.click(); } catch (e) {} }
-    }
-  }
-
-  /* --- نوار پایین: مدل + وضعیت --- */
-  function buildBar(){
-    if (st.bar) return st.bar;
-    var bar = document.createElement('div');
-    bar.id = 'mtRtBar';
-    bar.style.cssText = 'position:fixed;bottom:14px;left:50%;transform:translateX(-50%);'
-      + 'z-index:92;display:flex;align-items:center;gap:8px;direction:rtl;'
-      + 'background:rgba(16,22,38,.96);border:1px solid #3a8bff;border-radius:14px;'
-      + 'padding:7px 12px;font-family:inherit;font-size:.82rem;color:#dfe8ff;'
-      + 'box-shadow:0 8px 24px rgba(0,0,0,.5);max-width:92vw;';
-    var lab = document.createElement('span');
-    lab.textContent = T('rt.model', 'مدل ترجمه') + ':';
-    lab.style.cssText = 'color:#9fb4d8;flex:none';
-    var sel = document.createElement('select');
-    sel.id = 'mtRtModelSel';
-    sel.style.cssText = 'background:#101828;color:#dfe8ff;border:1px solid #2c3d5c;'
-      + 'border-radius:9px;padding:5px 8px;font-family:inherit;font-size:.82rem;'
-      + 'max-width:46vw';
-    fillModels(sel);
-    sel.onchange = function(){
-      var v = sel.value;
-      if (!v || !st.token) return;
-      st.busy = true; setDot('busy');
-      callApi('retouch_model', [JSON.stringify({ token: st.token, v: v }), '', ''])
-        .then(function(out){
-          st.busy = false; setDot('');
-          var j = parseOut(out);
-          if (!j.ok) flash(j.error || 'مدل عوض نشد');
-          else { st.cur = j.model || v; flash(T('rt.model', 'مدل ترجمه') + ': ' + st.cur); }
-        })
-        .catch(function(){ st.busy = false; setDot(''); flash('مدل عوض نشد'); });
-    };
-    var dot = document.createElement('span');
-    dot.id = 'mtRtDot';
-    dot.style.cssText = 'width:9px;height:9px;border-radius:50%;background:#3a8bff;flex:none';
-    bar.appendChild(lab); bar.appendChild(sel); bar.appendChild(dot);
-    var hint = document.createElement('span');
-    hint.textContent = T('rt.hint', 'ناحیهٔ ترجمه‌نشده را با انگشت بکشید');
-    hint.style.cssText = 'color:#8fa3c8;font-size:.74rem;flex:none;max-width:38vw;'
-      + 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
-    bar.appendChild(hint);
-    document.body.appendChild(bar);
-    st.bar = bar;
-    return bar;
-  }
-  function fillModels(sel){
-    try { sel.innerHTML = ''; } catch (e) {}
-    var groups = {};
-    var curG = '';
-    (st.models || []).forEach(function(m){
-      var g = m.g || 'models';
-      if (!groups[g]) { groups[g] = document.createElement('optgroup'); }
-      var lbl = { 'gemini': 'جمینای', 'aistudio': 'استودیو', 'custom': 'سفارشی', 'models': 'مدلها' }[g] || g;
-      groups[g].label = lbl;
-    });
-    var optAuto = document.createElement('option');
-    optAuto.value = ''; optAuto.textContent = 'همان مدلِ فعلی';
-    sel.appendChild(optAuto);
-    (st.models || []).forEach(function(m){
-      var o = document.createElement('option');
-      o.value = m.v; o.textContent = m.label;
-      var g = m.g || 'models';
-      groups[g].appendChild(o);
-      if (m.label === st.cur || m.v === st.cur) { optAuto.textContent = 'همان (' + st.cur + ')'; }
-    });
-    Object.keys(groups).forEach(function(k){ sel.appendChild(groups[k]); });
-    sel.value = '';
-  }
-  function setDot(kind){
-    var dot = document.getElementById('mtRtDot');
-    if (!dot) return;
-    dot.style.background = (kind === 'err') ? '#ff5a4d' :
-      (kind === 'busy' ? '#ffb03d' : (kind === 'ok' ? '#3ad07a' : '#3a8bff'));
-  }
-  var flashT = null;
-  function flash(msg){
-    try {
-      var d = document.getElementById('mtRtFlash');
-      if (!d) {
-        d = document.createElement('div');
-        d.id = 'mtRtFlash';
-        d.style.cssText = 'position:fixed;bottom:64px;left:50%;transform:translateX(-50%);'
-          + 'z-index:93;background:rgba(16,22,38,.97);color:#dfe8ff;'
-          + 'border:1px solid #3a8bff;border-radius:11px;padding:7px 13px;'
-          + 'font-family:inherit;font-size:.8rem;direction:rtl;max-width:86vw;';
-        document.body.appendChild(d);
-      }
-      d.textContent = msg; d.style.display = 'block';
-      if (flashT) clearTimeout(flashT);
-      flashT = setTimeout(function(){ d.style.display = 'none'; }, 2400);
-    } catch (e) {}
-  }
-
-  /* --- کشیدنِ ناحیه --- */
-  function layer(){
-    var L = document.getElementById('mtRtLayer');
-    if (!L) {
-      L = document.createElement('div');
-      L.id = 'mtRtLayer';
-      L.style.cssText = 'position:fixed;inset:0;z-index:88;display:none;'
-        + 'touch-action:none;';
-      document.body.appendChild(L);
-    }
-    return L;
-  }
-  function box(){
-    var B = document.getElementById('mtRtBox');
-    if (!B) {
-      B = document.createElement('div');
-      B.id = 'mtRtBox';
-      B.style.cssText = 'position:fixed;display:none;z-index:89;'
-        + 'border:2px dashed #6fb3ff;background:rgba(58,139,255,.14);'
-        + 'border-radius:10px;pointer-events:none;';
-      document.body.appendChild(B);
-    }
-    return B;
-  }
-  function acts(){
-    var A = document.getElementById('mtRtActs');
-    if (!A) {
-      A = document.createElement('div');
-      A.id = 'mtRtActs';
-      A.style.cssText = 'position:fixed;z-index:90;display:none;flex-direction:column;'
-        + 'gap:8px;';
-      var ok = document.createElement('button');
-      ok.id = 'mtRtOk';
-      ok.type = 'button';
-      ok.title = T('rt.send', 'ارسال برای ترجمه');
-      ok.style.cssText = 'width:46px;height:46px;border-radius:50%;border:2px solid #3ad07a;'
-        + 'background:rgba(10,32,20,.94);color:#7dffc0;font-size:22px;font-weight:700;'
-        + 'cursor:pointer;display:flex;align-items:center;justify-content:center;'
-        + 'font-family:inherit;box-shadow:0 6px 18px rgba(0,0,0,.5)';
-      ok.textContent = '✓';
-      var no = document.createElement('button');
-      no.id = 'mtRtNo';
-      no.type = 'button';
-      no.title = T('rt.cancel', 'لغو');
-      no.style.cssText = 'width:46px;height:46px;border-radius:50%;border:2px solid #ff5a4d;'
-        + 'background:rgba(38,12,12,.94);color:#ffb3ab;font-size:20px;font-weight:700;'
-        + 'cursor:pointer;display:flex;align-items:center;justify-content:center;'
-        + 'font-family:inherit;box-shadow:0 6px 18px rgba(0,0,0,.5)';
-      no.textContent = '✕';
-      A.appendChild(ok); A.appendChild(no);
-      document.body.appendChild(A);
-    }
-    return A;
-  }
-  function hideSel(){
-    box().style.display = 'none';
-    acts().style.display = 'none';
-    st.sel = null;
-  }
-  function imgOf(page, k){
-    try {
-      var cont = finalCont();
-      if (!cont) return null;
-      var el = cont.children[page];
-      if (!el || el.classList.contains('ph')) return null;
-      if (el.classList.contains('slotw')) {
-        var im = el.children[k];
-        return (im && im.tagName === 'IMG') ? im : null;
-      }
-      return (el.tagName === 'IMG') ? el : null;
-    } catch (e) { return null; }
-  }
-  function onDrawStart(e){
-    if (!st.on) return;
-    var t = e.target;
-    if (t && (t.id || '').indexOf('mtRt') === 0) return;
-    if (t && t.closest && t.closest('#mtRtBar,#mtRtActs,#mtRtChips')) return;
-    e.preventDefault();
-    var p = (e.touches && e.touches[0]) || e;
-    st.draw = { x: p.clientX, y: p.clientY, moved: false };
-    var B = box();
-    B.style.display = 'block';
-    B.style.left = p.clientX + 'px'; B.style.top = p.clientY + 'px';
-    B.style.width = '0px'; B.style.height = '0px';
-    acts().style.display = 'none';
-  }
-  function onDrawMove(e){
-    if (!st.on || !st.draw) return;
-    e.preventDefault();
-    var p = (e.touches && e.touches[0]) || e;
-    var x0 = Math.min(st.draw.x, p.clientX), x1 = Math.max(st.draw.x, p.clientX);
-    var y0 = Math.min(st.draw.y, p.clientY), y1 = Math.max(st.draw.y, p.clientY);
-    st.draw.moved = true;
-    var B = box();
-    B.style.left = x0 + 'px'; B.style.top = y0 + 'px';
-    B.style.width = (x1 - x0) + 'px'; B.style.height = (y1 - y0) + 'px';
-  }
-  function onDrawEnd(e){
-    if (!st.on || !st.draw) return;
-    var d = st.draw; st.draw = null;
-    var B = box();
-    var x0 = parseFloat(B.style.left) || 0, y0 = parseFloat(B.style.top) || 0;
-    var w = parseFloat(B.style.width) || 0, h = parseFloat(B.style.height) || 0;
-    if (w < 26 || h < 22) { hideSel(); return; }
-    var cx = x0 + w / 2, cy = y0 + h / 2;
-    var cont = finalCont();
-    if (!cont) { hideSel(); return; }
-    var hit = null, hp = -1, hk = 0;
-    for (var i = 0; i < cont.children.length; i++) {
-      var el = cont.children[i];
-      if (!el || el.classList.contains('ph') || (el.id && el.id.indexOf('hint') === 0)) continue;
-      var r = el.getBoundingClientRect();
-      if (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) {
-        if (el.classList.contains('slotw')) {
-          for (var k = 0; k < el.children.length; k++) {
-            var im = el.children[k];
-            if (!im || im.tagName !== 'IMG') continue;
-            var rr = im.getBoundingClientRect();
-            if (cx >= rr.left && cx <= rr.right && cy >= rr.top && cy <= rr.bottom) {
-              hit = im; hp = i; hk = k; break;
-            }
-          }
-        } else if (el.tagName === 'IMG') { hit = el; hp = i; hk = 0; }
-        if (hit) break;
-      }
-    }
-    if (!hit) { hideSel(); flash('روی صفحه بکشید'); return; }
-    var r = hit.getBoundingClientRect();
-    var fx = (x0 - r.left) / r.width, fy = (y0 - r.top) / r.height;
-    var fw = w / r.width, fh = h / r.height;
-    fx = Math.max(0, Math.min(0.98, fx)); fy = Math.max(0, Math.min(0.98, fy));
-    fw = Math.max(0.02, Math.min(1 - fx, fw)); fh = Math.max(0.02, Math.min(1 - fy, fh));
-    st.sel = { page: hp, k: hk, fx: fx, fy: fy, fw: fw, fh: fh, anchor: hit };
-    var A = acts();
-    A.style.display = 'flex';
-    var ax = Math.min(window.innerWidth - 56, x0 + w + 8);
-    var ay = Math.max(8, y0 - 6);
-    A.style.left = ax + 'px'; A.style.top = ay + 'px';
-  }
-  function bindDraw(){
-    var L = layer();
-    L.style.display = 'none';
-    document.addEventListener('pointerdown', function(e){
-      if (!st.on) return;
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      onDrawStart(e);
-    }, { passive: false });
-    document.addEventListener('pointermove', function(e){
-      if (!st.on || !st.draw) return;
-      onDrawMove(e);
-    }, { passive: false });
-    document.addEventListener('pointerup', function(e){
-      if (!st.on || !st.draw) return;
-      onDrawEnd(e);
-    }, { passive: false });
-    document.addEventListener('pointercancel', function(){
-      if (st && st.draw) { st.draw = null; hideSel(); }
-    }, { passive: true });
-  }
-  document.addEventListener('click', function(e){
-    try {
-      if (!st.on) return;
-      var t = (e.target || {});
-      if (t.id === 'mtRtNo') { hideSel(); return; }
-      if (t.id === 'mtRtOk' && st.sel) { sendSel(); return; }
-    } catch (err) {}
-  }, false);
-
-  function sendSel(){
-    var s = st.sel;
-    if (!s || !st.token) { hideSel(); return; }
-    var rect = { page: s.page, k: s.k, fx: s.fx, fy: s.fy, fw: s.fw, fh: s.fh };
-    hideSel();
-    setDot('busy');
-    callApi('retouch_add', [JSON.stringify({ token: st.token,
-                                             page: s.page, k: s.k,
-                                             fx: s.fx, fy: s.fy,
-                                             fw: s.fw, fh: s.fh }), '', ''])
-      .then(function(out){
-        var j = parseOut(out);
-        if (!j.ok) { setDot('err'); flash(j.error || 'نشد'); return; }
-        chipFor(j.rid, s, 'queued');
-        setDot('');
-      })
-      .catch(function(){ setDot('err'); flash('ارسال نشد'); });
-  }
-
-  /* --- چیپهای وضعیت روی تصویر --- */
-  function chipsRoot(){
-    var C = document.getElementById('mtRtChips');
-    if (!C) {
-      C = document.createElement('div');
-      C.id = 'mtRtChips';
-      C.style.cssText = 'position:fixed;inset:0;z-index:87;pointer-events:none;overflow:hidden;';
-      document.body.appendChild(C);
-    }
-    return C;
-  }
-  function chipFor(rid, s, phase){
-    var c = st.chips[rid];
-    if (!c) {
-      c = document.createElement('div');
-      c.className = 'mtRtChip';
-      c.style.cssText = 'position:absolute;pointer-events:none;direction:rtl;'
-        + 'background:rgba(16,22,38,.94);border:1px solid #3a8bff;border-radius:12px;'
-        + 'padding:6px 10px;font-family:inherit;font-size:.78rem;color:#dfe8ff;'
-        + 'max-width:240px;box-shadow:0 6px 16px rgba(0,0,0,.5);'
-        + 'white-space:pre-wrap;word-break:break-word;line-height:1.5;';
-      chipsRoot().appendChild(c);
-      st.chips[rid] = { el: c, s: s };
-    }
-    if (s) { st.chips[rid].s = s; }
-    c.dataset.phase = phase || 'queued';
-    c.textContent = ({ queued: T('rt.queued', 'در صف…'),
-                       ocr: T('rt.ocr', 'استخراج متن…'),
-                       clean: T('rt.clean', 'پاکسازی…'),
-                       translating: T('rt.translating', 'ترجمه…'),
-                       rendered: T('rt.rendered', 'ترجمه و رندر شد ✓') })[phase] || phase;
-    placeChips();
-  }
-  function placeChips(){
-    var root = chipsRoot();
-    var rw = window.innerWidth, rh = window.innerHeight;
-    Object.keys(st.chips).forEach(function(rid){
-      var c = st.chips[rid];
-      var s = c.s;
-      if (!s) return;
-      var im = imgOf(s.page, s.k);
-      if (!im) { c.el.style.display = 'none'; return; }
-      var r = im.getBoundingClientRect();
-      var x = r.left + (s.fx + s.fw / 2) * r.width;
-      var y = r.top + s.fy * r.height - 10;
-      c.el.style.display = 'block';
-      c.el.style.left = Math.max(4, Math.min(rw - 130, x - 60)) + 'px';
-      c.el.style.top = Math.max(4, Math.min(rh - 40, y - 34)) + 'px';
+  document.addEventListener('pointermove',move,true);
+  document.addEventListener('pointerup',e=>{
+    if(!s.draw||s.draw.id!==e.pointerId)return;
+    move(e); const d=s.draw; s.draw=null;
+    if(d.w<12 || d.h<10)return cancel();
+    const area={fx:(d.left-d.r.left)/d.r.width,fy:(d.top-d.r.top)/d.r.height,fw:d.w/d.r.width,fh:d.h/d.r.height};
+    if(android){
+      for(const key of Object.keys(area)) area[key]=Math.round(area[key]*10000);
+      area.i=indexOfImage(d.im);
+    } else Object.assign(area,slot(d.im));
+    s.sel=area;
+    const right=d.left+d.w+6, bottom=d.top+d.h+6;
+    acts.style.left=Math.max(5,Math.min(innerWidth-100,right<=innerWidth-100?right:d.left+d.w-94))+'px';
+    acts.style.top=Math.max(5,Math.min(innerHeight-51,right<=innerWidth-100?d.top:bottom<innerHeight-51?bottom:d.top-50))+'px';
+    acts.hidden=false;
+  },true);
+  document.addEventListener('pointercancel',()=>{if(s.draw)cancel();},true);
+  document.addEventListener('scroll',()=>{if(s.sel)cancel();},true);
+  window.addEventListener('resize',cancel);
+  no.onclick=cancel;
+  yes.onclick=async ()=>{
+    if(!s.sel || !s.token)return;
+    const payload={token:s.token,...s.sel}; drawing(false);
+    try{
+      if(android && !s.map.some(m=>m.i===payload.i)) s.map=(await api('map')).map||s.map;
+      const result=await api('add',payload);
+      s.pending.set(result.rid,'queued');status();schedule();message('در صف ترجمه · برای انتخاب بعدی مداد را بزنید');
+    }catch(err){message(err.message);}
+  };
+  // A WebView can suppress the click immediately following a touch drag.
+  // Both actions synchronously clear the selection so a later click is harmless.
+  for(const btn of [yes,no]){
+    btn.addEventListener('pointerup',e=>{
+      if(e.pointerType==='touch' && !btn.disabled && s.sel &&
+          document.elementFromPoint(e.clientX,e.clientY)===btn) btn.click();
     });
   }
-  window.addEventListener('scroll', function(){ if (st.on) placeChips(); }, { passive: true });
-  window.addEventListener('resize', function(){ if (st.on) placeChips(); }, { passive: true });
-
-  /* --- رویدادهای سشن (پرسشِ دورهٔ فایلِ rt_events) --- */
-  function pollEvents(){
-    if (!st.on || !st.token) return;
-    fetch(P + D + 'rt_events.jsonl?r=' + Date.now(), { cache: 'no-store' })
-      .then(function(r){ return r.ok ? r.text() : ''; })
-      .then(function(txt){
-        (txt || '').split('\n').forEach(function(ln){
-          ln = (ln || '').trim();
-          if (!ln) return;
-          var e = {};
-          try { e = JSON.parse(ln); } catch (err) { return; }
-          if (!(e.seq > st.seq)) return;
-          st.seq = e.seq;
-          if (e.kind === 'region') {
-            if (e.phase === 'error') {
-              chipErr(e.rid, e.msg || T('rt.notext', 'متنی پیدا نشد'));
-              setDot('err');
-            } else if (e.phase === 'translating' && e.partial) {
-              chipFor(e.rid, null, 'translating');
-              try {
-                var c = st.chips[e.rid];
-                if (c) {
-                  c.el.textContent = (e.partial || '') + ' ▌';
-                  c.el.style.borderColor = '#ffb03d';
-                }
-              } catch (err) {}
-            } else {
-              chipFor(e.rid, null, e.phase);
-              if (e.phase === 'rendered') setDot('ok');
-            }
-          } else if (e.kind === 'page') {
-            onPageFresh(e.slot);
-          } else if (e.kind === 'error') {
-            setDot('err'); flash(e.msg || 'خطا');
-          } else if (e.kind === 'model') {
-            st.cur = e.model || st.cur;
-          }
-        });
-      })
-      .catch(function(){});
+  function schedule(){
+    clearTimeout(s.timer);
+    if(s.token) s.timer=setTimeout(poll,s.pending.size?550:30000);
   }
-  function chipErr(rid, msg){
-    var c = st.chips[rid];
-    if (!c) { chipFor(rid, null, 'error'); c = st.chips[rid]; }
-    if (c) {
-      c.el.textContent = '⚠ ' + (msg || '');
-      c.el.style.borderColor = '#ff5a4d';
-      setTimeout(function(){ try { c.el.remove(); delete st.chips[rid]; } catch (e) {} }, 4200);
-    }
-  }
-  function onPageFresh(slot){
-    try {
-      if (typeof window.__mtRtPoll === 'function') window.__mtRtPoll();
-      var i = (slot || 1) - 1;
-      var cont = finalCont();
-      if (!cont) return;
-      var el = cont.children[i];
-      if (!el) return;
-      if (el.classList && el.classList.contains('slotw')) {
-        for (var k = 0; k < el.children.length; k++) {
-          var im = el.children[k];
-          if (!im || im.tagName !== 'IMG') continue;
-          var u = P + D + 'w_' + (function(n){ return ('000' + n).slice(-4); })(slot)
-                  + '_' + (k + 1) + '.jpg?r=' + Date.now();
-          try { im.src = u; } catch (e) {}
-        }
-      } else if (el.tagName === 'IMG') {
-        var u2 = P + D + 'live_' + (function(n){ return ('000' + n).slice(-4); })(slot)
-                 + '.jpg?r=' + Date.now();
-        try { el.src = u2; } catch (e) {}
+  async function poll(){
+    if(!s.token || s.polling)return;
+    s.polling=true;
+    try{
+      const j=await api('events',{token:s.token,off:s.off});
+      for(const line of String(j.data||'').split('\n')){
+        if(!line.trim())continue;
+        const ev=JSON.parse(line);
+        if(ev.kind==='page')reload(ev);
+        if(ev.kind!=='region')continue;
+        if(ev.phase==='rendered'||ev.phase==='error'){
+          s.pending.delete(ev.rid);
+          message(ev.phase==='rendered'?'ترجمه روی صفحه نشست ✓':ev.msg||'ترجمه ناموفق بود');
+          if(window.Neko2D && Neko2D.feedback) Neko2D.feedback(ev.phase);
+        }else s.pending.set(ev.rid,ev.phase);
       }
-      setTimeout(placeChips, 400);
-      setTimeout(placeChips, 1200);
-    } catch (e) {}
+      s.off=j.off;status();
+    }catch(err){if(s.pending.size)message(err.message);}
+    finally{s.polling=false;schedule();}
   }
-
-  function turnOn(){
-    if (st.on) return;
-    st.on = true;
-    st.seq = 0;
-    forceFinal();
-    buildBar();
-    chipsRoot();
-    setDot('');
-    placeChips();
-    if (st.timer) clearInterval(st.timer);
-    st.timer = setInterval(pollEvents, 700);
-    pollEvents();
+  function close(){
+    const token=s.token; s.token=''; clearTimeout(s.timer); drawing(false); s.pending.clear();
+    if(token)api('close',{token}).catch(()=>{});
   }
-  function turnOff(){
-    st.on = false;
-    if (st.timer) { clearInterval(st.timer); st.timer = null; }
-    hideSel();
-    try { if (st.bar) st.bar.remove(); } catch (e) {}
-    try { chipsRoot().innerHTML = ''; } catch (e) {}
-    st.chips = {}; st.bar = null;
-  }
-  bindDraw();
-  return { on: function(){ return st.on; },
-           turnOn: turnOn, turnOff: turnOff,
-           addTest: function(page, k, fx, fy, fw, fh){ st.sel = { page: page, k: k, fx: fx, fy: fy, fw: fw, fh: fh }; sendSel(); } };
+  window.addEventListener('pagehide',close);
+  return {on:()=>s.on,turnOn:()=>s.on||open(),turnOff:()=>drawing(false),close};
 })();
 </script>
 </body></html>"""
@@ -14410,7 +14013,8 @@ window.__mangaAis = {
                 live_dbg_dir = os.path.join(user_out_dir, "live_debug")
                 shutil.rmtree(live_dbg_dir, ignore_errors=True)
                 os.makedirs(live_dbg_dir, exist_ok=True)
-            _live_run_tok = str(int(time.time() * 1000))
+            import secrets as _secrets
+            _live_run_tok = _secrets.token_hex(16)
             try:
                 _write_live_reader(live_dir, dbg_dir=live_dbg_dir,
                                    run=_live_run_tok)
@@ -14421,6 +14025,14 @@ window.__mangaAis = {
                 job["live_dbg_dir"] = live_dbg_dir or None
                 job["live_files"] = []
                 job["live_run"] = _live_run_tok
+                # Kept in memory. Reader HTML receives only the opaque run id.
+                job["_rt_config"] = {
+                    "provider": prov_s, "api_base": str(api_base_v or ""),
+                    "model": _model_str(model_v).split(",")[0],
+                    "api_key": str(api_keys_v or ""), "font": str(font_v or ""),
+                    "ocr_langs": str(ocr_lang_v or "en").split(),
+                    "reading_order": str(readord_v or "rtl"),
+                }
                 _old_slicer = job.get("live_slicer")
             if _old_slicer:
                 try:
@@ -16061,15 +15673,6 @@ window.__mangaAis = {
             pass
 
         try:
-            demo.load(None, None, None, js=_PENCIL_FAB_JS)
-        except Exception:
-            try:
-                demo.load(fn=None, inputs=None, outputs=None,
-                          js=_PENCIL_FAB_JS)
-            except Exception:
-                pass
-
-        try:
             def _on_load_fallback(sid, sid_box_v):
                 preferred = (sid or sid_box_v or "").strip()
                 if not preferred:
@@ -16707,52 +16310,33 @@ window.__mangaAis = {
                                    elem_id="manga_rt_payload")
         rt_result_tb = gr.Textbox(value="", visible=False,
                                   elem_id="manga_rt_result")
+        rt_events_btn = gr.Button("", visible=False, elem_id="manga_rt_events_btn")
         rt_open_btn = gr.Button("", visible=False, elem_id="manga_rt_open_btn")
         rt_add_btn = gr.Button("", visible=False, elem_id="manga_rt_add_btn")
         rt_model_btn = gr.Button("", visible=False, elem_id="manga_rt_model_btn")
         rt_close_btn = gr.Button("", visible=False, elem_id="manga_rt_close_btn")
 
-        def _rt_job_ctx_local(sess, sid_box):
-            try:
-                preferred = ((sess or "") + (sid_box or "")).strip()
-                sid2 = _find_active_sid(preferred) or preferred
-                job = _get_job(sid2) if sid2 else None
-                if job is None:
-                    return "", {}
+        def _rt_open_fn_local(payload):
+            from manga_sections import retouch_core as rc
+            run = _rt_parse_payload(payload).get("run")
+            for sid, job in list(live_jobs.items()):
                 with job["lock"]:
-                    live_dir = job.get("live_dir") or ""
-                    out_v = job.get("out_v") or ""
-                return sid2, {"platform": "web", "live_dir": live_dir,
-                              "out_v": out_v, "sid": sid2}
-            except Exception:
-                return "", {}
+                    if not run or run != job.get("live_run"):
+                        continue
+                    ctx = {"platform": "web", "sid": sid, "live_dir": job.get("live_dir"),
+                           "out_v": job.get("out_v")}
+                    cfg = dict(job.get("_rt_config") or {})
+                if not cfg:
+                    provider, base, keys, model, temp, top_p = _rt_resolve_ai({})
+                    cfg = dict(provider=provider, api_base=base, api_key=keys,
+                               model=model, temperature=temp, top_p=top_p, font=find_font())
+                cfg["models"] = _rt_models_list()
+                return json.dumps(rc.api("open", {"ctx": ctx, "cfg": cfg}), ensure_ascii=False)
+            return json.dumps({"ok": False, "error": "صفحه را دوباره از نمایش باز کنید"}, ensure_ascii=False)
 
-        def _rt_open_fn_local(payload_v, sess, sid_box):
-            import retouch_core as _rc
-            cfg_in = _rt_parse_payload(payload_v)
-            sid2, ctx = _rt_job_ctx_local(sess, sid_box)
-            if not ctx.get("live_dir") and not ctx.get("out_v"):
-                return (json.dumps(
-                    {"ok": False,
-                     "error": "کارِ ترجمه‌ای برای مداد پیدا نشد — "
-                              "اول یک فصل را ترجمه و «نمایش» را باز کنید"},
-                    ensure_ascii=False),)
-            prov, base, keys, model, temp, top_p = _rt_resolve_ai(cfg_in)
-            langs = _rt_langs_of(cfg_in)
-            font = ""
-            try:
-                font = find_font() or ""
-            except Exception:
-                font = ""
-            res = _rc.api("open", {
-                "ctx": ctx,
-                "cfg": {"provider": prov, "api_base": base, "api_key": keys,
-                        "model": model, "temperature": temp, "top_p": top_p,
-                        "ocr_langs": langs, "font": font,
-                        "reading_order": "rtl",
-                        "models": _rt_models_list()},
-            })
-            return (json.dumps(res, ensure_ascii=False),)
+        def _rt_events(payload):
+            from manga_sections import retouch_core as rc
+            return json.dumps(rc.retouch_api("events", payload), ensure_ascii=False)
 
         open_live_js = """
 (url) => {
@@ -16767,7 +16351,10 @@ window.__mangaAis = {
   window.__mangaCloseReader = () => {
     try {
       const ov = document.getElementById('mangaReaderOverlay');
-      if (ov && ov.parentNode) ov.parentNode.removeChild(ov);
+      if (ov && ov.parentNode) {
+        try { ov.querySelector('iframe').contentWindow.MT_RT.close(); } catch(e) {}
+        ov.parentNode.removeChild(ov);
+      }
     } catch (e) {}
     try {
       const _fsEl = document.fullscreenElement || document.webkitFullscreenElement
@@ -16833,6 +16420,11 @@ window.__mangaAis = {
       bar.appendChild(b);
       d.addEventListener('keydown', (ev) => {
         if (ev.key === 'Escape') {
+          if (d.querySelector('#nk2d-menu.show')) return;
+          if (fr.contentWindow.MT_RT && fr.contentWindow.MT_RT.on()) {
+            fr.contentWindow.MT_RT.turnOff();
+            return;
+          }
           try { parent.__mangaCloseReader(); } catch (e) {}
         }
       }, true);
@@ -16951,8 +16543,9 @@ window.__mangaAis = {
                             pass
                     try:
                         path = os.path.join(d, "live_reader.html")
-                        if not os.path.isfile(path):
-                            rt = str(int(time.time() * 1000))
+                        if not os.path.isfile(path) or not rt:
+                            import secrets as _secrets
+                            rt = _secrets.token_hex(16)
                             _write_live_reader(d, dbg_dir=_dbg_sibling(d), run=rt)
                             with job["lock"]:
                                 job["live_run"] = rt
@@ -16977,43 +16570,18 @@ window.__mangaAis = {
         except Exception:
             pass
 
-        # --- مدادِ retouch: سیم‌کشیِ API ---
-        try:
-            rt_open_btn.click(
-                _rt_open_fn_local,
-                inputs=[rt_payload_tb, session_id, sid_box],
-                outputs=[rt_result_tb],
-                api_name="retouch_open",
-            )
-        except Exception:
-            pass
-        try:
-            rt_add_btn.click(
-                _rt_add_fn,
-                inputs=[rt_payload_tb, session_id, sid_box],
-                outputs=[rt_result_tb],
-                api_name="retouch_add",
-            )
-        except Exception:
-            pass
-        try:
-            rt_model_btn.click(
-                _rt_model_fn,
-                inputs=[rt_payload_tb, session_id, sid_box],
-                outputs=[rt_result_tb],
-                api_name="retouch_model",
-            )
-        except Exception:
-            pass
-        try:
-            rt_close_btn.click(
-                _rt_close_fn,
-                inputs=[rt_payload_tb, session_id, sid_box],
-                outputs=[rt_result_tb],
-                api_name="retouch_close",
-            )
-        except Exception:
-            pass
+        # Each API call has one input and one output. No implicit Gradio
+        # session state is needed in the full-screen desktop reader.
+        for button, name, fn in (
+            (rt_open_btn, "open", _rt_open_fn_local),
+            (rt_add_btn, "add", _rt_add_fn),
+            (rt_model_btn, "model", _rt_model_fn),
+            (rt_close_btn, "close", _rt_close_fn),
+            (rt_events_btn, "events", _rt_events),
+        ):
+            button.click(fn, inputs=[rt_payload_tb], outputs=[rt_result_tb],
+                         api_name="retouch_" + name, queue=False)
+
 
         try:
             demo.load(None, None, None, js=_dark_js_src())

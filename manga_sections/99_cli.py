@@ -49,12 +49,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--gpu", dest="gpu", action="store_true", default=None,
                    help="اجبار به GPU برای OCR و LaMa ONNX")
     p.add_argument("--cpu", dest="gpu", action="store_false",
-                   help="اجبار به CPU (OpenCV inpaint)")
+                   help="اجبار به CPU برای استخراج و پاک‌سازی")
     p.add_argument("--device", choices=["auto", "cpu", "gpu"], default="auto",
                    help="دستگاه استخراج و پاکسازی. در حالت cpu تعداد کارگرها "
-                        "با توان پردازنده تنظیم می‌شود و پاکسازی پیش‌فرض OpenCV است.")
+                        "با توان پردازنده تنظیم می‌شود و پاکسازی پیش‌فرض LaMa ONNX است.")
     p.add_argument("--lama", action="store_true", default=False,
                    help="حتی روی CPU هم پاک‌سازی big-lama.pt را فعال کن (کندتر، تمیزتر)")
+    p.add_argument("--lama-all", action="store_true",
+                   help="همهٔ نواحی از جمله حباب‌های ساده را با LaMa ONNX پاک کن")
     p.add_argument("--clean-method", dest="clean_method",
                    choices=["lama-manga", "lama-big", "opencv"], default=None,
                    help="روش پاکسازی: lama-manga (پیش‌فرض) | lama-big | opencv")
@@ -190,7 +192,11 @@ def main():
         _dev_arg = "auto"
     if _dev_arg != "auto":
         os.environ["MANGA_DEVICE"] = _dev_arg
-    _cpu_flag = args.gpu is False or _dev_arg == "cpu"
+    if args.lama_all:
+        if args.lama or args.clean_method not in (None, "lama-manga"):
+            raise SystemExit("--lama-all requires --clean-method lama-manga")
+        os.environ["MANGA_LAMA_ALL"] = "1"
+        os.environ["MANGA_LAMA_BACKEND"] = "onnx"
     if _dev_arg != "auto" and args.gpu is None:
         args.gpu = (_dev_arg == "gpu")
 
@@ -295,7 +301,7 @@ def main():
         force_lama=bool(getattr(args, "lama", False)),
         clean_method=(getattr(args, "clean_method", None)
                       or ("lama-big" if getattr(args, "lama", False)
-                          else ("opencv" if _cpu_flag else "lama-manga"))),
+                          else "lama-manga")),
         max_retries=args.max_retries,
         det_confidence=getattr(args, "det_confidence", 0.28),
         request_delay=args.request_delay,

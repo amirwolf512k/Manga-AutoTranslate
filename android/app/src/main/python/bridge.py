@@ -1761,8 +1761,6 @@ def _retouch_open_ctx():
         job = dict(job or {})
     if not job:
         return {"ok": False, "error": "هنوز کاری ترجمه نشده — اول یک فصل را ترجمه کنید"}, None
-    if job.get("done") is False:
-        return {"ok": False, "error": "کارِ در حال اجراست — بعد از پایانش مداد بزنید"}, None
     p = dict(job.get("params") or {})
     imgs = list(job.get("images") or [])
     live = job.get("live") or ""
@@ -1793,9 +1791,12 @@ def _retouch_open_ctx():
             top_p = _pspec[-1]
     except Exception:
         pass
-    langs = [str(x) for x in str(p.get("ocr_lang") or "en").split() if x] or ["en"]
+    raw = p.get("ocr_lang") or "en"
+    langs = list(raw) if isinstance(raw, (list, tuple)) else str(raw).split()
+    if len(set(langs) & {"zh", "ja", "ko"}) > 1:
+        langs = ["multi"]
     try:
-        font = _resolve_main_font({"params": p})
+        font = _resolve_main_font(job)
     except Exception:
         font = ""
     cfg = {"provider": prov, "api_key": keys, "api_base": base,
@@ -1817,7 +1818,7 @@ def retouch_api(op, params_json=""):
     except Exception:
         p = {}
     try:
-        import retouch_core as _rc
+        from manga_sections import retouch_core as _rc
     except Exception as _e:
         return _json.dumps({"ok": False,
                              "error": "retouch_core در دسترس نیست: %s" % _e},
@@ -1848,7 +1849,9 @@ def retouch_api(op, params_json=""):
         elif "::" in v:
             eng, nm = v.split("::", 1)
             p["model"] = nm
-            if eng == "aistudio":
-                p["provider"] = "aistudio"
+            if eng in ("gemini", "aistudio", "custom"):
+                p["provider"] = eng
+        elif v == "__initial__":
+            p["model"] = v
         return _json.dumps(_rc.api("model", p), ensure_ascii=False)
     return _json.dumps(_rc.api(op, p), ensure_ascii=False)

@@ -153,9 +153,13 @@ class _MangaTranslatorBody_95:
         return max(0, min(200, _n))
 
     def _ocr_cache_tag(self):
-        return "ocr2:%s:%s:%s:%s" % (
+        return "ocr3:%s:%s:%s:%s" % (
             self.det is not None, getattr(self.ocr, "_small_models", False),
             _pc_det_medium(), os.environ.get("MANGA_PAGE_DET_RESCUE", "auto"))
+
+    def _clean_model_signature(self):
+        options = ("ALL", "CPU_SIDE", "PATCH_SIDE", "MIN_SIDE", "CPU_FAST", "NOFFT", "BACKEND")
+        return "mask3:" + ":".join(os.environ.get("MANGA_LAMA_" + k, "") for k in options)
 
     def _chapter_pipeline_sig(self, trans_sig: str) -> str:
         import hashlib as _hl
@@ -179,7 +183,7 @@ class _MangaTranslatorBody_95:
             except Exception:
                 pass
             parts = [
-                "cs1", self._ocr_cache_tag(),
+                "cs1", self._ocr_cache_tag(), self._clean_model_signature(),
                 str(APP_VER),
                 trans_sig or "-",
                 ",".join(sorted(str(x) for x in (
@@ -398,6 +402,7 @@ class _MangaTranslatorBody_95:
             try:
                 parts = [
                     str(getattr(self, "clean_method", "") or "").strip().lower(),
+                    self._clean_model_signature(),
                     1 if getattr(self, "force_lama", False) else 0,
                     1 if getattr(self, "clean_sfx", False) else 0,
                     int(getattr(self, "mask_padding", 3) or 0),
@@ -422,6 +427,7 @@ class _MangaTranslatorBody_95:
             try:
                 parts = [
                     str(getattr(self, "clean_method", "") or "").strip().lower(),
+                    self._clean_model_signature(),
                     1 if getattr(self, "force_lama", False) else 0,
                     1 if getattr(self, "clean_sfx", False) else 0,
                     int(getattr(self, "mask_padding", 3) or 0),
