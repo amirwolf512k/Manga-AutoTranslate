@@ -98,13 +98,19 @@ def _ky_java(root):
         raise _KYMessage(
             "برای موتور محلی Java 21 لازم است. می‌توانید نسخهٔ وب را باز کنید."
         )
-    exe = root / "jre/bin/java"
+    # ClassGraph excludes the parent of java.home from package discovery.
+    # A JRE installed immediately beside the JAR hides Suwayomi's GraphQL classes.
+    runtime = root / "runtime"
+    runtime.mkdir(mode=0o700, exist_ok=True)
+    exe = runtime / "jre/bin/java"
+    if not exe.exists() and (root / "jre/bin/java").is_file():
+        (root / "jre").rename(runtime / "jre")
     if not exe.exists():
         archive = root / "runtime.tar.gz"
         _ky_artifact(_KY_JRE, archive, _KY_JRE_SHA)
         with _ky_temp.TemporaryDirectory(dir=root) as wd, tarfile.open(archive) as tar:
             tar.extractall(wd, filter="data")
-            next(_KYPath(wd).glob("*/bin/java")).parents[1].rename(root / "jre")
+            next(_KYPath(wd).glob("*/bin/java")).parents[1].rename(runtime / "jre")
         archive.unlink()
     return str(exe)
 
@@ -167,7 +173,7 @@ class _KYEngine:
         _ky_artifact(_KY_SERVER, jar, _KY_SERVER_SHA)
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
-            self.port = sock.getsockname()[1]
+            port = sock.getsockname()[1]
         opts = [
             "-Xms40m",
             "-Xmx420m",
@@ -175,6 +181,10 @@ class _KYEngine:
             "-Djava.awt.headless=true",
             "-Duser.home=" + str(root),
         ]
+        # Respect the host Java CA bundle when using our downloaded runtime.
+        certs = _KYPath("/etc/ssl/certs/java/cacerts")
+        if certs.is_file() and _KYPath(java).is_relative_to(root):
+            opts.append("-Djavax.net.ssl.trustStore=" + str(certs))
         for proto in ("http", "https"):
             proxy = _ky_split(_ky_os.getenv(proto.upper() + "_PROXY", ""))
             if proxy.hostname and proxy.port and not proxy.username:
@@ -186,7 +196,7 @@ class _KYEngine:
                 )
         conf = {
             "ip": "127.0.0.1",
-            "port": self.port,
+            "port": port,
             "rootDir": root / "data",
             "webUIEnabled": "false",
             "systemTrayEnabled": "false",
@@ -215,8 +225,6 @@ class _KYEngine:
             }
         }
         env["HOME"] = str(root)
-        self.port_pending = self.port
-        self.port = 0
         with (root / "runtime.log").open("wb") as log:
             self.process = _ky_sub.Popen(
                 [java, *opts, "-jar", str(jar)],
@@ -226,11 +234,15 @@ class _KYEngine:
                 stderr=log,
                 stdin=_ky_sub.DEVNULL,
             )
-        self.port = self.port_pending
+        self.port = port
         atexit.register(self.process.terminate)
         for _ in range(120):
             if self.process.poll() is not None:
                 break
+            if (root / "runtime.log").stat().st_size:
+                with (root / "runtime.log").open("rb") as log:
+                    if b"InvalidPackagesException" in log.read(4096):
+                        break
             try:
                 self.query("{sources{nodes{id}}}")
                 return
@@ -238,6 +250,11 @@ class _KYEngine:
                 _ky_time.sleep(0.5)
         if self.process.poll() is None:
             self.process.terminate()
+            try:
+                self.process.wait(timeout=4)
+            except _ky_sub.TimeoutExpired:
+                self.process.kill()
+        self.port = 0
         raise _KYMessage(
             "موتور منابع شروع نشد. وضعیت Java و فضای خالی سرور را بررسی کنید."
         )
