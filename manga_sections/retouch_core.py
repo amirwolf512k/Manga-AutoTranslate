@@ -8,7 +8,7 @@ import re
 import threading
 import time
 
-APP_VER = "1.14.568"
+APP_VER = "1.14.569"
 BATCH_WINDOW = 0.32
 SESSION_TTL = 3600
 
@@ -272,7 +272,10 @@ class _Session:
                     kw["translation_top_p"] = float(top_p)
             except Exception:
                 pass
+            tones = cfg.get("active_tones")
+            kw.update(style_fonts=tones is None or bool(tones), active_tones=tones)
             inst = m.MangaTranslator(**kw)
+            inst.font_by_style.update(cfg.get("font_by_style") or {})
         except Exception as e:
             self._eng_building = None
             raise RuntimeError("آماده‌سازی موتور ناموفق: %s" % str(e)[:160])
@@ -621,6 +624,7 @@ class _Session:
         regs = [r for ent in entries for r in ent["regions"]]
         for ent in entries:
             self._emit({"kind": "region", "rid": ent["rid"], "phase": "clean"})
+        inst._classify_balloon_tones(img, regs)
         cleaned = inst.clean_image(img, regs)
         self.phase = "render"
         result = inst.render_translations(cleaned, regs, img)

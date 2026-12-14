@@ -17,11 +17,11 @@ $mirrors = @(
     "https://gh-proxy.com/raw.githubusercontent.com/$Repo/main/",
     "https://cdn.jsdelivr.net/gh/$Repo@main/"
 )
-$appFiles = 'manga.py', 'manga_app.py', 'retouch_core.py', 'requirements.txt', 'VERSION'
+$appFiles = 'manga.py', 'manga_app.py', 'manga_sections/retouch_core.py', 'requirements.txt', 'VERSION'
 $mark = @{
     'manga.py'        = 'APP_VER'
     'manga_app.py'    = 'def run_web'
-    'retouch_core.py' = 'def retouch_api'
+    'manga_sections/retouch_core.py' = 'def retouch_api'
     'requirements.txt' = 'numpy'
     'VERSION'         = 'versionCode'
 }
@@ -70,6 +70,7 @@ if ($needFiles) {
     $okAll = $true
     foreach ($f in $appFiles) {
         $dst = Join-Path $App $f
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
         $done = $false
         foreach ($m in $mirrors) {
             $tmp = "$dst.tmp_dl"

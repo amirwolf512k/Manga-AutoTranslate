@@ -1304,6 +1304,8 @@ def _run(job):
                     except Exception:
                         mf = {}
                 font_by_style, active = _resolve_tones(job, mf)
+                job["reader_fonts"] = font_by_style
+                job["reader_tones"] = active
                 _pmode, _instr = _prompt_params(p)
                 _glos_path = None
                 try:
@@ -1803,6 +1805,8 @@ def _retouch_open_ctx():
            "model": model, "temperature": temp, "top_p": top_p,
            "ocr_langs": langs, "font": font or "",
            "reading_order": str(p.get("readord") or "rtl"),
+           "font_by_style": job.get("reader_fonts", {}),
+           "active_tones": job.get("reader_tones"),
            "models": _retouch_models_list()}
     ctx = {"platform": "android", "job": {
         "params": p, "images": imgs, "live": live,

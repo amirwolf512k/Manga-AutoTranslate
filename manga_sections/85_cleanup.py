@@ -1081,6 +1081,92 @@ class _MangaTranslatorBody_85:
         wide = stats[1:, cv2.CC_STAT_WIDTH] > .18 * (r - x)
         return wide.sum() >= 3 and stats[1:, cv2.CC_STAT_AREA][wide].sum() >= .25 * dark
 
+    @staticmethod
+    def _cc_gradient_ink(crop, gray, core, bx, polys):
+        """Find outlined lettering on smooth light paper, without touching the rim."""
+        x, y, w, h = cv2.boundingRect(core)
+        if w < 40 or h < 18 or gray.size > 3000000:
+            return None
+        # Estimate the local tone away from black letters. Flat balloons use
+        # the cheaper solid-fill path. Do not extrapolate across busy artwork.
+        sample = gray[y:y+h:4, x:x+w:4]
+        light = sample[sample > 155]
+        if light.size < .46 * sample.size:
+            return None
+        lo, hi = np.percentile(light, (10, 90))
+        if hi < 206 or hi - lo < 9:
+            return None
+        n, labels, stats, _ = cv2.connectedComponentsWithStats(cv2.inRange(gray, 0, 148))
+        counts = np.bincount(labels[core != 0], minlength=n)
+        area = stats[:, cv2.CC_STAT_AREA]
+        take = (counts >= .83 * area) & (area >= 3)
+        take[0] = False
+        if take.sum() < 3 or counts[take].sum() < .04 * cv2.countNonZero(core):
+            return None
+        heights = [min(cv2.minAreaRect(np.asarray(p, np.float32))[1]) for p in polys]
+        radius = int(np.clip(np.median(heights) * .17, 5, 22))
+        ink = take[labels].astype(np.uint8)
+        gap = cv2.distanceTransform(1 - ink, cv2.DIST_L2, 5)
+        # An annulus beyond the white outline is a clean sample of the paper.
+        ring = (gap > radius) & (gap < radius * 2 + 3)
+        sy, sx = np.nonzero(ring)
+        if len(sx) < 160:
+            return None
+        step = max(1, len(sx) // 3000)
+        sx, sy = sx[::step], sy[::step]
+        def features(xx, yy):
+            u, v = (xx - x) / w, (yy - y) / h
+            return np.column_stack((np.ones_like(u), u, v, u*u, u*v, v*v))
+        a = features(sx, sy)
+        colors = crop[sy, sx].astype(np.float64)
+        valid = colors.min(axis=1) > 148
+        # Two trimmed fits reject nearby outlines, speech tails and JPEG noise.
+        for limit in (10, 5):
+            if valid.mean() < .88:
+                return None
+            coeff, _, rank, _ = np.linalg.lstsq(a[valid], colors[valid], rcond=None)
+            if rank != 6:
+                return None
+            residual = np.abs(np.clip(a @ coeff, 0, 255) - colors).max(axis=1)
+            valid = residual <= limit
+        if valid.mean() < .90 or np.median(residual) > 2.8:
+            return None
+        # Only accept a gradient if its extrapolation agrees with unprinted
+        # gaps inside the text as well as the surrounding paper.
+        inside = (core > 0) & (gap > radius * .68)
+        ty, tx = np.nonzero(inside)
+        if len(tx) < 50:
+            return None
+        step = max(1, len(tx) // 1600)
+        tx, ty = tx[::step], ty[::step]
+        diff = np.abs(np.clip(features(tx, ty) @ coeff, 0, 255) - crop[ty, tx])
+        if np.mean(diff.max(axis=1) < 8) < .88:
+            return None
+        guard = cv2.dilate(((labels != 0) & ~take[labels]).astype(np.uint8),
+                           np.ones((5, 5), np.uint8))
+        mask = ((gap <= radius) & (guard == 0)).astype(np.uint8) * 255
+        left, top, right, bottom = bx
+        mask[:top] = mask[bottom:] = 0
+        mask[:, :left] = mask[:, right:] = 0
+        if not cv2.countNonZero(mask):
+            return None
+        # Evaluate once on a small grid instead of allocating a full-page
+        # design matrix. Feather only outside the outline.
+        gy, gx = np.mgrid[0:gray.shape[0]:48j, 0:gray.shape[1]:48j]
+        paper = (features(gx.ravel(), gy.ravel()) @ coeff).reshape(48, 48, 3)
+        paper = cv2.resize(paper.astype(np.float32), gray.shape[::-1])
+        # Interpolate the small residual between the fitted surface and the
+        # observed paper around the edge to avoid hard patch boundaries.
+        paper = np.clip(paper, 0, 255)
+        residual = np.clip(crop - paper, -5, 5)
+        band = ((gap > radius * .75) & (guard == 0)).astype(np.float32)
+        k = 2 * radius + 1
+        norm = cv2.boxFilter(band, -1, (k, k))
+        delta = cv2.boxFilter(residual * band[..., None], -1, (k, k))
+        paper += delta / np.maximum(norm[..., None], .08)
+        alpha = np.clip((radius - gap + 1) / max(1, radius * .36), 0, 1)
+        return mask, np.clip(paper, 0, 255), alpha
+
     def _cc_clean_job(self, out: np.ndarray, job: dict) -> str:
         try:
             H, W = out.shape[:2]
@@ -1129,6 +1215,18 @@ class _MangaTranslatorBody_85:
                                 & (ah <= 1.65*height))
                         more[0] = False
                         m_tight[more[ids]] = 255
+                gradient = self._cc_gradient_ink(crop, gray, m_tight, bx, polys)
+                if gradient is not None:
+                    mask, paper, alpha = gradient
+                    pred = self._cc_lama_call(crop, mask) if all_lama else None
+                    sel = mask != 0
+                    color = paper[sel]
+                    if pred is not None:
+                        # Keep subtle model texture, suppress invented strokes.
+                        color += np.clip(pred[sel] - color, -4, 4) * .35
+                    a = alpha[sel, None]
+                    out[y1:y2, x1:x2][sel] = np.rint(color * a + crop[sel] * (1-a))
+                    return "lama" if pred is not None else "bgfill"
                 plain = self._cc_plain_ink(crop, gray, m_tight)
                 if plain is not None:
                     strokes, color = plain

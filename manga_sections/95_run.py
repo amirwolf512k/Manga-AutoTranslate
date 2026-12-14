@@ -159,7 +159,7 @@ class _MangaTranslatorBody_95:
 
     def _clean_model_signature(self):
         options = ("ALL", "CPU_SIDE", "PATCH_SIDE", "MIN_SIDE", "CPU_FAST", "NOFFT", "BACKEND")
-        return "mask3:" + ":".join(os.environ.get("MANGA_LAMA_" + k, "") for k in options)
+        return "mask4:" + ":".join(os.environ.get("MANGA_LAMA_" + k, "") for k in options)
 
     def _chapter_pipeline_sig(self, trans_sig: str) -> str:
         import hashlib as _hl
@@ -1488,8 +1488,6 @@ class _MangaTranslatorBody_95:
                                         continue
                                     try:
                                         _r.translated_text = str(_it.get("t") or "")
-                                        if _it.get("s"):
-                                            _r.bubble_style = str(_it["s"])
                                         _n_hit += 1
                                     except Exception:
                                         continue

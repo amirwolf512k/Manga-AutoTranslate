@@ -27,7 +27,7 @@
 </div>
 <button type="button" id="fab" aria-label="منو" style="display:none">منو</button>
 <script>
-/* Neko2D v17 — خوراکی، پروانه، برف و گلبرگ، سطح علاقه، پیژامهٔ شب — هم‌خوانِ Live2D-سبک با همان طراحیِ مرجع (شیتِ «LIVE2D MODEL DESIGN»).
+/* Neko2D v18 — خوراکی، پروانه، برف و گلبرگ، سطح علاقه، پیژامهٔ شب — هم‌خوانِ Live2D-سبک با همان طراحیِ مرجع (شیتِ «LIVE2D MODEL DESIGN»).
    روش: خودِ تصویرِ کاراکتر روی یک مشِ ۲۸×۵۶ (WebGL) سوار شده و با «دفورمرها» مثلِ Live2D تغییرشکل می‌دهد:
    چرخشِ سه‌بعدیِ سر (پارالاکس)، پلک‌زدنِ واقعی، دهانِ متحرک، نفس، تابِ مو/دُم/گوش با فیزیکِ فنری.
    استفاده:  Neko2D.init({ scroller: el|null, page: function(){ return [cur, total]; }, ut: UT })
@@ -140,6 +140,16 @@
     '#nk2d-menu .nk-h button{width:36px;font-size:22px}#nk2d-menu .nk-grid button{background:#ffffff0c;min-height:70px;line-height:1.45}' +
     '#nk2d-menu button:hover,#nk2d-menu button:active{background:#b8a6ff33;color:white}#nk2d-menu button:focus-visible{outline:2px solid #86f5dc}' +
     '#nk2d-menu button[aria-pressed=true]{background:#a1eadc;color:#102537;font-weight:bold}#nk2d-menu button b{font-size:24px;line-height:1.2;font-weight:400}' +
+    '#nk2d-menu{width:min(370px,96vw);background:radial-gradient(ellipse at 96% 0%,#423860,transparent 54%),linear-gradient(155deg,#222337,#111321);border-radius:24px;padding:14px}' +
+    '#nk2d-menu .nk-tabs{grid-template-columns:repeat(5,minmax(0,1fr));padding:3px;background:#0e1024a6}' +
+    '#nk2d-menu .nk-tabs button{font-size:clamp(11px,3.1vw,13px)}#nk2d-menu .nk-h{font-size:18px}' +
+    '#nk2d-menu .nk-h small{color:#cac1e7;font-size:12px;font-weight:400}' +
+    '#nk2d-menu .nk-grid.wardrobe{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}' +
+    '#nk2d-menu .wardrobe button{font-size:11px;line-height:1.55;min-height:60px;border:1px solid #ffffff10;box-sizing:border-box}' +
+    '#nk2d-menu .wardrobe button[aria-pressed=true]{background:#a1eadc14;color:#a1eadc;border-color:#94f5df}' +
+    '#nk2d-menu .wardrobe b{width:55px;height:20px;border-radius:8px;box-shadow:inset 0 0 0 1px #ffffff22;font-size:13px;color:#182338}' +
+    '#nk2d-menu .wardrobe button[aria-pressed=true] b:after{content:"✓";background:#a1eadc;border-radius:10px;display:inline-block;width:20px;line-height:20px}' +
+    '#nk2d .nk-say{box-shadow:0 4px 18px #15112638;padding:8px 12px;border-radius:16px;font-size:13px}' +
     '#nk2d-back{position:fixed;z-index:57;right:0;top:42%;width:30px;height:44px;border-radius:16px 0 0 16px;background:rgba(30,30,38,.88);border:1px solid rgba(255,255,255,.15);border-right:0;display:none;align-items:center;justify-content:center;cursor:pointer;font-size:17px;color:#fff}' +
     '#nk2d-back.show{display:flex}';
 
@@ -168,6 +178,9 @@
     var fxc = document.createElement('canvas'); fxc.className = 'nk-fx';
     var sayEl = document.createElement('div'); sayEl.className = 'nk-say';
     var pill = document.createElement('div'); pill.className = 'nk-pill';
+    // The reader already shows the page number. Do not overlay a second
+    // counter on top of the reader's bottom progress indicator.
+    if (document.querySelector('#progLab,#plab')) pill.style.display = 'none';
     root.appendChild(sayEl); root.appendChild(cv); root.appendChild(fxc); root.appendChild(pill);
     document.body.appendChild(root);
     var menu = document.createElement('div'); menu.id = 'nk2d-menu'; document.body.appendChild(menu);
@@ -182,7 +195,7 @@
     var aff = LSget('nk2dAff', 0) | 0;
     var cssW = 110, cssH = 198, dpr = 1;
     function layout() {
-      var base = window.innerWidth >= 768 ? 122 : 94;
+      var base = window.innerWidth >= 768 ? 136 : 104;
       cssW = Math.round(base * SIZES[sizeI]); cssH = Math.round(cssW * MH / MW);
       dpr = Math.min(2.5, window.devicePixelRatio || 1);
       root.style.width = cssW + 'px';
@@ -380,9 +393,13 @@
       '  vec2 b1=(p-vec2(192.0,186.0))/vec2(26.0,13.0);vec2 b2=(p-vec2(282.0,183.0))/vec2(25.0,12.0);',
       '  float bl=(exp(-dot(b1,b1)*1.6)+exp(-dot(b2,b2)*1.6))*uBlush*0.42;col.rgb=mix(col.rgb,vec3(1.0,0.48,0.58)*col.a,bl);}',
       ' float lum=max(col.r,max(col.g,col.b));float sat=lum-min(col.r,min(col.g,col.b));',
-      ' if(p.y>245.0&&p.y<705.0&&lum>0.86*col.a&&sat<0.16*col.a)col.rgb*=uTint;',
+      ' float soft=smoothstep(.62,.94,lum/max(col.a,.01))*(1.0-smoothstep(.085,.20,sat/max(col.a,.01)));',
+      ' if(p.y>245.0&&p.y<705.0)col.rgb*=mix(vec3(1.),uTint,soft);',
       ' bool hairZone=p.y<690.0&&(p.y<255.0||p.x<165.0||p.x>305.0||(p.x>145.0&&p.x<198.0)||(p.x>272.0&&p.x<330.0));',
-      ' if(hairZone&&lum>0.40*col.a&&lum<0.94*col.a&&sat<0.20*col.a)col.rgb*=uHair;',
+      ' if(hairZone&&lum>0.40*col.a&&lum<0.94*col.a&&sat<0.20*col.a){',
+      '  float sheen=smoothstep(0.68,0.94,lum/max(col.a,0.01));',
+      '  col.rgb*=mix(uHair,vec3(1.0),0.70*sheen);',
+      ' }',
       ' if(p.y>748.0&&p.x>135.0&&p.x<335.0&&lum>0.42*col.a&&sat<0.20*col.a)col.rgb*=uSock;',
       ' if(p.y>140.0&&p.y<190.0&&p.x>170.0&&p.x<300.0&&col.b>col.r+0.07*col.a&&col.b>=col.g)col.rgb*=uEye;',
       ' col*=1.0-smoothstep(935.0,962.0,p.y);col.rgb*=uShade;gl_FragColor=col;}'
@@ -478,7 +495,7 @@
       ell(c, MW / 2 + P.shift, OY + IMG_H + 9, 128 * shS * (0.35 + 0.65 * Math.abs(Math.cos(turnA))), 13 * shS); c.fill(); c.restore();
       drawAccessory(c);
       if (bookOn) drawBook(c);
-      if (S === 'eat') drawSnack(c);
+      if (curS === 'eat') drawSnack(c);
       if (bfOn) drawButterfly(c);
       if (spiral) {
         var es = [EYE_L, EYE_R];
@@ -680,14 +697,27 @@
       { name: 'آسمانی و بره', tint: [0.78, 0.9, 1], acc: 'beret', hair: [0.74, 0.92, 1.22], sock: [0.8, 0.92, 1.1], eye: [0.65, 0.85, 1.3], aura: 'rgba(140,200,255,.55)' },
       { name: 'قرمز و عینک', tint: [1.05, 0.52, 0.52], acc: 'glasses', hair: [1.38, 0.42, 0.42], sock: [1.1, 0.55, 0.55], eye: [1.35, 0.45, 0.45], aura: 'rgba(255,90,90,.55)' },
       { name: 'هلویی و تاج', tint: [1, 0.84, 0.72], acc: 'crown', hair: [1.3, 0.84, 0.66], sock: [1.08, 0.82, 0.72], eye: [1.3, 0.7, 0.6], aura: 'rgba(255,180,130,.55)' },
+      { name: 'ماه شب', tint: [0.42,0.48,0.76], acc: 'moon', hair: [0.78,0.78,1.16], sock: [0.72,0.75,1.05], eye: [1.22,0.84,1.28], aura: 'rgba(140,145,255,.55)' },
+      { name: 'شکوفهٔ بهار', tint: [1,0.72,0.8], acc: 'sakura', hair: [1.08,0.88,0.93], sock: [1,0.87,0.94], eye: [1.2,0.85,1.08], aura: 'rgba(255,137,180,.5)' },
       { name: 'پیژامهٔ شب', tint: [0.72, 0.76, 1.05], acc: 'nightcap', hair: [0.8, 0.85, 1.15], sock: [0.78, 0.82, 1.05], eye: [0.8, 0.85, 1.2], aura: 'rgba(140,160,255,.5)' }
     ];
-    var outfitI = LSget('nk2dOutfit', 0) | 0; if (!(outfitI >= 0 && outfitI < OUTFITS.length)) outfitI = 0;
+    var palettes = [
+      ['#f7f9ff','#b2bdd9','#526083'],['#ffa8b7','#ffd8ed','#d64678'],['#5c9af7','#dae9ff','#2350ab'],
+      ['#aa87eb','#f7d4ff','#7e51bc'],['#62cba9','#b8f4d9','#406574'],['#f8c747','#fff4c6','#625555'],
+      ['#dd9857','#ffe1b7','#ad5d44'],['#65488d','#aa90e5','#eece90'],['#85cef8','#def0ff','#cf4863'],
+      ['#e04865','#ffabb3','#5e3846'],['#ffb6a3','#ffe2c0','#f4ba40'],['#4b5092','#b3b2fa','#ffe583'],
+      ['#ff839f','#ffdcdf','#c64069'],['#596cb5','#b5bdfa','#ecedff']
+    ];
+    var pinned = LSget('nk2dPinned', false);
+    var outfitI = LSget('nk2dOutfit', 11) | 0; if (!(outfitI >= 0 && outfitI < OUTFITS.length)) outfitI = 0;
     var outfit = OUTFITS[outfitI];
-    cv.style.filter = 'drop-shadow(0 4px 14px ' + outfit.aura + ')';
-    var nextOutfit = Math.max(now() + 30000, (LSget('nk2dOutfitT', 0) | 0) + 4 * 60000);
+    function dress() {
+      cv.style.filter = 'drop-shadow(0 0 1px #fff) drop-shadow(0 2px 3px #14152985) drop-shadow(0 3px 7px ' + outfit.aura + ')';
+    }
+    dress();
+    var nextOutfit = Math.max(now() + 30000, Number(LSget('nk2dOutfitT', 0)) + 4 * 60000);
     function setOutfit(i, announce) {
-      outfitI = i; outfit = OUTFITS[i]; cv.style.filter = 'drop-shadow(0 4px 14px ' + outfit.aura + ')';
+      outfitI = i; outfit = OUTFITS[i]; dress();
       LSset('nk2dOutfit', i); LSset('nk2dOutfitT', now());
       nextOutfit = now() + 4 * 60000;
       if (announce) { say(pick(L('outfit')) + ' (' + outfit.name + ')', 3200); setReact('happy', 2000); for (var k = 0; k < 6; k++) addFx('spark', rnd(150, 480), rnd(60, 420), { max: 1, s: 0.9 }); }
@@ -703,7 +733,28 @@
       var hp = headAnchor(0, -108), np = headAnchor(0, 92);
       c.save(); c.translate(hp[0], hp[1]); c.scale(flip * Math.max(0.25, Math.abs(Math.cos(turnA))), 1); c.rotate(P.az);
       c.lineJoin = 'round';
-      if (acc === 'bow') {
+      if (acc === 'moon' || acc === 'sakura') {
+        c.translate(75, 20); c.rotate(-.22);
+        var gold = c.createLinearGradient(-20,-24,22,26);
+        gold.addColorStop(0,'#fffde0'); gold.addColorStop(.56,'#ffce59'); gold.addColorStop(1,'#dc8037');
+        c.lineWidth=3; c.strokeStyle='#695073'; c.fillStyle=gold;
+        if (acc === 'moon') {
+          c.beginPath(); c.arc(0,0,31,-1.15,1.22,true);
+          c.bezierCurveTo(-17,12,-13,-20,31*Math.cos(-1.15),31*Math.sin(-1.15));
+          c.fill(); c.stroke(); c.fillStyle='#fff8be'; star4(c,19,-1,16); c.fill();
+          c.fillStyle=gold; star4(c,-27,-31,9); c.fill();
+        } else {
+          for (var petal=0;petal<5;petal++) {
+            c.rotate(Math.PI*2/5); c.fillStyle=petal%2 ? '#ff9fb3' : '#ffdee4';
+            c.beginPath(); c.moveTo(0,0); c.quadraticCurveTo(-24,-28,-6,-35);
+            c.lineTo(0,-28); c.lineTo(6,-35); c.quadraticCurveTo(24,-28,0,0); c.fill(); c.stroke();
+          }
+          c.fillStyle=gold; c.beginPath(); c.arc(0,0,10,0,7); c.fill(); c.stroke();
+        }
+        c.translate(0,26); c.rotate(.22 + (reduced ? 0 : .13*Math.sin(tm*3)));
+        c.strokeStyle='#f2be6a'; c.lineWidth=3; c.beginPath(); c.moveTo(0,0); c.lineTo(0,42); c.stroke();
+        c.fillStyle=gold; star4(c,0,44,13); c.fill();
+      } else if (acc === 'bow') {
         c.translate(74, 16); c.fillStyle = '#ff5f92'; c.strokeStyle = 'rgba(120,20,60,.55)'; c.lineWidth = 3;
         [-1, 1].forEach(function (s) { c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(s * 34, -24, s * 42, 2); c.quadraticCurveTo(s * 34, 26, 0, 6); c.closePath(); c.fill(); c.stroke(); });
         c.beginPath(); c.arc(0, 2, 11, 0, 7); c.fillStyle = '#ff87ab'; c.fill(); c.stroke();
@@ -995,7 +1046,7 @@
         var q = imgPt(ptr.x, ptr.y), onFace = Math.abs(q[0] - 236) < 60 && Math.abs(q[1] - 175) < 50;
         if (onFace && S === 'idle') { stareT += dt; if (stareT > 3.2) { stareT = 0; setReact('shy', 3200, 'shy'); } } else stareT = 0;
       }
-      if (t > nextOutfit && !away && !hideTill && S !== 'sleep') changeOutfit();
+      if (!pinned && !quiet && t > nextOutfit && !away && !hideTill && S !== 'sleep') changeOutfit();
       if (S === 'yarn') yarnChase(dt);
       if (!bfOn && S === 'idle' && !away && Math.random() < dt * 0.012) { bfOn = true; bfTill = t + rnd(9000, 14000); bfSeed = rnd(0, 9); say('یه پروانه! 🦋', 2400); }
       if (bfOn && t > bfTill) { bfOn = false; if (S === 'idle') { setReact('jump', 1100); say('گرفتمش… نه، رفت! 🦋', 2400); } }
@@ -1332,7 +1383,10 @@
         ['حرکت‌ها', [0, 1, 2, 3, 5, 13, 14, 15]],
         ['حالت‌ها', poses.map(function (p) { return [p[0],p[1],function () { pose(p); }]; }).concat([4,16,17])],
         ['بازی', [6,7,8,10,11,12,18]],
-        ['تنظیمات', [9,19,20, ['📕', quiet ? 'مطالعهٔ آرام ✓' : 'مطالعهٔ آرام', function () {
+        ['لباس', OUTFITS.map(function(o,i) { return [null,o.name,function () {
+          pinned=true; LSset('nk2dPinned',true); setOutfit(i,true);
+        }]; }).concat([[null,'خودکار',function(){ pinned=false; LSset('nk2dPinned',false); changeOutfit(); }]])],
+        ['تنظیمات', [19,20, ['📕', quiet ? 'مطالعهٔ آرام ✓' : 'مطالعهٔ آرام', function () {
           quiet = !quiet; LSset('nk2dQuiet', quiet); sayEl.classList.remove('show'); react = ''; state = 'idle';
         }],21]]
       ];
@@ -1342,17 +1396,26 @@
         var n = document.createElement(tag); n.className = cls; n.textContent = text || ''; parent.appendChild(n); return n;
       }
       var h = node(menu,'div','nk-h','نکو');
+      node(h,'small','',outfit.name);
       node(h,'span','','♥ ' + fa(Math.max(0,aff)));
       var exit = node(h,'button','','×'); exit.setAttribute('aria-label','بستن'); exit.onclick = closeMenu;
       var tabs = node(menu,'div','nk-tabs'), grid = node(menu,'div','nk-grid');
       function show(i) {
         activeGroup = i; grid.innerHTML = '';
         Array.from(tabs.children).forEach(function (btn,k) { btn.setAttribute('aria-pressed',String(i === k)); });
-        groups[i][1].forEach(function (entry) {
+        var wardrobe = groups[i][0] === 'لباس';
+        grid.classList.toggle('wardrobe',wardrobe);
+        groups[i][1].forEach(function (entry,idx) {
           var m = typeof entry === 'number' ? MENU[entry] : entry;
           var b = node(grid,'button',''); b.type = 'button';
           var icon = m[0] || (soundOn ? '🔊' : '🔇'), label = m[1] || (soundOn ? 'صدا روشن' : 'بی‌صدا');
-          node(b,'b','',icon).setAttribute('aria-hidden','true'); node(b,'span','',label);
+          var swatch = node(b,'b','',wardrobe ? '' : icon); swatch.setAttribute('aria-hidden','true');
+          if (wardrobe) {
+            var pal = palettes[idx] || ['#61e8cd','#9d9bfd','#ffc3ae'];
+            swatch.style.background = 'linear-gradient(115deg,'+pal[0]+' 34%,'+pal[1]+' 35% 66%,'+pal[2]+' 67%)';
+            b.setAttribute('aria-pressed',String(pinned ? idx===outfitI : idx===OUTFITS.length));
+          }
+          node(b,'span','',label);
           b.onclick = function (e) { e.stopPropagation(); closeMenu(); m[2](); };
         });
         var r = rect(), mw = menu.offsetWidth, mh = menu.offsetHeight;
@@ -1375,6 +1438,11 @@
     /* ---------- رویدادها و شروع ---------- */
     layout();
     var saved = LSget('nk2dPos', null);
+    if (!saved && window.innerWidth < 768) {
+      var readerBar = document.querySelector('.rdr-bar,.bar');
+      if (readerBar) root.style.top = Math.min(readerBar.getBoundingClientRect().bottom + 8,
+                                              Math.max(30, innerHeight - cssH - 20)) + 'px';
+    }
     if (saved && saved.fx != null) placeAt(saved.fx * window.innerWidth - cssW / 2, saved.fy * window.innerHeight - cssH / 2);
     root.addEventListener('pointerdown', onDown);
     window.addEventListener('pointermove', onMove, { passive: true });

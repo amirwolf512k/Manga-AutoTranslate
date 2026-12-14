@@ -245,8 +245,7 @@ class _MangaTranslatorBody_80:
             if not hit or not (hit[0] or "").strip():
                 continue
             r.translated_text = hit[0]
-            st = (hit[1] or "").strip()
-            r.bubble_style = st or "normal"
+            # Reuse the words only. The same line can be whispered or shouted.
             n += 1
         return n
 
@@ -308,9 +307,6 @@ class _MangaTranslatorBody_80:
             if src is None or src is r:
                 continue
             r.translated_text = src.translated_text
-            if not (getattr(r, "bubble_style", "") or "").strip():
-                r.bubble_style = (getattr(src, "bubble_style", "") or "").strip() \
-                    or "normal"
             n += 1
         return n
 

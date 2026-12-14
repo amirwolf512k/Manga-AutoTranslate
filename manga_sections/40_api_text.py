@@ -987,6 +987,97 @@ class BalloonToneClassifier:
         except Exception:
             return False
 
+    @staticmethod
+    def _outline_style(gray, bg, sx, sy, bounds):
+        """Use the balloon silhouette, independently of the dialogue content."""
+        x0, y0, x1, y1 = bounds
+        width, height = x1-x0, y1-y0
+        if min(width, height) < 26:
+            return None
+        # Omit ink inside OCR polygons before measuring the border. A second
+        # threshold below the paper catches light-to-grey gradients.
+        white = (gray >= min(216, int(bg) - 37)).astype(np.uint8)
+        _, labels, stats, _ = cv2.connectedComponentsWithStats(white, connectivity=4)
+        label = labels[sy, sx]
+        if label == 0:
+            return None
+        x, y, w, h, area = map(int, stats[label])
+        side = min(w,h)
+        if side < 23 or area < .18*width*height or area > 1.65*width*height:
+            return None
+        if sum((x == 0, y == 0, x+w == gray.shape[1], y+h == gray.shape[0])) >= 2:
+            return None
+        shape = (labels == label).astype(np.uint8)
+        cnt = max(cv2.findContours(shape, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0],
+                  key=cv2.contourArea)
+        hull = cv2.convexHull(cnt)
+        solid = cv2.contourArea(cnt) / max(1., cv2.contourArea(hull))
+        ratio = cv2.arcLength(cnt, True) / max(1., cv2.arcLength(hull, True))
+        box = cv2.minAreaRect(cnt)[1]
+        extent = cv2.contourArea(cnt) / max(1., box[0]*box[1])
+        eps = max(1.15, side * .022)
+        pts = cv2.approxPolyDP(cnt, eps, True)[:, 0].astype(np.float32)
+        edges = pts - np.roll(pts, 1, axis=0)
+        nxt = np.roll(edges, -1, axis=0)
+        angles = np.degrees(np.arctan2(edges[:,1]*nxt[:,0] - edges[:,0]*nxt[:,1],
+                                       np.sum(edges*nxt, axis=1)))
+        tips = int((angles > 68).sum())
+        dents = int((angles < -35).sum())
+        corners = len(cv2.approxPolyDP(hull, eps, True))
+        # Disconnected radial strokes (internal monologue) and tangential
+        # dashes (whisper) can both yield a rough, almost circular interior.
+        outer = cv2.dilate(shape, np.ones((9,9),np.uint8))
+        ring = outer - cv2.erode(shape, np.ones((7,7),np.uint8))
+        count, quadrants, balance = BalloonToneClassifier._radial_vs_tangential(
+            gray, min(165, int(bg)-60), ring, sx, sy, 2, max(24, int(area*.04)))
+        if count >= 8 and quadrants >= 3:
+            if balance >= 3 or (ratio > 1.65 and count >= 11):
+                return "sun_thought"
+            if solid > .82 and balance <= 0:
+                return "whisper"
+        if ratio > 1.55 and len(pts) >= 36 and tips >= 14:
+            return "sun_thought"
+        if solid < .76 and tips >= 5 and dents >= 4:
+            return "shout"
+        if tips >= 4 and dents >= 3 and solid < .9:
+            return "comedy_shout"
+        if extent > .87:
+            return None
+        if corners <= 9 and solid > .84 and 1 <= tips <= 4 and dents >= 1:
+            return "broadcast"
+        detail = BalloonToneClassifier._shape_features(cnt, w, h)
+        if detail and detail[7] >= 7 and ratio > 1.09 and tips < 4:
+            return "fear"
+        if solid > .84 and dents >= 5 and tips <= 3:
+            return "thought"
+        # A string of small hollow circles off the rim marks a thought.
+        # Reject dots inside the balloon and details not near one another.
+        if solid >= .86 and corners >= 10:
+            satellites = []
+            dxs, dys, widths, heights, areas = stats.T
+            small = np.minimum(widths, heights)
+            wide = np.maximum(widths, heights)
+            candidates = ((small >= 2) & (wide <= .18*side) & (wide <= 1.7*small)
+                          & (areas >= .43*widths*heights))
+            # Ignore fields of tiny dots in halftone drawings.
+            for dx, dy, dw, dh, a in stats[candidates][:48]:
+                px, py = float(dx+dw*.5), float(dy+dh*.5)
+                dist = -cv2.pointPolygonTest(cnt, (px,py), True)
+                if 0 < dist < .5*side:
+                    for ox, oy, od, size in satellites:
+                        span = np.hypot(px-ox, py-oy)
+                        if not .045*side < span < .26*side or abs(od-dist) < .54*span:
+                            continue
+                        # Follow the chain away from the balloon. An adjacent
+                        # balloon's dots get larger in the opposite direction.
+                        near, far = (a, size) if dist < od else (size, a)
+                        if near > 1.25 * far and near >= max(7, .0015*area):
+                            return "thought"
+                    satellites.append((px, py, dist, a))
+            if ratio <= 1.16 and tips <= 3:
+                return "normal"
+        return None
+
     def classify_region(self, image_bgr: np.ndarray, region) -> str:
         try:
             if getattr(region, "sys_split", False):
@@ -1127,6 +1218,12 @@ class BalloonToneClassifier:
                 if det_cls == "text_free":
                     return "black" if float((sub_g < 95).mean()) > 0.60 else "free_text"
                 return "black"
+
+            if det_cls in ("bubble", "text_bubble", "") and bg_lum >= 180 and sat < 22:
+                tone = self._outline_style(gray_clean, bg_lum, seed_x, seed_y,
+                                           (rx0_l, ry0_l, rx1_l, ry1_l))
+                if tone:
+                    return tone
 
             # --- 2) Light / colored bubbles: segment interior blob ---
             tol = 40 if sat < 22 else 52

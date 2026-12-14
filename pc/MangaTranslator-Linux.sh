@@ -40,12 +40,13 @@ mirrors = [
 files = {
     "manga.py": b"APP_VER",
     "manga_app.py": b"def run_web",
-    "retouch_core.py": b"def retouch_api",
+    "manga_sections/retouch_core.py": b"def retouch_api",
     "requirements.txt": b"numpy",
     "VERSION": b"versionCode",
 }
 for name, marker in files.items():
     dst = os.path.join(app, name)
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
     if os.path.isfile(dst):
         continue
     for base in mirrors:
