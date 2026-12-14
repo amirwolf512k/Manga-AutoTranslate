@@ -1731,3 +1731,124 @@ def list_models(params_json):
         {"ok": bool(models), "models": models,
          "error": str(err or ""), "probe": probe},
         ensure_ascii=False)
+
+
+# ---------------------------------------------------------------------------
+# مدادِ retouch — نمایشگرِ اندروید (MainActivity → /rt/api → اینجا)
+# ---------------------------------------------------------------------------
+def _retouch_models_list():
+    out = []
+    try:
+        ml = manga_app.load_model_map() or {}
+        for eng in ("gemini", "aistudio", "custom"):
+            for it in (ml.get(eng) or []):
+                nm = str((it or {}).get("model") or "").strip()
+                if nm:
+                    out.append({"v": eng + "::" + nm, "label": nm, "g": eng})
+        for cm in (manga_app.load_custom_models() or []):
+            nm = str((cm or {}).get("name") or "").strip()
+            if nm:
+                out.append({"v": "c::" + nm, "label": nm + " (سفارشی)",
+                            "g": "custom"})
+    except Exception:
+        pass
+    return out
+
+
+def _retouch_open_ctx():
+    with STATE["lock"]:
+        job = STATE.get("job")
+        job = dict(job or {})
+    if not job:
+        return {"ok": False, "error": "هنوز کاری ترجمه نشده — اول یک فصل را ترجمه کنید"}, None
+    if job.get("done") is False:
+        return {"ok": False, "error": "کارِ در حال اجراست — بعد از پایانش مداد بزنید"}, None
+    p = dict(job.get("params") or {})
+    imgs = list(job.get("images") or [])
+    live = job.get("live") or ""
+    live_dbg = job.get("live_dbg") or ""
+    out_fp = job.get("out_file_path") or ""
+    _cm = p.get("custom_models")
+    if isinstance(_cm, str):
+        try:
+            _cm = json.loads(_cm) if _cm.strip().startswith("[") else []
+        except Exception:
+            _cm = []
+    prov = str(p.get("provider") or "gemini").strip() or "gemini"
+    keys = str(p.get("keys") or "")
+    base = str(p.get("api_base") or "").strip()
+    model = str(p.get("model") or "").strip()
+    if prov == "aistudio":
+        model = model or "gemini-2.5-flash"
+    temp = top_p = None
+    try:
+        _ml = p.get("ml")
+        if isinstance(_ml, str):
+            _ml = json.loads(_ml) if _ml.strip().startswith("[") else []
+        _tspec = p.get("temperature")
+        if isinstance(_tspec, list) and _tspec:
+            temp = _tspec[-1]
+        _pspec = p.get("top_p")
+        if isinstance(_pspec, list) and _pspec:
+            top_p = _pspec[-1]
+    except Exception:
+        pass
+    langs = [str(x) for x in str(p.get("ocr_lang") or "en").split() if x] or ["en"]
+    try:
+        font = _resolve_main_font({"params": p})
+    except Exception:
+        font = ""
+    cfg = {"provider": prov, "api_key": keys, "api_base": base,
+           "model": model, "temperature": temp, "top_p": top_p,
+           "ocr_langs": langs, "font": font or "",
+           "reading_order": str(p.get("readord") or "rtl"),
+           "models": _retouch_models_list()}
+    ctx = {"platform": "android", "job": {
+        "params": p, "images": imgs, "live": live,
+        "live_dbg": live_dbg, "out": job.get("out") or "",
+        "out_file_path": out_fp}}
+    return None, {"cfg": cfg, "ctx": ctx}
+
+
+def retouch_api(op, params_json=""):
+    import json as _json
+    try:
+        p = _json.loads(params_json) if params_json else {}
+    except Exception:
+        p = {}
+    try:
+        import retouch_core as _rc
+    except Exception as _e:
+        return _json.dumps({"ok": False,
+                             "error": "retouch_core در دسترس نیست: %s" % _e},
+                           ensure_ascii=False)
+    if op == "open":
+        err, bundle = _retouch_open_ctx()
+        if err:
+            return _json.dumps(err, ensure_ascii=False)
+        res = _rc.api("open", {"ctx": bundle["ctx"], "cfg": bundle["cfg"]})
+        res["models"] = bundle["cfg"].get("models") or []
+        return _json.dumps(res, ensure_ascii=False)
+    if op == "add":
+        # kotlin: {img, page, y0, y1, fx..fh, slices}
+        return _json.dumps(_rc.api("add", p), ensure_ascii=False)
+    if op == "model":
+        v = str(p.get("v") or "").strip()
+        if v.startswith("c::"):
+            try:
+                for cm in (manga_app.load_custom_models() or []):
+                    if str((cm or {}).get("name") or "") == v[3:]:
+                        p["provider"] = "custom"
+                        p["api_base"] = str(cm.get("api_base") or "")
+                        p["api_key"] = str(cm.get("api_key") or "")
+                        p["model"] = str(cm.get("model") or "gpt-4o-mini")
+                        break
+            except Exception:
+                pass
+        elif "::" in v:
+            eng, nm = v.split("::", 1)
+            p["model"] = nm
+            if eng == "aistudio":
+                p["provider"] = "aistudio"
+        return _json.dumps(_rc.api("model", p), ensure_ascii=False)
+    return _json.dumps(_rc.api(op, p), ensure_ascii=False)

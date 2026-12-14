@@ -54,7 +54,7 @@ def _fix_input_ext(path):
         return path
 
 _ENGINE_FILES = ("manga.py", "manga_app.py", "bridge.py", "extract_ui.py",
-                 "app_server.py")
+                 "app_server.py", "retouch_core.py")
 
 def _files_dir():
     return os.environ.get("MANGA_FILES_DIR") or os.getcwd()

@@ -4544,6 +4544,18 @@ class MainActivity : AppCompatActivity() {
     private val viewerSliceH = 3072
     private val viewerSliceLimit = 4096
     private val viewerSliceTail = 1024
+
+    // --- مدادِ retouch: نقشهٔ برش→صفحه برای /rt/api ---
+    // rtSliceInfo: <فایلِ برش> → (صفحهٔ کامل, y0, y1)
+    private val rtSliceInfo =
+        java.util.concurrent.ConcurrentHashMap<String, Triple<String, Int, Int>>()
+    // rtPageBounds: <صفحه> → همهٔ برشهایِ آن صفحه
+    private val rtPageBounds =
+        java.util.concurrent.ConcurrentHashMap<String, List<IntArray>>()
+    // rtSliceByBound: "<صفحه>#<y0>" → فایلِ برشِ آن سطر
+    private val rtSliceByBound =
+        java.util.concurrent.ConcurrentHashMap<String, String>()
+
     private val viewerSliceExec: java.util.concurrent.ExecutorService by lazy {
         java.util.concurrent.Executors.newSingleThreadExecutor { r ->
             Thread(r, "viewer-slice").apply { isDaemon = true }
@@ -4787,9 +4799,29 @@ class MainActivity : AppCompatActivity() {
         val f = File(path)
         if (!f.isFile()) return listOf(path)
         val dim = imgDimOf(path) ?: return listOf(path)
-        val bounds = viewerSliceBounds(dim[1]) ?: return listOf(path)
+        val bounds = viewerSliceBounds(dim[1])
+        if (bounds == null) {
+            if (!dbg) {
+                try {
+                    rtSliceInfo[path] = Triple(path, 0, dim[1])
+                    rtPageBounds[path] = listOf(intArrayOf(0, dim[1]))
+                    rtSliceByBound[path + "#0"] = path
+                } catch (_: Exception) {}
+            }
+            return listOf(path)
+        }
         val res = if (dbg) viewerSliceDebugSet(f, bounds)
                   else viewerSliceImage(f, bounds)
+        if (!dbg) {
+            try {
+                rtPageBounds[path] = bounds
+                for (bi in bounds.indices) {
+                    val sp = res[bi].absolutePath
+                    rtSliceInfo[sp] = Triple(path, bounds[bi][0], bounds[bi][1])
+                    rtSliceByBound[path + "#" + bounds[bi][0]] = sp
+                }
+            } catch (_: Exception) {}
+        }
         return res.map { it.absolutePath }
     }
 
@@ -4971,6 +5003,98 @@ class MainActivity : AppCompatActivity() {
                             "text/html", "utf-8", 200, "OK", corsHdr,
                             java.io.ByteArrayInputStream(
                                 htmlFinal.toByteArray(Charsets.UTF_8)))
+                    }
+                    // --- مدادِ retouch: /rt/api?op=… ---
+                    if (urlStr.contains("/rt/api")) {
+                        return try {
+                            val u = android.net.Uri.parse(urlStr)
+                            val op = u.getQueryParameter("op") ?: ""
+                            if (op == "map") {
+                                // نقشهٔ مسطحِ برش→صفحه برای بروزرسانیِ نمایشگر
+                                val ja = org.json.JSONArray()
+                                for (i in paths.indices) {
+                                    val t = paths[i]
+                                    val inf = rtSliceInfo[t]
+                                    val d = imgDimOf(t)
+                                    val e = org.json.JSONObject()
+                                        .put("i", i)
+                                        .put("page",
+                                            inf?.first ?: t)
+                                        .put("y0", inf?.second ?: 0)
+                                        .put("y1", inf?.third
+                                            ?: (d?.getOrNull(1) ?: 0))
+                                    ja.put(e)
+                                }
+                                val out = org.json.JSONObject()
+                                    .put("ok", true).put("map", ja).toString()
+                                android.webkit.WebResourceResponse(
+                                    "application/json", "utf-8", 200, "OK",
+                                    corsHdr,
+                                    java.io.ByteArrayInputStream(
+                                        out.toByteArray(Charsets.UTF_8)))
+                            } else {
+                                val pj = org.json.JSONObject()
+                                if (op == "add") {
+                                    val ii = u.getQueryParameter("i")?.toIntOrNull() ?: -1
+                                    val target = if (ii in paths.indices) paths[ii] else ""
+                                    if (target.isNotBlank()) {
+                                        val info = rtSliceInfo[target]
+                                        val dim = imgDimOf(target)
+                                        val pageP: String
+                                        val y0v: Int
+                                        val y1v: Int
+                                        if (info != null) {
+                                            pageP = info.first; y0v = info.second; y1v = info.third
+                                        } else {
+                                            pageP = target; y0v = 0
+                                            y1v = dim?.getOrNull(1) ?: 0
+                                        }
+                                        pj.put("img", target)
+                                        pj.put("page", pageP)
+                                        pj.put("y0", y0v)
+                                        pj.put("y1", y1v)
+                                        fun fq(k: String): Double =
+                                            (((u.getQueryParameter(k) ?: "0")
+                                                .toDoubleOrNull() ?: 0.0)) / 10000.0
+                                        pj.put("fx", fq("fx"))
+                                        pj.put("fy", fq("fy"))
+                                        pj.put("fw", fq("fw"))
+                                        pj.put("fh", fq("fh"))
+                                        val pb = rtPageBounds[pageP]
+                                            ?: listOf(intArrayOf(0, y1v))
+                                        val ja = org.json.JSONArray()
+                                        for (b in pb) {
+                                            val sp = rtSliceByBound[pageP + "#" + b[0]]
+                                                ?: continue
+                                            ja.put(org.json.JSONObject()
+                                                .put("p", sp)
+                                                .put("y0", b[0])
+                                                .put("y1", b[1]))
+                                        }
+                                        pj.put("slices", ja)
+                                    }
+                                } else {
+                                    for (k in listOf("token", "v", "off")) {
+                                        val q = u.getQueryParameter(k)
+                                        if (q != null) pj.put(k, q)
+                                    }
+                                }
+                                val out = bridge
+                                    .callAttr("retouch_api", op, pj.toString())
+                                    .toString()
+                                android.webkit.WebResourceResponse(
+                                    "application/json", "utf-8", 200, "OK", corsHdr,
+                                    java.io.ByteArrayInputStream(
+                                        out.toByteArray(Charsets.UTF_8)))
+                            }
+                        } catch (e: Exception) {
+                            viewerLog("rt/api error", e)
+                            android.webkit.WebResourceResponse(
+                                "application/json", "utf-8", 200, "OK", corsHdr,
+                                java.io.ByteArrayInputStream(
+                                    "{\"ok\":false,\"error\":\"rt\"}"
+                                        .toByteArray(Charsets.UTF_8)))
+                        }
                     }
                 } catch (_: Exception) { }
                 val dm = dbgRx.find(urlStr)
