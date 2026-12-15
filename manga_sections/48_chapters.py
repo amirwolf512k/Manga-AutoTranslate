@@ -36,9 +36,11 @@ _JUNK_URL_RE = re.compile(
 )
 
 _PROXIFLY_FEEDS = (
+    "https://cdn.jsdelivr.net/gh/proxifly/free-proxy-list@main/proxies/all/data.json",
+    "https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/all/data.json",
+    "https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/protocols/socks5/data.json",
     "https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/protocols/https/data.json",
     "https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/protocols/http/data.json",
-    "https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/protocols/socks5/data.json",
 )
 _PROXY_LOCK = threading.RLock()
 _PROXY_CACHE = {"until": 0.0, "cands": [], "working": []}
@@ -84,7 +86,13 @@ def _chapter_dynamic(url):
     return any(
         host == domain or host.endswith("." + domain)
         for domain in (
+            "comix.ws",
             "comix.li",
+            "comix.st",
+            "comix.to",
+            "xcomic.me",
+            "xcomic.net",
+            "comik.to",
             "mangafire.to",
             "weebcentral.com",
             "asuracomic.net",
@@ -159,6 +167,8 @@ class _ChapterHTTP:
                     allow_redirects=True,
                 )
         except Exception:
+            if str(proxy).lower().startswith("socks"):
+                return None
             import requests
             return requests.get(
                 url,
@@ -281,42 +291,48 @@ def _fetch_proxifly_candidates():
         if now < _PROXY_CACHE["until"] and _PROXY_CACHE["cands"]:
             return list(_PROXY_CACHE["working"]) + list(_PROXY_CACHE["cands"])
 
-        cands = []
+        scored = []
+        seen_sub = {}
         sess = _ChapterHTTP(impersonate=True)
         try:
             for feed in _PROXIFLY_FEEDS:
                 urls = [feed, _to_gh_proxy(feed)] + _to_jsdelivr(feed)
+                got_entries = None
                 for u in urls:
                     try:
                         r = sess.get(u, timeout=8.0)
                         if r.status_code != 200:
                             continue
                         entries = json.loads(r.text)
-                        if not isinstance(entries, list):
-                            continue
-                        for e in entries[:80]:
-                            ip = str(e.get("ip") or "").strip()
-                            port = e.get("port")
-                            proto = str(e.get("protocol") or "").lower()
-                            if not ip or not isinstance(port, int):
-                                continue
-                            if proto == "socks5":
-                                cands.append(f"socks5h://{ip}:{port}")
-                            elif proto == "https":
-                                cands.append(f"http://{ip}:{port}")
-                                cands.append(f"https://{ip}:{port}")
-                            else:
-                                cands.append(f"http://{ip}:{port}")
-                        break
+                        if isinstance(entries, list) and entries:
+                            got_entries = entries
+                            break
                     except Exception:
                         continue
-                if len(cands) >= 60:
+                if not got_entries:
+                    continue
+                for e in got_entries:
+                    ip = str(e.get("ip") or "").strip()
+                    port = e.get("port")
+                    proto = str(e.get("protocol") or "").lower()
+                    if not ip or not isinstance(port, int) or proto not in ("http", "https", "socks5"):
+                        continue
+                    sub = ".".join(ip.split(".")[:2])
+                    if seen_sub.get(sub, 0) >= 2:
+                        continue
+                    seen_sub[sub] = seen_sub.get(sub, 0) + 1
+                    score = float(e.get("score") or 0)
+                    if proto == "socks5":
+                        scored.append((score + 1.0, f"socks5h://{ip}:{port}"))
+                    else:
+                        scored.append((score, f"http://{ip}:{port}"))
+                if len(scored) >= 250:
                     break
         finally:
             sess.close()
 
-        # Deduplicate while preserving diverse subnets
-        uniq = list(dict.fromkeys(cands))
+        scored.sort(key=lambda x: -x[0])
+        uniq = list(dict.fromkeys(px for _, px in scored))
         _PROXY_CACHE["cands"] = uniq
         _PROXY_CACHE["until"] = now + (900.0 if uniq else 60.0)
         return list(_PROXY_CACHE["working"]) + uniq
@@ -329,12 +345,18 @@ def _resilient_get(url, headers=None, params=None, timeout=16.0, impersonate=Tru
         sep = "&" if "?" in url else "?"
         url = url + sep + urlencode(params, doseq=True)
 
+    url = _restore_goog_url(url)
     hdrs = dict(headers or {})
+    clean_hdrs = {k: v for k, v in hdrs.items() if k.lower() not in ("x-requested-with", "x-rt", "referer")}
     sess = _ChapterHTTP(impersonate=impersonate)
     try:
         # Tier 1: Direct
+        t1_status = 0
+        t1_cf = False
         try:
             r = sess.get(url, headers=hdrs, timeout=timeout)
+            t1_status = getattr(r, "status_code", 0) or 0
+            t1_cf = _is_cf_challenge(t1_status, r.content[:6000].decode("utf-8", "ignore")) if r else False
             if _looks_valid_response(r, expect):
                 return r
         except Exception:
@@ -355,9 +377,13 @@ def _resilient_get(url, headers=None, params=None, timeout=16.0, impersonate=Tru
         if stopped and stopped():
             raise InterruptedError("دریافت متوقف شد.")
 
+        # On clean HTTP 404/410 for HTML/JSON path probes, do not stall across all proxy tiers
+        if expect in ("html", "json") and t1_status in (404, 410) and not t1_cf:
+            return None
+
         # Tier 2: gh-proxy.com
         try:
-            r = sess.get(_to_gh_proxy(url), headers=hdrs, timeout=min(timeout, 12.0))
+            r = sess.get(_to_gh_proxy(url), headers=clean_hdrs, timeout=min(timeout, 12.0))
             if _looks_valid_response(r, expect):
                 return r
         except Exception:
@@ -369,7 +395,7 @@ def _resilient_get(url, headers=None, params=None, timeout=16.0, impersonate=Tru
             tier3_urls.append("https://wsrv.nl/?url=" + quote(url, safe=""))
         for u3 in tier3_urls:
             try:
-                r = sess.get(u3, headers=hdrs, timeout=min(timeout, 12.0))
+                r = sess.get(u3, headers=clean_hdrs, timeout=min(timeout, 12.0))
                 if _looks_valid_response(r, expect):
                     return r
             except Exception:
@@ -382,7 +408,7 @@ def _resilient_get(url, headers=None, params=None, timeout=16.0, impersonate=Tru
         g_url = _to_translate_goog(url)
         if g_url:
             try:
-                r = sess.get(g_url, headers=hdrs, timeout=min(timeout, 12.0))
+                r = sess.get(g_url, headers=clean_hdrs, timeout=min(timeout, 12.0))
                 if _looks_valid_response(r, expect):
                     return r
             except Exception:
@@ -392,9 +418,9 @@ def _resilient_get(url, headers=None, params=None, timeout=16.0, impersonate=Tru
         cands = _fetch_proxifly_candidates()
         if cands:
             working_snapshot = list(_PROXY_CACHE["working"])
-            for px in working_snapshot[:3]:
+            for px in working_snapshot[:4]:
                 try:
-                    r = sess.get(url, headers=hdrs, timeout=8.0, proxy=px)
+                    r = sess.get(url, headers=hdrs, timeout=7.5, proxy=px)
                     if _looks_valid_response(r, expect):
                         return r
                 except Exception:
@@ -402,7 +428,7 @@ def _resilient_get(url, headers=None, params=None, timeout=16.0, impersonate=Tru
                         if px in _PROXY_CACHE["working"]:
                             _PROXY_CACHE["working"].remove(px)
 
-            probe_list = [p for p in cands if p not in working_snapshot][:18]
+            probe_list = [p for p in cands if p not in working_snapshot][:36]
             if probe_list:
                 def _try_px(px):
                     if stopped and stopped():
@@ -412,7 +438,7 @@ def _resilient_get(url, headers=None, params=None, timeout=16.0, impersonate=Tru
                             url,
                             {"User-Agent": _BROWSER_UA, "Accept-Language": "en-US,en;q=0.9", **hdrs},
                             None,
-                            6.5,
+                            5.5,
                             px,
                         )
                         if _looks_valid_response(r, expect):
@@ -421,14 +447,14 @@ def _resilient_get(url, headers=None, params=None, timeout=16.0, impersonate=Tru
                         pass
                     return None
 
-                with ThreadPoolExecutor(max_workers=6) as pool:
+                with ThreadPoolExecutor(max_workers=12) as pool:
                     for res in pool.map(_try_px, probe_list):
                         if res is not None:
                             px_ok, resp_ok = res
                             with _PROXY_LOCK:
                                 if px_ok not in _PROXY_CACHE["working"]:
                                     _PROXY_CACHE["working"].insert(0, px_ok)
-                                    _PROXY_CACHE["working"] = _PROXY_CACHE["working"][:6]
+                                    _PROXY_CACHE["working"] = _PROXY_CACHE["working"][:8]
                             return resp_ok
     finally:
         sess.close()
@@ -516,6 +542,239 @@ def _mf_signed_url(path: str, params=None) -> str:
     vrf = _mf_vrf_sign(sign_str)
     q = urlencode(sorted_p + [("vrf", vrf)])
     return f"https://mangafire.to{path}?{q}"
+
+
+_COMIX_DEFAULT_HOSTS = ("https://comix.ws", "https://comix.li", "https://comix.st", "https://comix.to")
+_COMIX_HUB_CACHE = {"until": 0.0, "hosts": list(_COMIX_DEFAULT_HOSTS)}
+_COMIX_KEY_LOCK = threading.RLock()
+_COMIX_KEY_STATE = {
+    "kid": "lcd",
+    "mat_b64": (
+        "/8a17ak+HNP8C0wREZ+ktN4BOUGoDd0OYf6HtPev8vw+OMvsikn8bXA1DXbms4NoHA1jC6W1qeBIUP+k45B7Ea2JOgt5TGvkvZU4wdoFTMI9iqvQE5THXvAokhTHjuMuOPlxM3BzhvFvBvHDGj1gHDNuKattN1DKMHEAIX+iy2Dqxsc2DNPMbyvNqr2VFeuV9nab2jtqX458CJQER6D+PFKUal0hzMFF39lam6sG72d6Y8x5VSpdAi6PcCiDOZ62TqLw4fZHyD+AoNwYO2CRMBICjdyth4vPfhP+O5wbuJ/00kvFxvXjp+/tguiuvzajR/1DwpvoZOub0n98Pzk53a7OV99nT4TgktUcwqV7JioCiELGQtLTJbJxQWkGxSCTO8/l+SLT/9vqWSWu22mGNu45vx54QEhoVx9TVGUrsSsnN0dNPCeGuJMp1SgwC+VJZCHl3ec9k8DliLYgZ5k9aEiJyatUcSWHpwbyYUta1Hm0hnG3OH04scqr30TH9qlfX/Hw4D5fulps6TEVCFR9V6MHCYY/8Dt+jnv769q6RNCXCxI5r/TpH0XQnne4jUZXeBVztJAlo6etsaSmmHcwgGi7EPRP4NluvdT+yd8s5SgYRouQPrrYnBd1O2ZBmehGfek/kKTW0JxbIKtDMw0vFWoFEQ6CaGDtoRQ2UbWQPRxHaYnBhTBxWkwMcxTHe6Wv+dkAOuzFmbZnK+tdY+8ol8lYbXJuIs+EikfB1RRDHpQArN9nOO4G+LLxu6CO9i5DBYfK5n53lCJrGLEYkh8wTCalUYsCv+LimVpv7uMxayXGBITJ1OZL4fkkgJE6eMUEoDopXn5r+xFailkL+HlY4+k6syD7fwqU4S5T5kvvnK1VvNW/Eae5sdZIfOJRj+Ol+2e9rUk96gBWoBLmI8rGWLoIHS/KYldrsMavK6qr/uYIJT83eMt/VFa91SENyC2HknqfP7eALhWOHSrjKa0gBlSVRsnYKM7/893g+jdtqQXDWbQZNPt08nydJYNWmRRBB94YG6kIKIC5nPlVHZplNn/vqZeC3ONf1Hl+GQljcRAknn6qyE3+cYqlkysQcpsNCPrrvsf1onZFinN/A1Tz5r54srewJ5faSaRx+k4WuyYyhEajm20S/KNsKjzqlAtnBhnMT1sH32s9egHXWPY3+mRj0XPA1zoG5Z/BC+QzVErlnG7ivx6i1okjUsSAj+vdhTTl96uhPbMbQv9Dt3twRxcbrv25N234TT4gVTpcXS9hSTFyvhvKgebNA0iFR65FkV95Tt53MsFOFS2wQn8DuA4Ib6RTRL9sRjHp52Hm/Z9zgNjcMUXILosDiystBsemfbVZMGTazuBfP4k87Kf9gV2V1N4IeDsFH4yZQhbqJ6PxW0G6bzcKFd0CtKVnltDghcfHZI/PSWYqSnvx3Gax+X8wiX+3wgv4cokSGqQWRYI="
+    ),
+    "parsed": None,
+}
+_SHA256_K = (
+    0x428A2F98, 0x71374491, 0xB5C0FBCF, 0xE9B5DBA5, 0x3956C25B, 0x59F111F1, 0x923F82A4, 0xAB1C5ED5,
+    0xD807AA98, 0x12835B01, 0x243185BE, 0x550C7DC3, 0x72BE5D74, 0x80DEB1FE, 0x9BDC06A7, 0xC19BF174,
+    0xE49B69C1, 0xEFBE4786, 0x0FC19DC6, 0x240CA1CC, 0x2DE92C6F, 0x4A7484AA, 0x5CB0A9DC, 0x76F988DA,
+    0x983E5152, 0xA831C66D, 0xB00327C8, 0xBF597FC7, 0xC6E00BF3, 0xD5A79147, 0x06CA6351, 0x14292967,
+    0x27B70A85, 0x2E1B2138, 0x4D2C6DFC, 0x53380D13, 0x650A7354, 0x766A0ABB, 0x81C2C92E, 0x92722C85,
+    0xA2BFE8A1, 0xA81A664B, 0xC24B8B70, 0xC76C51A3, 0xD192E819, 0xD6990624, 0xF40E3585, 0x106AA070,
+    0x19A4C116, 0x1E376C08, 0x2748774C, 0x34B0BCB5, 0x391C0CB3, 0x4ED8AA4A, 0x5B9CCA4F, 0x682E6FF3,
+    0x748F82EE, 0x78A5636F, 0x84C87814, 0x8CC70208, 0x90BEFFFA, 0xA4506CEB, 0xBEF9A3F7, 0xC67178F2,
+)
+
+
+def _comix_key_parts():
+    import base64 as _b64
+    import struct as _struct
+
+    with _COMIX_KEY_LOCK:
+        if _COMIX_KEY_STATE["parsed"] is None:
+            mat = _b64.b64decode(_COMIX_KEY_STATE["mat_b64"])
+            inner = list(_struct.unpack(">8I", mat[0:32]))
+            outer = list(_struct.unpack(">8I", mat[32:64]))
+            mask = mat[64 : 64 + 1024]
+            _COMIX_KEY_STATE["parsed"] = (_COMIX_KEY_STATE["kid"], inner, outer, mask)
+        return _COMIX_KEY_STATE["parsed"]
+
+
+def _comix_compress(iv, msg):
+    import struct as _struct
+
+    def _rr(x, n):
+        return ((x >> n) | (x << (32 - n))) & 0xFFFFFFFF
+
+    blocks = (len(msg) + 8) // 64 + 1
+    padded = bytearray(blocks * 64)
+    padded[: len(msg)] = msg
+    padded[len(msg)] = 0x80
+    padded[-8:] = _struct.pack(">Q", (len(msg) + 64) * 8)
+    h = list(iv)
+    for blk in range(0, len(padded), 64):
+        w = list(_struct.unpack(">16I", padded[blk : blk + 64])) + [0] * 48
+        for i in range(16, 64):
+            s0 = _rr(w[i - 15], 7) ^ _rr(w[i - 15], 18) ^ (w[i - 15] >> 3)
+            s1 = _rr(w[i - 2], 17) ^ _rr(w[i - 2], 19) ^ (w[i - 2] >> 10)
+            w[i] = (w[i - 16] + s0 + w[i - 7] + s1) & 0xFFFFFFFF
+        a, b, c, d, e, f, g, hh = h
+        for i in range(64):
+            s1 = _rr(e, 6) ^ _rr(e, 11) ^ _rr(e, 25)
+            ch_v = (e & f) ^ ((~e) & g)
+            t1 = (hh + s1 + ch_v + _SHA256_K[i] + w[i]) & 0xFFFFFFFF
+            s0 = _rr(a, 2) ^ _rr(a, 13) ^ _rr(a, 22)
+            maj = (a & b) ^ (a & c) ^ (b & c)
+            t2 = (s0 + maj) & 0xFFFFFFFF
+            hh, g, f, e, d, c, b, a = g, f, e, (d + t1) & 0xFFFFFFFF, c, b, a, (t1 + t2) & 0xFFFFFFFF
+        h = [(h[i] + x) & 0xFFFFFFFF for i, x in enumerate((a, b, c, d, e, f, g, hh))]
+    return _struct.pack(">8I", *h)
+
+
+def _comix_sign(url):
+    import base64 as _b64
+    from urllib.parse import parse_qsl
+
+    kid, inner, outer, _ = _comix_key_parts()
+    p = _chapter_split(url)
+    path = p.path[7:] if p.path.startswith("/api/v1") else p.path
+    indexes = {}
+    params = []
+    for name, val in parse_qsl(p.query, keep_blank_values=True):
+        if name == "_":
+            continue
+        base = name.split("[", 1)[0]
+        if name.endswith("[]"):
+            idx = indexes.get(base, 0)
+            indexes[base] = idx + 1
+            params.append((base, "", idx, f"{base}[{idx}]={val}"))
+        else:
+            params.append((base, name[len(base) :], 0, f"{name}={val}"))
+    params.sort(key=lambda x: (x[0], x[1], x[2]))
+    canon = path if not params else path + "?" + "&".join(x[3] for x in params)
+    digest = _comix_compress(outer, _comix_compress(inner, ("z|" + canon).encode("utf-8")))
+    return f"{kid}~" + _b64.urlsafe_b64encode(digest[:12]).decode("ascii").rstrip("=")
+
+
+def _comix_decrypt(raw):
+    import zlib
+
+    _, _, _, mask = _comix_key_parts()
+    if len(raw) < 2:
+        raise ValueError("پاسخ رمزگذاری‌شده Comix ناقص است.")
+    start = (raw[0] << 8) | raw[1]
+    rot = start % len(mask)
+    deflated = bytes(raw[i + 2] ^ mask[(rot + i) % len(mask)] for i in range(len(raw) - 2))
+    return zlib.decompress(deflated, -zlib.MAX_WBITS).decode("utf-8")
+
+
+def _comix_hosts(preferred=""):
+    now = time.monotonic()
+    if now >= _COMIX_HUB_CACHE["until"]:
+        discovered = []
+        try:
+            r = _resilient_get("https://mycomix.info/", timeout=10.0, impersonate=True, expect="html")
+            if r:
+                for m in re.finditer(r"https://(comix\.[a-z0-9.-]+)", r.text, re.I):
+                    h = "https://" + m[1].lower()
+                    if "name" not in h and h not in discovered:
+                        discovered.append(h)
+        except Exception:
+            pass
+        merged = list(dict.fromkeys(discovered + list(_COMIX_DEFAULT_HOSTS)))
+        _COMIX_HUB_CACHE["hosts"] = merged
+        _COMIX_HUB_CACHE["until"] = now + 3600.0
+    hosts = list(_COMIX_HUB_CACHE["hosts"])
+    if preferred:
+        pref = preferred.rstrip("/")
+        if pref in hosts:
+            hosts = [pref] + [h for h in hosts if h != pref]
+        elif "comix." in pref:
+            hosts = [pref] + hosts
+    return hosts
+
+
+def _comix_api_get(path_and_query, preferred_host="", referer=None, stopped=None):
+    for host in _comix_hosts(preferred_host):
+        if stopped and stopped():
+            raise InterruptedError("دریافت متوقف شد.")
+        raw_url = f"{host}{path_and_query}"
+        sep = "&" if "?" in raw_url else "?"
+        signed_url = f"{raw_url}{sep}_={_comix_sign(raw_url)}"
+        hdrs = {
+            "Accept": "application/json",
+            "X-Requested-With": "XMLHttpRequest",
+            "X-Rt": "0",
+            "Referer": referer or (host + "/"),
+        }
+        r = _resilient_get(signed_url, headers=hdrs, timeout=14.0, impersonate=True, expect="any", stopped=stopped)
+        if not r or r.status_code != 200 or not r.content:
+            continue
+        try:
+            if (r.headers.get("x-enc") or "").strip() == "3":
+                txt = _comix_decrypt(r.content)
+            else:
+                txt = r.text
+            data = json.loads(txt)
+            if isinstance(data, dict) and "result" in data:
+                return data, host
+        except Exception:
+            continue
+    return None, ""
+
+
+def _extract_comix(url, stopped=None):
+    u = _restore_goog_url(url)
+    p = _chapter_split(u)
+    host = (p.hostname or "").lower()
+    if not any(d in host for d in ("comix.ws", "comix.li", "comix.st", "comix.to")):
+        return None
+    m_cid = re.search(r"/title/[^/]+/(\d+)(?:-chapter-[^/?#]+)?", p.path, re.I)
+    if not m_cid:
+        m_cid = re.search(r"/(\d+)-chapter-", p.path, re.I)
+    if not m_cid:
+        return None
+    cid = m_cid[1]
+    pref_host = f"{p.scheme}://{p.netloc}"
+    data, _used = _comix_api_get(f"/api/v1/chapters/{cid}?v=0&w=0", preferred_host=pref_host, referer=u, stopped=stopped)
+    if not data:
+        return None
+    pages_obj = (data.get("result") or {}).get("pages") or {}
+    items = pages_obj.get("items") or []
+    alt_hosts = pages_obj.get("alt_hosts") or pages_obj.get("altHosts") or []
+    urls = []
+    for idx, item in enumerate(items):
+        if not isinstance(item, dict):
+            continue
+        iu = (item.get("url") or "").strip()
+        if not iu:
+            continue
+        alts = []
+        try:
+            ip_host = (_chapter_split(iu).hostname or "").lower()
+            for ah in alt_hosts:
+                ah_s = str(ah).strip()
+                if ah_s and ah_s.lower() != ip_host and ah_s not in alts:
+                    alts.append(ah_s)
+        except Exception:
+            pass
+        if alts:
+            iu = iu.split("#", 1)[0] + "#alt=" + ",".join(alts)
+        urls.append(iu)
+    return (urls, {}) if urls else None
+
+
+_XCOMIC_BASES = ("https://xcomic.me", "https://comik.to", "https://xcomic.net")
+
+
+def _extract_xcomic(url, stopped=None):
+    u = _restore_goog_url(url)
+    p = _chapter_split(u)
+    host = (p.hostname or "").lower()
+    if not any(d in host for d in ("xcomic.me", "xcomic.net", "comik.to")):
+        return None
+    bases = [f"{p.scheme}://{p.netloc}"] + [b for b in _XCOMIC_BASES if b != f"{p.scheme}://{p.netloc}"]
+    for base in bases:
+        target = base + p.path + (f"?{p.query}" if p.query else "")
+        r = _resilient_get(target, headers={"Referer": base + "/"}, timeout=16.0, impersonate=True, expect="html", stopped=stopped)
+        if not r or len(r.text) < 2000:
+            continue
+        txt = _html.unescape(r.text)
+        candidates = re.findall(
+            r"https?://[^\s\"'<>\\]+/_f/[^\s\"'<>\\]+\.(?:webp|jpe?g|png|avif)(?:\?[^\s\"'<>\\]*)?",
+            txt,
+            re.I,
+        )
+        if not candidates:
+            candidates = re.findall(
+                r"https?://[^\s\"'<>\\]+\.(?:webp|jpe?g|png|avif)(?:\?[^\s\"'<>\\]*)?",
+                txt,
+                re.I,
+            )
+        cleaned = _clean_urls(candidates, target)
+        if cleaned:
+            return cleaned, {"Referer": base + "/"}
+    return None
 
 
 def _extract_mangafire(url, stopped=None):
@@ -842,7 +1101,7 @@ def _chapter_read(url, directory, stopped=None):
                 pages_with_keys, extra_headers = mp
 
         if pages_with_keys is None:
-            for extractor in (_extract_mangafire, _extract_weebcentral, _extract_mangapill, _extract_asura):
+            for extractor in (_extract_comix, _extract_xcomic, _extract_mangafire, _extract_weebcentral, _extract_mangapill, _extract_asura):
                 res = extractor(url, stopped=stopped)
                 if res and res[0]:
                     urls, extra_headers = res
@@ -880,27 +1139,44 @@ def _chapter_read(url, directory, stopped=None):
 
         def fetch_one(item):
             nonlocal total_bytes
-            idx, (img_url, enc_key) = item
+            idx, (raw_img_url, enc_key) = item
             if stopped and stopped():
                 raise InterruptedError("دریافت فصل متوقف شد.")
+            alt_hosts = []
+            img_url = raw_img_url
+            if "#alt=" in raw_img_url:
+                base_u, frag = raw_img_url.split("#alt=", 1)
+                img_url = base_u
+                alt_hosts = [h.strip() for h in frag.split(",") if h.strip()]
+
+            cand_urls = [img_url]
+            if alt_hosts:
+                try:
+                    ps = _chapter_split(img_url)
+                    for ah in alt_hosts:
+                        cand_urls.append(urlunsplit((ps.scheme, ah, ps.path, ps.query, "")))
+                except Exception:
+                    pass
+
             ws = _worker_sess()
             raw = None
             img_hdrs = {
                 **extra_headers,
                 "Accept": "image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8",
             }
-            # Fast Tier 1 attempt on worker session
-            try:
-                resp = ws.get(img_url, headers=img_hdrs, timeout=16.0)
-                if _looks_valid_response(resp, "any" if enc_key else "image"):
-                    raw = resp.content
-            except Exception:
-                pass
+            for cu in cand_urls:
+                # Fast Tier 1 attempt on worker session
+                try:
+                    resp = ws.get(cu, headers=img_hdrs, timeout=16.0)
+                    if _looks_valid_response(resp, "any" if enc_key else "image"):
+                        raw = resp.content
+                        break
+                except Exception:
+                    pass
 
-            # Full 5-tier fallback if direct failed
-            if raw is None:
+                # Full 5-tier fallback if direct failed
                 r_fb = _resilient_get(
-                    img_url,
+                    cu,
                     headers=img_hdrs,
                     timeout=14.0,
                     impersonate=True,
@@ -909,6 +1185,7 @@ def _chapter_read(url, directory, stopped=None):
                 )
                 if r_fb is not None:
                     raw = r_fb.content
+                    break
 
             if not raw or len(raw) > 25 * 1024**2:
                 return None

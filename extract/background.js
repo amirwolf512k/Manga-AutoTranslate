@@ -120,9 +120,24 @@ function persistEn() {
   chrome.storage.session.set({ mtEn: { on: EN.on } }).catch(() => {})
 }
 
+function restoreGoogUrl(url) {
+  try {
+    const p = new URL(url)
+    const host = (p.hostname || '').toLowerCase()
+    if (!host.endsWith('.translate.goog')) return url
+    const orig = host.slice(0, -'.translate.goog'.length).replace(/--/g, '\x00').replace(/-/g, '.').replace(/\x00/g, '-')
+    const params = new URLSearchParams(p.search)
+    for (const k of [...params.keys()]) {
+      if (k.startsWith('_x_tr_')) params.delete(k)
+    }
+    const qs = params.toString()
+    return 'https://' + orig + p.pathname + (qs ? '?' + qs : '')
+  } catch (err) { return url }
+}
+
 function decodeProxy(url) {
   try {
-    let u = String(url)
+    let u = restoreGoogUrl(String(url))
     for (let i = 0; i < 3; i++) {
       const q = u.indexOf('?')
       if (q < 0) break
@@ -140,7 +155,7 @@ function decodeProxy(url) {
         } else break
       }
       if (!/^https?:\/\//i.test(dec)) break
-      u = dec
+      u = restoreGoogUrl(dec)
     }
     return u
   } catch (err) { return url }
@@ -231,18 +246,24 @@ function isImgBytes(u8, ct) {
 function fallbackUrls(url) {
   const list = []
   try {
-    list.push('https://gh-proxy.com/' + url)
-    const p = new URL(url)
+    const clean = restoreGoogUrl(url)
+    if (clean !== url) list.push(clean)
+    list.push('https://gh-proxy.com/' + clean)
+    const p = new URL(clean)
     if (p.hostname === 'raw.githubusercontent.com') {
       const parts = p.pathname.split('/').filter(Boolean)
       if (parts.length >= 4) {
         list.push('https://cdn.jsdelivr.net/gh/' + parts[0] + '/' + parts[1] + '@' + parts[2] + '/' + parts.slice(3).join('/'))
+        list.push('https://gcore.jsdelivr.net/gh/' + parts[0] + '/' + parts[1] + '@' + parts[2] + '/' + parts.slice(3).join('/'))
       }
     } else if (p.hostname === 'github.com' || p.hostname === 'www.github.com') {
       const m = p.pathname.match(/^\/([^/]+)\/([^/]+)\/(?:raw|blob)\/([^/]+)\/(.+)$/)
-      if (m) list.push('https://cdn.jsdelivr.net/gh/' + m[1] + '/' + m[2] + '@' + m[3] + '/' + m[4])
+      if (m) {
+        list.push('https://cdn.jsdelivr.net/gh/' + m[1] + '/' + m[2] + '@' + m[3] + '/' + m[4])
+        list.push('https://gcore.jsdelivr.net/gh/' + m[1] + '/' + m[2] + '@' + m[3] + '/' + m[4])
+      }
     }
-    list.push('https://wsrv.nl/?url=' + encodeURIComponent(url))
+    list.push('https://wsrv.nl/?url=' + encodeURIComponent(clean))
     if (p.hostname && !p.hostname.endsWith('.translate.goog')) {
       const th = p.hostname.replace(/-/g, '--').replace(/\./g, '-') + '.translate.goog'
       const extra = '_x_tr_sl=en&_x_tr_tl=fa&_x_tr_hl=fa&_x_tr_pto=wapp'

@@ -3459,7 +3459,7 @@ function mtChapterPicker(send, doc = document, download = null) {
     function guard() {
       if (stop || !frame.isConnected || Date.now()>end) throw Error()
     }
-    const reader='.rpage-page,.reader-page,.reading-content img,#readerarea img,.chapter-pages img,.reader-container img,img[alt^="Page "]'
+    const reader='.rpage-page,.reader-page,.reading-content img,#readerarea img,.chapter-pages img,.reader-container img,img[alt^="Page "],img[src*="/hi/"],img[src*="/_f/"]'
     let d
     async function waitForReader(){
       const started=Date.now()
@@ -3491,7 +3491,7 @@ function mtChapterPicker(send, doc = document, download = null) {
         guard()
         if(frame.contentDocument!==d)return false
         const pics=[...d.images].filter(el=>!el.closest('nav,aside,header,footer,.ad,.ads'))
-        const main=pics.filter(el=>el.closest('.rpage-page,.reader-page,.reading-content,.reader-area,.chapter-pages,#readerarea,.chapter-content,.page-break,.reader-container,[data-page]') || /^page\s*\d+/i.test(el.alt))
+        const main=pics.filter(el=>el.closest('.rpage-page,.reader-page,.reading-content,.reader-area,.chapter-pages,#readerarea,.chapter-content,.page-break,.reader-container,[data-page]') || /^page\s*\d+/i.test(el.alt) || /\/(?:hi|_f)\//.test(el.currentSrc||el.src||''))
         for(const img of main.length ? main : pics) {
           const src=img.currentSrc || img.src
           if(!/^https?:/i.test(src) || urls.has(src) || /logo|avatar|spinner|loading|banner|cover|placeholder/i.test(img.className+' '+img.alt)) continue
@@ -3714,7 +3714,7 @@ function mtChapterPicker(send, doc = document, download = null) {
     function guard() {
       if (stop || !frame.isConnected || Date.now()>end) throw Error()
     }
-    const reader='.rpage-page,.reader-page,.reading-content img,#readerarea img,.chapter-pages img,.reader-container img,img[alt^="Page "]'
+    const reader='.rpage-page,.reader-page,.reading-content img,#readerarea img,.chapter-pages img,.reader-container img,img[alt^="Page "],img[src*="/hi/"],img[src*="/_f/"]'
     let d
     async function waitForReader(){
       const started=Date.now()
@@ -3746,7 +3746,7 @@ function mtChapterPicker(send, doc = document, download = null) {
         guard()
         if(frame.contentDocument!==d)return false
         const pics=[...d.images].filter(el=>!el.closest('nav,aside,header,footer,.ad,.ads'))
-        const main=pics.filter(el=>el.closest('.rpage-page,.reader-page,.reading-content,.reader-area,.chapter-pages,#readerarea,.chapter-content,.page-break,.reader-container,[data-page]') || /^page\s*\d+/i.test(el.alt))
+        const main=pics.filter(el=>el.closest('.rpage-page,.reader-page,.reading-content,.reader-area,.chapter-pages,#readerarea,.chapter-content,.page-break,.reader-container,[data-page]') || /^page\s*\d+/i.test(el.alt) || /\/(?:hi|_f)\//.test(el.currentSrc||el.src||''))
         for(const img of main.length ? main : pics) {
           const src=img.currentSrc || img.src
           if(!/^https?:/i.test(src) || urls.has(src) || /logo|avatar|spinner|loading|banner|cover|placeholder/i.test(img.className+' '+img.alt)) continue
@@ -7209,11 +7209,35 @@ _MT_SOURCE_JS = r"""
     footer{background:#161725f7}
     #toast{position:absolute;bottom:75px;inset-inline:0;margin:auto;max-width:min(430px,90%);border-radius:14px;padding:12px 16px;background:#472d4d;color:#fff;z-index:7;text-align:center;box-shadow:0 8px 30px #0005;pointer-events:none}
     #toast:empty{display:none}
+    /* Modernized Sources Polish */
+    header{backdrop-filter:blur(12px);background:#0c101ce8;position:sticky;top:0;z-index:5}
+    nav{background:#0e1322cc;border-bottom:1px solid #ffffff0d;padding-bottom:10px}
+    .langWarn{margin:6px clamp(12px,3.4vw,70px) 2px;padding:10px 14px;border-radius:14px;background:linear-gradient(90deg,#3b2514,#2d1c1b);border:1px solid #f59e0b66;color:#fde68a;font-size:13px;line-height:1.7;display:flex;align-items:center;gap:8px}
+    .langWarn:empty{display:none}
+    .work .tile,.work .card,.bookmark{transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease}
+    .work:hover .tile,.work:hover .card,.bookmark:hover{transform:translateY(-2px);box-shadow:0 10px 26px #0006}
+    .work .card{border:1px solid #ffffff12;background:#141a2b}
+    .bookmark{background:#141a2b;border:1px solid #ffffff16;display:flex;flex-direction:column;gap:4px}
+    .bookmark .tile{border-radius:12px}
+    .bookmark .tile img{border-radius:10px;aspect-ratio:2/3;background:#1e263b}
+    .chapter{background:#141a2b;border:1px solid #ffffff14;border-radius:16px;padding:11px 12px;transition:border-color .15s ease,background .15s ease}
+    .chapter:hover{border-color:#76dfcc66}
+    .chapter.active{background:#132a31;border-color:#67cfb9}
+    .rail .shortcut{background:#171f33;border:1px solid #ffffff14;padding:6px 12px 6px 8px;transition:transform .12s ease,border-color .12s ease}
+    .rail .shortcut:hover{transform:translateY(-1px);background:#1f2a44;border-color:var(--hot)}
+    .siteQuickGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:8px;margin:10px 0 18px}
+    .siteQuickGrid .shortcut{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:14px;background:#151c2e;border:1px solid #ffffff14;direction:ltr;text-align:left;font-size:13px;font-weight:600;justify-content:flex-start}
+    .siteQuickGrid .shortcut:hover{border-color:var(--hot);background:#1d2740}
+    .siteQuickGrid .shortcut span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+    .siteQuickGrid .shortcut small{color:#8fa6c9;font-size:11px;font-weight:500}
+    .feed{background:#10152499;border:1px solid #ffffff0d;border-radius:20px;padding:6px 14px 12px;margin-bottom:14px}
+    .feed>.bar{margin-top:4px;border-top:0;padding-top:6px}
     @media(max-width:700px){
       header{gap:6px;padding:9px 10px}
       header strong{font-size:17px}
       header button,nav button,nav select,nav input{padding:9px;font-size:13px}
       nav,main,#info,footer{padding-inline:10px}
+      .langWarn{margin-inline:10px;font-size:12px}
       nav{padding-block:6px}
       .tabs{width:100%;order:5;flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;scrollbar-width:none}
       .tabs button{font-size:12px;padding:9px 10px;white-space:nowrap;flex:1}
@@ -7225,6 +7249,7 @@ _MT_SOURCE_JS = r"""
       .bar{gap:5px}
       .bar .more{font-size:13px}
       .bar small{font-size:11px}
+      .feed{padding:4px 10px 8px;border-radius:16px}
       .feed>.bar small{display:none}
       .feed>.bar .star{margin-inline-start:auto}
       .feed>.bar select{max-width:66px}
@@ -7237,14 +7262,15 @@ _MT_SOURCE_JS = r"""
       .rail .save,.rail .work .mark{width:31px;height:31px;font-size:19px}
       .tile b{font-size:13px}
       .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+      .siteQuickGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
       .shelf{grid-template-columns:1fr}
       .chapter button:not(.grow){font-size:12px;min-height:37px}
     }
     </style>
     <div class="launch"><button id="start" type="button"><span>منابع و فصل‌ها</span><small>انتخاب سایت، جست‌وجوی اثر و دریافت روی سرور</small><span>‹</span></button><button id="saved" type="button">نشانک‌ها</button></div>
     <dialog dir="rtl" aria-label="منابع"><header><button id="back">برگشت</button><strong></strong><button id="close" aria-label="بستن">✕</button></header>
-    <nav></nav><div id="info" role="status"></div><main></main><footer></footer></dialog>`;
-  const el=q=>root.querySelector(q), dlg=el('dialog'), nav=el('nav'), info=el('#info'), list=el('main'), foot=el('footer');
+    <nav></nav><div id="langWarn" class="langWarn" role="alert"></div><div id="info" role="status"></div><main></main><footer></footer></dialog>`;
+  const el=q=>root.querySelector(q), dlg=el('dialog'), nav=el('nav'), langWarn=el('#langWarn'), info=el('#info'), list=el('main'), foot=el('footer');
   const native=location.hash==='#sources-native'||!!window.__mtNativeBridge;
   const targetLabel=window.__mtNativeBridge?'گوشی':'سرور';
   let sources,source,book,results,rows,query='',language='',term='',latest=false,page=1,epoch=0,observer,busy=false;
@@ -7270,8 +7296,15 @@ _MT_SOURCE_JS = r"""
     try{await navigator.clipboard.writeText(url);info.textContent='لینک کپی شد.'}
     catch(e){window.prompt('کپی لینک',url)}
   }
+  const SUPPORTED_TRANS_LANGS=new Set(['','all','en','ko','ja','zh','zh-hans','zh-hant']);
+  function checkLangWarning(code,siteName=''){
+    const c=String(code||'').toLowerCase().trim();
+    if(!c||SUPPORTED_TRANS_LANGS.has(c)){langWarn.textContent='';return}
+    const label=({'fa':'فارسی','ar':'عربی','th':'تایلندی','es':'اسپانیایی','fr':'فرانسوی','de':'آلمانی','ru':'روسی','pt':'پرتغالی','pt-br':'پرتغالی برزیل','id':'اندونزیایی','vi':'ویتنامی','tr':'ترکی','it':'ایتالیایی'})[c]||c.toUpperCase();
+    langWarn.textContent='⚠️ توجه: زبان '+(siteName?'«'+siteName+'»':'انتخاب‌شده')+' ('+label+') جزو زبان‌های اصلی ترجمه (انگلیسی، کره‌ای، ژاپنی، چینی) نیست؛ ممکن است ترجمهٔ خودکار روی فصل‌های این زبان به‌درستی انجام نشود.';
+  }
   async function api(op,args={}){
-    const payload={op,adult,source:source?.[3],manga:book?.id,manga_url:book?.url,...args};
+    const payload={op,adult,source:source?.[3],origin_name:source?.[0],origin_lang:source?.[2],manga:book?.id,manga_url:book?.url,...args};
     if(window.__mtNativeCall){
       const raw=await window.__mtNativeCall(JSON.stringify(payload));
       const data=JSON.parse(raw);
@@ -7291,7 +7324,7 @@ _MT_SOURCE_JS = r"""
   }
   function screen(title,back){
     observer?.disconnect();epoch++;el('header .badge')?.remove();el('header img')?.remove();
-    nav.replaceChildren();list.replaceChildren();foot.replaceChildren();list.className='';list.scrollTop=0;info.textContent='';
+    nav.replaceChildren();list.replaceChildren();foot.replaceChildren();list.className='';list.scrollTop=0;info.textContent='';langWarn.textContent='';
     renderTabs();jobs.length=0;
     info.className='';
     el('strong').textContent=title;el('#back').hidden=!back;el('#back').onclick=back;
@@ -7435,7 +7468,7 @@ _MT_SOURCE_JS = r"""
     jobs.push({id,task});pump()
   }
   function pump(){
-    while(working<3&&jobs.length){
+    while(working<6&&jobs.length){
       const j=jobs.shift();if(j.id!==epoch||!dlg.open||busy)continue;
       working++;Promise.resolve().then(j.task).catch(()=>{}).finally(()=>{working--;pump()})
     }
@@ -7456,8 +7489,8 @@ _MT_SOURCE_JS = r"""
   async function photo(r,c){
     const key=identity(r,c);
     if(thumbs.has(key))return thumbs.get(key);
-    const data=await api('cover',{source:r[3],manga:c.id,url:c.url});
-    if(data.cover)remember(thumbs,key,data.cover,96);
+    const data=await api('cover',{source:r[3],origin_name:r[0],origin_lang:r[2],manga:c.id,url:c.url});
+    if(data.cover)remember(thumbs,key,data.cover,120);
     return data.cover
   }
   async function details(r,c,full=false,refresh=false){
@@ -7465,7 +7498,7 @@ _MT_SOURCE_JS = r"""
     if(!full&&!refresh&&cached&&Date.now()-cached.time<240000)return cached.data;
     const slot=[key,c.id,adult,full].join('|');
     if(pending.has(slot))return pending.get(slot);
-    const req=api(full?'chapters':'brief',{source:r[3],manga:c.id,url:c.url});
+    const req=api(full?'chapters':'brief',{source:r[3],origin_name:r[0],origin_lang:r[2],manga:c.id,url:c.url});
     pending.set(slot,req);
     try{
       const data=await req;
@@ -7473,15 +7506,29 @@ _MT_SOURCE_JS = r"""
       return data
     }finally{pending.delete(slot)}
   }
+  function pathKey(u){try{return new URL(u).pathname.replace(/\/+$/,'').toLowerCase()}catch(e){return String(u||'')}}
   async function restore(r,c,full=false){
     try{return await details(r,c,full)}catch(err){
-      if(!String(err.message).includes('دوباره باز'))throw err;
-      const result=await api('browse',{source:r[3],q:c.title,page:1});
-      const found=result.cards.find(x=>x.url===c.url)||result.cards.find(x=>x.title.toLowerCase()===String(c.title||'').toLowerCase());
+      if(String(err.message).includes('۱۸+')||String(err.message).includes('سنی'))throw err;
+      const result=await api('browse',{source:r[3],origin_name:r[0],origin_lang:r[2],q:c.title||'',page:1});
+      const targetPath=pathKey(c.url);
+      const targetTitle=String(c.title||'').trim().toLowerCase();
+      const found=result.cards.find(x=>x.url===c.url)
+        ||result.cards.find(x=>targetPath&&pathKey(x.url)===targetPath)
+        ||result.cards.find(x=>String(x.title||'').trim().toLowerCase()===targetTitle)
+        ||result.cards.find(x=>targetTitle&&String(x.title||'').toLowerCase().includes(targetTitle));
       if(!found)throw err;
+      const oldKey=identity(r,c);
+      const existing=library[oldKey];
       c.id=found.id;if(found.url)c.url=found.url;
-      if(lookup(r,c))note();
-      return details(r,c,full)
+      const newKey=identity(r,c);
+      if(existing){
+        if(oldKey!==newKey)delete library[oldKey];
+        existing.id=c.id;existing.url=c.url;existing.sid=r[3];existing.origin=r.slice(0,5);
+        library[newKey]=existing;
+        note();
+      }
+      return details(r,c,full,true)
     }
   }
   function updateBook(r,c,data){
@@ -7504,16 +7551,18 @@ _MT_SOURCE_JS = r"""
     const b=button(block,'',()=>{source=r;chapters([c],grid?()=>browse(true):directory)},grid?'card':'tile');
     const img=add(b,'img');img.alt='';img.title=c.title;
     add(b,'b',c.title).dir='auto';
-    const label=add(b,'small','در حال بررسی فصل…'),time=add(b,'time');
+    const label=add(b,'small',c.last?chapterText(c.last):'مشاهدهٔ فصل‌ها'),time=add(b,'time',ago(c.last?.uploaded));
     saveButton(block,r,c);
     watch(block,async()=>{
-      try{
-        const data=await details(r,c);
-        if(id!==epoch)return;
-        if(data.adult&&!adult){updateBook(r,c,data);block.remove();return}
-        updateBook(r,c,data);label.textContent=chapterText(c.last)||'فصل‌ها';time.textContent=ago(c.last?.uploaded);
-        if(onUpdate)onUpdate(block,c)
-      }catch(e){label.textContent='مشاهدهٔ فصل‌ها';if(!adult&&r[4]==='MIXED'){block.remove();return}}
+      if(!c.last){
+        try{
+          const data=await details(r,c);
+          if(id!==epoch)return;
+          if(data.adult&&!adult){updateBook(r,c,data);block.remove();return}
+          updateBook(r,c,data);label.textContent=chapterText(c.last)||'فصل‌ها';time.textContent=ago(c.last?.uploaded);
+          if(onUpdate)onUpdate(block,c)
+        }catch(e){label.textContent='مشاهدهٔ فصل‌ها';if(!adult&&r[4]==='MIXED'){block.remove();return}}
+      }
       if(id===epoch){const src=await photo(r,c);if(src)img.src=src}
     });
     return block
@@ -7603,7 +7652,7 @@ _MT_SOURCE_JS = r"""
         manualAccess(body,row[1])
       }
     };
-    select.onchange=load;
+    select.onchange=()=>{const row=options[select.selectedIndex];if(row)checkLangWarning(row[2],row[0]);load()};
     if(title)background(id,load);else watch(section,load)
   }
   function books(id){
@@ -7617,7 +7666,24 @@ _MT_SOURCE_JS = r"""
     const all=saved();
     const fresh=x=>x.last&&x.seen&&x.last.url!==x.seen&&x.status!==states[4];
     const sort=(a,b)=>Number(!!fresh(b))-Number(!!fresh(a))||(b.changed||b.last?.uploaded||b.added)-(a.changed||a.last?.uploaded||a.added);
-    const resolveSource=c=>sources?.find(x=>x[3]===c.sid)||(c.origin?sources?.find(x=>x[1]===c.origin[1]&&x[2]===c.origin[2]):null)||c.origin;
+    const resolveSource=c=>{
+      if(!sources)return c.origin;
+      const byId=sources.find(x=>x[3]===c.sid);
+      if(byId)return byId;
+      if(c.origin){
+        const byNameLang=sources.find(x=>x[0]===c.origin[0]&&x[2]===c.origin[2]);
+        if(byNameLang)return byNameLang;
+        const byUrlLang=sources.find(x=>x[1]===c.origin[1]&&x[2]===c.origin[2]);
+        if(byUrlLang)return byUrlLang;
+      }
+      return c.origin
+    };
+    if(!sources){
+      api('catalog').then(data=>{
+        if(id!==epoch)return;
+        sources=data.sources;proxyMode=data.proxyMode
+      }).catch(()=>{})
+    }
     function draw(){
       observer.disconnect();onScreen(id);jobs.length=0;grid.replaceChildren();
       const visible=all.filter(c=>(adult||!c.adult)&&(category?c.status===category:c.status!==states[4])&&c.title.toLowerCase().includes(term)).sort(sort);
@@ -7640,16 +7706,18 @@ _MT_SOURCE_JS = r"""
         button(panel,'حذف نشانک',()=>{delete library[identity(r,c)];all.splice(all.indexOf(c),1);note('نشانک حذف شد.');draw()},'remove');
         if(!pic.src)watch(panel,async()=>{
           if(!panel.isConnected)return;
-          const data=await restore(r,c);
-          if(id===epoch&&panel.isConnected&&(adult||!data.adult)){
-            const url=await photo(r,c);if(url)pic.src=url
-          }
+          try{
+            const data=await restore(r,c);
+            if(id===epoch&&panel.isConnected&&(adult||!data.adult)){
+              const url=await photo(r,c);if(url)pic.src=url
+            }
+          }catch(e){}
         })
       }
     }
     draw();
     let next=0;const queue=all.slice();
-    async function refresh(){
+    async function worker(){
       while(next<queue.length&&id===epoch){
         const c=queue[next++],r=resolveSource(c);
         if(!r||!lookup(r,c)||c.status===states[4]||(!adult&&r[4]==='NSFW'))continue;
@@ -7658,11 +7726,11 @@ _MT_SOURCE_JS = r"""
           if(id!==epoch)return;
           if(!lookup(r,c))continue;
           const old=c.last?.url;updateBook(r,c,data);
-          if(old!==c.last?.url||data.adult&&!adult)draw()
+          if(old!==c.last?.url||(data.adult&&!adult))draw()
         }catch(e){}
       }
     }
-    refresh()
+    worker();worker();
   }
   async function directory(){
     source=book=null;picked.clear();
@@ -7696,14 +7764,16 @@ _MT_SOURCE_JS = r"""
       },260)
     };
     const lang=add(nav,'select');lang.setAttribute('aria-label','زبان سایت');
-    for(const code of new Set(['','fa','en',...sources.map(r=>r[2]).sort()])){
-      add(lang,'option',({'':'همهٔ زبان‌ها',fa:'فارسی',en:'انگلیسی',all:'چندزبانه'})[code]||code.toUpperCase()).value=code
+    for(const code of new Set(['','en','ko','ja','zh','fa',...sources.map(r=>r[2]).sort()])){
+      add(lang,'option',({'':'همهٔ زبان‌ها',fa:'فارسی',en:'انگلیسی',ko:'کره‌ای',ja:'ژاپنی',zh:'چینی',all:'چندزبانه'})[code]||code.toUpperCase()).value=code
     }
-    lang.value=language;lang.onchange=()=>{language=lang.value;render()};
+    lang.value=language;lang.onchange=()=>{language=lang.value;checkLangWarning(language);render()};
+    checkLangWarning(language);
     const rank=['MangaDex','Weeb Central','MangaPill','Asura Scans','XCOMIC','Comix','MangaFire','MANGA Plus by SHUEISHA'];
     function render(){
       observer.disconnect();onScreen(id);jobs.length=0;
       list.replaceChildren();list.scrollTop=0;
+      checkLangWarning(language);
       const groups=new Map();
       for(const r of sources){
         if(language&&language!==r[2])continue;
@@ -7749,16 +7819,36 @@ _MT_SOURCE_JS = r"""
         append();return
       }
       const strip=add(list,'div','','rail');
-      for(const [,options] of matches.slice(0,10)){
+      for(const [,options] of matches.slice(0,12)){
         const row=options[0],b=button(strip,'',()=>go(row,mode==='latest'),'shortcut');
         siteIcon(b,row);add(b,'span',row[0])
       }
+      if(mode==='latest'){
+        const qgrid=add(list,'div','','siteQuickGrid');
+        let shown=0;
+        const drawSites=(count)=>{
+          const slice=matches.slice(shown,shown+count);
+          for(const [,options] of slice){
+            const row=options[0],b=button(qgrid,'',()=>go(row,true),'shortcut');
+            siteIcon(b,row);add(b,'span',row[0]);add(b,'small',row[2].toUpperCase())
+          }
+          shown+=slice.length;
+        };
+        drawSites(36);
+        if(shown<matches.length){
+          const moreSites=button(list,'نمایش سایت‌های بیشتر ('+fa(matches.length-shown)+' سایت دیگر)',()=>{
+            drawSites(60);
+            if(shown>=matches.length)moreSites.remove();
+            else moreSites.textContent='نمایش سایت‌های بیشتر ('+fa(matches.length-shown)+' سایت دیگر)';
+          },'mode');
+        }
+      }
       function pageAt(index){
-        for(const [,options] of matches.slice(index,index+6)){
+        for(const [,options] of matches.slice(index,index+4)){
           const section=add(list,'section','','feed');feed(section,options,id,index===0&&section===strip.nextElementSibling)
         }
-        if(index+6<matches.length){
-          const more=button(list,'سایت‌های بیشتر',()=>{more.remove();pageAt(index+6)},'mode');
+        if(index+4<matches.length){
+          const more=button(list,'سایت‌های بیشتر',()=>{more.remove();pageAt(index+4)},'mode');
           watch(more,()=>{if(more.isConnected)more.click()})
         }
       }
@@ -7769,6 +7859,7 @@ _MT_SOURCE_JS = r"""
   async function browse(cached=false){
     book=null;
     const id=screen(source[0]+' · '+source[2].toUpperCase(),directory);
+    checkLangWarning(source[2],source[0]);
     const logo=siteIcon(el('header'),source);el('strong').before(logo);onScreen(id);
     search('جست‌وجوی اثر',term,v=>{term=v;page=1;browse()});
     button(nav,'محبوب',()=>{latest=false;term='';page=1;browse()},!term&&!latest?'primary':'');
@@ -7987,6 +8078,7 @@ _MT_SOURCE_JS = r"""
     chosen.clear();readyFiles.clear();inputLinks.clear();nativeLinks='';
     book=books.length===1?books[0]:{multi:true,title:books.length.toLocaleString('fa')+' اثر انتخاب‌شده'};
     const id=screen(book.title,back);
+    if(source)checkLangWarning(source[2],source[0]);
     if(!book.multi){
       const cover=document.createElement('img');cover.alt='';el('strong').before(cover);
       const thumb=thumbs.get(identity(source,book));if(thumb)cover.src=thumb;

@@ -67,7 +67,7 @@ function mtChapterPicker(send, doc = document, download = null) {
     function guard() {
       if (stop || !frame.isConnected || Date.now()>end) throw Error()
     }
-    const reader='.rpage-page,.reader-page,.reading-content img,#readerarea img,.chapter-pages img,.reader-container img,img[alt^="Page "]'
+    const reader='.rpage-page,.reader-page,.reading-content img,#readerarea img,.chapter-pages img,.reader-container img,img[alt^="Page "],img[src*="/hi/"],img[src*="/_f/"]'
     let d
     async function waitForReader(){
       const started=Date.now()
@@ -99,7 +99,7 @@ function mtChapterPicker(send, doc = document, download = null) {
         guard()
         if(frame.contentDocument!==d)return false
         const pics=[...d.images].filter(el=>!el.closest('nav,aside,header,footer,.ad,.ads'))
-        const main=pics.filter(el=>el.closest('.rpage-page,.reader-page,.reading-content,.reader-area,.chapter-pages,#readerarea,.chapter-content,.page-break,.reader-container,[data-page]') || /^page\s*\d+/i.test(el.alt))
+        const main=pics.filter(el=>el.closest('.rpage-page,.reader-page,.reading-content,.reader-area,.chapter-pages,#readerarea,.chapter-content,.page-break,.reader-container,[data-page]') || /^page\s*\d+/i.test(el.alt) || /\/(?:hi|_f)\//.test(el.currentSrc||el.src||''))
         for(const img of main.length ? main : pics) {
           const src=img.currentSrc || img.src
           if(!/^https?:/i.test(src) || urls.has(src) || /logo|avatar|spinner|loading|banner|cover|placeholder/i.test(img.className+' '+img.alt)) continue
