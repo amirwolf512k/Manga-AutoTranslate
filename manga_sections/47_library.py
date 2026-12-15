@@ -115,11 +115,47 @@ def _ky_java(root):
     return str(exe)
 
 
+class _KYTransport(_KYMessage):
+    """A connection failure, independent of site authentication or policy."""
+
+
+def _ky_web():
+    return bool(
+        _ky_os.getenv("SPACE_ID")
+        or _ky_os.getenv("HF_SPACE_ID")
+        or _ky_os.getenv("RAILWAY_STATIC_URL")
+        or _ky_os.getenv("MANGA_WEB") == "1"
+    )
+
+
+def _ky_fallback_address():
+    # Never accept a proxy, origin, or credentials from a library API request.
+    if not _ky_web():
+        return ""
+    address = _ky_os.getenv("MANGA_SOURCE_PROXY", "").strip()
+    if address:
+        p = _ky_split(address)
+        if (
+            p.scheme != "http"
+            or not p.hostname
+            or not p.port
+            or p.username
+            or p.password
+            or p.path not in ("", "/")
+            or p.query
+            or p.fragment
+        ):
+            raise _KYMessage("تنظیمات پروکسی موتور منابع معتبر نیست.")
+        return address
+    return ""
+
+
 class _KYEngine:
-    def __init__(self):
+    def __init__(self, proxy=""):
+        self.proxy = proxy
         self.lock = _ky_thread.RLock()
         self.process = None
-        self.port = int(_ky_os.getenv("MANGA_LOCAL_SUWAYOMI_PORT") or 0)
+        self.port = 0 if proxy else int(_ky_os.getenv("MANGA_LOCAL_SUWAYOMI_PORT") or 0)
         self.ready = False
         self.packages = {}
         self.opener = _ky_http.build_opener(_ky_http.ProxyHandler({}))
@@ -147,6 +183,18 @@ class _KYEngine:
         )
         if result.get("errors"):
             info = str(result["errors"][0].get("message", "")).splitlines()[0][:220]
+            if _ky_re.search(
+                r"(?i)\b(401|403|429|451)\b|challenge|captcha|login required|cloudflare",
+                info,
+            ):
+                raise _KYMessage(
+                    "سایت دسترسی سرور را نپذیرفت یا به ورود نیاز دارد. «باز کردن سایت» را بزنید."
+                )
+            if _ky_re.search(
+                r"(?i)timed? ?out|unknownhost|connection (reset|refused)|unable to resolve|failed to connect|no route|unreachable|\b50[0234]\b",
+                info,
+            ):
+                raise _KYTransport("اتصال سرور به سایت برقرار نشد.")
             if "CEF" in info or "WebView" in info:
                 raise _KYMessage(
                     "این افزونه به مرورگر نیاز دارد. «باز کردن سایت» را بزنید و فصل را انتخاب کنید."
@@ -171,6 +219,9 @@ class _KYEngine:
         java = _ky_java(root)
         jar = root / "suwayomi-2.4.2373.jar"
         _ky_artifact(_KY_SERVER, jar, _KY_SERVER_SHA)
+        if self.proxy:
+            root = root / "fallback"
+            root.mkdir(mode=0o700, parents=True, exist_ok=True)
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
@@ -186,7 +237,7 @@ class _KYEngine:
         if certs.is_file() and _KYPath(java).is_relative_to(root):
             opts.append("-Djavax.net.ssl.trustStore=" + str(certs))
         for proto in ("http", "https"):
-            proxy = _ky_split(_ky_os.getenv(proto.upper() + "_PROXY", ""))
+            proxy = _ky_split(self.proxy or _ky_os.getenv(proto.upper() + "_PROXY", ""))
             if proxy.hostname and proxy.port and not proxy.username:
                 opts.extend(
                     [
@@ -194,6 +245,10 @@ class _KYEngine:
                         f"-D{proto}.proxyPort={proxy.port}",
                     ]
                 )
+        if self.proxy and self.proxy != _ky_os.getenv("HTTPS_PROXY"):
+            opts.append(
+                "-Dhttp.nonProxyHosts=localhost|127.*|[::1]|github.com|*.github.com|*.githubusercontent.com|cdn.jsdelivr.net"
+            )
         conf = {
             "ip": "127.0.0.1",
             "port": port,
@@ -372,13 +427,14 @@ def _ky_image(raw):
     return ext
 
 
-def _ky_pages(chapter, url):
+def _ky_pages(chapter, url, engine=None):
+    engine = engine or _KY_ENGINE
     from concurrent.futures import ThreadPoolExecutor
 
     hit = _ky_cached(url)
     if hit:
         return hit
-    data = _KY_ENGINE.query(
+    data = engine.query(
         "mutation($id:Int!){fetchChapterPages(input:{chapterId:$id}){pages}}",
         id=chapter,
     )
@@ -398,12 +454,22 @@ def _ky_pages(chapter, url):
                 r"/api/v1/manga/\d+/chapter/\d+/page/\d+(?:\?format=\w+)?", route
             ):
                 raise _KYMessage("مسیر دریافت صفحه معتبر نیست.")
-            raw = _KY_ENGINE.request(route)
+            for attempt in range(3):
+                try:
+                    raw = engine.request(route)
+                    break
+                except Exception as exc:
+                    if (
+                        getattr(exc, "code", None) in (401, 403, 429, 451)
+                        or attempt == 2
+                    ):
+                        raise
+                    _ky_time.sleep(0.5 * (attempt + 1))
             ext = _ky_image(raw)
             (target / f"p{i:04d}.{ext}").write_bytes(raw)
             return len(raw)
 
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        with ThreadPoolExecutor(max_workers=3) as pool:
             total = 0
             for length in pool.map(download, enumerate(pages, 1)):
                 total += length
@@ -430,83 +496,326 @@ def _ky_link(row, record):
 
 _KY_KNOWN = {}
 _KY_CHAPTERS = {}
+_KY_INFO = {}
+_KY_BROWSE = {}
+_KY_FALLBACK = None
+_KY_META_SLOTS = _ky_thread.BoundedSemaphore(2)
+_KY_DOWNLOAD_SLOTS = _ky_thread.BoundedSemaphore(2)
+
+
+def _ky_mature(tags):
+    return bool(
+        _ky_re.search(
+            r"(?i)\b(?:adult|mature|erotica|hentai|pornographic|nsfw|smut|explicit)\b|18\+",
+            " ".join(tags or []),
+        )
+    )
+
+
+def _ky_fallback():
+    global _KY_FALLBACK
+    address = _ky_fallback_address()
+    if not address:
+        return None
+    with _KY_ENGINE.lock:
+        if _KY_FALLBACK is None:
+            _KY_FALLBACK = _KYEngine(address)
+        return _KY_FALLBACK
+
+
+def _ky_browse(row, payload):
+    key = (row[3], payload["type"], payload["query"], payload["page"])
+    cached = _KY_BROWSE.get(key)
+    if cached and _ky_time.time() - cached[0] < 120:
+        return cached[1]
+
+    def fetch(engine):
+        engine.install(row[3])
+        return engine.query(
+            "mutation($i:FetchSourceMangaInput!){fetchSourceManga(input:$i){mangas{id title url realUrl genre} hasNextPage}}",
+            i=payload,
+        )
+
+    engine = _KY_ENGINE
+    try:
+        result = fetch(engine)
+    except (_KYTransport, TimeoutError, ConnectionError) as error:
+        engine = _ky_fallback()
+        if engine is None:
+            raise _KYMessage(
+                "اتصال سرور به سایت قطع شد. «باز کردن سایت» را امتحان کنید."
+            ) from error
+        result = fetch(engine)
+    cards = []
+    for item in result["mangas"][:100]:
+        # The fallback engine uses its own database. Keep its IDs distinct.
+        mid = item["id"] if engine is _KY_ENGINE else -item["id"]
+        url = _ky_link(row, item)
+        if not url or url.rstrip("/") == row[1].rstrip("/"):
+            continue
+        _KY_KNOWN[row[3], mid] = url
+        cards.append(
+            dict(
+                id=mid,
+                title=item["title"][:220],
+                url=url,
+                adult=_ky_mature(item.get("genre")),
+            )
+        )
+    result = dict(
+        cards=cards, more=result["hasNextPage"], proxy=engine is not _KY_ENGINE
+    )
+    if len(_KY_BROWSE) > 160:
+        _KY_BROWSE.pop(next(iter(_KY_BROWSE)), None)
+    _KY_BROWSE[key] = (_ky_time.time(), result)
+    return result
+
+
+def _ky_details(row, mid, engine):
+    sid = row[3]
+    key = (sid, mid)
+    cached = _KY_INFO.get(key)
+    if cached and _ky_time.time() - cached[0] < 300:
+        return cached[1]
+    with _KY_META_SLOTS:
+        result = engine.query(
+            "mutation($id:Int!){fetchMangaAndChapters(input:{id:$id,fetchManga:true,fetchChapters:true}){manga{genre} chapters{id name url realUrl chapterNumber sourceOrder uploadDate}}}",
+            id=abs(mid),
+        )
+    rows = []
+    for item in sorted(
+        result["chapters"], key=lambda x: x["sourceOrder"], reverse=True
+    ):
+        cid = item["id"]
+        url = _ky_link(row, item)
+        if not url or url.rstrip("/") == row[1].rstrip("/"):
+            continue
+        _KY_CHAPTERS[(sid, mid, cid)] = url
+        uploaded = int(item.get("uploadDate") or 0)
+        if 0 < uploaded < 100000000000:
+            uploaded *= 1000
+        rows.append(
+            dict(
+                id=cid,
+                name=item["name"][:240],
+                url=url,
+                number=item.get("chapterNumber"),
+                uploaded=uploaded,
+            )
+        )
+    latest = max(rows, key=lambda r: r["uploaded"], default=None)
+    data = dict(
+        chapters=rows,
+        latest=latest,
+        adult=row[5] == "NSFW" or _ky_mature((result.get("manga") or {}).get("genre")),
+    )
+    if len(_KY_INFO) >= 256:
+        _KY_INFO.pop(next(iter(_KY_INFO)), None)
+    _KY_INFO[key] = (_ky_time.time(), data)
+    return data
 
 
 def _ky_call(req):
     op = req.get("op")
     sid = str(req.get("source", ""))
+    adult = req.get("adult") is True
     if op == "catalog":
         return {
             "sources": [
-                [r[0], r[1], r[2], r[3], r[5], r[6]] for r in _ky_catalog().values()
-            ]
+                [r[0], r[1], r[2], r[3], r[5], r[6]]
+                for r in _ky_catalog().values()
+                if adult or r[5] != "NSFW"
+            ],
+            "proxyConfigured": bool(_ky_web() and _ky_os.getenv("MANGA_SOURCE_PROXY")),
         }
-    if op not in ("browse", "cover", "chapters", "get") or sid not in _ky_catalog():
+    row = _ky_catalog().get(sid)
+    if (
+        not row
+        or op not in ("browse", "cover", "chapters", "brief", "get", "batch", "pages")
+        or (row[5] == "NSFW" and not adult)
+    ):
         raise _KYMessage("درخواست یا منبع نامعتبر است.")
-    if op == "browse" and _ky_re.search(r"://|[\x00-\x1f]", str(req.get("q", ""))):
-        raise _KYMessage("در جست‌وجو فقط نام اثر را بنویسید.")
-    row = _KY_ENGINE.install(sid)
     if op == "browse":
-        page = min(500, max(1, int(req.get("page", 1))))
-        term = str(req.get("q", "")).strip()[:150]
-        kind = "SEARCH" if term else ("LATEST" if req.get("latest") else "POPULAR")
-        payload = {"source": sid, "type": kind, "page": page, "query": term or None}
-        result = _KY_ENGINE.query(
-            "mutation($i:FetchSourceMangaInput!){fetchSourceManga(input:$i){mangas{id title url realUrl thumbnailUrl} hasNextPage}}",
-            i=payload,
+        query = str(req.get("q", "")).strip()[:150]
+        if _ky_re.search(r"://|[\x00-\x1f]", query):
+            raise _KYMessage("فقط نام اثر را وارد کنید.")
+        payload = {
+            "source": sid,
+            "page": min(500, max(1, int(req.get("page", 1)))),
+            "query": query or None,
+            "type": "SEARCH" if query else "LATEST" if req.get("latest") else "POPULAR",
+        }
+        result = _ky_browse(row, payload)
+        return dict(
+            result, cards=[c for c in result["cards"] if adult or not c["adult"]]
         )
-        cards = []
-        for item in result["mangas"][:100]:
-            key = (sid, item["id"])
-            _KY_KNOWN[key] = _ky_link(row, item)
-            cards.append(
-                dict(id=item["id"], title=item["title"][:220], url=_KY_KNOWN[key])
-            )
-        return {"cards": cards, "more": result["hasNextPage"]}
+    if op == "batch":
+        items = req.get("items")
+        if not isinstance(items, list) or not 1 <= len(items) <= 5:
+            raise _KYMessage("بستهٔ فصل‌ها معتبر نیست.")
+        saved = []
+        for item in items:
+            try:
+                entry = _ky_call(
+                    dict(
+                        op="get",
+                        source=sid,
+                        manga=int(item["manga"]),
+                        chapter=int(item["chapter"]),
+                        adult=adult,
+                    )
+                )
+                saved.append(dict(count=entry["count"], url=entry["url"]))
+            except Exception as e:
+                saved.append(
+                    dict(
+                        error=str(e)
+                        if isinstance(e, _KYMessage)
+                        else "دریافت ممکن نشد. دوباره تلاش کنید."
+                    )
+                )
+        return {"items": saved}
     mid = int(req.get("manga") or 0)
-    if (sid, mid) not in _KY_KNOWN:
+    if (sid, mid) not in _KY_KNOWN or (
+        req.get("url") and req["url"] != _KY_KNOWN[sid, mid]
+    ):
         raise _KYMessage("فهرست منبع را دوباره باز کنید.")
+    engine = _KY_ENGINE if mid > 0 else _KY_FALLBACK
+    if not engine:
+        raise _KYMessage("منبع را دوباره باز کنید.")
+    if op in ("chapters", "brief"):
+        data = _ky_details(row, mid, engine)
+        if data["adult"] and not adult:
+            return {"adult": True, "chapters": [], "latest": None}
+        if op == "brief":
+            return dict(latest=data["latest"], adult=data["adult"])
+        return data
+    known = _KY_INFO.get((sid, mid))
+    if known and known[1]["adult"] and not adult:
+        raise _KYMessage("فیلتر سنی فعال است.")
     if op == "cover":
         from PIL import Image
         from io import BytesIO
 
-        raw = _KY_ENGINE.request(
-            f"/api/v1/manga/{mid}/thumbnail", limit=8000000, timeout=24
+        raw = engine.request(
+            f"/api/v1/manga/{abs(mid)}/thumbnail", limit=8000000, timeout=24
         )
         with Image.open(BytesIO(raw)) as im:
             if im.width * im.height > 24000000:
                 return {"cover": ""}
             im.thumbnail((260, 390))
             buf = BytesIO()
-            im.convert("RGB").save(buf, format="JPEG", quality=79)
+            im.convert("RGB").save(buf, format="JPEG", quality=78)
         return {
             "cover": "data:image/jpeg;base64,"
             + _ky_b64.b64encode(buf.getvalue()).decode()
         }
-    if op == "chapters":
-        result = _KY_ENGINE.query(
-            "mutation($id:Int!){fetchMangaAndChapters(input:{id:$id,fetchManga:true,fetchChapters:true}){chapters{id name url realUrl chapterNumber sourceOrder}}}",
-            id=mid,
-        )
-        rows = []
-        for item in sorted(
-            result["chapters"], key=lambda x: x["sourceOrder"], reverse=True
-        ):
-            cid = item["id"]
-            url = _ky_link(row, item)
-            if not url or url.rstrip("/") == row[1].rstrip("/"):
-                continue
-            _KY_CHAPTERS[(sid, mid, cid)] = url
-            rows.append({"id": cid, "name": item["name"][:240], "url": url})
-        return {"chapters": rows}
-    if op == "get":
-        cid = int(req.get("chapter") or 0)
-        link = _KY_CHAPTERS.get((sid, mid, cid))
-        if not link:
-            raise _KYMessage("فهرست فصل‌ها را دوباره باز کنید.")
-        files = _ky_pages(cid, link)
-        return {"url": link, "count": len(files), "paths": files}
-    raise _KYMessage("درخواست ناشناخته است.")
+    cid = int(req.get("chapter") or 0)
+    link = _KY_CHAPTERS.get((sid, mid, cid))
+    if not link:
+        raise _KYMessage("فهرست فصل‌ها را دوباره باز کنید.")
+    with _KY_DOWNLOAD_SLOTS:
+        files = _ky_cached(link)
+        if not files and op == "get":
+            try:
+                files = _ky_pages(cid, link, engine)
+            except Exception:
+                if not _ky_dex_id(link):
+                    raise
+                files = _ky_dex_download(link)
+    if not files:
+        raise _KYMessage("حافظهٔ فصل منقضی شد. آن را دوباره دریافت کنید.")
+    return dict(url=link, count=len(files), paths=files)
+
+
+def _ky_dex_id(url):
+    match = _ky_re.fullmatch(
+        r"https://(?:www\.)?mangadex\.org/chapter/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:/\d+)?/?(?:\?[^\s]*)?",
+        url,
+        _ky_re.I,
+    )
+    return match[1] if match else ""
+
+
+def _ky_dex_download(url):
+    """Use only the public MangaDex at-home endpoint and its HTTPS page hosts."""
+    import requests
+    from concurrent.futures import ThreadPoolExecutor
+
+    cid = _ky_dex_id(url)
+    if not cid:
+        raise _KYMessage("لینک فصل MangaDex معتبر نیست.")
+    hit = _ky_cached(url)
+    if hit:
+        return hit
+
+    def read(link, limit):
+        for attempt in range(3):
+            try:
+                with requests.get(
+                    link, timeout=(8, 30), stream=True, allow_redirects=False
+                ) as f:
+                    if f.status_code in (401, 403, 451):
+                        raise _KYMessage("این فصل روی MangaDex در دسترس نیست.")
+                    if f.status_code == 429:
+                        raise _KYMessage(
+                            "محدودیت موقت MangaDex، کمی بعد دوباره تلاش کنید."
+                        )
+                    if f.status_code != 200:
+                        raise requests.HTTPError("MangaDex response")
+                    buf = bytearray()
+                    for chunk in f.iter_content(65536):
+                        buf.extend(chunk)
+                        if len(buf) > limit:
+                            raise _KYMessage("حجم صفحه بیش از حد مجاز است.")
+                    return bytes(buf)
+            except requests.RequestException:
+                if attempt == 2:
+                    raise _KYMessage("سرور صفحهٔ MangaDex را دریافت نکرد.")
+                _ky_time.sleep(0.6 * (attempt + 1))
+
+    result = _ky_json.loads(
+        read("https://api.mangadex.org/at-home/server/" + cid, 1000000)
+    )
+    origin = result.get("baseUrl", "").rstrip("/")
+    if not _ky_re.fullmatch(
+        r"https://(?:[a-z0-9-]+\.)+(?:mangadex\.network|mangadex\.org)(?::443)?",
+        origin,
+        _ky_re.I,
+    ):
+        raise _KYMessage("نشانی سرور تصویر MangaDex معتبر نیست.")
+    ch = result.get("chapter") or {}
+    pages = ch.get("data", [])
+    if not 1 <= len(pages) <= 600 or not _ky_re.fullmatch(
+        "[a-f0-9]+", ch.get("hash", "")
+    ):
+        raise _KYMessage("این فصل تصویر قابل دریافت ندارد.")
+    root = _ky_cache_root()
+    final = root / _ky_hash.sha256(url.encode()).hexdigest()
+    with _ky_temp.TemporaryDirectory(dir=root) as wd:
+        dest = _KYPath(wd) / "pages"
+        dest.mkdir()
+
+        def page(args):
+            i, name = args
+            if not _ky_re.fullmatch(r"[A-Za-z0-9_-]+\.[a-zA-Z0-9]+", name):
+                raise _KYMessage("نام صفحه معتبر نیست.")
+            raw = read(origin + "/data/" + ch["hash"] + "/" + name, 25000000)
+            (dest / f"p{i:04d}.{_ky_image(raw)}").write_bytes(raw)
+            return len(raw)
+
+        total = 0
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            for length in pool.map(page, enumerate(pages, 1)):
+                total += length
+                if total > 400 * 1024**2:
+                    raise _KYMessage("حجم فصل بیش از حد مجاز است.")
+        with _KY_ENGINE.lock:
+            if not _ky_cached(url):
+                if final.exists():
+                    _ky_shutil.rmtree(final)
+                dest.rename(final)
+    return _ky_cached(url)
 
 
 # BEGIN KEIYOUSHI — generated by scripts/sync_sources_catalog.py

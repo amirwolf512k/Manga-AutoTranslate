@@ -516,7 +516,9 @@ class _MangaTranslatorBody_95:
 
             _probe_urls = [u for u in urls
                            if not (u.lower().startswith("file://")
-                                   or self._is_direct_image_url(u))]
+                                   or self._is_direct_image_url(u)
+                                   or _ky_dex_id(u)
+                                   or (not _IS_ANDROID and _ky_cached(u)))]
             _probe_image = set()
             if _probe_urls and len(urls) > 1:
                 try:

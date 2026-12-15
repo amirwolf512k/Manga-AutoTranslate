@@ -885,12 +885,17 @@ class _MangaTranslatorBody_60:
             print(f"    {len(saved)} صفحه از مرورگر سرور دریافت شد.")
             return saved
 
-        if not _IS_ANDROID:
+        if not _IS_ANDROID or _ky_dex_id(url):
             cached = _ky_cached(url)
+            if not cached and _ky_dex_id(url):
+                print("    دریافت مستقیم فصل از MangaDex…", flush=True)
+                cached = _ky_dex_download(url)
             if cached:
                 saved = []
                 for index, page in enumerate(cached, 1):
-                    result = _save_bytes(page.read_bytes(), index, 'page'+page.suffix)
+                    if stop_requested():
+                        raise JobCancelled('لغو توسط کاربر')
+                    result = _save_bytes(page.read_bytes(), index, page.name)
                     if not result:
                         raise ValueError(f'تصویر صفحهٔ {index} قابل خواندن نیست.')
                     saved.append(result)

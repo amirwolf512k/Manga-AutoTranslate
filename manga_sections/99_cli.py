@@ -186,6 +186,15 @@ def main():
     except Exception:
         pass
     args = build_arg_parser().parse_args()
+    # Keep long chapter lists out of command-line length limits (especially Windows).
+    _url_file = os.environ.get("MANGA_JOB_URLS")
+    if args.input == "mt-job-urls" and _url_file:
+        with open(_url_file, encoding="utf-8") as handle:
+            links = handle.read().splitlines()
+        if not links or not all(v.startswith(("https://", "http://")) for v in links):
+            raise ValueError("فهرست لینک فصل‌ها معتبر نیست.")
+        args.input = "\n".join(links)
+        print(f"[*] {len(links)} لینک از فهرست ورودی دریافت شد.", flush=True)
 
     _dev_arg = str(getattr(args, "device", "auto") or "auto").strip().lower()
     if _dev_arg not in ("auto", "cpu", "gpu"):

@@ -74,6 +74,67 @@ class ChapterTests(unittest.TestCase):
             lib._ky_prune(Path(d), r"[0-9a-f]{64}")
             self.assertFalse(folder.exists())
 
+    def test_catalog_age_filter(self):
+        lib = importlib.import_module("manga_sections.47_library")
+        safe = lib._ky_call({"op": "catalog"})["sources"]
+        all_rows = lib._ky_call({"op": "catalog", "adult": True})["sources"]
+        self.assertEqual(safe, [r for r in all_rows if r[4] != "NSFW"])
+        self.assertGreater(len(all_rows), len(safe))
+        self.assertTrue(lib._ky_mature(["Action", "18+"]))
+        self.assertFalse(lib._ky_mature(["Romance"]))
+
+    def test_chapter_batches_preserve_order_and_isolate_failures(self):
+        lib = importlib.import_module("manga_sections.47_library")
+        sid = lib._ky_call({"op": "catalog"})["sources"][0][3]
+        links = {i: f"https://example.com/chapter/{i}" for i in range(1, 66)}
+        entries = {(sid, 42, i): url for i, url in links.items() if i != 40}
+        with (
+            patch.dict(lib._KY_KNOWN, {(sid, 42): "https://example.com/work"}),
+            patch.dict(lib._KY_CHAPTERS, entries),
+            patch.object(lib, "_ky_cached", return_value=["1.jpg", "2.jpg"]),
+        ):
+            items = [dict(manga=42, chapter=i) for i in links]
+            result = []
+            for start in range(0, len(items), 3):
+                result.extend(
+                    lib._ky_call(
+                        dict(op="batch", source=sid, items=items[start : start + 3])
+                    )["items"]
+                )
+            self.assertIn("error", result[39])
+            self.assertEqual(
+                [r for r in result if "error" not in r],
+                [dict(count=2, url=url) for i, url in links.items() if i != 40],
+            )
+            with self.assertRaises(lib._KYMessage):
+                lib._ky_call(dict(op="batch", source=sid, items=items))
+
+    def test_fallback_only_on_transport_failure(self):
+        from unittest.mock import Mock
+
+        lib = importlib.import_module("manga_sections.47_library")
+        row = next(iter(lib._ky_catalog().values()))
+        proxy = Mock()
+        proxy.query.return_value = dict(
+            mangas=[dict(id=7, title="Work", url="/title/7")], hasNextPage=False
+        )
+        payload = dict(type="LATEST", query=None, page=1)
+        with (
+            patch.object(lib, "_KY_BROWSE", {}),
+            patch.object(lib, "_KY_KNOWN", {}),
+            patch.object(lib, "_ky_fallback", return_value=proxy) as fallback,
+            patch.object(
+                lib._KY_ENGINE, "install", side_effect=lib._KYMessage("login")
+            ) as install,
+        ):
+            with self.assertRaises(lib._KYMessage):
+                lib._ky_browse(row, payload)
+            fallback.assert_not_called()
+            install.side_effect = lib._KYTransport("timeout")
+            data = lib._ky_browse(row, payload)
+            self.assertTrue(data["proxy"])
+            self.assertEqual(data["cards"][0]["id"], -7)
+
     def test_web_library(self):
         app = (Path(__file__).resolve().parents[1] / "manga_app.py").read_text(
             encoding="utf-8"
