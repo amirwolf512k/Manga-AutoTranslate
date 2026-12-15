@@ -7052,7 +7052,7 @@ _MT_SOURCE_JS = r"""
 
     .shellTop{grid-area:top;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 24px;background:rgba(9,13,25,.82);backdrop-filter:blur(16px);border-bottom:1px solid var(--line);z-index:5}
     .topTitleWrap{display:flex;align-items:center;gap:10px;min-width:0}
-    .topTitleWrap strong{font-size:18px;font-weight:800;color:#fff;overflow-wrap:anywhere}
+    .topTitleWrap strong{font-size:18px;font-weight:800;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
     .topTitleWrap img.hCover{width:32px;height:46px;object-fit:cover;border-radius:7px;border:1px solid var(--line)}
     .navBar{display:flex;align-items:center;gap:8px;flex:1;flex-wrap:wrap;min-width:220px}
     .navBar input[type=search]{flex:1;min-width:170px;background:#070a14;border:1px solid #283556;padding:8px 13px;border-radius:11px}
@@ -7194,9 +7194,9 @@ _MT_SOURCE_JS = r"""
       .shellSide{display:none}
       .mobOnly{display:inline-flex}
       .shellTop{padding:9px 12px;gap:8px}
-      .topTitleWrap{flex:1}
-      .topTitleWrap strong{font-size:16px}
-      .navBar{width:100%;gap:6px}
+      .topTitleWrap{flex:1;min-width:0}
+      .topTitleWrap strong{font-size:15.5px;max-width:none}
+      .navBar{order:5;flex:1 0 100%;width:100%;min-width:0;gap:6px}
       .navBar input[type=search]{min-width:120px}
       .navBar select{max-width:48%}
       #langWarn{margin:8px 12px 0;font-size:12px}
@@ -7768,7 +7768,7 @@ _MT_SOURCE_JS = r"""
     try{if(!sources){const data=await api('catalog');if(id!==epoch)return;sources=data.sources;proxyMode=data.proxyMode}}
     catch(e){failed(id,e,directory);return}
     if(id!==epoch)return;
-    info.className='';info.textContent='';onScreen(id);
+    info.className='';info.textContent='';renderShell();onScreen(id);
     if(mode==='books'){books(id);return}
     if(mode==='history'){historyView(id);return}
 
