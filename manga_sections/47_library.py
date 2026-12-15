@@ -873,8 +873,10 @@ def _asura_chapters(row, mid):
         href = _ky_join("https://asurascans.com/", a.get("href") or "").split("?")[0]
         if href in seen:
             continue
-        seen.add(href)
         text = " ".join(a.get_text(" ", strip=True).split())
+        if text.lower() in ("first chapter", "new chapter", "latest chapter"):
+            continue
+        seen.add(href)
         m_num = _ky_re.search(r"/chapter/([0-9]+(?:\.[0-9]+)?)", href)
         num = float(m_num[1]) if m_num else None
         name = text or (f"Chapter {m_num[1]}" if m_num else "Chapter")
@@ -1436,11 +1438,31 @@ def _ky_proxifly():
 
 
 def _ky_public_proxy_routes():
+    from concurrent.futures import ThreadPoolExecutor as _TPE
+    import socket as _sock
+
     cands = _ky_chapter_reader()._fetch_proxifly_candidates()
-    http_routes = [c for c in cands if c.startswith("http://") and (":443" in c or ":8080" in c or ":8443" in c)]
+    http_routes = [c for c in cands if c.startswith("http://") and (":443" in c or ":8080" in c or ":8443" in c or ":3128" in c)]
     if not http_routes:
         http_routes = [c for c in cands if c.startswith("http://")]
-    return tuple(http_routes[:3])
+
+    def _alive(addr):
+        try:
+            p = _ky_split(addr)
+            with _sock.create_connection((p.hostname, p.port), timeout=2.5):
+                return addr
+        except Exception:
+            return None
+
+    alive = []
+    if http_routes:
+        with _TPE(max_workers=12) as ex:
+            for r in ex.map(_alive, http_routes[:30]):
+                if r:
+                    alive.append(r)
+                    if len(alive) >= 4:
+                        break
+    return tuple(alive or http_routes[:3])
 
 
 def _ky_fallback():
@@ -1465,8 +1487,6 @@ def _ky_proxy_browse(fetch):
             raise _KYMessage("پروکسی منابع در دسترس نیست.")
         if not _ky_proxifly():
             return engine, fetch(engine)
-        if getattr(engine, "cooldown_until", 0) > _ky_time.monotonic():
-            raise _KYMessage("اتصال پروکسی برقرار نشد. یک دقیقه دیگر دوباره امتحان کنید.")
         routes = (engine.proxy,) if getattr(engine, "has_results", False) else _ky_public_proxy_routes()
         for address in routes:
             if engine.proxy != address:
@@ -1484,8 +1504,6 @@ def _ky_proxy_browse(fetch):
                 continue
             engine.has_results = True
             return engine, result
-        if not getattr(engine, "has_results", False):
-            engine.cooldown_until = _ky_time.monotonic() + 60
         raise _KYMessage("پروکسی به این سایت وصل نشد. کمی بعد دوباره تلاش کنید.")
 
 
@@ -1505,16 +1523,13 @@ def _suwayomi_browse(row, payload):
         )
 
     engine = _KY_ENGINE
-    if _ky_proxifly() and row[0] in ("MangaFire", "Comix", "11toon") and row[1].startswith("https://"):
-        engine, result = _ky_proxy_browse(fetch)
-    else:
-        try:
-            result = fetch(engine)
-        except Exception:
-            if _ky_proxifly() or (_ky_web() and _ky_os.getenv("MANGA_SOURCE_PROXY")):
-                engine, result = _ky_proxy_browse(fetch)
-            else:
-                raise
+    try:
+        result = fetch(engine)
+    except Exception:
+        if _ky_proxifly() or (_ky_web() and _ky_os.getenv("MANGA_SOURCE_PROXY")):
+            engine, result = _ky_proxy_browse(fetch)
+        else:
+            raise
     cards = []
     seen_urls = set()
     for item in result["mangas"][:100]:
@@ -1728,8 +1743,9 @@ def _ky_details(row, mid):
 
     if data.get("chapters"):
         data["chapters"] = _ky_sort_chapters(data["chapters"])
-        if not data.get("latest"):
-            data["latest"] = data["chapters"][0]
+        top_ch = data["chapters"][0]
+        by_ts = max(data["chapters"], key=lambda r: r.get("uploaded") or 0)
+        data["latest"] = by_ts if (by_ts.get("uploaded") or 0) > 0 else top_ch
     if len(_KY_INFO) >= 256:
         _KY_INFO.pop(next(iter(_KY_INFO)), None)
     _KY_INFO[key] = (_ky_time.time(), data)
