@@ -124,55 +124,15 @@ object SourceDirectory {
             }
 
             @JavascriptInterface
-            fun exportBackup(jsonText: String) {
-                activity.runOnUiThread {
-                    try {
-                        val cb = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cb.setPrimaryClip(ClipData.newPlainText("MangaBackup", jsonText))
-                    } catch (_: Exception) {}
-                    try {
-                        val dir = android.os.Environment.getExternalStoragePublicDirectory(
-                            android.os.Environment.DIRECTORY_DOWNLOADS
-                        )
-                        dir.mkdirs()
-                        val file = java.io.File(dir, "MangaTranslator-backup-${System.currentTimeMillis()}.json")
-                        file.writeText(jsonText, Charsets.UTF_8)
-                        Toast.makeText(activity, "بکاپ در Downloads ذخیره و کپی شد:\n${file.name}", Toast.LENGTH_LONG).show()
-                    } catch (_: Exception) {
-                        Toast.makeText(activity, "بکاپ در کلیپ‌بورد کپی شد", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-
-            @JavascriptInterface
-            fun requestImportBackup() {
-                activity.runOnUiThread {
-                    if (destroyed) return@runOnUiThread
-                    val input = EditText(activity).apply {
-                        hint = "متن JSON بکاپ را اینجا Paste کنید"
-                        minLines = 4
-                        maxLines = 10
-                    }
-                    try {
-                        val cb = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        val clip = cb.primaryClip?.getItemAt(0)?.text?.toString()?.trim() ?: ""
-                        if (clip.startsWith("{") && clip.contains("localStorage")) {
-                            input.setText(clip)
-                        }
-                    } catch (_: Exception) {}
-                    AlertDialog.Builder(activity)
-                        .setTitle("بازیابی بکاپ")
-                        .setView(input)
-                        .setPositiveButton("بازیابی") { _, _ ->
-                            val raw = input.text.toString().trim()
-                            if (raw.isNotEmpty() && !destroyed) {
-                                val q = JSONObject.quote(raw)
-                                web.evaluateJavascript("window.__mtApplyBackup && window.__mtApplyBackup($q);", null)
-                            }
-                        }
-                        .setNegativeButton("انصراف", null)
-                        .show()
-                }
+            fun syncStorage(key: String, rawJson: String) {
+                if (key !in listOf("mtLibraryV2", "mtPinnedSources", "mtAdult")) return
+                try {
+                    val prefs = activity.getSharedPreferences(AistudioLoginActivity.PREFS, Context.MODE_PRIVATE)
+                    val cur = prefs.getString("manga_sources_ls", "") ?: ""
+                    val obj = if (cur.startsWith("{")) JSONObject(cur) else JSONObject()
+                    obj.put(key, rawJson)
+                    prefs.edit().putString("manga_sources_ls", obj.toString()).apply()
+                } catch (_: Exception) {}
             }
         }
         web.addJavascriptInterface(jsBridge, "MtAndroid")
@@ -219,7 +179,17 @@ object SourceDirectory {
             ""
         }
         if (html.isNotEmpty()) {
-            web.loadDataWithBaseURL(LOCAL_ORIGIN, html, "text/html", "UTF-8", null)
+            val savedLs = try {
+                activity.getSharedPreferences(AistudioLoginActivity.PREFS, Context.MODE_PRIVATE)
+                    .getString("manga_sources_ls", "") ?: ""
+            } catch (_: Exception) { "" }
+            val seededHtml = if (savedLs.startsWith("{")) {
+                html.replace(
+                    "window.__mtNativeBridge = true;",
+                    "window.__mtNativeBridge = true;\ntry{var _sl=" + savedLs + ";for(var _k in _sl){localStorage.setItem(_k,_sl[_k])}}catch(e){}"
+                )
+            } else html
+            web.loadDataWithBaseURL(LOCAL_ORIGIN, seededHtml, "text/html", "UTF-8", null)
         } else {
             dialog.dismiss()
             offline(activity, open, fill)

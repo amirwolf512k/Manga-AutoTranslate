@@ -2961,6 +2961,23 @@ class MainActivity : AppCompatActivity() {
                 payload.put("model_map", mlMap)
                 payload.put("model_list", mlArr)
                 payload.put("settings", settings)
+                val ls = JSONObject()
+                try {
+                    val srcLs = prefs.getString("manga_sources_ls", "") ?: ""
+                    if (srcLs.startsWith("{")) {
+                        val sObj = JSONObject(srcLs)
+                        val it = sObj.keys()
+                        while (it.hasNext()) {
+                            val k = it.next()
+                            ls.put(k, sObj.get(k))
+                        }
+                    }
+                    val aisAcc = prefs.getString(AistudioLoginActivity.KEY_ACCOUNTS, "") ?: ""
+                    if (aisAcc.isNotEmpty()) ls.put("manga_aistudio_accounts", aisAcc)
+                    val aisAct = prefs.getString(AistudioLoginActivity.KEY_ACTIVE, "") ?: ""
+                    if (aisAct.isNotEmpty()) ls.put("manga_aistudio_active", aisAct)
+                } catch (_: Exception) {}
+                payload.put("localStorage", ls)
                 val f = File(cacheDir, "manga_backup_${stampNow()}.json")
                 cacheFile = f
                 f.writeText(payload.toString(2))
@@ -3104,6 +3121,33 @@ class MainActivity : AppCompatActivity() {
                         mlSave("gemini", seeded)
                         mlSave("aistudio", seeded)
                         mlSave("custom", mutableListOf())
+                    }
+                }
+            } catch (_: Exception) {}
+            try {
+                val ls = payload.optJSONObject("localStorage")
+                if (ls != null) {
+                    val srcObj = JSONObject()
+                    for (sk in listOf("mtLibraryV2", "mtPinnedSources", "mtAdult")) {
+                        if (ls.has(sk) && !ls.isNull(sk)) {
+                            val v = ls.get(sk)
+                            srcObj.put(sk, if (v is String) v else v.toString())
+                        }
+                    }
+                    if (srcObj.length() > 0) {
+                        prefs.edit().putString("manga_sources_ls", srcObj.toString()).apply()
+                    }
+                    if (ls.has("manga_aistudio_accounts") && !ls.isNull("manga_aistudio_accounts")) {
+                        prefs.edit().putString(
+                            AistudioLoginActivity.KEY_ACCOUNTS,
+                            ls.optString("manga_aistudio_accounts")
+                        ).apply()
+                    }
+                    if (ls.has("manga_aistudio_active") && !ls.isNull("manga_aistudio_active")) {
+                        prefs.edit().putString(
+                            AistudioLoginActivity.KEY_ACTIVE,
+                            ls.optString("manga_aistudio_active")
+                        ).apply()
                     }
                 }
             } catch (_: Exception) {}

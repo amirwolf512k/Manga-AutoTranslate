@@ -7241,7 +7241,7 @@ _MT_SOURCE_JS = r"""
       .chapter button:not(.grow){font-size:12px;min-height:37px}
     }
     </style>
-    <div class="launch"><button id="start" type="button"><span>منابع و فصل‌ها</span><small>انتخاب سایت، جست‌وجوی اثر و دریافت روی سرور</small><span>‹</span></button><button id="saved" type="button">نشانک‌ها</button><button id="bk_export" type="button" title="خروجی کامل بکاپ تنظیمات، توکن‌ها و نشانک‌ها">💾 بکاپ</button><button id="bk_import" type="button" title="بازیابی بکاپ JSON">📂 بازیابی</button></div>
+    <div class="launch"><button id="start" type="button"><span>منابع و فصل‌ها</span><small>انتخاب سایت، جست‌وجوی اثر و دریافت روی سرور</small><span>‹</span></button><button id="saved" type="button">نشانک‌ها</button></div>
     <dialog dir="rtl" aria-label="منابع"><header><button id="back">برگشت</button><strong></strong><button id="close" aria-label="بستن">✕</button></header>
     <nav></nav><div id="info" role="status"></div><main></main><footer></footer></dialog>`;
   const el=q=>root.querySelector(q), dlg=el('dialog'), nav=el('nav'), info=el('#info'), list=el('main'), foot=el('footer');
@@ -7360,7 +7360,12 @@ _MT_SOURCE_JS = r"""
     try{return JSON.parse(localStorage.getItem(key)??'null')??fallback}catch(e){return fallback}
   }
   function write(key,value){
-    try{localStorage.setItem(key,JSON.stringify(value));return true}catch(e){notify('ذخیره در این مرورگر ممکن نیست. فضای ذخیره‌سازی را بررسی کنید.');return false}
+    try{
+      const raw=JSON.stringify(value);
+      localStorage.setItem(key,raw);
+      try{window.MtAndroid?.syncStorage?.(key,raw)}catch(e2){}
+      return true
+    }catch(e){notify('ذخیره در این مرورگر ممکن نیست. فضای ذخیره‌سازی را بررسی کنید.');return false}
   }
   const pinned=new Set(stored('mtPinnedSources',[]));
   let library=stored('mtLibraryV2',{});
@@ -7596,8 +7601,6 @@ _MT_SOURCE_JS = r"""
     let term='';
     search('جست‌وجو در نشانک‌ها','',v=>{term=v.toLowerCase();draw()},true);
     filter.onchange=()=>{category=filter.value;draw()};
-    button(nav,'💾 بکاپ کامل',()=>exportBackup());
-    button(nav,'📂 بازیابی بکاپ',()=>promptImportBackup());
     const grid=add(list,'div','','grid');
     const all=saved();
     const fresh=x=>x.last&&x.seen&&x.last.url!==x.seen&&x.status!==states[4];
@@ -8026,67 +8029,31 @@ _MT_SOURCE_JS = r"""
     if(!busy&&dlg.open&&mode==='books'&&!source)directory();
     for(const n of root.querySelectorAll('.save'))n.update()
   });
-  function buildBackupPayload(){
-    const ls={};
-    try{
-      for(let i=0;i<localStorage.length;i++){
-        const k=localStorage.key(i);
-        if(k!=null)ls[k]=localStorage.getItem(k);
-      }
-    }catch(e){}
-    return JSON.stringify({app:'Manga-AutoTranslate',version:1,exportedAt:new Date().toISOString(),localStorage:ls},null,2);
-  }
-  function exportBackup(){
-    const payload=buildBackupPayload();
-    if(window.MtAndroid?.exportBackup){window.MtAndroid.exportBackup(payload);return}
-    try{
-      const blob=new Blob([payload],{type:'application/json;charset=utf-8'});
-      const a=document.createElement('a');
-      a.href=URL.createObjectURL(blob);
-      a.download='Manga-AutoTranslate-backup-'+new Date().toISOString().slice(0,10)+'.json';
-      document.body.append(a);a.click();a.remove();
-      setTimeout(()=>URL.revokeObjectURL(a.href),5000);
-      notify('فایل بکاپ کامل ذخیره شد.');
-    }catch(e){window.prompt('کپی بکاپ JSON',payload)}
-  }
-  window.__mtApplyBackup=function(raw){
-    try{
-      const parsed=typeof raw==='string'?JSON.parse(raw):raw;
-      const dump=parsed?.localStorage && typeof parsed.localStorage==='object' ? parsed.localStorage : parsed;
-      if(!dump || typeof dump!=='object')throw Error('فرمت بکاپ معتبر نیست.');
-      let n=0;
-      for(const [k,v] of Object.entries(dump)){
-        if(typeof k!=='string')continue;
-        localStorage.setItem(k,typeof v==='string'?v:JSON.stringify(v));
-        n++;
-      }
-      library=stored('mtLibraryV2',{});
-      pinned.clear();for(const p of stored('mtPinnedSources',[]))pinned.add(p);
-      adult=stored('mtAdult',false)===true;
-      counts();
-      if(dlg.open&&mode==='books'&&!source)directory();
-      notify('بکاپ ('+fa(n)+' کلید) بازیابی شد.');
-      if(!window.__mtNativeBridge && Object.keys(dump).some(k=>!k.startsWith('mt'))){
-        setTimeout(()=>{try{location.reload()}catch(e){}},650);
-      }
-      return true
-    }catch(e){
-      alert('خطا در بازیابی بکاپ: '+(e?.message||e));
-      return false
-    }
-  };
-  function promptImportBackup(){
-    if(window.MtAndroid?.requestImportBackup){window.MtAndroid.requestImportBackup();return}
-    const inp=document.createElement('input');
-    inp.type='file';inp.accept='.json,application/json';
-    inp.onchange=async()=>{
-      const f=inp.files?.[0];if(!f)return;
-      window.__mtApplyBackup(await f.text());
-    };
-    inp.click();
-  }
   el('#saved').onclick=()=>open('books');el('#start').onclick=()=>open();el('#close').onclick=leave;
-  el('#bk_export').onclick=exportBackup;el('#bk_import').onclick=promptImportBackup;
+  try{
+    const impBox=document.getElementById('manga_import_file');
+    if(impBox && !impBox._mtLsHook){
+      impBox._mtLsHook=true;
+      impBox.addEventListener('change',async ev=>{
+        const f=ev.target?.files?.[0];
+        if(!f)return;
+        try{
+          const parsed=JSON.parse(await f.text());
+          const ls=parsed?.localStorage;
+          if(ls && typeof ls==='object'){
+            for(const [k,v] of Object.entries(ls)){
+              if(typeof k==='string')localStorage.setItem(k,typeof v==='string'?v:JSON.stringify(v));
+            }
+            library=stored('mtLibraryV2',{});
+            pinned.clear();for(const p of stored('mtPinnedSources',[]))pinned.add(p);
+            adult=stored('mtAdult',false)===true;
+            counts();
+            try{window.dispatchEvent(new StorageEvent('storage',{key:null}))}catch(e2){}
+          }
+        }catch(e){}
+      },true);
+    }
+  }catch(e){}
   dlg.oncancel=e=>{e.preventDefault();leave()};
   dlg.onclose=()=>{epoch++;observer?.disconnect()};
   function route(){
@@ -16927,6 +16894,13 @@ window.__mangaAis = {
       const t = String(j.exported_at || "").replace(/[^0-9]/g, "");
       if (t.length >= 14)
         name = "manga_backup_" + t.slice(0, 8) + "_" + t.slice(8, 14) + ".json";
+      const ls = {};
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k != null) ls[k] = localStorage.getItem(k);
+      }
+      j.localStorage = ls;
+      v = JSON.stringify(j, null, 2);
     } catch (e) {}
     const blob = new Blob([v], {type: "application/json"});
     const url = URL.createObjectURL(blob);
