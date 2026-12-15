@@ -7601,7 +7601,7 @@ _MT_SOURCE_JS = r"""
       button(btns,'مشاهدهٔ فصل‌ها',enter,'primary');saveButton(btns,r,c,true);
       const ctrl=add(body,'div','','spotCtrl');
       button(ctrl,'‹',()=>slide(index-1,-1)).setAttribute('aria-label','قبلی');
-      add(ctrl,'small',fa(index+1)+' / '+fa(slides.length));
+      add(ctrl,'small',fa(index+1)+' از '+fa(slides.length));
       button(ctrl,'›',()=>slide(index+1,1)).setAttribute('aria-label','بعدی');
       photo(r,c).then(url=>{if(key===view&&id===epoch&&url)pic.src=bg.src=url}).catch(()=>{});
       details(r,c).then(data=>{
