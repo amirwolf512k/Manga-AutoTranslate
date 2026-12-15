@@ -7044,7 +7044,8 @@ _MT_SOURCE_JS = r"""
     .sideQuick{display:flex;flex-direction:column;gap:3px;flex:1;min-height:0;overflow-y:auto}
     .sideSite{display:flex;align-items:center;gap:8px;width:100%;padding:7px 9px;border-radius:10px;background:transparent;border:1px solid transparent;direction:ltr;text-align:left;font-size:12.5px;color:#cad4ee}
     .sideSite:hover{background:rgba(255,255,255,.06);border-color:transparent}
-    .sideSite span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .sideSite .badge{flex:0 0 24px;width:24px;height:24px;min-width:24px;border-radius:7px;font-size:10px}
+    .sideSite span:not(.badge){flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .sideFoot{display:flex;flex-direction:column;gap:6px;padding-top:10px;border-top:1px solid var(--line)}
     .sideFoot button{width:100%;display:flex;align-items:center;justify-content:center;gap:6px;font-size:12.5px;padding:8px 10px;border-radius:10px}
     .sideFoot .adult.on{background:rgba(255,142,198,.18);border-color:rgba(255,142,198,.5);color:#ffc4e0}
@@ -7830,13 +7831,7 @@ _MT_SOURCE_JS = r"""
         append();return
       }
 
-      if(mode==='popular'){
-        const dock=add(list,'div','','fastDock');
-        for(const [,opts] of matches.slice(0,8)){
-          const row=opts[0],b=button(dock,'',()=>go(row,false),'fastDockBtn');
-          siteIcon(b,row);add(b,'span',row[0]);add(b,'small',rank.includes(row[0])?'سریع':row[2].toUpperCase(),'pillTag'+(rank.includes(row[0])?' fast':''))
-        }
-      }else{
+      if(mode==='latest'){
         const sgrid=add(list,'div','','siteGrid');
         let shown=0;
         const drawSites=n=>{
@@ -7856,17 +7851,18 @@ _MT_SOURCE_JS = r"""
           }
           shown+=Math.min(n,matches.length-shown);
         };
-        drawSites(36);
+        drawSites(60);
         if(shown<matches.length){
           const ms=button(list,'نمایش سایت‌های بیشتر ('+fa(matches.length-shown)+' دیگر)',()=>{
-            drawSites(60);if(shown>=matches.length)ms.remove();else ms.textContent='نمایش سایت‌های بیشتر ('+fa(matches.length-shown)+' دیگر)';
+            drawSites(80);if(shown>=matches.length)ms.remove();else ms.textContent='نمایش سایت‌های بیشتر ('+fa(matches.length-shown)+' دیگر)';
           },'moreBtnBig');
         }
+        return
       }
 
       function pageAt(index){
         for(const [,opts] of matches.slice(index,index+4)){
-          feed(add(list,'section','','feedBox'),opts,id,index===0&&opts===matches[0])
+          feed(add(list,'section','','feedBox'),opts,id,index===0&&opts===matches[0][1])
         }
         if(index+4<matches.length){
           const more=button(list,'بارگذاری سایت‌های بیشتر',()=>{more.remove();pageAt(index+4)},'moreBtnBig');
@@ -7897,7 +7893,11 @@ _MT_SOURCE_JS = r"""
         foot.replaceChildren();
         const cards=Array.from(list.querySelectorAll('.work')).map(n=>n.record);
         const all=cards.length&&cards.every(c=>picked.has(c.id));
-        if(cards.length)button(foot,all?'لغو انتخاب صفحه':'انتخاب همهٔ صفحه',()=>{for(const c of cards){if(all)picked.delete(c.id);else picked.set(c.id,c)}picks()});
+        if(cards.length)button(foot,all?'لغو انتخاب صفحه':'انتخاب همه (تا ۳ اثر)',()=>{
+          if(all){for(const c of cards)picked.delete(c.id)}
+          else{for(const c of cards){if(picked.size>=3){notify('حداکثر ۳ اثر هم‌زمان قابل انتخاب است.');break}picked.set(c.id,c)}}
+          picks()
+        });
         if(picked.size){button(foot,'فصل‌های '+fa(picked.size)+' اثر',()=>chapters([...picked.values()]),'primary');button(foot,'لغو همه',()=>{picked.clear();picks()})}
         if(page>1)button(foot,'قبلی',()=>{page--;browse()});
         if(!picked.size)add(foot,'small','صفحهٔ '+fa(page),'grow');
@@ -7910,7 +7910,12 @@ _MT_SOURCE_JS = r"""
       for(const c of data.cards){
         if(c.adult&&!adult)continue;
         const node=cardNode(list,source,c,id,true);
-        const mk=button(node,'□',()=>{if(picked.has(c.id))picked.delete(c.id);else picked.set(c.id,c);picks()},'pickBtn');
+        const mk=button(node,'□',()=>{
+          if(picked.has(c.id))picked.delete(c.id);
+          else if(picked.size>=3){notify('حداکثر ۳ اثر هم‌زمان قابل انتخاب است.');return}
+          else picked.set(c.id,c);
+          picks()
+        },'pickBtn');
         mk.setAttribute('aria-label','انتخاب '+c.title)
       }
       picks()
@@ -7965,6 +7970,7 @@ _MT_SOURCE_JS = r"""
     finally{info.className='';busy=false;el('#back').disabled=el('#closeDesk').disabled=el('#closeMob').disabled=false;nav.inert=list.inert=false;showRows()}
   }
 
+  const MAX_CH=30;
   let rowLimit=60;
   function showRows(){
     const filter=el('.navBar input').value.trim().toLowerCase();
@@ -7974,9 +7980,16 @@ _MT_SOURCE_JS = r"""
       if(rn!=null)matches=matches.filter(r=>r.number==null||Number(r.number)>Number(rn));
     }
     if(chapSort==='asc')matches=[...matches].reverse();
-    const select=el('.navBar .all'), selected=()=>matches.length&&matches.every(r=>chosen.has(r.id));
+    const select=el('.navBar .all'), selected=()=>matches.length&&matches.slice(0,MAX_CH).every(r=>chosen.has(r.id));
     select.disabled=!matches.length;
-    select.onclick=()=>{const clr=selected();for(const r of matches){if(clr)chosen.delete(r.id);else chosen.set(r.id,r)}showRows()};
+    select.onclick=()=>{
+      const clr=selected();
+      if(clr){for(const r of matches)chosen.delete(r.id)}
+      else{
+        for(const r of matches){if(chosen.size>=MAX_CH){notify('حداکثر '+fa(MAX_CH)+' فصل در هر نوبت قابل انتخاب است.');break}chosen.set(r.id,r)}
+      }
+      showRows()
+    };
     const n10=el('.navBar .next10');
     if(n10){
       n10.disabled=!matches.length;
@@ -7986,7 +7999,8 @@ _MT_SOURCE_JS = r"""
         if(ru){const i=matches.findIndex(r=>r.url===ru);if(i>=0)pool=chapSort==='asc'?matches.slice(i+1,i+11):matches.slice(Math.max(0,i-10),i)}
         else pool=chapSort==='asc'?matches.slice(0,10):matches.slice(-10);
         if(!pool.length)pool=matches.slice(0,10);
-        for(const r of pool)chosen.set(r.id,r);showRows()
+        for(const r of pool){if(chosen.size>=MAX_CH){notify('حداکثر '+fa(MAX_CH)+' فصل قابل انتخاب است.');break}chosen.set(r.id,r)}
+        showRows()
       };
     }
     const top=list.scrollTop;list.replaceChildren();list.className='';
@@ -8010,7 +8024,7 @@ _MT_SOURCE_JS = r"""
     }
     const shelf=add(list,'div','','shelf');
     function actions(){
-      select.textContent=selected()?'لغو انتخاب':'انتخاب همه ('+fa(matches.length)+')';
+      select.textContent=selected()?'لغو انتخاب':'انتخاب تا '+fa(Math.min(MAX_CH,matches.length))+' فصل';
       foot.replaceChildren();
       if(chosen.size){
         button(foot,'دریافت '+fa(chosen.size)+' فصل روی '+targetLabel,()=>receive([...chosen.values()]),'primary');
@@ -8018,7 +8032,7 @@ _MT_SOURCE_JS = r"""
         button(foot,'لغو',()=>{chosen.clear();showRows()});
         if(readyFiles.size)button(foot,'ادامه در فرم',leave);
       }else{
-        add(foot,'small',fa(matches.length)+' فصل','grow');
+        add(foot,'small',fa(matches.length)+' فصل · حداکثر '+fa(MAX_CH)+' انتخاب در نوبت','grow');
         if(readyFiles.size)button(foot,'ادامه در فرم ترجمه',leave,'primary');else add(foot,'small','فصل‌ها را تیک بزنید')
       }
     }
@@ -8029,11 +8043,13 @@ _MT_SOURCE_JS = r"""
           last=r.work;const gh=add(shelf,'div','','groupHead');
           const img=add(gh,'img');img.alt='';img.record=last;if(last.cover)img.src=last.cover;
           add(gh,'b',last.title,'grow').dir='auto';const wk=last;
-          button(gh,'انتخاب این اثر',()=>{for(const it of matches)if(it.work===wk)chosen.set(it.id,it);showRows()},'tiny');
+          button(gh,'انتخاب این اثر',()=>{for(const it of matches)if(it.work===wk){if(chosen.size>=MAX_CH){notify('حداکثر '+fa(MAX_CH)+' فصل قابل انتخاب است.');break}chosen.set(it.id,it)}showRows()},'tiny');
         }
         const blk=add(shelf,'article'),line=add(blk,'div','','chap'+(chosen.has(r.id)?' active':''));
         const chk=button(line,r.name,()=>{
-          if(chosen.has(r.id))chosen.delete(r.id);else chosen.set(r.id,r);
+          if(chosen.has(r.id))chosen.delete(r.id);
+          else if(chosen.size>=MAX_CH){notify('حداکثر '+fa(MAX_CH)+' فصل در هر نوبت قابل انتخاب است.');return}
+          else chosen.set(r.id,r);
           chk.setAttribute('aria-pressed',chosen.has(r.id));line.classList.toggle('active');actions()
         },'cGrow');
         chk.setAttribute('aria-pressed',chosen.has(r.id));if(r.uploaded)add(chk,'small',ago(r.uploaded));
