@@ -1859,3 +1859,23 @@ def retouch_api(op, params_json=""):
             p["model"] = v
         return _json.dumps(_rc.api("model", p), ensure_ascii=False)
     return _json.dumps(_rc.api(op, p), ensure_ascii=False)
+
+
+def library_call(payload_json):
+    """Run Sources/Chapters/Downloads locally on Android without hf.space or Playwright."""
+    import importlib
+    try:
+        if not isinstance(payload_json, str) or len(payload_json) > 16384:
+            return json.dumps({"ok": False, "error": "درخواست نامعتبر است."}, ensure_ascii=False)
+        lib = importlib.import_module("manga_sections.47_library")
+        req = json.loads(payload_json)
+        data = lib._ky_call(req)
+        if "paths" in data:
+            data["paths"] = [str(p) for p in data["paths"]]
+        return json.dumps({"ok": True, **data}, ensure_ascii=False)
+    except Exception as exc:
+        msg = str(exc) if type(exc).__name__ == "_KYMessage" else (
+            f"ارتباط با منبع برقرار نشد: {str(exc)[:140]}"
+        )
+        return json.dumps({"ok": False, "error": msg}, ensure_ascii=False)
+

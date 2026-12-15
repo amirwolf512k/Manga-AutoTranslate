@@ -882,36 +882,55 @@ class _MangaTranslatorBody_60:
                     if not result:
                         raise ValueError(f'تصویر صفحهٔ {index} قابل خواندن نیست.')
                     saved.append(result)
-            print(f"    {len(saved)} صفحه از مرورگر سرور دریافت شد.")
+            print(f"    {len(saved)} صفحه بدون مرورگر دریافت شد.")
             return saved
 
-        if not _IS_ANDROID or _ky_dex_id(url):
-            cached = _ky_cached(url)
-            if not cached and _ky_dex_id(url):
-                print("    دریافت مستقیم فصل از MangaDex…", flush=True)
-                cached = _ky_dex_download(url)
-            if cached:
-                saved = []
-                for index, page in enumerate(cached, 1):
-                    if stop_requested():
-                        raise JobCancelled('لغو توسط کاربر')
-                    result = _save_bytes(page.read_bytes(), index, page.name)
-                    if not result:
-                        raise ValueError(f'تصویر صفحهٔ {index} قابل خواندن نیست.')
-                    saved.append(result)
-                print(f"    {len(saved)} صفحه از حافظهٔ منابع بازیابی شد.")
-                return saved
+        cached = _ky_cached(url)
+        if not cached and _ky_dex_id(url):
+            print("    دریافت مستقیم فصل از MangaDex…", flush=True)
+            cached = _ky_dex_download(url)
+        if cached:
+            saved = []
+            for index, page in enumerate(cached, 1):
+                if stop_requested():
+                    raise JobCancelled('لغو توسط کاربر')
+                result = _save_bytes(page.read_bytes(), index, page.name)
+                if not result:
+                    raise ValueError(f'تصویر صفحهٔ {index} قابل خواندن نیست.')
+                saved.append(result)
+            print(f"    {len(saved)} صفحه از حافظهٔ منابع بازیابی شد.")
+            return saved
 
-        if _chapter_dynamic(url) and not _IS_ANDROID and not MangaTranslator._is_direct_image_url(url):
+        if _chapter_dynamic(url) and not MangaTranslator._is_direct_image_url(url):
             return rendered_chapter()
 
         path_ext = os.path.splitext(urlparse(url).path)[1].lower()
-        resp = _HTTP_GET(url, headers=headers, timeout=60)
-        resp.raise_for_status()
+        try:
+            resp = _HTTP_GET(url, headers=headers, timeout=30)
+        except Exception:
+            resp = None
+        if resp is None or getattr(resp, "status_code", 0) != 200:
+            _rfb = _resilient_get(
+                url,
+                headers=headers,
+                timeout=18.0,
+                impersonate=True,
+                expect="image" if path_ext in IMAGE_EXTS else "any",
+                stopped=stop_requested,
+            )
+            if _rfb is not None:
+                resp = _rfb
+            elif resp is not None:
+                resp.raise_for_status()
+            else:
+                raise RuntimeError(f"دریافت آدرس ممکن نشد: {url}")
         content_type = (resp.headers.get("Content-Type") or "").lower()
         is_direct_image = (
             path_ext in IMAGE_EXTS
             or content_type.startswith("image/")
+            or (resp.content[:3] == b"\xff\xd8\xff")
+            or (resp.content[:8] == b"\x89PNG\r\n\x1a\n")
+            or (resp.content[:4] == b"RIFF" and resp.content[8:12] == b"WEBP")
         )
 
         if is_direct_image:
@@ -925,13 +944,12 @@ class _MangaTranslatorBody_60:
                 _alt = dict(headers)
                 _alt["Accept"] = "image/jpeg,image/png,image/webp,*/*;q=0.8"
                 _alt.pop("Referer", None)
-                _r2 = _HTTP_GET(url, headers=_alt, timeout=60)
-                _r2.raise_for_status()
-                if _r2.content:
+                _r2 = _resilient_get(url, headers=_alt, timeout=18.0, impersonate=True, expect="image", stopped=stop_requested)
+                if _r2 is not None and _r2.content:
                     _last = _r2.content
                     saved_path = _save_bytes(_last, 1, url)
                     if saved_path:
-                        print("    1 تصویر مستقیم از لینک دانلود شد (تلاشِ دوم).")
+                        print("    1 تصویر مستقیم از لینک (با مسیر کمکی) دانلود شد.")
                         return [saved_path]
             except Exception:
                 pass
@@ -991,7 +1009,7 @@ class _MangaTranslatorBody_60:
                     img_urls.append(full_url)
 
         if not img_urls:
-            if not _IS_ANDROID and soup.find('script'):
+            if soup.find('script'):
                 return rendered_chapter()
             print("    [!] هیچ تگ تصویری معتبری در صفحه پیدا نشد.")
             return []
@@ -1049,14 +1067,18 @@ class _MangaTranslatorBody_60:
 
         def _fetch_page(_u: str) -> Optional[bytes]:
             try:
-                _r = _sess.get(_u, headers=headers, timeout=60)
-                if _r.status_code != 200:
-                    print(f"    [!] رد شد ({_u[:90]}…): HTTP {_r.status_code}")
-                    return None
-                return _r.content
+                _r = _sess.get(_u, headers=headers, timeout=25)
+                if _r.status_code == 200 and _looks_valid_response(_r, "image"):
+                    return _r.content
+            except Exception:
+                pass
+            try:
+                _rfb = _resilient_get(_u, headers=headers, timeout=16.0, impersonate=True, expect="image", stopped=stop_requested)
+                if _rfb is not None:
+                    return _rfb.content
             except Exception as e:
                 print(f"    [!] رد شد ({_u[:90]}…): {e}")
-                return None
+            return None
 
         _dl_workers = max(2, min(
             8, len(img_urls),

@@ -964,14 +964,8 @@ tick()
             }
             android.app.AlertDialog.Builder(this)
                 .setTitle("دریافت ${urls.size} فصل از ${origin.host}")
-                .setMessage("برای دریافت تصاویر در سرور، نسخهٔ وب را باز کنید. در پردازش محلی، دانلود با اینترنت گوشی انجام می‌شود.")
-                .setPositiveButton("باز کردن سرور") { _, _ ->
-                    val target = "https://amirwolf512-manga-autotranslate.hf.space/#imgs=" +
-                        android.net.Uri.encode(urls.joinToString("\n"))
-                    try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(target))) }
-                    catch (_: Exception) { Toast.makeText(this, "مرورگر در دسترس نیست", Toast.LENGTH_SHORT).show() }
-                }
-                .setNeutralButton("ورودی محلی") { _, _ -> finishWithLinks(urls) }
+                .setMessage("لینک این فصل‌ها برای پردازش محلی روی گوشی وارد فرم ترجمه می‌شود.")
+                .setPositiveButton("افزودن به ورودی") { _, _ -> finishWithLinks(urls) }
                 .setNegativeButton("لغو", null).show()
         } catch (_: Exception) {}
     }
@@ -2587,26 +2581,43 @@ tick()
         }
     }
 
-    private fun httpFetch(u: String): ByteArray? {
+    private fun isImagePayload(data: ByteArray): Boolean {
+        if (data.size < 16) return false
+        val b0 = data[0].toInt() and 0xFF
+        val b1 = data[1].toInt() and 0xFF
+        val b2 = data[2].toInt() and 0xFF
+        val b3 = data[3].toInt() and 0xFF
+        if (b0 == 0xFF && b1 == 0xD8 && b2 == 0xFF) return true
+        if (b0 == 0x89 && b1 == 0x50 && b2 == 0x4E && b3 == 0x47) return true
+        if (b0 == 0x52 && b1 == 0x49 && b2 == 0x46 && data[8] == 'W'.code.toByte() && data[9] == 'E'.code.toByte()) return true
+        if (data[4] == 'f'.code.toByte() && data[5] == 't'.code.toByte() && data[6] == 'y'.code.toByte() && data[7] == 'p'.code.toByte()) return true
+        val head = try { String(data.copyOfRange(0, minOf(64, data.size)), Charsets.ISO_8859_1).trimStart() } catch (_: Exception) { "" }
+        return !head.startsWith("<") && !head.startsWith("{")
+    }
+
+    private fun directHttpBytes(target: String, withSession: Boolean): ByteArray? {
         return try {
-            val c = java.net.URL(u).openConnection() as java.net.HttpURLConnection
-            c.connectTimeout = 15000
-            c.readTimeout = 40000
+            val c = java.net.URL(target).openConnection() as java.net.HttpURLConnection
+            c.connectTimeout = 12000
+            c.readTimeout = 25000
             c.setRequestProperty("User-Agent",
                 "Mozilla/5.0 (Linux; Android 10; Pixel 7) " +
                 "AppleWebKit/537.36 (KHTML, like Gecko) " +
-                "Chrome/120.0.0.0 Mobile Safari/537.36")
-            try {
-                val ck = CookieManager.getInstance().getCookie(u)
-                if (!ck.isNullOrEmpty()) c.setRequestProperty("Cookie", ck)
-            } catch (_: Exception) {}
-            try {
-                val ref = web.url
-                if (ref != null && ref.startsWith("http"))
-                    c.setRequestProperty("Referer", ref)
-            } catch (_: Exception) {}
+                "Chrome/131.0.0.0 Mobile Safari/537.36")
+            if (withSession) {
+                try {
+                    val ck = CookieManager.getInstance().getCookie(target)
+                    if (!ck.isNullOrEmpty()) c.setRequestProperty("Cookie", ck)
+                } catch (_: Exception) {}
+                try {
+                    val ref = web.url
+                    if (ref != null && ref.startsWith("http"))
+                        c.setRequestProperty("Referer", ref)
+                } catch (_: Exception) {}
+            }
             val code = c.responseCode
-            if (code < 200 || code >= 300) {
+            val ct = (c.contentType ?: "").lowercase()
+            if (code !in 200..299 || ct.contains("text/html")) {
                 c.disconnect()
                 return null
             }
@@ -2620,7 +2631,47 @@ tick()
                 }
             }
             c.disconnect()
-            if (bo.size() == 0) null else bo.toByteArray()
+            val arr = bo.toByteArray()
+            if (isImagePayload(arr)) arr else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun httpFetch(u: String): ByteArray? {
+        directHttpBytes(u, true)?.let { return it }
+        // Tier 2: gh-proxy.com
+        directHttpBytes("https://gh-proxy.com/$u", false)?.let { return it }
+        // Tier 3: jsDelivr (for GitHub) + wsrv.nl
+        try {
+            val uri = android.net.Uri.parse(u)
+            val host = (uri.host ?: "").lowercase()
+            if (host == "raw.githubusercontent.com") {
+                val parts = uri.pathSegments
+                if (parts.size >= 4) {
+                    val jUrl = "https://cdn.jsdelivr.net/gh/${parts[0]}/${parts[1]}@${parts[2]}/" +
+                        parts.drop(3).joinToString("/")
+                    directHttpBytes(jUrl, false)?.let { return it }
+                }
+            }
+            directHttpBytes("https://wsrv.nl/?url=" + android.net.Uri.encode(u), false)?.let { return it }
+            // Tier 4: Google Translate (.translate.goog)
+            if (host.isNotEmpty() && !host.endsWith(".translate.goog")) {
+                val th = host.replace("-", "--").replace(".", "-") + ".translate.goog"
+                val q = if (uri.query.isNullOrEmpty()) "_x_tr_sl=en&_x_tr_tl=fa&_x_tr_hl=fa&_x_tr_pto=wapp"
+                    else "${uri.query}&_x_tr_sl=en&_x_tr_tl=fa&_x_tr_hl=fa&_x_tr_pto=wapp"
+                val gUrl = "https://$th${uri.encodedPath ?: "/"}?$q"
+                directHttpBytes(gUrl, false)?.let { return it }
+            }
+        } catch (_: Exception) {}
+        // Tier 5: Python resilient fallback (includes Proxifly)
+        return try {
+            if (com.chaquo.python.Python.isStarted()) {
+                val ch = com.chaquo.python.Python.getInstance().getModule("manga_sections.48_chapters")
+                val r = ch.callAttr("_resilient_get", u, null, null, 15.0, true, "image")
+                val b = r?.get("content")?.toJava(ByteArray::class.java)
+                if (b != null && isImagePayload(b)) b else null
+            } else null
         } catch (_: Exception) {
             null
         }

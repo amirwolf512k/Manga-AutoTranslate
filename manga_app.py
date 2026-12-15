@@ -5933,13 +5933,28 @@ class _DesktopApi:
                 headers["Referer"] = ref
             if cookie:
                 headers["Cookie"] = cookie
-            r = _APP_HTTP_GET(u, headers=headers, timeout=25)
-            if r.status_code != 200 or not r.content:
+            try:
+                r = _APP_HTTP_GET(u, headers=headers, timeout=18)
+            except Exception:
+                r = None
+            content = None
+            ct = ""
+            if r is not None and r.status_code == 200 and r.content:
+                ct = (r.headers.get("content-type") or "").lower()
+                if "text/html" not in ct and not r.content.lstrip().startswith((b"<", b"{")):
+                    content = r.content
+            if content is None:
+                try:
+                    import importlib
+                    ch = importlib.import_module("manga_sections.48_chapters")
+                    rfb = ch._resilient_get(u, headers=headers, timeout=16.0, impersonate=True, expect="image")
+                    if rfb is not None and rfb.content:
+                        content = rfb.content
+                        ct = (rfb.headers.get("content-type") or "").lower() if hasattr(rfb, "headers") else ""
+                except Exception:
+                    pass
+            if not content or len(content) > 48 * 1024 * 1024:
                 return ""
-            if len(r.content) > 48 * 1024 * 1024:
-                return ""
-            ct = (r.headers.get("content-type") or "").lower()
-            content = r.content
             mt = ""
             if "image/" in ct:
                 mt = ct.split(";")[0].strip()
@@ -7226,11 +7241,12 @@ _MT_SOURCE_JS = r"""
       .chapter button:not(.grow){font-size:12px;min-height:37px}
     }
     </style>
-    <div class="launch"><button id="start" type="button"><span>منابع و فصل‌ها</span><small>انتخاب سایت، جست‌وجوی اثر و دریافت روی سرور</small><span>‹</span></button><button id="saved" type="button">نشانک‌ها</button></div>
+    <div class="launch"><button id="start" type="button"><span>منابع و فصل‌ها</span><small>انتخاب سایت، جست‌وجوی اثر و دریافت روی سرور</small><span>‹</span></button><button id="saved" type="button">نشانک‌ها</button><button id="bk_export" type="button" title="خروجی کامل بکاپ تنظیمات، توکن‌ها و نشانک‌ها">💾 بکاپ</button><button id="bk_import" type="button" title="بازیابی بکاپ JSON">📂 بازیابی</button></div>
     <dialog dir="rtl" aria-label="منابع"><header><button id="back">برگشت</button><strong></strong><button id="close" aria-label="بستن">✕</button></header>
     <nav></nav><div id="info" role="status"></div><main></main><footer></footer></dialog>`;
   const el=q=>root.querySelector(q), dlg=el('dialog'), nav=el('nav'), info=el('#info'), list=el('main'), foot=el('footer');
-  const native=location.hash==='#sources-native';
+  const native=location.hash==='#sources-native'||!!window.__mtNativeBridge;
+  const targetLabel=window.__mtNativeBridge?'گوشی':'سرور';
   let sources,source,book,results,rows,query='',language='',term='',latest=false,page=1,epoch=0,observer,busy=false;
   const chosen=new Map(), readyFiles=new Map(), picked=new Map();
   function add(parent,tag,text='',cls=''){
@@ -7255,8 +7271,14 @@ _MT_SOURCE_JS = r"""
     catch(e){window.prompt('کپی لینک',url)}
   }
   async function api(op,args={}){
+    const payload={op,adult,source:source?.[3],manga:book?.id,manga_url:book?.url,...args};
+    if(window.__mtNativeCall){
+      const raw=await window.__mtNativeCall(JSON.stringify(payload));
+      const data=JSON.parse(raw);
+      if(!data.ok)throw Error(data.error);
+      return data
+    }
     const base=location.pathname.replace(/\/$/,'')+'/gradio_api/call/mt_library';
-    const payload={op,adult,source:source?.[3],manga:book?.id,...args};
     const req=await fetch(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:[JSON.stringify(payload)]})});
     if(!req.ok)throw Error('ارتباط با کتابخانه برقرار نشد.');
     const {event_id}=await req.json();
@@ -7282,6 +7304,7 @@ _MT_SOURCE_JS = r"""
   }
   const siteWindows=new Map();
   function openSite(url,parent=nav,label='باز کردن سایت'){
+    if(window.MtAndroid?.openSite)return button(parent,label,()=>window.MtAndroid.openSite(url));
     if(native)return button(parent,label,()=>alert('MTSITE '+url));
     if(window.pywebview?.api?.openBrowser)return button(parent,label,()=>window.pywebview.api.openBrowser(url));
     const target=link(parent,label,url);
@@ -7449,9 +7472,11 @@ _MT_SOURCE_JS = r"""
     try{return await details(r,c,full)}catch(err){
       if(!String(err.message).includes('دوباره باز'))throw err;
       const result=await api('browse',{source:r[3],q:c.title,page:1});
-      const found=result.cards.find(x=>x.url===c.url);
+      const found=result.cards.find(x=>x.url===c.url)||result.cards.find(x=>x.title.toLowerCase()===String(c.title||'').toLowerCase());
       if(!found)throw err;
-      c.id=found.id;return details(r,c,full)
+      c.id=found.id;if(found.url)c.url=found.url;
+      if(lookup(r,c))note();
+      return details(r,c,full)
     }
   }
   function updateBook(r,c,data){
@@ -7510,15 +7535,16 @@ _MT_SOURCE_JS = r"""
       add(box,'h2',c.title).dir='auto';
       button(box,'مشاهدهٔ فصل‌ها',enter,'read');saveButton(box,r,c,true);
       const bar=add(box,'div','','bar');
-      button(bar,'›',()=>slide(index-1,-1)).setAttribute('aria-label','اثر قبلی');
-      add(bar,'small',fa(index+1)+' از '+fa(slides.length));
-      button(bar,'‹',()=>slide(index+1)).setAttribute('aria-label','اثر بعدی');
+      bar.dir='ltr';
+      button(bar,'‹',()=>slide(index-1,-1)).setAttribute('aria-label','اثر قبلی');
+      add(bar,'small',fa(index+1)+' از '+fa(slides.length)).dir='rtl';
+      button(bar,'›',()=>slide(index+1)).setAttribute('aria-label','اثر بعدی');
       try{const url=await photo(r,c);if(url)pic.src=bg.src=url}catch(e){}
     }
     slide(0)
   }
   function readingMessage(r){
-    return proxyMode==='proxifly'&&['MangaFire','Comix'].includes(r[0])?'در حال اتصال به '+r[0]+' با پروکسی سرور…':'در حال دریافت آثار…'
+    return 'در حال دریافت آثار…'
   }
   function feed(section,options,id,first,title=''){
     const head=add(section,'div','','bar'),select=add(head,'select');
@@ -7570,16 +7596,19 @@ _MT_SOURCE_JS = r"""
     let term='';
     search('جست‌وجو در نشانک‌ها','',v=>{term=v.toLowerCase();draw()},true);
     filter.onchange=()=>{category=filter.value;draw()};
+    button(nav,'💾 بکاپ کامل',()=>exportBackup());
+    button(nav,'📂 بازیابی بکاپ',()=>promptImportBackup());
     const grid=add(list,'div','','grid');
     const all=saved();
     const fresh=x=>x.last&&x.seen&&x.last.url!==x.seen&&x.status!==states[4];
     const sort=(a,b)=>Number(!!fresh(b))-Number(!!fresh(a))||(b.changed||b.last?.uploaded||b.added)-(a.changed||a.last?.uploaded||a.added);
+    const resolveSource=c=>sources?.find(x=>x[3]===c.sid)||(c.origin?sources?.find(x=>x[1]===c.origin[1]&&x[2]===c.origin[2]):null)||c.origin;
     function draw(){
       observer.disconnect();onScreen(id);jobs.length=0;grid.replaceChildren();
       const visible=all.filter(c=>(adult||!c.adult)&&(category?c.status===category:c.status!==states[4])&&c.title.toLowerCase().includes(term)).sort(sort);
       info.textContent=visible.length?fa(visible.length)+' نشانک · به‌روزرسانی‌ها در ابتدای فهرست':'برای ذخیرهٔ اثر، + روی جلد را بزنید.';
       for(const c of visible){
-        const r=sources?.find(x=>x[3]===c.sid)||c.origin;
+        const r=resolveSource(c);
         if(!r||(!adult&&(c.adult||r[4]==='NSFW')))continue;
         const panel=add(grid,'article','','bookmark');
         const enter=resume=>{source=r;chapters([c],directory,resume?c.read?.url:null)};
@@ -7590,6 +7619,7 @@ _MT_SOURCE_JS = r"""
         add(tile,'b',c.title).dir='auto';add(tile,'small',[r[0],chapterText(c.last),ago(c.last?.uploaded)].filter(Boolean).join(' · '));
         add(panel,'small',c.read?'خوانده‌شده تا '+chapterText(c.read):'هنوز ثبت نشده','prog');
         button(panel,c.read?'ادامه از فصل ثبت‌شده':'مشاهدهٔ فصل‌ها',()=>enter(true),'primary');
+        if(c.read)button(panel,'ریست خوانده‌شده',()=>{c.read=null;note('خوانده‌شده ریست شد.');draw()},'remove');
         const state=add(panel,'select');state.setAttribute('aria-label','دسته‌بندی '+c.title);
         for(const v of states)add(state,'option',v);
         state.value=c.status;state.onchange=()=>{c.status=state.value;note('دسته‌بندی ذخیره شد.');draw()};
@@ -7607,7 +7637,7 @@ _MT_SOURCE_JS = r"""
     let next=0;const queue=all.slice();
     async function refresh(){
       while(next<queue.length&&id===epoch){
-        const c=queue[next++],r=sources?.find(x=>x[3]===c.sid)||c.origin;
+        const c=queue[next++],r=resolveSource(c);
         if(!r||!lookup(r,c)||c.status===states[4]||(!adult&&r[4]==='NSFW'))continue;
         try{
           const data=await restore(r,c);
@@ -7656,7 +7686,7 @@ _MT_SOURCE_JS = r"""
       add(lang,'option',({'':'همهٔ زبان‌ها',fa:'فارسی',en:'انگلیسی',all:'چندزبانه'})[code]||code.toUpperCase()).value=code
     }
     lang.value=language;lang.onchange=()=>{language=lang.value;render()};
-    const rank=['MangaDex','Weeb Central','MangaPill','Asura Scans','MangaFire','Comix','MANGA Plus by SHUEISHA'];
+    const rank=['MangaDex','Weeb Central','MangaPill','Asura Scans','XCOMIC','Comix','MangaFire','MANGA Plus by SHUEISHA'];
     function render(){
       observer.disconnect();onScreen(id);jobs.length=0;
       list.replaceChildren();list.scrollTop=0;
@@ -7775,6 +7805,12 @@ _MT_SOURCE_JS = r"""
   }
   function leave(){
     if(busy)return;
+    if(window.MtAndroid?.finishLinks){
+      const out=nativeLinks;nativeLinks='';
+      if(out)window.MtAndroid.finishLinks(out);
+      else window.MtAndroid.closeDialog?.();
+      return
+    }
     if(native&&nativeLinks)alert('MTLINKS '+nativeLinks);
     nativeLinks='';
     dlg.close()
@@ -7789,9 +7825,9 @@ _MT_SOURCE_JS = r"""
     try{
       for(let i=0;i<items.length&&!stop;i+=3){
         const group=items.slice(i,i+3);
-        info.textContent='دریافت روی سرور · '+fa(i+1)+' تا '+fa(i+group.length)+' از '+fa(items.length);
+        info.textContent='دریافت روی '+targetLabel+' · '+fa(i+1)+' تا '+fa(i+group.length)+' از '+fa(items.length);
         let response;
-        try{response=(await api('batch',{items:group.map(c=>({chapter:c.id,manga:c.work.id}))})).items}
+        try{response=(await api('batch',{items:group.map(c=>({chapter:c.id,manga:c.work.id,url:c.url,manga_url:c.work.url}))})).items}
         catch(e){response=group.map(()=>({error:e.message}))}
         group.forEach((c,j)=>{
           const result=response[j];
@@ -7799,7 +7835,25 @@ _MT_SOURCE_JS = r"""
           links.push(c);readyFiles.set(c.id,result.count);chosen.delete(c.id)
         });
       }
-      if(links.length)put(links);
+      if(links.length){
+        put(links);
+        const byWork=new Map();
+        for(const c of links){
+          const prev=byWork.get(c.work);
+          const nCur=Number(c.number ?? -1), nPrev=Number(prev?.number ?? -1);
+          if(!prev || nCur>nPrev)byWork.set(c.work,c);
+        }
+        for(const [w,top] of byWork){
+          const sv=save(source,w);
+          if(sv){
+            sv.read={number:top.number,url:top.url,name:top.name};
+            sv.seen=sv.last?.url||top.url;
+            sv.status=states[0];
+          }
+        }
+        note();
+        for(const n of root.querySelectorAll('.save'))n.update();
+      }
       info.textContent=(stop?'توقف · ':'')+fa(links.length)+' فصل به ورودی اضافه شد.'+(errors.length?' خطا در '+fa(errors.length)+' فصل · '+errors[0]:'')
       if(errors.length)manualAccess(info,chosen.values().next().value?.url||source[1]);
     }catch(e){info.textContent=e.message}
@@ -7826,7 +7880,7 @@ _MT_SOURCE_JS = r"""
       select.textContent=selected()?'لغو انتخاب نتایج':'انتخاب همه ('+matches.length.toLocaleString('fa')+')';
       foot.replaceChildren();
       if(chosen.size){
-        button(foot,'دریافت '+chosen.size.toLocaleString('fa')+' فصل روی سرور',()=>receive([...chosen.values()]),'primary');
+        button(foot,'دریافت '+chosen.size.toLocaleString('fa')+' فصل روی '+targetLabel,()=>receive([...chosen.values()]),'primary');
         button(foot,'فقط افزودن لینک',()=>{put([...chosen.values()]);leave()});
         button(foot,'لغو انتخاب',()=>{chosen.clear();showRows()});if(readyFiles.size)button(foot,'ادامه در فرم ترجمه',leave)
       }else{
@@ -7879,7 +7933,10 @@ _MT_SOURCE_JS = r"""
         showRows()
       },marked?'done':'');
       button(line,'کپی لینک',()=>copy(r.url));button(line,'فقط افزودن لینک',()=>{put([r]);leave()});
-      if(!readyFiles.has(r.id))button(line,'دریافت روی سرور',()=>receive([r]),'primary');
+      if(!readyFiles.has(r.id))button(line,'دریافت روی '+targetLabel,()=>receive([r]),'primary');
+      else if(window.__mtNativeBridge){
+        add(block,'small','✓ '+fa(readyFiles.get(r.id))+' صفحه روی گوشی آماده شد')
+      }
       else{
         const count=readyFiles.get(r.id),details=add(block,'details');
         add(details,'summary','✓ '+fa(count)+' صفحه روی سرور · لینک‌های دانلود');
@@ -7887,7 +7944,7 @@ _MT_SOURCE_JS = r"""
           if(!details.open||details.children.length>1)return;
           const loading=add(details,'small','در حال خواندن…');
           try{
-            const data=await api('pages',{manga:r.work.id,chapter:r.id});
+            const data=await api('pages',{manga:r.work.id,chapter:r.id,url:r.url,manga_url:r.work.url});
             data.downloads.forEach((url,i)=>{link(details,'صفحهٔ '+fa(i+1),url).download=url.split('/').pop()});
             loading.remove()
           }catch(e){loading.textContent=e.message}
@@ -7944,6 +8001,14 @@ _MT_SOURCE_JS = r"""
     rowLimit=Math.max(60,focus+10);
     search('جست‌وجوی فصل','',()=>{rowLimit=60;showRows()},true);
     button(nav,'انتخاب همه',()=>{},'all');
+    if(!book.multi){
+      const resetBtn=button(nav,'ریست خوانده‌شده',()=>{
+        const sv=lookup(source,book);
+        if(!sv?.read)return;
+        sv.read=null;note('خوانده‌شده ریست شد.');resetBtn.hidden=true;showRows()
+      });
+      resetBtn.hidden=!lookup(source,book)?.read;
+    }
     info.textContent=failures.length?failures.length+' منبع پاسخ نداد. '+failures[0]:rows.length?'اولین انتخاب این فهرست جایگزین لینک‌های قبلی فرم می‌شود.':'فصلی برای این اثر پیدا نشد.';
     showRows();
     if(focus>=0)requestAnimationFrame(()=>{if(id===epoch)el('.chapter.read')?.scrollIntoView({block:'center'})})
@@ -7961,7 +8026,67 @@ _MT_SOURCE_JS = r"""
     if(!busy&&dlg.open&&mode==='books'&&!source)directory();
     for(const n of root.querySelectorAll('.save'))n.update()
   });
+  function buildBackupPayload(){
+    const ls={};
+    try{
+      for(let i=0;i<localStorage.length;i++){
+        const k=localStorage.key(i);
+        if(k!=null)ls[k]=localStorage.getItem(k);
+      }
+    }catch(e){}
+    return JSON.stringify({app:'Manga-AutoTranslate',version:1,exportedAt:new Date().toISOString(),localStorage:ls},null,2);
+  }
+  function exportBackup(){
+    const payload=buildBackupPayload();
+    if(window.MtAndroid?.exportBackup){window.MtAndroid.exportBackup(payload);return}
+    try{
+      const blob=new Blob([payload],{type:'application/json;charset=utf-8'});
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(blob);
+      a.download='Manga-AutoTranslate-backup-'+new Date().toISOString().slice(0,10)+'.json';
+      document.body.append(a);a.click();a.remove();
+      setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+      notify('فایل بکاپ کامل ذخیره شد.');
+    }catch(e){window.prompt('کپی بکاپ JSON',payload)}
+  }
+  window.__mtApplyBackup=function(raw){
+    try{
+      const parsed=typeof raw==='string'?JSON.parse(raw):raw;
+      const dump=parsed?.localStorage && typeof parsed.localStorage==='object' ? parsed.localStorage : parsed;
+      if(!dump || typeof dump!=='object')throw Error('فرمت بکاپ معتبر نیست.');
+      let n=0;
+      for(const [k,v] of Object.entries(dump)){
+        if(typeof k!=='string')continue;
+        localStorage.setItem(k,typeof v==='string'?v:JSON.stringify(v));
+        n++;
+      }
+      library=stored('mtLibraryV2',{});
+      pinned.clear();for(const p of stored('mtPinnedSources',[]))pinned.add(p);
+      adult=stored('mtAdult',false)===true;
+      counts();
+      if(dlg.open&&mode==='books'&&!source)directory();
+      notify('بکاپ ('+fa(n)+' کلید) بازیابی شد.');
+      if(!window.__mtNativeBridge && Object.keys(dump).some(k=>!k.startsWith('mt'))){
+        setTimeout(()=>{try{location.reload()}catch(e){}},650);
+      }
+      return true
+    }catch(e){
+      alert('خطا در بازیابی بکاپ: '+(e?.message||e));
+      return false
+    }
+  };
+  function promptImportBackup(){
+    if(window.MtAndroid?.requestImportBackup){window.MtAndroid.requestImportBackup();return}
+    const inp=document.createElement('input');
+    inp.type='file';inp.accept='.json,application/json';
+    inp.onchange=async()=>{
+      const f=inp.files?.[0];if(!f)return;
+      window.__mtApplyBackup(await f.text());
+    };
+    inp.click();
+  }
   el('#saved').onclick=()=>open('books');el('#start').onclick=()=>open();el('#close').onclick=leave;
+  el('#bk_export').onclick=exportBackup;el('#bk_import').onclick=promptImportBackup;
   dlg.oncancel=e=>{e.preventDefault();leave()};
   dlg.onclose=()=>{epoch++;observer?.disconnect()};
   function route(){

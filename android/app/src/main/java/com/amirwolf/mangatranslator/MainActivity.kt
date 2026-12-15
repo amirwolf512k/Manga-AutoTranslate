@@ -1700,9 +1700,10 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT))
             row.addView(Button(this).apply {
-                text = "منابع و سایت‌ها"
+                text = "منابع، فصل‌ها و نشانک‌ها"
                 setOnClickListener {
-                    SourceDirectory.show(this@MainActivity,
+                    val br = if (::bridge.isInitialized) bridge else null
+                    SourceDirectory.show(this@MainActivity, br,
                         open = { url ->
                             val intent = Intent(this@MainActivity, BrowserActivity::class.java)
                             intent.putExtra(BrowserActivity.EXTRA_URL, url)

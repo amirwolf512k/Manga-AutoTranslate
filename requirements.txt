@@ -21,4 +21,5 @@ pycryptodome>=3.19
 # خودش «--no-deps openvino==2024.1.0» + «--no-deps rapidocr-openvino»
 # را نصب میکند (runtime با numpy2 سالم — آزمونِ کاملِ det+rec) و
 # numpy هرگز دست نمیخورد.
-playwright>=1.51,<2
+# بدون مرورگر/Playwright: کلاینت HTTP با شبیه‌سازی TLS مرورگر برای دریافت فصل‌ها و منابع
+curl-cffi>=0.7.0

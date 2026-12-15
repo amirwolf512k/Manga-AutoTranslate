@@ -218,6 +218,41 @@ chrome.webRequest.onResponseStarted.addListener(function (details) {
   handleNet(details)
 }, { urls: ['<all_urls>'] }, ['responseHeaders'])
 
+function isImgBytes(u8, ct) {
+  if (!u8 || u8.length < 16) return false
+  if (ct && /text\/html/i.test(ct)) return false
+  if (u8[0] === 0xFF && u8[1] === 0xD8 && u8[2] === 0xFF) return true
+  if (u8[0] === 0x89 && u8[1] === 0x50 && u8[2] === 0x4E && u8[3] === 0x47) return true
+  if (u8[0] === 0x52 && u8[1] === 0x49 && u8[2] === 0x46 && u8[8] === 0x57 && u8[9] === 0x45 && u8[10] === 0x42 && u8[11] === 0x50) return true
+  if (u8[4] === 0x66 && u8[5] === 0x74 && u8[6] === 0x79 && u8[7] === 0x70) return true
+  return ct && /^image\//i.test(ct) && u8[0] !== 0x3C
+}
+
+function fallbackUrls(url) {
+  const list = []
+  try {
+    list.push('https://gh-proxy.com/' + url)
+    const p = new URL(url)
+    if (p.hostname === 'raw.githubusercontent.com') {
+      const parts = p.pathname.split('/').filter(Boolean)
+      if (parts.length >= 4) {
+        list.push('https://cdn.jsdelivr.net/gh/' + parts[0] + '/' + parts[1] + '@' + parts[2] + '/' + parts.slice(3).join('/'))
+      }
+    } else if (p.hostname === 'github.com' || p.hostname === 'www.github.com') {
+      const m = p.pathname.match(/^\/([^/]+)\/([^/]+)\/(?:raw|blob)\/([^/]+)\/(.+)$/)
+      if (m) list.push('https://cdn.jsdelivr.net/gh/' + m[1] + '/' + m[2] + '@' + m[3] + '/' + m[4])
+    }
+    list.push('https://wsrv.nl/?url=' + encodeURIComponent(url))
+    if (p.hostname && !p.hostname.endsWith('.translate.goog')) {
+      const th = p.hostname.replace(/-/g, '--').replace(/\./g, '-') + '.translate.goog'
+      const extra = '_x_tr_sl=en&_x_tr_tl=fa&_x_tr_hl=fa&_x_tr_pto=wapp'
+      const q = p.search ? p.search + '&' + extra : '?' + extra
+      list.push('https://' + th + (p.port ? ':' + p.port : '') + p.pathname + q)
+    }
+  } catch (err) {}
+  return list
+}
+
 async function fetchBytes(url, ref) {
   selfFetch.add(url)
   setTimeout(function () { selfFetch.delete(url) }, 30000)
@@ -227,17 +262,36 @@ async function fetchBytes(url, ref) {
     if (ref) { o.referrer = ref; o.referrerPolicy = 'unsafe-url' }
     return o
   }
-  let res = await fetch(url, mk('omit')).catch(() => null)
-  if (!res || !res.ok) res = await fetch(url, mk('include')).catch(() => null)
-  if (!res || !res.ok) return { err: 'http ' + (res ? res.status : 0) }
-  const buf = await res.arrayBuffer()
-  const u8 = new Uint8Array(buf)
+  const readImg = async function (target, opts) {
+    try {
+      const res = await fetch(target, opts)
+      if (!res || !res.ok) return null
+      const ct = res.headers.get('content-type') || ''
+      const buf = await res.arrayBuffer()
+      const u8 = new Uint8Array(buf)
+      if (!isImgBytes(u8, ct)) return null
+      return { u8, ct }
+    } catch (e) { return null }
+  }
+
+  let got = await readImg(url, mk('omit'))
+  if (!got) got = await readImg(url, mk('include'))
+  if (!got) {
+    for (const fb of fallbackUrls(url)) {
+      selfFetch.add(fb)
+      setTimeout(function () { selfFetch.delete(fb) }, 30000)
+      got = await readImg(fb, { credentials: 'omit' })
+      if (got) break
+    }
+  }
+  if (!got) return { err: 'http 0' }
+  const { u8, ct } = got
   let b64 = ''
   const CH = 32768
   for (let i = 0; i < u8.length; i += CH) {
     b64 += String.fromCharCode.apply(null, u8.subarray(i, i + CH))
   }
-  return { b64: btoa(b64), ct: res.headers.get('content-type') || '', size: u8.length }
+  return { b64: btoa(b64), ct: ct, size: u8.length }
 }
 
 function saveFile(blobUrl, filename) {
