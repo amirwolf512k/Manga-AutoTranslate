@@ -7189,6 +7189,7 @@ _MT_SOURCE_JS = r"""
     #info .tiny{color:#fbc1dc}
     @media(max-width:480px){nav .titles+select,nav .jumpMenu{flex:1;max-width:60%}}
     .feed .error{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+    .loadingText .direct{display:inline-block;margin:6px;color:#ffbfdc}
     .tiny{font-size:12px;padding:7px 10px}
     footer{background:#161725f7}
     #toast{position:absolute;bottom:75px;inset-inline:0;margin:auto;max-width:min(430px,90%);border-radius:14px;padding:12px 16px;background:#472d4d;color:#fff;z-index:7;text-align:center;box-shadow:0 8px 30px #0005;pointer-events:none}
@@ -7541,6 +7542,9 @@ _MT_SOURCE_JS = r"""
       const row=options[select.selectedIndex],rev=++revision;
       if(!row||id!==epoch||!section.isConnected)return;
       body.textContent=readingMessage(row);body.className='loadingText';
+      if(['MangaFire','Comix'].includes(row[0])){
+        openSite(row[1],body,'باز کردن سایت و تأیید دستی').classList.add('tiny','direct')
+      }
       try{
         const data=await api('browse',{source:row[3],page:1,latest:mode==='latest',q:title});
         if(id!==epoch||rev!==revision||!section.isConnected)return;

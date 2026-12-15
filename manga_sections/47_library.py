@@ -616,6 +616,11 @@ def _ky_proxy_browse(fetch):
             raise _KYMessage("اتصال سرور قطع شد و پروکسی منابع تنظیم نشده است.")
         if not _ky_proxifly():
             return engine, fetch(engine)
+        # Don't queue another JVM restart for each simultaneous request.
+        if getattr(engine, "cooldown_until", 0) > _ky_time.monotonic():
+            raise _KYMessage(
+                "اتصال پروکسی برقرار نشد. یک دقیقه دیگر دوباره امتحان کنید."
+            )
         routes = (
             (engine.proxy,)
             if getattr(engine, "has_results", False)
@@ -637,6 +642,8 @@ def _ky_proxy_browse(fetch):
                 continue
             engine.has_results = True
             return engine, result
+        if not getattr(engine, "has_results", False):
+            engine.cooldown_until = _ky_time.monotonic() + 60
         raise _KYMessage("پروکسی به این سایت وصل نشد. کمی بعد دوباره تلاش کنید.")
 
 
