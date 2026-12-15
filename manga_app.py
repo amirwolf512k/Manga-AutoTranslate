@@ -8100,7 +8100,7 @@ _MT_SOURCE_JS = r"""
     if(id!==epoch)return;info.className='';
     if(!rows.length&&failures.length){failed(id,Error(failures[0]),()=>chapters(books,back),book.url||source[1]);return}
     const focus=resume?rows.findIndex(r=>r.url===resume):-1;
-    rowLimit=Math.max(60,focus+10);if(!book.multi)recordHistory(source,book);unreadOnly=false;
+    rowLimit=Math.max(60,focus+10);unreadOnly=false;
     search('جست‌وجوی فصل','',()=>{rowLimit=60;showRows()},true);
     const sortBtn=button(nav,chapSort==='asc'?'قدیمی‌ترین ↑':'جدیدترین ↓',()=>{
       chapSort=chapSort==='desc'?'asc':'desc';write('mtChapSort',chapSort);
