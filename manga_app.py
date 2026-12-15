@@ -7814,6 +7814,7 @@ _MT_SOURCE_JS = r"""
       if(title){add(info,'span','نتایج «'+title+'» · ');button(info,'پاک کردن',()=>{field.value='';submit()},'tiny')}
       else if(query){if(!sites.length)add(info,'span','سایتی با این نام پیدا نشد. ');button(info,'جست‌وجوی «'+query+'» در آثار',submit,'tiny')}
       foot.replaceChildren();el('.jumpMenu')?.remove();
+      if(chosen.size)cartFooter(()=>render());
       if(!matches.length)return;
 
       const jump=add(nav,'select');jump.className='jumpMenu';jump.setAttribute('aria-label','رفتن به سایت');
@@ -7894,14 +7895,15 @@ _MT_SOURCE_JS = r"""
         foot.replaceChildren();
         const cards=Array.from(list.querySelectorAll('.work')).map(n=>n.record);
         const all=cards.length&&cards.every(c=>picked.has(c.id));
-        if(cards.length)button(foot,all?'لغو انتخاب صفحه':'انتخاب همه (تا ۳ اثر)',()=>{
+        if(cards.length)button(foot,all?'لغو انتخاب صفحه':'انتخاب همهٔ صفحه',()=>{
           if(all){for(const c of cards)picked.delete(c.id)}
-          else{for(const c of cards){if(picked.size>=3){notify('حداکثر ۳ اثر هم‌زمان قابل انتخاب است.');break}picked.set(c.id,c)}}
+          else{for(const c of cards){if(picked.size>=10){notify('حداکثر ۱۰ اثر در یک فهرست قابل باز کردن است.');break}picked.set(c.id,c)}}
           picks()
         });
         if(picked.size){button(foot,'فصل‌های '+fa(picked.size)+' اثر',()=>chapters([...picked.values()]),'primary');button(foot,'لغو همه',()=>{picked.clear();picks()})}
+        else if(chosen.size){cartFooter()}
         if(page>1)button(foot,'قبلی',()=>{page--;browse()});
-        if(!picked.size)add(foot,'small','صفحهٔ '+fa(page),'grow');
+        if(!picked.size&&!chosen.size)add(foot,'small','صفحهٔ '+fa(page),'grow');
         if(data.more)button(foot,'بعدی',()=>{page++;browse()});
         for(const node of list.querySelectorAll('.work')){
           const on=picked.has(node.record.id);node.classList.toggle('selected',on);
@@ -7913,7 +7915,7 @@ _MT_SOURCE_JS = r"""
         const node=cardNode(list,source,c,id,true);
         const mk=button(node,'□',()=>{
           if(picked.has(c.id))picked.delete(c.id);
-          else if(picked.size>=3){notify('حداکثر ۳ اثر هم‌زمان قابل انتخاب است.');return}
+          else if(picked.size>=10){notify('حداکثر ۱۰ اثر در یک فهرست قابل باز کردن است.');return}
           else picked.set(c.id,c);
           picks()
         },'pickBtn');
@@ -7923,10 +7925,19 @@ _MT_SOURCE_JS = r"""
     }catch(e){failed(id,e,()=>browse())}
   }
 
+  const MAX_CH=30;
   let inputLinks=new Map(),nativeLinks='';
+  function cartFooter(onClear=null){
+    if(!chosen.size)return;
+    add(foot,'small','سبد انتخاب: '+fa(chosen.size)+' از '+fa(MAX_CH)+' فصل','grow');
+    button(foot,'دریافت '+fa(chosen.size)+' فصل روی '+targetLabel,()=>receive([...chosen.values()]),'primary');
+    button(foot,'افزودن لینک',()=>{put([...chosen.values()]);leave()});
+    button(foot,'خالی کردن سبد',()=>{chosen.clear();if(onClear)onClear();else foot.replaceChildren()});
+  }
   function put(items){
     const next=new Map(inputLinks);for(const item of items)next.set(item.group,item.url);
-    const links=[...new Set(next.values())].join('\n');
+    const arr=[...new Set(next.values())].slice(0,MAX_CH);
+    const links=arr.join('\n');
     if(!links||!window.__mtFillLinks(links))throw Error('کادر لینک پیدا نشد.');
     inputLinks=next;nativeLinks=links
   }
@@ -7938,40 +7949,51 @@ _MT_SOURCE_JS = r"""
   }
   async function receive(items){
     if(busy)return;
+    items=items.slice(0,MAX_CH);
     info.className='loading';busy=true;el('#back').disabled=el('#closeDesk').disabled=el('#closeMob').disabled=true;
     nav.inert=list.inert=true;foot.replaceChildren();
     let stop=false;const cancel=button(foot,'توقف بعد از این بسته',()=>{stop=true;cancel.disabled=true});
     const links=[],errors=[];
     try{
-      for(let i=0;i<items.length&&!stop;i+=3){
-        const group=items.slice(i,i+3);
-        info.textContent='دریافت روی '+targetLabel+' · '+fa(i+1)+' تا '+fa(i+group.length)+' از '+fa(items.length);
-        let resp;
-        try{resp=(await api('batch',{items:group.map(c=>({chapter:c.id,manga:c.work.id,url:c.url,manga_url:c.work.url}))})).items}
-        catch(e){resp=group.map(()=>({error:e.message}))}
-        group.forEach((c,j)=>{
-          const r=resp[j];if(!r?.count||r.url!==c.url){errors.push(c.name+' · '+(r?.error||'خطا'));chosen.set(c.id,c);return}
-          links.push(c);readyFiles.set(c.id,r.count);chosen.delete(c.id)
-        });
+      const bySrc=new Map();
+      for(const c of items){
+        const sr=c.srcRow||source;const sid=sr?.[3]||'';
+        if(!bySrc.has(sid))bySrc.set(sid,{sr,list:[]});
+        bySrc.get(sid).list.push(c);
+      }
+      let doneCnt=0;
+      for(const {sr,list:srcItems} of bySrc.values()){
+        for(let i=0;i<srcItems.length&&!stop;i+=3){
+          const group=srcItems.slice(i,i+3);
+          info.textContent='دریافت روی '+targetLabel+' · '+fa(doneCnt+1)+' تا '+fa(doneCnt+group.length)+' از '+fa(items.length);
+          let resp;
+          try{resp=(await api('batch',{source:sr?.[3],origin_name:sr?.[0],origin_lang:sr?.[2],items:group.map(c=>({chapter:c.id,manga:c.work.id,url:c.url,manga_url:c.work.url}))})).items}
+          catch(e){resp=group.map(()=>({error:e.message}))}
+          group.forEach((c,j)=>{
+            const r=resp[j];if(!r?.count||r.url!==c.url){errors.push(c.name+' · '+(r?.error||'خطا'));chosen.set(c.id,c);return}
+            links.push(c);readyFiles.set(c.id,r.count);chosen.delete(c.id)
+          });
+          doneCnt+=group.length;
+        }
       }
       if(links.length){
         put(links);
         const byWork=new Map();
         for(const c of links){const p=byWork.get(c.work);if(!p||Number(c.number??-1)>Number(p.number??-1))byWork.set(c.work,c)}
         for(const [w,top] of byWork){
-          const sv=lookup(source,w);
+          const sr=top.srcRow||source;
+          const sv=lookup(sr,w);
           if(sv){sv.read={number:top.number,url:top.url,name:top.name};sv.seen=sv.last?.url||top.url;sv.status=states[0];note()}
-          recordHistory(source,w,top);
+          recordHistory(sr,w,top);
         }
         for(const n of root.querySelectorAll('.saveBtn'))n.update();
       }
       info.textContent=(stop?'توقف · ':'')+fa(links.length)+' فصل اضافه شد.'+(errors.length?' خطا در '+fa(errors.length)+' فصل':'');
-      if(errors.length)manualAccess(info,chosen.values().next().value?.url||source[1]);
+      if(errors.length)manualAccess(info,chosen.values().next().value?.url||source?.[1]);
     }catch(e){info.textContent=e.message}
-    finally{info.className='';busy=false;el('#back').disabled=el('#closeDesk').disabled=el('#closeMob').disabled=false;nav.inert=list.inert=false;showRows()}
+    finally{info.className='';busy=false;el('#back').disabled=el('#closeDesk').disabled=el('#closeMob').disabled=false;nav.inert=list.inert=false;if(book&&rows)showRows();else{foot.replaceChildren();cartFooter()}}
   }
 
-  const MAX_CH=30;
   let rowLimit=60;
   function showRows(){
     const filter=el('.navBar input').value.trim().toLowerCase();
@@ -8090,7 +8112,6 @@ _MT_SOURCE_JS = r"""
   }
 
   async function chapters(books,back=()=>browse(true),resume=null){
-    chosen.clear();readyFiles.clear();inputLinks.clear();nativeLinks='';
     book=books.length===1?books[0]:{multi:true,title:fa(books.length)+' اثر انتخاب‌شده'};
     const id=screen(book.title,back);
     if(source)checkLangWarning(source[2],source[0]);
@@ -8109,7 +8130,7 @@ _MT_SOURCE_JS = r"""
         for(const item of data.chapters){
           const versions=item.versions,read=readCheckpoint(source,work)?.url;
           const sel=versions?.find(v=>v.url===read)||item;
-          rows.push({...sel,versions,work,group:work.url+'|'+item.id})
+          rows.push({...sel,versions,work,srcRow:source,group:work.url+'|'+item.id})
         }
         if(!work.cover&&book.multi)api('cover',{manga:work.id}).then(r=>{if(id===epoch&&r.cover){work.cover=r.cover;for(const im of list.querySelectorAll('.groupHead img'))if(im.record===work)im.src=r.cover}}).catch(()=>{})
       }catch(e){failures.push(work.title+' · '+e.message)}
@@ -8142,6 +8163,7 @@ _MT_SOURCE_JS = r"""
 
   function open(view='popular'){
     if(busy)return;
+    chosen.clear();readyFiles.clear();inputLinks.clear();nativeLinks='';
     library=stored('mtLibraryV2',{});historyList=stored('mtHistoryV1',[]);if(!Array.isArray(historyList))historyList=[];
     mode=view;query=language=category='';searchWorks=false;nativeLinks='';
     if(!dlg.open)dlg.showModal();directory()
