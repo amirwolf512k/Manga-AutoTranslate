@@ -560,26 +560,27 @@
       if(id!==epoch||tried>=slides.length){hero.hidden=true;return}
       index=(n+slides.length)%slides.length;
       const c=slides[index],key=++view;
-      try{
-        const data=await details(r,c);
-        if(key!==view||id!==epoch)return;
-        if(data.adult&&!adult)return slide(index+step,step,tried+1);
-        updateBook(r,c,data)
-      }catch(e){return slide(index+step,step,tried+1)}
+      if(!adult&&c.adult)return slide(index+step,step,tried+1);
       hero.replaceChildren();
       const bg=add(hero,'img','','backdrop'),pic=add(hero,'img','','poster');bg.alt=pic.alt='';
       const enter=()=>{source=r;chapters([c],directory)};
       pic.onclick=enter;pic.style.cursor='pointer';
       const box=add(hero,'div','','grow');
-      add(box,'small',['پیشنهاد امروز',r[0],chapterText(c.last),ago(c.last?.uploaded)].filter(Boolean).join(' · '));
+      const metaLbl=add(box,'small',['پیشنهاد امروز',r[0],chapterText(c.last),ago(c.last?.uploaded)].filter(Boolean).join(' · '));
       add(box,'h2',c.title).dir='auto';
       button(box,'مشاهدهٔ فصل‌ها',enter,'read');saveButton(box,r,c,true);
       const bar=add(box,'div','','bar');
       bar.dir='ltr';
       button(bar,'‹',()=>slide(index-1,-1)).setAttribute('aria-label','اثر قبلی');
       add(bar,'small',fa(index+1)+' از '+fa(slides.length)).dir='rtl';
-      button(bar,'›',()=>slide(index+1)).setAttribute('aria-label','اثر بعدی');
-      try{const url=await photo(r,c);if(url)pic.src=bg.src=url}catch(e){}
+      button(bar,'›',()=>slide(index+1,1)).setAttribute('aria-label','اثر بعدی');
+      photo(r,c).then(url=>{if(key===view&&id===epoch&&url)pic.src=bg.src=url}).catch(()=>{});
+      details(r,c).then(data=>{
+        if(key!==view||id!==epoch)return;
+        if(data.adult&&!adult){slide(index+step,step,tried+1);return}
+        updateBook(r,c,data);
+        metaLbl.textContent=['پیشنهاد امروز',r[0],chapterText(c.last),ago(c.last?.uploaded)].filter(Boolean).join(' · ')
+      }).catch(()=>{})
     }
     slide(0)
   }
@@ -657,7 +658,6 @@
         add(tile,'b',c.title).dir='auto';add(tile,'small',[r[0],chapterText(c.last),ago(c.last?.uploaded)].filter(Boolean).join(' · '));
         add(panel,'small',c.read?'خوانده‌شده تا '+chapterText(c.read):'هنوز ثبت نشده','prog');
         button(panel,c.read?'ادامه از فصل ثبت‌شده':'مشاهدهٔ فصل‌ها',()=>enter(true),'primary');
-        if(c.read)button(panel,'ریست خوانده‌شده',()=>{c.read=null;note('خوانده‌شده ریست شد.');draw()},'remove');
         const state=add(panel,'select');state.setAttribute('aria-label','دسته‌بندی '+c.title);
         for(const v of states)add(state,'option',v);
         state.value=c.status;state.onchange=()=>{c.status=state.value;note('دسته‌بندی ذخیره شد.');draw()};

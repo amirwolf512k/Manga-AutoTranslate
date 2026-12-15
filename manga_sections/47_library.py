@@ -1256,10 +1256,11 @@ def _ky_java(root):
 
 
 class _KYEngine:
-    def __init__(self):
+    def __init__(self, proxy=""):
+        self.proxy = proxy
         self.lock = _ky_thread.RLock()
         self.process = None
-        self.port = int(_ky_os.getenv("MANGA_LOCAL_SUWAYOMI_PORT") or 0)
+        self.port = 0 if proxy else int(_ky_os.getenv("MANGA_LOCAL_SUWAYOMI_PORT") or 0)
         self.ready = False
         self.packages = {}
         self.opener = _ky_http_std.build_opener(_ky_http_std.ProxyHandler({}))
@@ -1322,6 +1323,9 @@ class _KYEngine:
         java = _ky_java(root)
         jar = root / "suwayomi-2.4.2373.jar"
         _ky_artifact(_KY_SERVER, jar, _KY_SERVER_SHA)
+        if self.proxy:
+            root = root / "fallback"
+            root.mkdir(mode=0o700, parents=True, exist_ok=True)
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
@@ -1335,6 +1339,13 @@ class _KYEngine:
         certs = _KYPath("/etc/ssl/certs/java/cacerts")
         if certs.is_file() and _KYPath(java).is_relative_to(root):
             opts.append("-Djavax.net.ssl.trustStore=" + str(certs))
+        for proto in ("http", "https"):
+            use_proxy = self.proxy if proto == "https" else ""
+            px = _ky_split(use_proxy or _ky_os.getenv(proto.upper() + "_PROXY", ""))
+            if px.hostname and px.port and not px.username:
+                opts.extend([f"-D{proto}.proxyHost={px.hostname}", f"-D{proto}.proxyPort={px.port}"])
+        if self.proxy and self.proxy != _ky_os.getenv("HTTPS_PROXY"):
+            opts.append("-Dhttp.nonProxyHosts=localhost|127.*|[::1]|github.com|*.github.com|*.githubusercontent.com|cdn.jsdelivr.net|gh-proxy.com")
         conf = {
             "ip": "127.0.0.1",
             "port": port,
@@ -1407,6 +1418,75 @@ class _KYEngine:
 
 
 _KY_ENGINE = _KYEngine()
+_KY_FALLBACK = None
+_KY_PROXY_LOCK = _ky_thread.RLock()
+
+
+def _ky_web():
+    return bool(
+        _ky_os.getenv("SPACE_ID")
+        or _ky_os.getenv("HF_SPACE_ID")
+        or _ky_os.getenv("RAILWAY_STATIC_URL")
+        or _ky_os.getenv("MANGA_WEB") == "1"
+    )
+
+
+def _ky_proxifly():
+    return _ky_web() and _ky_os.getenv("MANGA_SOURCE_PROXY", "").strip().lower() == "proxifly"
+
+
+def _ky_public_proxy_routes():
+    cands = _ky_chapter_reader()._fetch_proxifly_candidates()
+    http_routes = [c for c in cands if c.startswith("http://") and (":443" in c or ":8080" in c or ":8443" in c)]
+    if not http_routes:
+        http_routes = [c for c in cands if c.startswith("http://")]
+    return tuple(http_routes[:3])
+
+
+def _ky_fallback():
+    global _KY_FALLBACK
+    if _KY_FALLBACK is not None and getattr(_KY_FALLBACK, "has_results", False):
+        return _KY_FALLBACK
+    routes = _ky_public_proxy_routes() if _ky_proxifly() else ()
+    address = routes[0] if routes else (_ky_os.getenv("MANGA_SOURCE_PROXY", "").strip() if _ky_web() else "")
+    if not address or not address.startswith("http://"):
+        return None
+    with _KY_ENGINE.lock:
+        if _KY_FALLBACK is None:
+            _KY_FALLBACK = _KYEngine(address)
+        return _KY_FALLBACK
+
+
+def _ky_proxy_browse(fetch):
+    global _KY_FALLBACK
+    with _KY_PROXY_LOCK:
+        engine = _ky_fallback()
+        if engine is None:
+            raise _KYMessage("پروکسی منابع در دسترس نیست.")
+        if not _ky_proxifly():
+            return engine, fetch(engine)
+        if getattr(engine, "cooldown_until", 0) > _ky_time.monotonic():
+            raise _KYMessage("اتصال پروکسی برقرار نشد. یک دقیقه دیگر دوباره امتحان کنید.")
+        routes = (engine.proxy,) if getattr(engine, "has_results", False) else _ky_public_proxy_routes()
+        for address in routes:
+            if engine.proxy != address:
+                if engine.process is not None and engine.process.poll() is None:
+                    engine.process.terminate()
+                    try:
+                        engine.process.wait(timeout=5)
+                    except _ky_sub.TimeoutExpired:
+                        engine.process.kill()
+                        engine.process.wait()
+                engine = _KY_FALLBACK = _KYEngine(address)
+            try:
+                result = fetch(engine)
+            except (_KYTransport, TimeoutError, ConnectionError):
+                continue
+            engine.has_results = True
+            return engine, result
+        if not getattr(engine, "has_results", False):
+            engine.cooldown_until = _ky_time.monotonic() + 60
+        raise _KYMessage("پروکسی به این سایت وصل نشد. کمی بعد دوباره تلاش کنید.")
 
 
 def _ky_link(row, record):
@@ -1417,15 +1497,28 @@ def _ky_link(row, record):
 
 
 def _suwayomi_browse(row, payload):
-    _KY_ENGINE.install(row[3])
-    result = _KY_ENGINE.query(
-        "mutation($i:FetchSourceMangaInput!){fetchSourceManga(input:$i){mangas{id title url realUrl genre} hasNextPage}}",
-        i={k: v for k, v in payload.items() if k in ("source", "page", "query", "type")},
-    )
+    def fetch(engine):
+        engine.install(row[3])
+        return engine.query(
+            "mutation($i:FetchSourceMangaInput!){fetchSourceManga(input:$i){mangas{id title url realUrl genre} hasNextPage}}",
+            i={k: v for k, v in payload.items() if k in ("source", "page", "query", "type")},
+        )
+
+    engine = _KY_ENGINE
+    if _ky_proxifly() and row[0] in ("MangaFire", "Comix", "11toon") and row[1].startswith("https://"):
+        engine, result = _ky_proxy_browse(fetch)
+    else:
+        try:
+            result = fetch(engine)
+        except Exception:
+            if _ky_proxifly() or (_ky_web() and _ky_os.getenv("MANGA_SOURCE_PROXY")):
+                engine, result = _ky_proxy_browse(fetch)
+            else:
+                raise
     cards = []
     seen_urls = set()
     for item in result["mangas"][:100]:
-        mid = item["id"]
+        mid = item["id"] if engine is _KY_ENGINE else -item["id"]
         url = _ky_link(row, item)
         if not url or url.rstrip("/") == row[1].rstrip("/") or url.rstrip("/") in seen_urls:
             continue
@@ -1440,13 +1533,14 @@ def _suwayomi_browse(row, payload):
                 mid_override=mid,
             )
         )
-    return {"cards": cards, "more": result["hasNextPage"], "proxy": False}
+    return {"cards": cards, "more": result["hasNextPage"], "proxy": engine is not _KY_ENGINE}
 
 
 def _suwayomi_details(row, mid):
     sid = row[3]
+    engine = _KY_ENGINE if mid > 0 else (_KY_FALLBACK or _KY_ENGINE)
     with _KY_META_SLOTS:
-        result = _KY_ENGINE.query(
+        result = engine.query(
             "mutation($id:Int!){fetchMangaAndChapters(input:{id:$id,fetchManga:true,fetchChapters:true}){manga{genre} chapters{id name url realUrl chapterNumber sourceOrder uploadDate scanlator}}}",
             id=abs(mid),
         )
@@ -1556,7 +1650,13 @@ def _ky_browse(row, payload):
             except Exception:
                 result = _comix_browse(row, payload)
     elif kind == "xcomic":
-        result = _xcomic_browse(row, payload)
+        try:
+            result = _xcomic_browse(row, payload)
+        except Exception:
+            if not _ky_is_android():
+                result = _suwayomi_browse(row, payload)
+            else:
+                raise
     else:
         if _ky_is_android():
             result = _generic_cms_browse(row, payload)
@@ -1608,7 +1708,13 @@ def _ky_details(row, mid):
         elif kind in ("comix", "auto_comix"):
             data = _comix_chapters(row, mid)
         elif kind == "xcomic":
-            data = _xcomic_chapters(row, mid)
+            try:
+                data = _xcomic_chapters(row, mid)
+            except Exception:
+                if not _ky_is_android():
+                    data = _suwayomi_details(row, mid)
+                else:
+                    raise
         elif _ky_is_android():
             data = _generic_cms_chapters(row, mid)
         else:
@@ -1675,7 +1781,8 @@ def _ky_fetch_cover(row, mid):
     raw = None
     if _KY_ENGINE_MODE.get((sid, mid)) == "suwayomi" and not _ky_is_android():
         try:
-            raw = _KY_ENGINE.request(f"/api/v1/manga/{abs(mid)}/thumbnail", limit=8_000_000, timeout=20)
+            eng = _KY_ENGINE if mid > 0 else (_KY_FALLBACK or _KY_ENGINE)
+            raw = eng.request(f"/api/v1/manga/{abs(mid)}/thumbnail", limit=8_000_000, timeout=20)
         except Exception:
             raw = None
     if not raw:
@@ -1710,11 +1817,20 @@ def _ky_fetch_cover(row, mid):
                 _ky_save_state()
         if not cover_url or not _ky_public_home(cover_url):
             return {"cover": ""}
+        is_md = "uploads.mangadex.org" in cover_url or "mangadex.org" in cover_url
+        cov_hdrs = {
+            "User-Agent": "MangaTranslator/1.0" if is_md else (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            ),
+            "Referer": row[1] + "/",
+            "Accept": "image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8",
+        }
         r = _ky_resilient(
             cover_url,
-            headers={"Referer": row[1] + "/", "Accept": "image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8"},
+            headers=cov_hdrs,
             timeout=14.0,
-            impersonate=("uploads.mangadex.org" not in cover_url),
+            impersonate=not is_md,
             expect="image",
         )
         if not r:
@@ -1848,7 +1964,8 @@ def _ky_call(req):
         if not files and op == "get":
             if _KY_ENGINE_MODE.get((sid, mid)) == "suwayomi" and not _ky_is_android():
                 try:
-                    files = _suwayomi_pages(cid, link)
+                    eng = _KY_ENGINE if mid > 0 else (_KY_FALLBACK or _KY_ENGINE)
+                    files = _suwayomi_pages(cid, link, engine=eng)
                 except Exception:
                     files = _ky_download_chapter_py(link)
             else:
