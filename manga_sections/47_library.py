@@ -409,13 +409,13 @@ def _ky_chapter_sort_key(item):
     vol_m = _ky_re.search(r"\bvol(?:ume)?\.?\s*([0-9]+(?:\.[0-9]+)?)", name, _ky_re.I)
     vol = float(vol_m[1]) if vol_m else -1.0
     if num is not None and num >= 0:
-        return (1, vol, float(num), int(item.get("uploaded") or 0))
+        return (1, float(num), vol, int(item.get("uploaded") or 0))
     ch_m = _ky_re.search(r"(?:ch(?:apter)?\.?|ep(?:isode)?\.?|فصل|قسمت|چپتر)\s*([0-9]+(?:\.[0-9]+)?)", name, _ky_re.I)
     if not ch_m:
         ch_m = _ky_re.search(r"([0-9]+(?:\.[0-9]+)?)", name)
     if ch_m:
-        return (1, vol, float(ch_m[1]), int(item.get("uploaded") or 0))
-    return (0, vol, -1.0, int(item.get("uploaded") or 0))
+        return (1, float(ch_m[1]), vol, int(item.get("uploaded") or 0))
+    return (0, -1.0, vol, int(item.get("uploaded") or 0))
 
 
 def _ky_group_chapters(rows):
@@ -485,6 +485,8 @@ def _py_kind_for(row):
         return "asura"
     if "xcomic" in pkg or "xcomic.me" in host:
         return "xcomic"
+    if "mangafire" in pkg or "mangafire.to" in host:
+        return "mangafire"
     if "comix" in pkg or "comix.li" in host:
         return "comix" if _ky_is_android() else "auto_comix"
     return "auto"
@@ -997,15 +999,23 @@ def _comix_chapters(row, mid):
     return {"chapters": grouped, "latest": grouped[0], "adult": False}
 
 
+_XCOMIC_BASES = ("https://xcomic.me", "https://xcomic.net", "https://comik.to")
+
+
 def _xcomic_browse(row, payload):
     from bs4 import BeautifulSoup
 
     sid = row[3]
     q = (payload.get("query") or "").strip()
     page = payload["page"]
-    url = f"https://xcomic.me/search?q={_ky_quote(q)}&page={page}" if q else f"https://xcomic.me/?page={page}"
-
-    r = _ky_resilient(url, headers={"Referer": "https://xcomic.me/"}, timeout=16.0, impersonate=True, expect="html")
+    r = None
+    used_base = _XCOMIC_BASES[0]
+    for base in _XCOMIC_BASES:
+        url = f"{base}/search?q={_ky_quote(q)}&page={page}" if q else f"{base}/?page={page}"
+        r = _ky_resilient(url, headers={"Referer": base + "/"}, timeout=14.0, impersonate=True, expect="html")
+        if r and len(r.text) > 5000:
+            used_base = base
+            break
     if not r:
         raise _KYMessage("ارتباط با XCOMIC برقرار نشد.")
     soup = BeautifulSoup(r.text, "html.parser")
@@ -1013,7 +1023,7 @@ def _xcomic_browse(row, payload):
     cards = []
     seen = set()
     for a in soup.select("a[href*='/title/']"):
-        href = _ky_join("https://xcomic.me/", a.get("href") or "").split("?")[0]
+        href = _ky_join(used_base + "/", a.get("href") or "").split("?")[0]
         if href.count("/") > 4 or href in seen:
             continue
         img = a.select_one("img") or (a.parent.select_one("img") if a.parent else None)
@@ -1024,7 +1034,7 @@ def _xcomic_browse(row, payload):
         seen.add(href)
         cover = (img.get("data-src") or img.get("src") or "") if img else ""
         if cover.startswith("/"):
-            cover = _ky_join("https://xcomic.me/", cover)
+            cover = _ky_join(used_base + "/", cover)
         cards.append(_ky_register_card(sid, title, href, cover=cover, mode="py"))
     return {"cards": cards[:60], "more": len(cards) >= 20, "proxy": False}
 
@@ -1034,7 +1044,15 @@ def _xcomic_chapters(row, mid):
 
     sid = row[3]
     manga_url = _KY_KNOWN[(sid, mid)]
-    r = _ky_resilient(manga_url, headers={"Referer": "https://xcomic.me/"}, timeout=16.0, impersonate=True, expect="html")
+    p = _ky_split(manga_url)
+    r = None
+    used_base = f"{p.scheme}://{p.netloc}"
+    for base in [used_base] + [b for b in _XCOMIC_BASES if b != used_base]:
+        cand = base + p.path
+        r = _ky_resilient(cand, headers={"Referer": base + "/"}, timeout=14.0, impersonate=True, expect="html")
+        if r and len(r.text) > 5000:
+            used_base = base
+            break
     if not r:
         raise _KYMessage("صفحهٔ اثر در XCOMIC باز نشد.")
     soup = BeautifulSoup(r.text, "html.parser")
@@ -1042,7 +1060,7 @@ def _xcomic_chapters(row, mid):
     rows = []
     seen = set()
     for a in soup.select("a[href*='/chapter/'], a[href*='/title/']"):
-        href = _ky_join("https://xcomic.me/", a.get("href") or "").split("?")[0]
+        href = _ky_join(used_base + "/", a.get("href") or "").split("?")[0]
         if href in seen or href.rstrip("/") == manga_url.rstrip("/"):
             continue
         if "/chapter/" not in href and href.count("/") <= 4:
@@ -1061,6 +1079,114 @@ def _xcomic_chapters(row, mid):
         raise _KYMessage("فصلی برای این اثر در XCOMIC پیدا نشد.")
     grouped = _ky_group_chapters(rows)
     return {"chapters": grouped, "latest": grouped[0], "adult": False}
+
+
+# ---------------------------------------------------------------------------
+# Connector: MangaFire (pure-Python VrfSigner API)
+# ---------------------------------------------------------------------------
+def _mf_lang(lang):
+    return {"es-419": "es-la", "pt-BR": "pt-br"}.get(lang, lang)
+
+
+def _mf_browse(row, payload):
+    sid, lang = row[3], _mf_lang(row[2])
+    page = payload["page"]
+    q = (payload.get("query") or "").strip()
+    ch = _ky_chapter_reader()
+    params = [("languages[]", lang), ("page", str(page)), ("limit", "50")]
+    if q:
+        params.append(("keyword", q))
+    elif payload.get("type") == "LATEST":
+        params.append(("order[chapter_updated_at]", "desc"))
+    else:
+        params.append(("order[views_30d]", "desc"))
+    url = ch._mf_signed_url("/api/titles", params)
+    r = _ky_resilient(
+        url,
+        headers={"Accept": "application/json", "Referer": "https://mangafire.to/"},
+        timeout=16.0,
+        impersonate=True,
+        expect="json",
+    )
+    if not r:
+        raise _KYMessage("ارتباط با MangaFire برقرار نشد.")
+    data = _ky_json.loads(r.text)
+    cards = []
+    for item in data.get("items") or []:
+        hid = str(item.get("hid") or "")
+        slug = str(item.get("slug") or "")
+        title = str(item.get("title") or "")
+        if not hid or not title:
+            continue
+        link = f"https://mangafire.to/title/{hid}-{slug}" if slug else f"https://mangafire.to/title/{hid}"
+        poster = item.get("poster") or {}
+        cover = poster.get("medium") or poster.get("large") or poster.get("small") or ""
+        cards.append(_ky_register_card(sid, title, link, cover=cover, ref=hid, mode="py"))
+    has_next = bool((data.get("meta") or {}).get("hasNext"))
+    return {"cards": cards, "more": has_next, "proxy": False}
+
+
+def _mf_chapters(row, mid):
+    sid, lang = row[3], _mf_lang(row[2])
+    manga_url = _KY_KNOWN[(sid, mid)]
+    hid = _KY_WORK_REF.get((sid, mid))
+    if not hid:
+        last = manga_url.rstrip("/").rsplit("/", 1)[-1]
+        hid = last.split(".")[-1] if "." in last else last.split("-")[0]
+    if not hid:
+        raise _KYMessage("شناسهٔ اثر MangaFire پیدا نشد.")
+    ch_mod = _ky_chapter_reader()
+    rows = []
+    page = 1
+    while page <= 15:
+        cu = ch_mod._mf_signed_url(
+            f"/api/titles/{hid}/chapters",
+            [("language", lang), ("sort", "number"), ("order", "desc"), ("page", str(page)), ("limit", "200")],
+        )
+        r = _ky_resilient(
+            cu,
+            headers={"Accept": "application/json", "Referer": manga_url},
+            timeout=16.0,
+            impersonate=True,
+            expect="json",
+        )
+        if not r:
+            break
+        data = _ky_json.loads(r.text)
+        items = data.get("items") or []
+        for item in items:
+            cid_api = item.get("id")
+            if not cid_api:
+                continue
+            num = item.get("number")
+            cname = (item.get("name") or "").strip()
+            num_str = str(int(num)) if isinstance(num, (int, float)) and float(num).is_integer() else str(num or "")
+            label = f"Chapter {num_str}" if num_str else (cname or "Chapter")
+            if num_str and cname:
+                label = f"Chapter {num_str}: {cname}"
+            slug_part = manga_url.rstrip("/").rsplit("/", 1)[-1]
+            ch_url = f"https://mangafire.to/read/{slug_part}/{lang}/chapter-{num_str or cid_api}?cid={cid_api}"
+            cid = _ky_stable_id(ch_url)
+            _KY_CHAPTERS[(sid, mid, cid)] = ch_url
+            rows.append(
+                {
+                    "id": cid,
+                    "name": label[:240],
+                    "url": ch_url,
+                    "number": float(num) if num is not None else None,
+                    "uploaded": _ky_parse_ts(item.get("createdAt")),
+                    "scanlator": str(item.get("type") or "")[:60],
+                }
+            )
+        meta = data.get("meta") or {}
+        if not items or page >= int(meta.get("lastPage") or 1):
+            break
+        page += 1
+    if not rows:
+        raise _KYMessage("فصلی برای این زبان در MangaFire پیدا نشد.")
+    grouped = _ky_group_chapters(rows)
+    latest = max(grouped, key=lambda r: r.get("uploaded") or 0, default=grouped[0])
+    return {"chapters": grouped, "latest": latest, "adult": False}
 
 
 def _generic_cms_browse(row, payload):
@@ -1679,6 +1805,8 @@ def _ky_browse(row, payload):
                 result = _suwayomi_browse(row, payload)
             else:
                 raise
+    elif kind == "mangafire":
+        result = _mf_browse(row, payload)
     else:
         if _ky_is_android():
             result = _generic_cms_browse(row, payload)
@@ -1737,6 +1865,8 @@ def _ky_details(row, mid):
                     data = _suwayomi_details(row, mid)
                 else:
                     raise
+        elif kind == "mangafire":
+            data = _mf_chapters(row, mid)
         elif _ky_is_android():
             data = _generic_cms_chapters(row, mid)
         else:

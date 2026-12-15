@@ -461,6 +461,104 @@ def _clean_urls(urls, base_url):
     return out
 
 
+_MF_T1 = None
+_MF_STAGES = None
+
+
+def _mf_vrf_sign(path_and_query: str) -> str:
+    global _MF_STAGES
+    import base64 as _b64
+    if _MF_STAGES is None:
+        _MF_STAGES = (
+            (
+                _b64.b64decode("yINlmUNho8VYJT+ibTIP+9ESiULpVEtMOoD6U6lRE0R/xwXo/Xp9NrUgC4cw/Lmo33vUyjUE40kUoEWIr/fxfNNcq2s79ShQ5NhNrFnJ4hXPwOu/SuXzIbuTQKGFvfm08E9jvCfqAtoDqvQq3dVWPQFmJjgvkISBeXY3BgANR+yVnjGbcxZ47d6kLNfZPIayTq3/YGySb1KuVZodWp/WGNAO5pfMcpaK53Hhs0allBszaMaxuouOwdxbwgxIw6YunSsXjI05Yi0j9j4eHKfSXR8Ifo/Od+8iamRfCXTyvm7NGRGYdcQ0ywcK/u6RXhrbcCm4t2eCtrDgQVecJGkQ+A=="),
+                _b64.b64decode("0Ec58JOY3uBzJK9m3zqIOpdlF7UFiax9DmA="),
+                0x5A,
+            ),
+            (
+                _b64.b64decode("IUFltCxD3Oc2cwCgkJffthaOg9cgPUb0LgW6H/VtfcF0kc5F25t+aWj6JH9VOhOaY0rAFdUxlDnl5BLNvwEJvQtP5qcw7vdb/K+chnbwnspSHT8mz5lqwz41TezG0hkO06FTjJZhsyNuFLDpD2ZZxQj/QIRcF90zpmQ7Byu483WsQqUE0C342HL+JXngRB6fRzxRyVTaKu83h7UYTJ0QMt6ixFh6S3F8gqkKwrGTL3jHNBsD45UnifK8+RGtishQV2K3rujLKEkiZxpr2dYcudFW4oFsDKhad3CLBvuyTqsCo4B7mL5IKQ1vXo/MOOvq1I1d8ar9X6Ttu5KF4fZgiA=="),
+                _b64.b64decode("AAdjb1iPY8CiDmq9H34tKTBF8a3oDQ=="),
+                0x35,
+            ),
+            (
+                _b64.b64decode("NQHlu1/wVO5EmkwQymF810qqY2xG1k2obcas4Z9mCsPEIFl9pRIjFxbJ7ybMHbBckT5Ton85E0FOeHezbh/mjlEYpmpnlXOS8dgrqeq2KfxImTh1YK9y0PeMNhzA1OQzSY9brYOJq/l2QnE/hwOeZIhPixVSKIUlDb5vLcH6RWKxkIEMuP0bDwIqQ71AJJaEaMJL7A6YtyIwoRT+L5v4aZzodN/0+3nOGsfblFjgxSfPzVDjNFeNl5P26+kEC/8AHgdrpAbt3hHz3HrRN1Y6e+JHgF7ncFWnoF0y3THL1S71WgWGCa6KtSzTCCG58n68nTyj2T3Sshk7utqCtMi/ZQ=="),
+                _b64.b64decode("DELOJgPsVaCcblDtTGMdHzM="),
+                0xBA,
+            ),
+        )
+    data = path_and_query.encode("utf-8")
+    for table, key, iv in _MF_STAGES:
+        out = bytearray(len(data))
+        prev = iv
+        kl = len(key)
+        for i, b in enumerate(data):
+            prev = table[(b ^ key[i % kl] ^ prev) & 0xFF]
+            out[i] = prev
+        data = bytes(out)
+    return _b64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _mf_signed_url(path: str, params=None) -> str:
+    from urllib.parse import urlencode
+    params = list(params or [])
+    sorted_p = sorted(params, key=lambda x: x[0])
+    idx_map = {}
+    parts = []
+    for k, v in sorted_p:
+        if k.endswith("[]"):
+            n = idx_map.get(k, 0)
+            idx_map[k] = n + 1
+            nk = f"{k[:-2]}[{n}]"
+        else:
+            nk = k
+        parts.append(f"{nk}={v}")
+    sign_str = path.removeprefix("/api") + ("?" + "&".join(parts) if parts else "")
+    vrf = _mf_vrf_sign(sign_str)
+    q = urlencode(sorted_p + [("vrf", vrf)])
+    return f"https://mangafire.to{path}?{q}"
+
+
+def _extract_mangafire(url, stopped=None):
+    host = (_chapter_split(url).hostname or "").lower()
+    if "mangafire.to" not in host:
+        return None
+    m_cid = re.search(r"[?&]cid=(\d+)", url)
+    if not m_cid:
+        m_cid = re.search(r"/(\d+)-chapter-", url)
+    cid = m_cid[1] if m_cid else ""
+    if not cid:
+        # Resolve hid + lang + chapter number from /read/<hid>-<slug>/<lang>/chapter-<num>
+        m_rd = re.search(r"/read/([a-zA-Z0-9]+)(?:-[^/]+)?/([^/]+)/chapter-([0-9]+(?:\.[0-9]+)?)", url)
+        if m_rd:
+            hid, lang, num = m_rd.groups()
+            cu = _mf_signed_url(
+                f"/api/titles/{hid}/chapters",
+                [("language", lang), ("sort", "number"), ("order", "desc"), ("page", "1"), ("limit", "200")],
+            )
+            rc = _resilient_get(cu, headers={"Accept": "application/json", "Referer": "https://mangafire.to/"}, timeout=16.0, impersonate=True, expect="json", stopped=stopped)
+            if rc:
+                for it in json.loads(rc.text).get("items") or []:
+                    if str(it.get("number")) == num or str(float(it.get("number") or -1)) == str(float(num)):
+                        cid = str(it.get("id") or "")
+                        break
+    if not cid:
+        return None
+    pu = _mf_signed_url(f"/api/chapters/{cid}")
+    r = _resilient_get(
+        pu,
+        headers={"Accept": "application/json", "Referer": "https://mangafire.to/"},
+        timeout=16.0,
+        impersonate=True,
+        expect="json",
+        stopped=stopped,
+    )
+    if not r:
+        return None
+    pages = json.loads(r.text).get("data", {}).get("pages") or []
+    urls = _clean_urls([p.get("url") for p in pages if isinstance(p, dict)], "https://mangafire.to/")
+    return (urls, {"Referer": "https://mangafire.to/"}) if urls else None
+
+
 def _extract_mangadex(url, stopped=None):
     m = re.fullmatch(
         r"https?://(?:www\.)?mangadex\.org/chapter/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:/\d+)?/?(?:\?[^\s]*)?",
@@ -744,7 +842,7 @@ def _chapter_read(url, directory, stopped=None):
                 pages_with_keys, extra_headers = mp
 
         if pages_with_keys is None:
-            for extractor in (_extract_weebcentral, _extract_mangapill, _extract_asura):
+            for extractor in (_extract_mangafire, _extract_weebcentral, _extract_mangapill, _extract_asura):
                 res = extractor(url, stopped=stopped)
                 if res and res[0]:
                     urls, extra_headers = res

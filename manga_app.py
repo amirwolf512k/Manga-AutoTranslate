@@ -7498,7 +7498,7 @@ _MT_SOURCE_JS = r"""
     note()
   }
   function go(r,newest=false,title=''){source=r;book=null;latest=newest;term=title;page=1;picked.clear();browse()}
-  function cardNode(parent,r,c,id,grid=false){
+  function cardNode(parent,r,c,id,grid=false,onUpdate=null){
     const block=add(parent,'div','','work');
     block.record=c;
     const b=button(block,'',()=>{source=r;chapters([c],grid?()=>browse(true):directory)},grid?'card':'tile');
@@ -7511,7 +7511,8 @@ _MT_SOURCE_JS = r"""
         const data=await details(r,c);
         if(id!==epoch)return;
         if(data.adult&&!adult){updateBook(r,c,data);block.remove();return}
-        updateBook(r,c,data);label.textContent=chapterText(c.last)||'فصل‌ها';time.textContent=ago(c.last?.uploaded)
+        updateBook(r,c,data);label.textContent=chapterText(c.last)||'فصل‌ها';time.textContent=ago(c.last?.uploaded);
+        if(onUpdate)onUpdate(block,c)
       }catch(e){label.textContent='مشاهدهٔ فصل‌ها';if(!adult&&r[4]==='MIXED'){block.remove();return}}
       if(id===epoch){const src=await photo(r,c);if(src)img.src=src}
     });
@@ -7537,7 +7538,7 @@ _MT_SOURCE_JS = r"""
       const bar=add(box,'div','','bar');
       bar.dir='ltr';
       button(bar,'‹',()=>slide(index-1,-1)).setAttribute('aria-label','اثر قبلی');
-      add(bar,'small',fa(index+1)+' از '+fa(slides.length)).dir='rtl';
+      add(bar,'small',fa(slides.length)+' از '+fa(index+1)).dir='rtl';
       button(bar,'›',()=>slide(index+1,1)).setAttribute('aria-label','اثر بعدی');
       photo(r,c).then(url=>{if(key===view&&id===epoch&&url)pic.src=bg.src=url}).catch(()=>{});
       details(r,c).then(data=>{
@@ -7584,7 +7585,17 @@ _MT_SOURCE_JS = r"""
         if(!data.cards.length){add(body,'div','اثری برای این زبان پیدا نشد.','empty');return}
         if(first&&!title&&mode==='popular')featured(body,row,data.cards,id);
         const rail=add(body,'div','','rail');
-        for(const c of data.cards.slice(0,16))cardNode(rail,row,c,id)
+        let railTimer;
+        const sortRail=mode==='latest'&&!title?()=>{
+          clearTimeout(railTimer);
+          railTimer=setTimeout(()=>{
+            if(id!==epoch||!rail.isConnected)return;
+            const kids=[...rail.children];
+            kids.sort((a,b)=>(b.record?.last?.uploaded||0)-(a.record?.last?.uploaded||0));
+            for(const k of kids)rail.append(k)
+          },180)
+        }:null;
+        for(const c of data.cards.slice(0,16))cardNode(rail,row,c,id,false,sortRail)
       }catch(e){
         if(id!==epoch||rev!==revision||!section.isConnected)return;
         body.className='error';body.replaceChildren();add(body,'small',e.message);
@@ -7789,9 +7800,19 @@ _MT_SOURCE_JS = r"""
           const mark=node.querySelector('.mark');mark.textContent=on?'✓':'□';mark.setAttribute('aria-pressed',on)
         }
       }
+      let gridTimer;
+      const sortGrid=latest&&!term?()=>{
+        clearTimeout(gridTimer);
+        gridTimer=setTimeout(()=>{
+          if(id!==epoch||!list.isConnected)return;
+          const kids=[...list.querySelectorAll('.work')];
+          kids.sort((a,b)=>(b.record?.last?.uploaded||0)-(a.record?.last?.uploaded||0));
+          for(const k of kids)list.append(k)
+        },180)
+      }:null;
       for(const c of data.cards){
         if(c.adult&&!adult)continue;
-        const node=cardNode(list,source,c,id,true);
+        const node=cardNode(list,source,c,id,true,sortGrid);
         const mark=button(node,'□',()=>{if(picked.has(c.id))picked.delete(c.id);else picked.set(c.id,c);picks()},'mark');
         mark.setAttribute('aria-label','انتخاب '+c.title)
       }
