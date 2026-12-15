@@ -7203,7 +7203,7 @@ _MT_SOURCE_JS = r"""
       #info{padding:6px 12px 2px;font-size:12px}
       main{padding:12px 12px 22px}
       footer{padding:10px 12px}
-      .mobDock{grid-area:dock;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:6px 8px max(8px,env(safe-area-inset-bottom));background:rgba(9,13,25,.97);border-top:1px solid var(--line);z-index:10}
+      .mobDock{grid-area:dock;display:grid;grid-template-columns:repeat(5,1fr);gap:2px;padding:6px 6px max(8px,env(safe-area-inset-bottom));background:rgba(9,13,25,.97);border-top:1px solid var(--line);z-index:10}
       .mobTab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:6px 4px;border-radius:11px;background:transparent;border:0;color:var(--muted);font-size:11px;font-weight:700}
       .mobTab.active{color:var(--mint);background:rgba(100,234,208,.12)}
       .mobTab b{font-size:15px;line-height:1}
@@ -7383,18 +7383,19 @@ _MT_SOURCE_JS = r"""
     const bkTotal=saved().filter(c=>c.status!==states[4]).length;
     const hTotal=visibleHistory().length;
     const navItems=[
-      ['popular','✦','کشف و پیشنهادها',''],
-      ['latest','🌐','همهٔ سایت‌ها',sources?fa(sources.length):''],
-      ['books','🔖','نشانک‌ها',fa(bkTotal)],
-      ['history','🕘','تاریخچه',fa(hTotal)]
+      ['popular','✦','کشف و پیشنهادها','','کشف'],
+      ['latest','🔥','تازه‌ترین فصل‌ها','','تازه‌ها'],
+      ['sites','🌐','فهرست سایت‌ها',sources?fa(sources.length):'','سایت‌ها'],
+      ['books','🔖','نشانک‌ها',fa(bkTotal),'نشانک‌ها'],
+      ['history','🕘','تاریخچه',fa(hTotal),'تاریخچه']
     ];
     sideNav.replaceChildren();mobDock.replaceChildren();
-    for(const [type,ic,title,cnt] of navItems){
+    for(const [type,ic,title,cnt,shortLbl] of navItems){
       const act=(mode===type&&!book&&!source);
       const sb=button(sideNav,'',()=>{if(!busy){mode=type;query='';searchWorks=false;directory()}},'sideBtn '+type+(act?' active':''));
       add(sb,'span',ic);add(sb,'span',title);if(cnt!=='')add(sb,'span',cnt,'cnt');
       const mb=button(mobDock,'',()=>{if(!busy){mode=type;query='';searchWorks=false;directory()}},'mobTab '+type+(act?' active':''));
-      add(mb,'b',ic);add(mb,'span',title.split(' ')[0]);
+      add(mb,'b',ic);add(mb,'span',shortLbl);
     }
     sideQuick.replaceChildren();
     if(sources){
@@ -7759,7 +7760,7 @@ _MT_SOURCE_JS = r"""
 
   async function directory(){
     source=book=null;picked.clear();
-    const titlesMap={popular:'کشف و پیشنهادها',latest:'همهٔ سایت‌ها',books:'نشانک‌ها',history:'تاریخچه'};
+    const titlesMap={popular:'کشف و پیشنهادها',latest:'تازه‌ترین فصل‌ها',sites:'فهرست سایت‌ها',books:'نشانک‌ها',history:'تاریخچه'};
     const id=screen(titlesMap[mode]||'منابع');
     if(mode==='books'&&saved().every(c=>c.origin)){onScreen(id);books(id);return}
     if(mode==='history'&&visibleHistory().every(c=>c.origin)){onScreen(id);historyView(id);return}
@@ -7831,7 +7832,7 @@ _MT_SOURCE_JS = r"""
         append();return
       }
 
-      if(mode==='latest'){
+      if(mode==='sites'){
         const sgrid=add(list,'div','','siteGrid');
         let shown=0;
         const drawSites=n=>{
