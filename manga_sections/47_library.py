@@ -1439,30 +1439,37 @@ def _ky_proxifly():
 
 def _ky_public_proxy_routes():
     from concurrent.futures import ThreadPoolExecutor as _TPE
-    import socket as _sock
 
-    cands = _ky_chapter_reader()._fetch_proxifly_candidates()
+    ch = _ky_chapter_reader()
+    cands = ch._fetch_proxifly_candidates()
     http_routes = [c for c in cands if c.startswith("http://") and (":443" in c or ":8080" in c or ":8443" in c or ":3128" in c)]
     if not http_routes:
         http_routes = [c for c in cands if c.startswith("http://")]
 
     def _alive(addr):
         try:
-            p = _ky_split(addr)
-            with _sock.create_connection((p.hostname, p.port), timeout=2.5):
+            r = ch._ChapterHTTP._get_via_proxy(
+                "https://api.mangadex.org/ping",
+                {"User-Agent": "MangaTranslator/1.0"},
+                None,
+                3.5,
+                addr,
+            )
+            if r and r.status_code == 200:
                 return addr
         except Exception:
-            return None
+            pass
+        return None
 
     alive = []
     if http_routes:
         with _TPE(max_workers=12) as ex:
-            for r in ex.map(_alive, http_routes[:30]):
+            for r in ex.map(_alive, http_routes[:36]):
                 if r:
                     alive.append(r)
-                    if len(alive) >= 4:
+                    if len(alive) >= 3:
                         break
-    return tuple(alive or http_routes[:3])
+    return tuple(alive or http_routes[:2])
 
 
 def _ky_fallback():

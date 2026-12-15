@@ -8039,17 +8039,31 @@ _MT_SOURCE_JS = r"""
         if(!f)return;
         try{
           const parsed=JSON.parse(await f.text());
+          const bk=parsed?.bookmarks;
+          if(bk && typeof bk==='object'){
+            if(bk.items && typeof bk.items==='object')localStorage.setItem('mtLibraryV2',JSON.stringify(bk.items));
+            if(Array.isArray(bk.pinned))localStorage.setItem('mtPinnedSources',JSON.stringify(bk.pinned));
+            if(typeof bk.adult==='boolean')localStorage.setItem('mtAdult',JSON.stringify(bk.adult));
+          }
+          const ais=parsed?.aistudio;
+          if(ais && typeof ais==='object'){
+            if(Array.isArray(ais.accounts))localStorage.setItem('manga_aistudio_accounts',JSON.stringify(ais.accounts));
+            if(typeof ais.active==='string')localStorage.setItem('manga_aistudio_active',ais.active);
+            if(typeof ais.cookie==='string' && ais.cookie)localStorage.setItem('manga_aistudio_cookie',ais.cookie);
+          }
+          const ak=parsed?.settings?.api_keys;
+          if(typeof ak==='string' && ak)localStorage.setItem('manga_keys_v1',ak);
           const ls=parsed?.localStorage;
           if(ls && typeof ls==='object'){
             for(const [k,v] of Object.entries(ls)){
               if(typeof k==='string')localStorage.setItem(k,typeof v==='string'?v:JSON.stringify(v));
             }
-            library=stored('mtLibraryV2',{});
-            pinned.clear();for(const p of stored('mtPinnedSources',[]))pinned.add(p);
-            adult=stored('mtAdult',false)===true;
-            counts();
-            try{window.dispatchEvent(new StorageEvent('storage',{key:null}))}catch(e2){}
           }
+          library=stored('mtLibraryV2',{});
+          pinned.clear();for(const p of stored('mtPinnedSources',[]))pinned.add(p);
+          adult=stored('mtAdult',false)===true;
+          counts();
+          try{window.dispatchEvent(new StorageEvent('storage',{key:null}))}catch(e2){}
         }catch(e){}
       },true);
     }
@@ -16894,12 +16908,26 @@ window.__mangaAis = {
       const t = String(j.exported_at || "").replace(/[^0-9]/g, "");
       if (t.length >= 14)
         name = "manga_backup_" + t.slice(0, 8) + "_" + t.slice(8, 14) + ".json";
-      const ls = {};
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k != null) ls[k] = localStorage.getItem(k);
-      }
-      j.localStorage = ls;
+      try {
+        const items = JSON.parse(localStorage.getItem("mtLibraryV2") || "{}");
+        const pinned = JSON.parse(localStorage.getItem("mtPinnedSources") || "[]");
+        const adult = localStorage.getItem("mtAdult") === "true";
+        if (Object.keys(items).length || pinned.length || adult) {
+          j.bookmarks = { items, pinned, adult };
+        }
+      } catch (e1) {}
+      try {
+        const accounts = JSON.parse(localStorage.getItem("manga_aistudio_accounts") || "[]");
+        const active = localStorage.getItem("manga_aistudio_active") || "";
+        const cookie = localStorage.getItem("manga_aistudio_cookie") || "";
+        if (accounts.length || active || cookie) {
+          j.aistudio = { accounts, active, cookie };
+        }
+      } catch (e2) {}
+      try {
+        const k1 = localStorage.getItem("manga_keys_v1") || "";
+        if (j.settings && !j.settings.api_keys && k1) j.settings.api_keys = k1;
+      } catch (e3) {}
       v = JSON.stringify(j, null, 2);
     } catch (e) {}
     const blob = new Blob([v], {type: "application/json"});

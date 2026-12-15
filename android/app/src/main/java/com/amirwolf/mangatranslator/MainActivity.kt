@@ -2961,23 +2961,27 @@ class MainActivity : AppCompatActivity() {
                 payload.put("model_map", mlMap)
                 payload.put("model_list", mlArr)
                 payload.put("settings", settings)
-                val ls = JSONObject()
                 try {
                     val srcLs = prefs.getString("manga_sources_ls", "") ?: ""
                     if (srcLs.startsWith("{")) {
                         val sObj = JSONObject(srcLs)
-                        val it = sObj.keys()
-                        while (it.hasNext()) {
-                            val k = it.next()
-                            ls.put(k, sObj.get(k))
-                        }
+                        val bk = JSONObject()
+                        val rawLib = sObj.optString("mtLibraryV2", "")
+                        if (rawLib.startsWith("{")) bk.put("items", JSONObject(rawLib))
+                        val rawPin = sObj.optString("mtPinnedSources", "")
+                        if (rawPin.startsWith("[")) bk.put("pinned", org.json.JSONArray(rawPin))
+                        if (sObj.has("mtAdult")) bk.put("adult", sObj.optString("mtAdult") == "true")
+                        if (bk.length() > 0) payload.put("bookmarks", bk)
                     }
                     val aisAcc = prefs.getString(AistudioLoginActivity.KEY_ACCOUNTS, "") ?: ""
-                    if (aisAcc.isNotEmpty()) ls.put("manga_aistudio_accounts", aisAcc)
                     val aisAct = prefs.getString(AistudioLoginActivity.KEY_ACTIVE, "") ?: ""
-                    if (aisAct.isNotEmpty()) ls.put("manga_aistudio_active", aisAct)
+                    if (aisAcc.startsWith("[") || aisAct.isNotEmpty()) {
+                        val ais = JSONObject()
+                        if (aisAcc.startsWith("[")) ais.put("accounts", org.json.JSONArray(aisAcc))
+                        if (aisAct.isNotEmpty()) ais.put("active", aisAct)
+                        payload.put("aistudio", ais)
+                    }
                 } catch (_: Exception) {}
-                payload.put("localStorage", ls)
                 val f = File(cacheDir, "manga_backup_${stampNow()}.json")
                 cacheFile = f
                 f.writeText(payload.toString(2))
@@ -3125,6 +3129,25 @@ class MainActivity : AppCompatActivity() {
                 }
             } catch (_: Exception) {}
             try {
+                val bk = payload.optJSONObject("bookmarks")
+                if (bk != null) {
+                    val srcObj = JSONObject()
+                    bk.optJSONObject("items")?.let { srcObj.put("mtLibraryV2", it.toString()) }
+                    bk.optJSONArray("pinned")?.let { srcObj.put("mtPinnedSources", it.toString()) }
+                    if (bk.has("adult")) srcObj.put("mtAdult", bk.optBoolean("adult").toString())
+                    if (srcObj.length() > 0) {
+                        prefs.edit().putString("manga_sources_ls", srcObj.toString()).apply()
+                    }
+                }
+                val ais = payload.optJSONObject("aistudio")
+                if (ais != null) {
+                    ais.optJSONArray("accounts")?.let {
+                        prefs.edit().putString(AistudioLoginActivity.KEY_ACCOUNTS, it.toString()).apply()
+                    }
+                    if (ais.has("active")) {
+                        prefs.edit().putString(AistudioLoginActivity.KEY_ACTIVE, ais.optString("active")).apply()
+                    }
+                }
                 val ls = payload.optJSONObject("localStorage")
                 if (ls != null) {
                     val srcObj = JSONObject()
