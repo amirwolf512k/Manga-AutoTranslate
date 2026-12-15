@@ -7053,7 +7053,7 @@ _MT_SOURCE_JS = r"""
     .tabs .adult{direction:ltr;border:1px solid #ff9ec944;margin-inline-start:4px}
     .langWarn{margin:8px clamp(14px,3.2vw,56px) 2px;padding:10px 15px;border-radius:14px;background:linear-gradient(90deg,#3d2412,#2b1918);border:1px solid #f59e0b66;color:#fde68a;font-size:13px;line-height:1.7;display:flex;align-items:center;gap:8px;box-shadow:0 4px 16px #0004}
     .langWarn:empty{display:none}
-    .badge{position:relative;flex:none;overflow:hidden;border-radius:11px;width:36px;height:36px;display:grid;place-items:center;font-weight:800;font-size:13px;border:1px solid #ffffff1c;background:#161d32}
+    .badge{position:relative;flex:0 0 34px;overflow:hidden;border-radius:11px;width:34px;height:34px;min-width:34px;display:grid;place-items:center;font-weight:800;font-size:13px;border:1px solid #ffffff1c;background:#161d32}
     .badge img,header .badge img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#161d32;border-radius:inherit}
     .secTitle{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:4px 2px 10px}
     .secTitle h3{margin:0;font-size:16px;font-weight:800;color:#fff;display:flex;align-items:center;gap:8px}
@@ -7187,7 +7187,7 @@ _MT_SOURCE_JS = r"""
       .langWarn{margin-inline:10px;font-size:12px}
       nav{padding-block:7px}
       .tabs{width:100%;order:5;flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;scrollbar-width:none;border-radius:14px}
-      .tabs button{font-size:12px;padding:7px 11px;white-space:nowrap;flex:1}
+      .tabs button{font-size:12px;padding:7px 11px;white-space:nowrap;flex:0 0 auto}
       .hero{gap:14px;padding:15px 12px;min-height:190px;border-radius:18px}
       .hero h2{font-size:17px;margin:6px 0 10px}
       .hero .read,.hero .save{padding:9px 13px;font-size:12px;margin-inline-end:4px}
@@ -7208,13 +7208,14 @@ _MT_SOURCE_JS = r"""
       .rail .save,.rail .mark{width:29px;height:29px;font-size:16px}
       .tile b{font-size:12.5px}
       .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 10px}
-      .siteQuickGrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+      .siteQuickGrid{grid-template-columns:1fr;gap:8px}
       .shelf{grid-template-columns:1fr}
       .chapter button:not(.grow){font-size:11.5px;min-height:35px}
+      nav select{max-width:100%}
       #start small{display:none}
       footer{padding-bottom:max(12px,env(safe-area-inset-bottom))}
     }
-    @media(max-width:480px){nav .titles+select,nav .jumpMenu{flex:1;max-width:60%}}
+    @media(max-width:480px){nav .titles+select,nav .jumpMenu{flex:1 1 100%;max-width:100%}}
     </style>
     <div class="launch"><button id="start" type="button"><span>منابع و فصل‌ها</span><small>انتخاب سایت، جست‌وجوی اثر و دریافت روی سرور</small><span>‹</span></button><button id="saved" type="button">نشانک‌ها</button></div>
     <dialog dir="rtl" aria-label="منابع"><header><button id="back">برگشت</button><strong></strong><button id="close" aria-label="بستن">✕</button></header>
