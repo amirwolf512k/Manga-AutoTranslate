@@ -128,10 +128,83 @@ def _ky_web():
     )
 
 
+_KY_PROXY_FEED = "https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/protocols/https/data.json"
+_KY_PUBLIC_ROUTES = (0, ())
+_KY_PROXY_LOCK = _ky_thread.RLock()
+
+
+def _ky_public_proxy_options(entries):
+    """Accept only public numeric endpoints, never URLs supplied by a client."""
+    import ipaddress
+
+    routes = []
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.get("https") is not True:
+            continue
+        try:
+            host = ipaddress.IPv4Address(str(entry.get("ip")))
+        except ValueError:
+            continue
+        port = entry.get("port")
+        if (
+            not host.is_global
+            or host.is_multicast
+            or host.is_reserved
+            or host.is_loopback
+            or port not in (443, 8080, 8443)
+            or type(port) is not int
+        ):
+            continue
+        # Java's https.proxyHost uses CONNECT. The extension still validates
+        # the origin's TLS certificate and the proxy never handles plain HTTP.
+        routes.append(f"http://{host}:{port}")
+    return list(dict.fromkeys(routes))
+
+
+def _ky_public_proxy_routes():
+    global _KY_PUBLIC_ROUTES
+    import random
+    import requests
+
+    with _KY_PROXY_LOCK:
+        now = _ky_time.monotonic()
+        until, saved = _KY_PUBLIC_ROUTES
+        if now >= until:
+            try:
+                with requests.get(
+                    _KY_PROXY_FEED, timeout=(4, 8), allow_redirects=False, stream=True
+                ) as response:
+                    if response.status_code != 200:
+                        raise ValueError()
+                    body = bytearray()
+                    for part in response.iter_content(65536):
+                        body.extend(part)
+                        if len(body) > 4 * 1024 * 1024:
+                            raise ValueError()
+                options = _ky_public_proxy_options(_ky_json.loads(body))
+                random.SystemRandom().shuffle(options)
+                saved = tuple(sorted(options, key=lambda a: not a.endswith(":443"))[:2])
+            except (requests.RequestException, TypeError, ValueError):
+                saved = ()
+            _KY_PUBLIC_ROUTES = (now + (900 if saved else 60), saved)
+        if not saved:
+            raise _KYMessage("نشانی قابل‌استفاده از Proxifly دریافت نشد.")
+        return saved
+
+
+def _ky_proxifly():
+    return (
+        _ky_web()
+        and _ky_os.getenv("MANGA_SOURCE_PROXY", "").strip().lower() == "proxifly"
+    )
+
+
 def _ky_fallback_address():
     # Never accept a proxy, origin, or credentials from a library API request.
     if not _ky_web():
         return ""
+    if _ky_proxifly():
+        return _ky_public_proxy_routes()[0]
     address = _ky_os.getenv("MANGA_SOURCE_PROXY", "").strip()
     if address:
         p = _ky_split(address)
@@ -183,21 +256,28 @@ class _KYEngine:
         )
         if result.get("errors"):
             info = str(result["errors"][0].get("message", "")).splitlines()[0][:220]
-            if _ky_re.search(
-                r"(?i)\b(401|403|429|451)\b|challenge|captcha|login required|cloudflare",
-                info,
+            if self.proxy and _ky_re.search(
+                r"(?i)unexpected response code for connect|proxy authentication", info
             ):
-                raise _KYMessage(
-                    "سایت دسترسی سرور را نپذیرفت یا به ورود نیاز دارد. «باز کردن سایت» را بزنید."
-                )
+                raise _KYTransport("اتصال به پروکسی برقرار نشد.")
+            if _ky_re.search(r"(?i)challenge|captcha|cloudflare", info):
+                raise _KYMessage("سایت به تأیید مرورگر نیاز دارد.")
+            if _ky_re.search(r"(?i)\b401\b|login required", info):
+                raise _KYMessage("برای این منبع ورود به سایت لازم است.")
+            if _ky_re.search(r"\b429\b", info):
+                raise _KYMessage("تعداد درخواست‌ها زیاد است. کمی بعد تلاش کنید.")
+            if _ky_re.search(r"\b(403|451)\b", info):
+                raise _KYMessage("سایت دسترسی سرور را نپذیرفت.")
             if _ky_re.search(
-                r"(?i)timed? ?out|unknownhost|connection (reset|refused)|unable to resolve|failed to connect|no route|unreachable|\b50[0234]\b",
+                r"(?i)timed? ?out|unknownhost|connection (reset|refused)|unable to resolve|failed to connect|unexpected end of stream|no route|unreachable|\b50[0234]\b",
                 info,
             ):
                 raise _KYTransport("اتصال سرور به سایت برقرار نشد.")
+            if "No chapters found" in info:
+                raise _KYMessage("این منبع برای زبان انتخابی فصل قابل خواندن ندارد.")
             if "CEF" in info or "WebView" in info:
                 raise _KYMessage(
-                    "این افزونه به مرورگر نیاز دارد. «باز کردن سایت» را بزنید و فصل را انتخاب کنید."
+                    "این افزونه به مرورگر نیاز دارد. فصل را در خود سایت انتخاب کنید."
                 )
             raise _KYMessage(
                 "این منبع پاسخ نداد. زبان، دسترسی سایت یا نیاز به ورود را بررسی کنید."
@@ -237,7 +317,8 @@ class _KYEngine:
         if certs.is_file() and _KYPath(java).is_relative_to(root):
             opts.append("-Djavax.net.ssl.trustStore=" + str(certs))
         for proto in ("http", "https"):
-            proxy = _ky_split(self.proxy or _ky_os.getenv(proto.upper() + "_PROXY", ""))
+            use_proxy = self.proxy if proto == "https" or not _ky_proxifly() else ""
+            proxy = _ky_split(use_proxy or _ky_os.getenv(proto.upper() + "_PROXY", ""))
             if proxy.hostname and proxy.port and not proxy.username:
                 opts.extend(
                     [
@@ -514,6 +595,8 @@ def _ky_mature(tags):
 
 def _ky_fallback():
     global _KY_FALLBACK
+    if _KY_FALLBACK is not None and getattr(_KY_FALLBACK, "has_results", False):
+        return _KY_FALLBACK
     address = _ky_fallback_address()
     if not address:
         return None
@@ -521,6 +604,40 @@ def _ky_fallback():
         if _KY_FALLBACK is None:
             _KY_FALLBACK = _KYEngine(address)
         return _KY_FALLBACK
+
+
+def _ky_proxy_browse(fetch):
+    # Serialize connection setup. Once an engine returns real titles, keep its
+    # database and identifiers stable for cover/chapter/download requests.
+    global _KY_FALLBACK
+    with _KY_PROXY_LOCK:
+        engine = _ky_fallback()
+        if engine is None:
+            raise _KYMessage("اتصال سرور قطع شد و پروکسی منابع تنظیم نشده است.")
+        if not _ky_proxifly():
+            return engine, fetch(engine)
+        routes = (
+            (engine.proxy,)
+            if getattr(engine, "has_results", False)
+            else _ky_public_proxy_routes()
+        )
+        for address in routes:
+            if engine.proxy != address:
+                if engine.process is not None and engine.process.poll() is None:
+                    engine.process.terminate()
+                    try:
+                        engine.process.wait(timeout=5)
+                    except _ky_sub.TimeoutExpired:
+                        engine.process.kill()
+                        engine.process.wait()
+                engine = _KY_FALLBACK = _KYEngine(address)
+            try:
+                result = fetch(engine)
+            except (_KYTransport, TimeoutError, ConnectionError):
+                continue
+            engine.has_results = True
+            return engine, result
+        raise _KYMessage("پروکسی به این سایت وصل نشد. کمی بعد دوباره تلاش کنید.")
 
 
 def _ky_browse(row, payload):
@@ -537,22 +654,32 @@ def _ky_browse(row, payload):
         )
 
     engine = _KY_ENGINE
-    try:
-        result = fetch(engine)
-    except (_KYTransport, TimeoutError, ConnectionError) as error:
-        engine = _ky_fallback()
-        if engine is None:
-            raise _KYMessage(
-                "اتصال سرور به سایت قطع شد. «باز کردن سایت» را امتحان کنید."
-            ) from error
-        result = fetch(engine)
+    # Only the anonymous manga engine is eligible. A site response requiring
+    # sign-in, consent or rate limiting is final, not a connection failure.
+    if (
+        _ky_proxifly()
+        and row[0] in ("MangaFire", "Comix")
+        and row[1].startswith("https://")
+    ):
+        engine, result = _ky_proxy_browse(fetch)
+    else:
+        try:
+            result = fetch(engine)
+        except (_KYTransport, TimeoutError, ConnectionError):
+            if _ky_proxifly() and not row[1].startswith("https://"):
+                raise
+            engine, result = _ky_proxy_browse(fetch)
     cards = []
+    seen_urls = set()
     for item in result["mangas"][:100]:
         # The fallback engine uses its own database. Keep its IDs distinct.
         mid = item["id"] if engine is _KY_ENGINE else -item["id"]
         url = _ky_link(row, item)
         if not url or url.rstrip("/") == row[1].rstrip("/"):
             continue
+        if url.rstrip("/") in seen_urls:
+            continue
+        seen_urls.add(url.rstrip("/"))
         _KY_KNOWN[row[3], mid] = url
         cards.append(
             dict(
@@ -571,6 +698,56 @@ def _ky_browse(row, payload):
     return result
 
 
+def _ky_group_chapters(rows):
+    """Collapse duplicate links; keep releases of a chapter as selectable alternatives."""
+    import unicodedata
+    from urllib.parse import parse_qsl
+
+    seen = set()
+    groups = {}
+    for item in rows:
+        address = _ky_split(item["url"])
+        params = tuple(
+            (k, v)
+            for k, v in parse_qsl(address.query, keep_blank_values=True)
+            if not k.lower().startswith("utm_") and k.lower() not in ("gclid", "fbclid")
+        )
+        url_key = (
+            address.hostname,
+            address.path.rstrip("/"),
+            params,
+            address.fragment if address.fragment.startswith(("/", "!")) else "",
+        )
+        if url_key in seen:
+            continue
+        seen.add(url_key)
+        name = unicodedata.normalize("NFKC", item["name"]).casefold()
+        name = " ".join(name.split())
+        name = _ky_re.sub(r"\b(?:ch(?:apter)?|episode|ep)\.?\s*(?=\d)", "ch ", name)
+        name = _ky_re.sub(r"\bvol(?:ume)?\.?\s*(?=\d)", "vol ", name)
+        name = _ky_re.sub(r"(?<![.\d])0+(?=\d)", "", name)
+        # Don't combine different volumes, split chapters, specials or extra pages.
+        number = item.get("number")
+        if number is not None and number >= 0:
+            name = _ky_re.sub(r"^(vol \d+\s*)?ch (\d+)(?:\.0+)?$", r"\1ch \2", name)
+            if _ky_re.fullmatch(r"\d+(?:\.\d+)?", name):
+                name = "ch " + name
+        key = (
+            (number, name)
+            if name and number is not None and number >= 0
+            else ("url", url_key)
+        )
+        groups.setdefault(key, []).append(item)
+    result = []
+    for versions in groups.values():
+        if len(versions) == 1:
+            result.append(versions[0])
+        else:
+            versions.sort(key=lambda v: v["uploaded"], reverse=True)
+            result.append(dict(versions[0], versions=versions))
+    return result
+
+
 def _ky_details(row, mid, engine):
     sid = row[3]
     key = (sid, mid)
@@ -579,7 +756,7 @@ def _ky_details(row, mid, engine):
         return cached[1]
     with _KY_META_SLOTS:
         result = engine.query(
-            "mutation($id:Int!){fetchMangaAndChapters(input:{id:$id,fetchManga:true,fetchChapters:true}){manga{genre} chapters{id name url realUrl chapterNumber sourceOrder uploadDate}}}",
+            "mutation($id:Int!){fetchMangaAndChapters(input:{id:$id,fetchManga:true,fetchChapters:true}){manga{genre} chapters{id name url realUrl chapterNumber sourceOrder uploadDate scanlator}}}",
             id=abs(mid),
         )
     rows = []
@@ -601,9 +778,11 @@ def _ky_details(row, mid, engine):
                 url=url,
                 number=item.get("chapterNumber"),
                 uploaded=uploaded,
+                scanlator=(item.get("scanlator") or "")[:90],
             )
         )
     latest = max(rows, key=lambda r: r["uploaded"], default=None)
+    rows = _ky_group_chapters(rows)
     data = dict(
         chapters=rows,
         latest=latest,
@@ -626,6 +805,7 @@ def _ky_call(req):
                 for r in _ky_catalog().values()
                 if adult or r[5] != "NSFW"
             ],
+            "proxyMode": "proxifly" if _ky_proxifly() else "",
             "proxyConfigured": bool(_ky_web() and _ky_os.getenv("MANGA_SOURCE_PROXY")),
         }
     row = _ky_catalog().get(sid)

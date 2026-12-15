@@ -3434,68 +3434,101 @@ function mtChapterPicker(send, doc = document, download = null) {
   // Only entered after an explicit device-download click. A same-origin frame
   // lets the original site's reader do its normal lazy loading.
   let running = false, stop = false, frame
+  // Remain in the user's browser. No session data or verification answers are read.
+  const viewer = create('div')
+  viewer.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;z-index:2147483647!important;background:#0f172a!important;display:flex!important;flex-direction:column!important'
+  const controls = create('div')
+  controls.style.cssText='display:flex;align-items:center;gap:10px;direction:rtl;padding:10px;color:#fff;font:13px/1.7 Tahoma,Arial,sans-serif'
+  const hint=create('span')
+  hint.style.flex='1'
+  const quit=create('button')
+  quit.type='button'; quit.textContent='توقف'
+  quit.style.cssText='background:#402331;color:#ffc8d0;border:0;border-radius:12px;padding:10px 14px;cursor:pointer'
+  quit.onclick=()=>{stop=true; frame?.remove(); viewer.remove()}
+  controls.append(hint,quit);viewer.append(controls)
   async function localRead(url, status) {
     const sleep = ms => new Promise(resolve=>win.setTimeout(resolve,ms))
     frame = create('iframe')
     frame.title = 'بارگیری فصل انتخاب‌شده'
-    frame.setAttribute('aria-hidden','true')
-    frame.style.cssText='position:fixed!important;left:0!important;top:0!important;opacity:0!important;width:920px!important;height:1500px!important;pointer-events:none!important;z-index:-1!important'
+    frame.style.cssText='display:block!important;position:static!important;flex:1!important;border:none!important;width:100%!important;min-height:0!important;background:white!important'
     frame.src = url
-    doc.body.append(frame)
-    const end = Date.now()+120000
+    hint.textContent=status+' • اگر سایت تأیید خواست، همین‌جا انجام دهید.'
+    viewer.append(frame)
+    doc.body.append(viewer)
+    let end = Date.now()+120000
     function guard() {
       if (stop || !frame.isConnected || Date.now()>end) throw Error()
     }
+    const reader='.rpage-page,.reader-page,.reading-content img,#readerarea img,.chapter-pages img,.reader-container img,img[alt^="Page "]'
     let d
-    for (let k=0;k<100;k++) {
-      guard()
-      d=frame.contentDocument
-      if (d && d.URL!=='about:blank' && d.querySelector('.rpage-page,.reader-page,.reading-content img,#readerarea img,img[alt^="Page "],main img,article img')) break
-      await sleep(180)
+    async function waitForReader(){
+      const started=Date.now()
+      end=started+300000
+      while(true){
+        guard()
+        const current=frame.contentDocument
+        if(current && current.URL!=='about:blank' && new URL(current.URL).origin===win.location.origin){
+          if(current.querySelector(reader)||[...current.querySelectorAll('main img,article img')].some(pic=>pic.naturalWidth>=260&&pic.naturalHeight>=180)){
+            d=current;end=Date.now()+120000
+            hint.textContent=status+' • در حال دریافت تصویرها'
+            return
+          }
+        }else if(Date.now()-started>12000)throw Error()
+        if(Date.now()-started>2500)hint.textContent=status+' • منتظر نمایش فصل… هر بار که سایت تأیید خواست، در همین پنجره انجام دهید.'
+        await sleep(300)
+      }
     }
-    guard()
-    if (!d || d.URL==='about:blank' || new URL(d.URL).origin!==win.location.origin) throw Error()
+    await waitForReader()
     await sleep(450)
-    const cards=d.querySelectorAll('.rpage-page,.reader-page')
-    const expected=Math.max(cards.length,d.querySelectorAll('[aria-label^="Go to page "],.reader-swiper .swiper-slide:not(:last-child)').length)
-    const urls = new Map()
-    const collect = () => {
+    // A second challenge may navigate the frame even during page collection.
+    while (true) {
       guard()
-      const pics=[...d.images].filter(el=>!el.closest('nav,aside,header,footer,.ad,.ads'))
-      const main=pics.filter(el=>el.closest('.rpage-page,.reader-page,.reading-content,.reader-area,.chapter-pages,#readerarea,.chapter-content,.page-break,.reader-container,[data-page]') || /^page\s*\d+/i.test(el.alt))
-      for(const img of main.length ? main : pics) {
-        const src=img.currentSrc || img.src
-        if(!/^https?:/i.test(src) || urls.has(src) || /logo|avatar|spinner|loading|banner|cover|placeholder/i.test(img.className+' '+img.alt)) continue
-        if (!main.length && (img.naturalWidth<260 || img.naturalHeight<180)) continue
-        if (img.naturalWidth && img.naturalWidth<80) continue
-        urls.set(src, Number(img.closest('[data-page]')?.dataset.page || img.alt.match(/^page\s*(\d+)/i)?.[1]) || urls.size+1)
+      if(frame.contentDocument!==d)await waitForReader()
+      const cards=d.querySelectorAll('.rpage-page,.reader-page')
+      const expected=Math.max(cards.length,d.querySelectorAll('[aria-label^="Go to page "],.reader-swiper .swiper-slide:not(:last-child)').length)
+      const urls = new Map()
+      const collect = () => {
+        guard()
+        if(frame.contentDocument!==d)return false
+        const pics=[...d.images].filter(el=>!el.closest('nav,aside,header,footer,.ad,.ads'))
+        const main=pics.filter(el=>el.closest('.rpage-page,.reader-page,.reading-content,.reader-area,.chapter-pages,#readerarea,.chapter-content,.page-break,.reader-container,[data-page]') || /^page\s*\d+/i.test(el.alt))
+        for(const img of main.length ? main : pics) {
+          const src=img.currentSrc || img.src
+          if(!/^https?:/i.test(src) || urls.has(src) || /logo|avatar|spinner|loading|banner|cover|placeholder/i.test(img.className+' '+img.alt)) continue
+          if (!main.length && (img.naturalWidth<260 || img.naturalHeight<180)) continue
+          if (img.naturalWidth && img.naturalWidth<80) continue
+          urls.set(src, Number(img.closest('[data-page]')?.dataset.page || img.alt.match(/^page\s*(\d+)/i)?.[1]) || urls.size+1)
+        }
+        if (urls.size>600) throw Error()
+        hint.textContent=status+' • '+urls.size.toLocaleString('fa-IR')+' تصویر • اگر تأیید خواست، همین‌جا انجام دهید.'
+        return true
       }
-      if (urls.size>600) throw Error()
-      message(status+' • '+urls.size.toLocaleString('fa-IR')+' تصویر')
+      if(!collect())continue
+      if (cards.length) {
+        for(let i=0;i<cards.length;i+=3) {
+          const card=cards[Math.min(i+1,cards.length-1)]
+          const scroller = card.closest('.rpage-main')
+          if(scroller && scroller.scrollHeight>scroller.clientHeight) scroller.scrollTop=card.offsetTop
+          else d.defaultView.scrollTo(0,card.getBoundingClientRect().top+d.defaultView.scrollY-200)
+          await sleep(195)
+          if(!collect())break
+        }
+      } else {
+        let stable=0
+        while(stable<5) {
+          const w=d.defaultView
+          w.scrollBy(0,w.innerHeight*.88)
+          await sleep(200)
+          if(!collect())break
+          stable=w.scrollY+w.innerHeight>=d.documentElement.scrollHeight-4 ? stable+1 : 0
+        }
+      }
+      if(frame.contentDocument!==d)continue
+      for (let i=0;i<10 && (!urls.size || urls.size<expected); i++) { await sleep(280); if(!collect())break }
+      if(frame.contentDocument!==d)continue
+      if (!urls.size || urls.size<expected) throw Error()
+      return [...urls.keys()].sort((a,b)=>urls.get(a)-urls.get(b))
     }
-    collect()
-    if (cards.length) {
-      for(let i=0;i<cards.length;i+=3) {
-        const card=cards[Math.min(i+1,cards.length-1)]
-        const scroller = card.closest('.rpage-main')
-        if(scroller && scroller.scrollHeight>scroller.clientHeight) scroller.scrollTop=card.offsetTop
-        else d.defaultView.scrollTo(0,card.getBoundingClientRect().top+d.defaultView.scrollY-200)
-        await sleep(195)
-        collect()
-      }
-    } else {
-      let stable=0
-      while(stable<5) {
-        const w=d.defaultView
-        w.scrollBy(0,w.innerHeight*.88)
-        await sleep(200)
-        collect()
-        stable=w.scrollY+w.innerHeight>=d.documentElement.scrollHeight-4 ? stable+1 : 0
-      }
-    }
-    for (let i=0;i<10 && (!urls.size || urls.size<expected); i++) { await sleep(280); collect() }
-    if (!urls.size || urls.size<expected) throw Error()
-    return [...urls.keys()].sort((a,b)=>urls.get(a)-urls.get(b))
   }
   $('#device').hidden = !download
   $('#device').onclick = async ev => {
@@ -3509,7 +3542,7 @@ function mtChapterPicker(send, doc = document, download = null) {
         const status='دریافت فصل '+(i+1)+' از '+list.length
         message(status)
         const images=await localRead(list[i],status)
-        frame.remove()
+        frame.remove();viewer.remove()
         chapters.push({url:list[i],images})
       }
       if (stop) return
@@ -3517,8 +3550,8 @@ function mtChapterPicker(send, doc = document, download = null) {
       await download(chapters)
       message('تصاویر به بخش دریافت منتقل شدند')
     } catch (_) {
-      message('فصل کامل در دسترس نبود. آن را باز کنید و «ضبط» را بزنید.')
-    } finally { running=false; frame?.remove() }
+      message(stop?'دریافت متوقف شد.':'فصل کامل در دسترس نبود. صفحهٔ فصل را مستقیم باز کنید و «ضبط» را بزنید.')
+    } finally { running=false; frame?.remove();viewer.remove() }
   }
   function paint() {
     const list = [...selected]
@@ -3580,7 +3613,7 @@ function mtChapterPicker(send, doc = document, download = null) {
     }
     if (changed) paint()
   }
-  $('#reset').onclick = () => { stop=true; frame?.remove(); selected.clear(); paint() }
+  $('#reset').onclick = () => { stop=true; frame?.remove(); viewer.remove(); selected.clear(); paint() }
   $('#more').onclick = () => {
     if (running) return
     const keys = [...new Set([...rows.values()].filter(r=>r.host.getClientRects().length).map(r=>r.key))]
@@ -3603,7 +3636,7 @@ function mtChapterPicker(send, doc = document, download = null) {
   })
   observer.observe(doc.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['href']})
   scan()
-  return () => { stop=true; frame?.remove(); observer.disconnect(); win.clearTimeout(timer); tray.remove()
+  return () => { stop=true; frame?.remove(); viewer.remove(); observer.disconnect(); win.clearTimeout(timer); tray.remove()
     for (const r of rows.values()) r.host.remove()
     rows.clear(); selected.clear()
   }
@@ -3656,68 +3689,101 @@ function mtChapterPicker(send, doc = document, download = null) {
   // Only entered after an explicit device-download click. A same-origin frame
   // lets the original site's reader do its normal lazy loading.
   let running = false, stop = false, frame
+  // Remain in the user's browser. No session data or verification answers are read.
+  const viewer = create('div')
+  viewer.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;z-index:2147483647!important;background:#0f172a!important;display:flex!important;flex-direction:column!important'
+  const controls = create('div')
+  controls.style.cssText='display:flex;align-items:center;gap:10px;direction:rtl;padding:10px;color:#fff;font:13px/1.7 Tahoma,Arial,sans-serif'
+  const hint=create('span')
+  hint.style.flex='1'
+  const quit=create('button')
+  quit.type='button'; quit.textContent='توقف'
+  quit.style.cssText='background:#402331;color:#ffc8d0;border:0;border-radius:12px;padding:10px 14px;cursor:pointer'
+  quit.onclick=()=>{stop=true; frame?.remove(); viewer.remove()}
+  controls.append(hint,quit);viewer.append(controls)
   async function localRead(url, status) {
     const sleep = ms => new Promise(resolve=>win.setTimeout(resolve,ms))
     frame = create('iframe')
     frame.title = 'بارگیری فصل انتخاب‌شده'
-    frame.setAttribute('aria-hidden','true')
-    frame.style.cssText='position:fixed!important;left:0!important;top:0!important;opacity:0!important;width:920px!important;height:1500px!important;pointer-events:none!important;z-index:-1!important'
+    frame.style.cssText='display:block!important;position:static!important;flex:1!important;border:none!important;width:100%!important;min-height:0!important;background:white!important'
     frame.src = url
-    doc.body.append(frame)
-    const end = Date.now()+120000
+    hint.textContent=status+' • اگر سایت تأیید خواست، همین‌جا انجام دهید.'
+    viewer.append(frame)
+    doc.body.append(viewer)
+    let end = Date.now()+120000
     function guard() {
       if (stop || !frame.isConnected || Date.now()>end) throw Error()
     }
+    const reader='.rpage-page,.reader-page,.reading-content img,#readerarea img,.chapter-pages img,.reader-container img,img[alt^="Page "]'
     let d
-    for (let k=0;k<100;k++) {
-      guard()
-      d=frame.contentDocument
-      if (d && d.URL!=='about:blank' && d.querySelector('.rpage-page,.reader-page,.reading-content img,#readerarea img,img[alt^="Page "],main img,article img')) break
-      await sleep(180)
+    async function waitForReader(){
+      const started=Date.now()
+      end=started+300000
+      while(true){
+        guard()
+        const current=frame.contentDocument
+        if(current && current.URL!=='about:blank' && new URL(current.URL).origin===win.location.origin){
+          if(current.querySelector(reader)||[...current.querySelectorAll('main img,article img')].some(pic=>pic.naturalWidth>=260&&pic.naturalHeight>=180)){
+            d=current;end=Date.now()+120000
+            hint.textContent=status+' • در حال دریافت تصویرها'
+            return
+          }
+        }else if(Date.now()-started>12000)throw Error()
+        if(Date.now()-started>2500)hint.textContent=status+' • منتظر نمایش فصل… هر بار که سایت تأیید خواست، در همین پنجره انجام دهید.'
+        await sleep(300)
+      }
     }
-    guard()
-    if (!d || d.URL==='about:blank' || new URL(d.URL).origin!==win.location.origin) throw Error()
+    await waitForReader()
     await sleep(450)
-    const cards=d.querySelectorAll('.rpage-page,.reader-page')
-    const expected=Math.max(cards.length,d.querySelectorAll('[aria-label^="Go to page "],.reader-swiper .swiper-slide:not(:last-child)').length)
-    const urls = new Map()
-    const collect = () => {
+    // A second challenge may navigate the frame even during page collection.
+    while (true) {
       guard()
-      const pics=[...d.images].filter(el=>!el.closest('nav,aside,header,footer,.ad,.ads'))
-      const main=pics.filter(el=>el.closest('.rpage-page,.reader-page,.reading-content,.reader-area,.chapter-pages,#readerarea,.chapter-content,.page-break,.reader-container,[data-page]') || /^page\s*\d+/i.test(el.alt))
-      for(const img of main.length ? main : pics) {
-        const src=img.currentSrc || img.src
-        if(!/^https?:/i.test(src) || urls.has(src) || /logo|avatar|spinner|loading|banner|cover|placeholder/i.test(img.className+' '+img.alt)) continue
-        if (!main.length && (img.naturalWidth<260 || img.naturalHeight<180)) continue
-        if (img.naturalWidth && img.naturalWidth<80) continue
-        urls.set(src, Number(img.closest('[data-page]')?.dataset.page || img.alt.match(/^page\s*(\d+)/i)?.[1]) || urls.size+1)
+      if(frame.contentDocument!==d)await waitForReader()
+      const cards=d.querySelectorAll('.rpage-page,.reader-page')
+      const expected=Math.max(cards.length,d.querySelectorAll('[aria-label^="Go to page "],.reader-swiper .swiper-slide:not(:last-child)').length)
+      const urls = new Map()
+      const collect = () => {
+        guard()
+        if(frame.contentDocument!==d)return false
+        const pics=[...d.images].filter(el=>!el.closest('nav,aside,header,footer,.ad,.ads'))
+        const main=pics.filter(el=>el.closest('.rpage-page,.reader-page,.reading-content,.reader-area,.chapter-pages,#readerarea,.chapter-content,.page-break,.reader-container,[data-page]') || /^page\s*\d+/i.test(el.alt))
+        for(const img of main.length ? main : pics) {
+          const src=img.currentSrc || img.src
+          if(!/^https?:/i.test(src) || urls.has(src) || /logo|avatar|spinner|loading|banner|cover|placeholder/i.test(img.className+' '+img.alt)) continue
+          if (!main.length && (img.naturalWidth<260 || img.naturalHeight<180)) continue
+          if (img.naturalWidth && img.naturalWidth<80) continue
+          urls.set(src, Number(img.closest('[data-page]')?.dataset.page || img.alt.match(/^page\s*(\d+)/i)?.[1]) || urls.size+1)
+        }
+        if (urls.size>600) throw Error()
+        hint.textContent=status+' • '+urls.size.toLocaleString('fa-IR')+' تصویر • اگر تأیید خواست، همین‌جا انجام دهید.'
+        return true
       }
-      if (urls.size>600) throw Error()
-      message(status+' • '+urls.size.toLocaleString('fa-IR')+' تصویر')
+      if(!collect())continue
+      if (cards.length) {
+        for(let i=0;i<cards.length;i+=3) {
+          const card=cards[Math.min(i+1,cards.length-1)]
+          const scroller = card.closest('.rpage-main')
+          if(scroller && scroller.scrollHeight>scroller.clientHeight) scroller.scrollTop=card.offsetTop
+          else d.defaultView.scrollTo(0,card.getBoundingClientRect().top+d.defaultView.scrollY-200)
+          await sleep(195)
+          if(!collect())break
+        }
+      } else {
+        let stable=0
+        while(stable<5) {
+          const w=d.defaultView
+          w.scrollBy(0,w.innerHeight*.88)
+          await sleep(200)
+          if(!collect())break
+          stable=w.scrollY+w.innerHeight>=d.documentElement.scrollHeight-4 ? stable+1 : 0
+        }
+      }
+      if(frame.contentDocument!==d)continue
+      for (let i=0;i<10 && (!urls.size || urls.size<expected); i++) { await sleep(280); if(!collect())break }
+      if(frame.contentDocument!==d)continue
+      if (!urls.size || urls.size<expected) throw Error()
+      return [...urls.keys()].sort((a,b)=>urls.get(a)-urls.get(b))
     }
-    collect()
-    if (cards.length) {
-      for(let i=0;i<cards.length;i+=3) {
-        const card=cards[Math.min(i+1,cards.length-1)]
-        const scroller = card.closest('.rpage-main')
-        if(scroller && scroller.scrollHeight>scroller.clientHeight) scroller.scrollTop=card.offsetTop
-        else d.defaultView.scrollTo(0,card.getBoundingClientRect().top+d.defaultView.scrollY-200)
-        await sleep(195)
-        collect()
-      }
-    } else {
-      let stable=0
-      while(stable<5) {
-        const w=d.defaultView
-        w.scrollBy(0,w.innerHeight*.88)
-        await sleep(200)
-        collect()
-        stable=w.scrollY+w.innerHeight>=d.documentElement.scrollHeight-4 ? stable+1 : 0
-      }
-    }
-    for (let i=0;i<10 && (!urls.size || urls.size<expected); i++) { await sleep(280); collect() }
-    if (!urls.size || urls.size<expected) throw Error()
-    return [...urls.keys()].sort((a,b)=>urls.get(a)-urls.get(b))
   }
   $('#device').hidden = !download
   $('#device').onclick = async ev => {
@@ -3731,7 +3797,7 @@ function mtChapterPicker(send, doc = document, download = null) {
         const status='دریافت فصل '+(i+1)+' از '+list.length
         message(status)
         const images=await localRead(list[i],status)
-        frame.remove()
+        frame.remove();viewer.remove()
         chapters.push({url:list[i],images})
       }
       if (stop) return
@@ -3739,8 +3805,8 @@ function mtChapterPicker(send, doc = document, download = null) {
       await download(chapters)
       message('تصاویر به بخش دریافت منتقل شدند')
     } catch (_) {
-      message('فصل کامل در دسترس نبود. آن را باز کنید و «ضبط» را بزنید.')
-    } finally { running=false; frame?.remove() }
+      message(stop?'دریافت متوقف شد.':'فصل کامل در دسترس نبود. صفحهٔ فصل را مستقیم باز کنید و «ضبط» را بزنید.')
+    } finally { running=false; frame?.remove();viewer.remove() }
   }
   function paint() {
     const list = [...selected]
@@ -3802,7 +3868,7 @@ function mtChapterPicker(send, doc = document, download = null) {
     }
     if (changed) paint()
   }
-  $('#reset').onclick = () => { stop=true; frame?.remove(); selected.clear(); paint() }
+  $('#reset').onclick = () => { stop=true; frame?.remove(); viewer.remove(); selected.clear(); paint() }
   $('#more').onclick = () => {
     if (running) return
     const keys = [...new Set([...rows.values()].filter(r=>r.host.getClientRects().length).map(r=>r.key))]
@@ -3825,7 +3891,7 @@ function mtChapterPicker(send, doc = document, download = null) {
   })
   observer.observe(doc.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['href']})
   scan()
-  return () => { stop=true; frame?.remove(); observer.disconnect(); win.clearTimeout(timer); tray.remove()
+  return () => { stop=true; frame?.remove(); viewer.remove(); observer.disconnect(); win.clearTimeout(timer); tray.remove()
     for (const r of rows.values()) r.host.remove()
     rows.clear(); selected.clear()
   }
@@ -7108,6 +7174,20 @@ _MT_SOURCE_JS = r"""
     .loadingText{color:#ada7c2;font-size:14px;padding:22px 6px}
     .empty{padding:25px 5px;line-height:2;color:#b5bcd1}
     .feed{min-height:200px}
+    .manualAccess{flex-basis:100%;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:7px}
+    .manualAccess small{flex:1;min-width:min(200px,100%);display:block;line-height:1.8}
+    .manualAccess details{width:100%;margin:0;background:#222339;padding:9px 12px}
+    .manualAccess summary{color:#ffbedf;font-size:13px}
+    .manualAccess details button{margin-top:6px}
+    #info:not(:empty){max-height:32vh;overflow:auto}
+    .searchResults .feed{min-height:0;padding-bottom:10px}
+    .searchResults .empty,.searchResults .loadingText{padding:10px}
+    .searchResults .error{padding-block:8px}
+    nav input[type=search]{min-width:min(205px,100%)}
+    nav .titles{font-size:13px;white-space:nowrap}
+    .chapter .edition{max-width:100%;font-size:12px;padding:8px;color:#ffbfdc}
+    #info .tiny{color:#fbc1dc}
+    @media(max-width:480px){nav .titles+select,nav .jumpMenu{flex:1;max-width:60%}}
     .feed .error{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
     .tiny{font-size:12px;padding:7px 10px}
     footer{background:#161725f7}
@@ -7194,13 +7274,43 @@ _MT_SOURCE_JS = r"""
     el('strong').textContent=title;el('#back').hidden=!back;el('#back').onclick=back;
     return epoch
   }
-  function failed(id,error,retry){
+  function failed(id,error,retry,url=source?.[1]){
     if(id!==epoch)return;
     info.className='';info.textContent=error.message;button(foot,'تلاش دوباره',retry)
+    if(url)manualAccess(info,url)
   }
-  function openSite(url){
-    if(native)button(nav,'باز کردن سایت',()=>alert('MTSITE '+url));
-    else link(nav,'باز کردن سایت',url)
+  const siteWindows=new Map();
+  function openSite(url,parent=nav,label='باز کردن سایت'){
+    if(native)return button(parent,label,()=>alert('MTSITE '+url));
+    if(window.pywebview?.api?.openBrowser)return button(parent,label,()=>window.pywebview.api.openBrowser(url));
+    const target=link(parent,label,url);
+    target.onclick=e=>{
+      if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
+      const existing=siteWindows.get(url);
+      if(existing&&!existing.closed){e.preventDefault();existing.focus();return}
+      const tab=window.open('about:blank','_blank');
+      if(!tab)return;
+      tab.opener=null;
+      tab.location.replace(url);
+      siteWindows.set(url,tab);e.preventDefault()
+    };
+    return target
+  }
+  function manualAccess(parent,url){
+    const prompt=add(parent,'div','','manualAccess');
+    openSite(url,prompt,'باز کردن سایت و تأیید دستی').classList.add('tiny','primary');
+    add(prompt,'small','اگر کپچا دیدید، همان‌جا تأیید کنید و فصل را در مرورگر باز کنید. تأیید مرورگر به سرور منتقل نمی‌شود.');
+    if(!native){
+      const help=add(prompt,'details');
+      add(help,'summary','چطور فصل را وارد کنم؟');
+      add(help,'small','با افزونهٔ مترجم فصل را انتخاب کنید و «ارسال به مترجم» را بزنید. اگر سرور باز هم دسترسی نداشت، «دریافت با دستگاه» را بزنید. اگر کپچا تکرار شد در همان صفحه تأیید کنید و فایل دریافتی را اینجا بارگذاری کنید. این روش از اینترنت دستگاه استفاده می‌کند.');
+      button(help,'انتخاب فایل فصل',()=>{
+        const upload=document.getElementById('mt_chapter_upload');
+        if(!upload){notify('در فرم ترجمه، بخش آپلود فایل‌ها را باز کنید.');return}
+        leave();upload.scrollIntoView({block:'center'});
+        upload.querySelector('input[type=file]')?.click()
+      },'tiny')
+    }
   }
 
   function siteIcon(parent,row){
@@ -7231,7 +7341,7 @@ _MT_SOURCE_JS = r"""
   const pinned=new Set(stored('mtPinnedSources',[]));
   let library=stored('mtLibraryV2',{});
   const states=['در حال خواندن','بعداً می‌خوانم','کنار گذاشتم','تمام کردم','حذف‌شده'];
-  let mode='popular',adult=stored('mtAdult',false)===true,category='',timer;
+  let proxyMode='', searchWorks=false, mode='popular',adult=stored('mtAdult',false)===true,category='',timer;
   const fa=n=>Number(n).toLocaleString('fa'), fmtDate=new Intl.RelativeTimeFormat('fa',{numeric:'auto'});
   function ago(ms){
     if(!ms)return '';
@@ -7281,7 +7391,7 @@ _MT_SOURCE_JS = r"""
   function renderTabs(){
     tabs.replaceChildren();
     for(const [type,title] of [['popular','پیشنهادی'],['latest','همهٔ سایت‌ها'],['books','نشانک‌ها · '+fa(saved().length)]]){
-      button(tabs,title,()=>{if(!busy){mode=type;query='';directory()}},type+(mode===type&&!book&&!source?' primary':''))
+      button(tabs,title,()=>{if(!busy){mode=type;query='';searchWorks=false;directory()}},type+(mode===type&&!book&&!source?' primary':''))
     }
     const age=button(tabs,adult?'۱۸+ روشن':'۱۸+ خاموش',()=>{
       if(busy)return;
@@ -7356,7 +7466,7 @@ _MT_SOURCE_JS = r"""
     }
     note()
   }
-  function go(r,newest=false){source=r;book=null;latest=newest;term='';page=1;picked.clear();browse()}
+  function go(r,newest=false,title=''){source=r;book=null;latest=newest;term=title;page=1;picked.clear();browse()}
   function cardNode(parent,r,c,id,grid=false){
     const block=add(parent,'div','','work');
     block.record=c;
@@ -7406,15 +7516,18 @@ _MT_SOURCE_JS = r"""
     }
     slide(0)
   }
-  function feed(section,options,id,first){
+  function readingMessage(r){
+    return proxyMode==='proxifly'&&['MangaFire','Comix'].includes(r[0])?'در حال اتصال به '+r[0]+' با پروکسی سرور…':'در حال دریافت آثار…'
+  }
+  function feed(section,options,id,first,title=''){
     const head=add(section,'div','','bar'),select=add(head,'select');
     select.className='tiny';select.setAttribute('aria-label','زبان '+options[0][0]);
     for(const r of options)add(select,'option',r[2].toUpperCase());
     select.hidden=options.length<2;select.selectedIndex=0;
     const icon=siteIcon(head,options[0]);head.prepend(icon);
-    const name=button(head,options[0][0],()=>go(options[select.selectedIndex],mode==='latest'),'title');
+    const name=button(head,options[0][0],()=>go(options[select.selectedIndex],mode==='latest',title),'title');
     icon.onclick=()=>name.click();
-    add(head,'small',mode==='latest'?'تازه‌ترین فصل‌ها':'محبوب‌ها','grow');
+    add(head,'small',title?'نتایج جست‌وجو':mode==='latest'?'تازه‌ترین فصل‌ها':'محبوب‌ها','grow');
     const key=options[0][0]+'|'+options[0][1];
     const pin=button(head,pinned.has(key)?'★':'☆',()=>{
       if(pinned.has(key))pinned.delete(key);else pinned.add(key);
@@ -7426,25 +7539,25 @@ _MT_SOURCE_JS = r"""
     let revision=0;
     const load=async()=>{
       const row=options[select.selectedIndex],rev=++revision;
-      if(!row||id!==epoch)return;
-      body.textContent='در حال دریافت آثار…';body.className='loadingText';
+      if(!row||id!==epoch||!section.isConnected)return;
+      body.textContent=readingMessage(row);body.className='loadingText';
       try{
-        const data=await api('browse',{source:row[3],page:1,latest:mode==='latest',q:''});
-        if(id!==epoch||rev!==revision)return;
+        const data=await api('browse',{source:row[3],page:1,latest:mode==='latest',q:title});
+        if(id!==epoch||rev!==revision||!section.isConnected)return;
         body.replaceChildren();body.className='';name.title=data.proxy?'اتصال از مسیر جایگزین سرور':'';
         if(!data.cards.length){add(body,'div','اثری برای این زبان پیدا نشد.','empty');return}
-        if(first&&mode==='popular')featured(body,row,data.cards,id);
+        if(first&&!title&&mode==='popular')featured(body,row,data.cards,id);
         const rail=add(body,'div','','rail');
         for(const c of data.cards.slice(0,16))cardNode(rail,row,c,id)
       }catch(e){
-        if(id!==epoch||rev!==revision)return;
+        if(id!==epoch||rev!==revision||!section.isConnected)return;
         body.className='error';body.replaceChildren();add(body,'small',e.message);
         button(body,'تلاش دوباره',load,'tiny');
-        if(native)button(body,'باز کردن سایت',()=>alert('MTSITE '+row[1]),'tiny');
-        else link(body,'باز کردن سایت',row[1])
+        manualAccess(body,row[1])
       }
     };
-    select.onchange=load;watch(section,load)
+    select.onchange=load;
+    if(title)background(id,load);else watch(section,load)
   }
   function books(id){
     const filter=add(nav,'select');filter.setAttribute('aria-label','وضعیت خواندن');
@@ -7513,35 +7626,58 @@ _MT_SOURCE_JS = r"""
     try{
       if(!sources){
         const data=await api('catalog');if(id!==epoch)return;
-        sources=data.sources
+        sources=data.sources;proxyMode=data.proxyMode
       }
     }catch(e){failed(id,e,directory);return}
     if(id!==epoch)return;
     info.className='';info.textContent='';
     onScreen(id);
     if(mode==='books'){books(id);return}
-    const field=search('جست‌وجو در سایت‌ها',query,v=>{
-      clearTimeout(timer);timer=setTimeout(()=>{if(id!==epoch)return;query=v;render()},280)
-    },true);
+    const field=search('نام سایت، مانگا یا مانهوا',query,()=>{},true);
+    field.maxLength=150;
+    function submit(){
+      clearTimeout(timer);query=field.value.trim();searchWorks=!!query;render()
+    }
+    const titles=button(nav,'جست‌وجوی آثار',submit,'primary titles');
+    field.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();submit()}};
+    field.oninput=()=>{
+      clearTimeout(timer);
+      timer=setTimeout(()=>{
+        if(id!==epoch)return;
+        query=field.value.trim();searchWorks=false;render()
+      },260)
+    };
     const lang=add(nav,'select');lang.setAttribute('aria-label','زبان سایت');
     for(const code of new Set(['','fa','en',...sources.map(r=>r[2]).sort()])){
       add(lang,'option',({'':'همهٔ زبان‌ها',fa:'فارسی',en:'انگلیسی',all:'چندزبانه'})[code]||code.toUpperCase()).value=code
     }
     lang.value=language;lang.onchange=()=>{language=lang.value;render()};
-    const rank=['MangaDex','Weeb Central','Mangapill','MangaFire','Comix','Asura Scans','MANGA Plus by SHUEISHA'];
+    const rank=['MangaDex','Weeb Central','MangaPill','Asura Scans','MangaFire','Comix','MANGA Plus by SHUEISHA'];
     function render(){
       observer.disconnect();onScreen(id);jobs.length=0;
       list.replaceChildren();list.scrollTop=0;
       const groups=new Map();
       for(const r of sources){
-        if((language&&language!==r[2])||!(r[0]+' '+r[1]).toLowerCase().includes(query.toLowerCase()))continue;
+        if(language&&language!==r[2])continue;
         const key=r[0]+'|'+r[1];
         if(!groups.has(key))groups.set(key,[]);
         groups.get(key).push(r)
       }
       const priority=([k,rows])=>pinned.has(k)?-1:rank.includes(rows[0][0])?rank.indexOf(rows[0][0]):99;
-      const matches=[...groups].sort((a,b)=>priority(a)-priority(b)||a[1][0][0].localeCompare(b[1][0][0]));
-      info.textContent=matches.length?'':'سایتی پیدا نشد.';
+      const sorted=[...groups].sort((a,b)=>priority(a)-priority(b)||a[1][0][0].localeCompare(b[1][0][0]));
+      const sites=sorted.filter(([key])=>key.toLowerCase().includes(query.toLowerCase()));
+      const title=searchWorks?query:'';
+      const matches=title?sorted:sites;
+      titles.textContent=title?'جست‌وجوی دوباره':'جست‌وجوی آثار';
+      info.replaceChildren();
+      if(title){
+        add(info,'span','نتایج «'+title+'» در منابع · ');
+        button(info,'پاک کردن',()=>{field.value='';submit()},'tiny');
+      }else if(query){
+        if(!sites.length)add(info,'span','سایتی با این نام پیدا نشد. ');
+        button(info,'جست‌وجوی «'+query+'» در مانگا و مانهوا',submit,'tiny')
+      }
+      list.className=title?'searchResults':'';
       foot.replaceChildren();
       el('.jumpMenu')?.remove();
       if(!matches.length)return;
@@ -7549,7 +7685,21 @@ _MT_SOURCE_JS = r"""
       jump.className='jumpMenu';jump.setAttribute('aria-label','رفتن به سایت');
       add(jump,'option','رفتن به سایت · '+fa(matches.length)).value='';
       for(const [key,rs] of matches)add(jump,'option',rs[0][0]).value=key;
-      jump.onchange=()=>{if(groups.has(jump.value))go(groups.get(jump.value)[0],mode==='latest')};
+      jump.onchange=()=>{if(groups.has(jump.value))go(groups.get(jump.value)[0],mode==='latest',title)};
+      if(title){
+        const batch=4;let cachedGroups=0;
+        const append=()=>{
+          const stop=Math.min(cachedGroups+batch,matches.length);
+          for(const [,options] of matches.slice(cachedGroups,stop)){
+            feed(add(list,'section','','feed'),options,id,false,title)
+          }
+          cachedGroups=stop;
+          foot.replaceChildren();
+          add(foot,'small',fa(stop)+' سایت از '+fa(matches.length),'grow');
+          if(stop<matches.length)button(foot,'جست‌وجو در سایت‌های بیشتر',append,'primary')
+        };
+        append();return
+      }
       const strip=add(list,'div','','rail');
       for(const [,options] of matches.slice(0,10)){
         const row=options[0],b=button(strip,'',()=>go(row,mode==='latest'),'shortcut');
@@ -7576,7 +7726,7 @@ _MT_SOURCE_JS = r"""
     button(nav,'محبوب',()=>{latest=false;term='';page=1;browse()},!term&&!latest?'primary':'');
     button(nav,'تازه‌ها',()=>{latest=true;term='';page=1;browse()},!term&&latest?'primary':'');
     openSite(source[1]);button(nav,'کپی لینک سایت',()=>copy(source[1]));info.className='loading';
-    info.textContent='در حال خواندن منبع…';
+    info.textContent=readingMessage(source);
     try{
       const data=cached?results:await api('browse',{q:term,latest,page});
       if(id!==epoch)return;
@@ -7611,20 +7761,25 @@ _MT_SOURCE_JS = r"""
       picks()
     }catch(e){failed(id,e,()=>browse())}
   }
-  function put(urls){
-    const links=[...new Set([...(findLinksEl()?.value||'').split('\n'),...urls].filter(Boolean))].join('\n');
-    if(!window.__mtFillLinks(links))throw Error('کادر لینک پیدا نشد.');
+  let inputLinks=new Map(),nativeLinks='';
+  function put(items){
+    const next=new Map(inputLinks);
+    for(const item of items)next.set(item.group,item.url);
+    const links=[...new Set(next.values())].join('\n');
+    if(!links||!window.__mtFillLinks(links))throw Error('کادر لینک پیدا نشد.');
+    inputLinks=next;nativeLinks=links
   }
   function leave(){
     if(busy)return;
-    if(native&&findLinksEl()?.value)alert('MTLINKS '+findLinksEl().value);
+    if(native&&nativeLinks)alert('MTLINKS '+nativeLinks);
+    nativeLinks='';
     dlg.close()
   }
   async function receive(items){
     if(busy)return;
     info.className='loading';busy=true;el('#back').disabled=el('#close').disabled=true;
     nav.inert=list.inert=tabs.inert=true;foot.replaceChildren();
-    let stop=false,attempted=0;
+    let stop=false;
     const cancel=button(foot,'توقف بعد از این بسته',()=>{stop=true;cancel.disabled=true});
     const links=[],errors=[];
     try{
@@ -7635,14 +7790,14 @@ _MT_SOURCE_JS = r"""
         try{response=(await api('batch',{items:group.map(c=>({chapter:c.id,manga:c.work.id}))})).items}
         catch(e){response=group.map(()=>({error:e.message}))}
         group.forEach((c,j)=>{
-          attempted++;
           const result=response[j];
           if(!result?.count||result.url!==c.url){errors.push(c.name+' · '+(result?.error||'دریافت نشد'));chosen.set(c.id,c);return}
-          links.push(c.url);readyFiles.set(c.id,result.count);chosen.delete(c.id)
+          links.push(c);readyFiles.set(c.id,result.count);chosen.delete(c.id)
         });
       }
       if(links.length)put(links);
       info.textContent=(stop?'توقف · ':'')+fa(links.length)+' فصل به ورودی اضافه شد.'+(errors.length?' خطا در '+fa(errors.length)+' فصل · '+errors[0]:'')
+      if(errors.length)manualAccess(info,chosen.values().next().value?.url||source[1]);
     }catch(e){info.textContent=e.message}
     finally{
       info.className='';busy=false;el('#back').disabled=el('#close').disabled=false;
@@ -7668,7 +7823,7 @@ _MT_SOURCE_JS = r"""
       foot.replaceChildren();
       if(chosen.size){
         button(foot,'دریافت '+chosen.size.toLocaleString('fa')+' فصل روی سرور',()=>receive([...chosen.values()]),'primary');
-        button(foot,'فقط افزودن لینک',()=>{put([...chosen.values()].map(r=>r.url));leave()});
+        button(foot,'فقط افزودن لینک',()=>{put([...chosen.values()]);leave()});
         button(foot,'لغو انتخاب',()=>{chosen.clear();showRows()});if(readyFiles.size)button(foot,'ادامه در فرم ترجمه',leave)
       }else{
         add(foot,'small',matches.length.toLocaleString('fa')+' فصل','grow');
@@ -7696,6 +7851,20 @@ _MT_SOURCE_JS = r"""
       },'grow');
       check.setAttribute('aria-pressed',chosen.has(r.id));check.dir='ltr';
       if(r.uploaded)add(check,'small',ago(r.uploaded));
+      if(r.versions?.length){
+        const edition=add(line,'select','','edition');edition.setAttribute('aria-label','نسخه‌های '+r.name);
+        for(const [n,v] of r.versions.entries()){
+          const label=['نسخهٔ '+fa(n+1),v.scanlator,ago(v.uploaded)].filter(Boolean).join(' · ');
+          add(edition,'option',label).value=n
+        }
+        edition.selectedIndex=r.versions.findIndex(v=>v.id===r.id);
+        edition.onchange=()=>{
+          const wasSelected=chosen.delete(r.id);
+          Object.assign(r,r.versions[edition.selectedIndex]);
+          if(wasSelected)chosen.set(r.id,r);
+          showRows()
+        }
+      }
       const marked=lookup(source,r.work)?.read?.url===r.url;
       if(marked)line.classList.add('read');
       button(line,marked?'✓ تا اینجا':'تا اینجا خواندم',()=>{
@@ -7705,7 +7874,7 @@ _MT_SOURCE_JS = r"""
         for(const n of root.querySelectorAll('.save'))n.update();
         showRows()
       },marked?'done':'');
-      button(line,'کپی لینک',()=>copy(r.url));button(line,'فقط افزودن لینک',()=>{put([r.url]);leave()});
+      button(line,'کپی لینک',()=>copy(r.url));button(line,'فقط افزودن لینک',()=>{put([r]);leave()});
       if(!readyFiles.has(r.id))button(line,'دریافت روی سرور',()=>receive([r]),'primary');
       else{
         const count=readyFiles.get(r.id),details=add(block,'details');
@@ -7730,7 +7899,7 @@ _MT_SOURCE_JS = r"""
     actions()
   }
   async function chapters(books,back=()=>browse(true),resume=null){
-    chosen.clear();readyFiles.clear();
+    chosen.clear();readyFiles.clear();inputLinks.clear();nativeLinks='';
     book=books.length===1?books[0]:{multi:true,title:books.length.toLocaleString('fa')+' اثر انتخاب‌شده'};
     const id=screen(book.title,back);
     if(!book.multi){
@@ -7751,7 +7920,12 @@ _MT_SOURCE_JS = r"""
         updateBook(source,work,data);
         if(!book.multi)photo(source,work).then(url=>{if(id===epoch&&url)el('header img').src=url}).catch(()=>{});
         if(id!==epoch)return;
-        for(const item of data.chapters)rows.push({...item,work});
+        for(const item of data.chapters){
+          const versions=item.versions;
+          const read=lookup(source,work)?.read?.url;
+          const selected=versions?.find(v=>v.url===read)||item;
+          rows.push({...selected,versions,work,group:work.url+'|'+item.id})
+        }
         if(!work.cover&&book.multi)api('cover',{manga:work.id}).then(r=>{
           if(id!==epoch||!r.cover)return;
           work.cover=r.cover;
@@ -7761,19 +7935,19 @@ _MT_SOURCE_JS = r"""
     }
     if(id!==epoch)return;
     info.className='';
-    if(!rows.length&&failures.length){failed(id,Error(failures[0]),()=>chapters(books,back));return}
+    if(!rows.length&&failures.length){failed(id,Error(failures[0]),()=>chapters(books,back),book.url||source[1]);return}
     const focus=resume?rows.findIndex(r=>r.url===resume):-1;
     rowLimit=Math.max(60,focus+10);
     search('جست‌وجوی فصل','',()=>{rowLimit=60;showRows()},true);
     button(nav,'انتخاب همه',()=>{},'all');
-    info.textContent=failures.length?failures.length+' منبع پاسخ نداد. '+failures[0]:rows.length?'با دریافت روی سرور، لینک فصل خودکار وارد فرم ترجمه می‌شود.':'فصلی برای این اثر پیدا نشد.';
+    info.textContent=failures.length?failures.length+' منبع پاسخ نداد. '+failures[0]:rows.length?'اولین انتخاب این فهرست جایگزین لینک‌های قبلی فرم می‌شود.':'فصلی برای این اثر پیدا نشد.';
     showRows();
     if(focus>=0)requestAnimationFrame(()=>{if(id===epoch)el('.chapter.read')?.scrollIntoView({block:'center'})})
   }
   function open(view='popular'){
     if(busy)return;
-    library=stored('mtLibraryV2',{});mode=view;query=language=category='';
-    if(!dlg.open)dlg.showModal();
+    library=stored('mtLibraryV2',{});mode=view;query=language=category='';searchWorks=false;
+    nativeLinks='';if(!dlg.open)dlg.showModal();
     directory()
   }
   counts();
@@ -12403,7 +12577,7 @@ window.MT_RT = (function () {
             inp_upload = gr.File(label=TX("app.upload", "آپلود فایل‌ها (چندتایی) — کلیک کن"),
                                  file_count="multiple", type="filepath",
                                  file_types=[".pdf", ".zip", ".cbz", ".webp", ".jpg", ".jpeg", ".png"],
-                                 elem_classes=["compact-upload"])
+                                 elem_id="mt_chapter_upload", elem_classes=["compact-upload"])
             inp_path = gr.Textbox(label=TX("app.url", "یا URL تصویر/مانهوا (چند لینک = هر لینک در یک خط با اینتر)"),
                                   placeholder=TX("app.url_ph", "https://mgread.io/manga/cute-war/chapter-20/ > https://mgread.io/manga/cute-war/chapter-24/\nیا هر لینک در یک خط:\nhttps://cdn.example.com/chapter/1/001.webp"),
                                   elem_id="manga_inp_path")
@@ -12464,8 +12638,8 @@ window.MT_RT = (function () {
                     '<div style="margin:10px 0 2px;display:flex;gap:8px;'
                     'flex-wrap:wrap;align-items:center">'
                     '<a id="mt_ext_dl" '
-                    'href="https://github.com/amirwolf512k/Manga-AutoTranslate/'
-                    'releases/download/models/manga-autoextract.zip" '
+                    'href="https://raw.githubusercontent.com/amirwolf5122/Manga-AutoTranslate/'
+                    'main/extract/manga-autoextract.zip" '
                     'rel="noopener" target="_blank" '
                     'style="display:inline-block;background:linear-gradient('
                     '135deg,#f59e0b,#ea580c);color:#fff;font-weight:800;'

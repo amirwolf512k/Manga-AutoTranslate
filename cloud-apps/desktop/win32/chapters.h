@@ -46,68 +46,101 @@ function mtChapterPicker(send, doc = document, download = null) {
   // Only entered after an explicit device-download click. A same-origin frame
   // lets the original site's reader do its normal lazy loading.
   let running = false, stop = false, frame
+  // Remain in the user's browser. No session data or verification answers are read.
+  const viewer = create('div')
+  viewer.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;z-index:2147483647!important;background:#0f172a!important;display:flex!important;flex-direction:column!important'
+  const controls = create('div')
+  controls.style.cssText='display:flex;align-items:center;gap:10px;direction:rtl;padding:10px;color:#fff;font:13px/1.7 Tahoma,Arial,sans-serif'
+  const hint=create('span')
+  hint.style.flex='1'
+  const quit=create('button')
+  quit.type='button'; quit.textContent='\u062a\u0648\u0642\u0641'
+  quit.style.cssText='background:#402331;color:#ffc8d0;border:0;border-radius:12px;padding:10px 14px;cursor:pointer'
+  quit.onclick=()=>{stop=true; frame?.remove(); viewer.remove()}
+  controls.append(hint,quit);viewer.append(controls)
   async function localRead(url, status) {
     const sleep = ms => new Promise(resolve=>win.setTimeout(resolve,ms))
     frame = create('iframe')
     frame.title = '\u0628\u0627\u0631\u06af\u06cc\u0631\u06cc \u0641\u0635\u0644 \u0627\u0646\u062a\u062e\u0627\u0628\u200c\u0634\u062f\u0647'
-    frame.setAttribute('aria-hidden','true')
-    frame.style.cssText='position:fixed!important;left:0!important;top:0!important;opacity:0!important;width:920px!important;height:1500px!important;pointer-events:none!important;z-index:-1!important'
+    frame.style.cssText='display:block!important;position:static!important;flex:1!important;border:none!important;width:100%!important;min-height:0!important;background:white!important'
     frame.src = url
-    doc.body.append(frame)
-    const end = Date.now()+120000
+    hint.textContent=status+' \u2022 \u0627\u06af\u0631 \u0633\u0627\u06cc\u062a \u062a\u0623\u06cc\u06cc\u062f \u062e\u0648\u0627\u0633\u062a\u060c \u0647\u0645\u06cc\u0646\u200c\u062c\u0627 \u0627\u0646\u062c\u0627\u0645 \u062f\u0647\u06cc\u062f.'
+    viewer.append(frame)
+    doc.body.append(viewer)
+    let end = Date.now()+120000
     function guard() {
       if (stop || !frame.isConnected || Date.now()>end) throw Error()
     }
+    const reader='.rpage-page,.reader-page,.reading-content img,#readerarea img,.chapter-pages img,.reader-container img,img[alt^="Page "]'
     let d
-    for (let k=0;k<100;k++) {
-      guard()
-      d=frame.contentDocument
-      if (d && d.URL!=='about:blank' && d.querySelector('.rpage-page,.reader-page,.reading-content img,#readerarea img,img[alt^="Page "],main img,article img')) break
-      await sleep(180)
+    async function waitForReader(){
+      const started=Date.now()
+      end=started+300000
+      while(true){
+        guard()
+        const current=frame.contentDocument
+        if(current && current.URL!=='about:blank' && new URL(current.URL).origin===win.location.origin){
+          if(current.querySelector(reader)||[...current.querySelectorAll('main img,article img')].some(pic=>pic.naturalWidth>=260&&pic.naturalHeight>=180)){
+            d=current;end=Date.now()+120000
+            hint.textContent=status+' \u2022 \u062f\u0631 \u062d\u0627\u0644 \u062f\u0631\u06cc\u0627\u0641\u062a \u062a\u0635\u0648\u06cc\u0631\u0647\u0627'
+            return
+          }
+        }else if(Date.now()-started>12000)throw Error()
+        if(Date.now()-started>2500)hint.textContent=status+' \u2022 \u0645\u0646\u062a\u0638\u0631 \u0646\u0645\u0627\u06cc\u0634 \u0641\u0635\u0644\u2026 \u0647\u0631 \u0628\u0627\u0631 \u06a9\u0647 \u0633\u0627\u06cc\u062a \u062a\u0623\u06cc\u06cc\u062f \u062e\u0648\u0627\u0633\u062a\u060c \u062f\u0631 \u0647\u0645\u06cc\u0646 \u067e\u0646\u062c\u0631\u0647 \u0627\u0646\u062c\u0627\u0645 \u062f\u0647\u06cc\u062f.'
+        await sleep(300)
+      }
     }
-    guard()
-    if (!d || d.URL==='about:blank' || new URL(d.URL).origin!==win.location.origin) throw Error()
+    await waitForReader()
     await sleep(450)
-    const cards=d.querySelectorAll('.rpage-page,.reader-page')
-    const expected=Math.max(cards.length,d.querySelectorAll('[aria-label^="Go to page "],.reader-swiper .swiper-slide:not(:last-child)').length)
-    const urls = new Map()
-    const collect = () => {
+    // A second challenge may navigate the frame even during page collection.
+    while (true) {
       guard()
-      const pics=[...d.images].filter(el=>!el.closest('nav,aside,header,footer,.ad,.ads'))
-      const main=pics.filter(el=>el.closest('.rpage-page,.reader-page,.reading-content,.reader-area,.chapter-pages,#readerarea,.chapter-content,.page-break,.reader-container,[data-page]') || /^page\s*\d+/i.test(el.alt))
-      for(const img of main.length ? main : pics) {
-        const src=img.currentSrc || img.src
-        if(!/^https?:/i.test(src) || urls.has(src) || /logo|avatar|spinner|loading|banner|cover|placeholder/i.test(img.className+' '+img.alt)) continue
-        if (!main.length && (img.naturalWidth<260 || img.naturalHeight<180)) continue
-        if (img.naturalWidth && img.naturalWidth<80) continue
-        urls.set(src, Number(img.closest('[data-page]')?.dataset.page || img.alt.match(/^page\s*(\d+)/i)?.[1]) || urls.size+1)
+      if(frame.contentDocument!==d)await waitForReader()
+      const cards=d.querySelectorAll('.rpage-page,.reader-page')
+      const expected=Math.max(cards.length,d.querySelectorAll('[aria-label^="Go to page "],.reader-swiper .swiper-slide:not(:last-child)').length)
+      const urls = new Map()
+      const collect = () => {
+        guard()
+        if(frame.contentDocument!==d)return false
+        const pics=[...d.images].filter(el=>!el.closest('nav,aside,header,footer,.ad,.ads'))
+        const main=pics.filter(el=>el.closest('.rpage-page,.reader-page,.reading-content,.reader-area,.chapter-pages,#readerarea,.chapter-content,.page-break,.reader-container,[data-page]') || /^page\s*\d+/i.test(el.alt))
+        for(const img of main.length ? main : pics) {
+          const src=img.currentSrc || img.src
+          if(!/^https?:/i.test(src) || urls.has(src) || /logo|avatar|spinner|loading|banner|cover|placeholder/i.test(img.className+' '+img.alt)) continue
+          if (!main.length && (img.naturalWidth<260 || img.naturalHeight<180)) continue
+          if (img.naturalWidth && img.naturalWidth<80) continue
+          urls.set(src, Number(img.closest('[data-page]')?.dataset.page || img.alt.match(/^page\s*(\d+)/i)?.[1]) || urls.size+1)
+        }
+        if (urls.size>600) throw Error()
+        hint.textContent=status+' \u2022 '+urls.size.toLocaleString('fa-IR')+' \u062a\u0635\u0648\u06cc\u0631 \u2022 \u0627\u06af\u0631 \u062a\u0623\u06cc\u06cc\u062f \u062e\u0648\u0627\u0633\u062a\u060c \u0647\u0645\u06cc\u0646\u200c\u062c\u0627 \u0627\u0646\u062c\u0627\u0645 \u062f\u0647\u06cc\u062f.'
+        return true
       }
-      if (urls.size>600) throw Error()
-      message(status+' \u2022 '+urls.size.toLocaleString('fa-IR')+' \u062a\u0635\u0648\u06cc\u0631')
+      if(!collect())continue
+      if (cards.length) {
+        for(let i=0;i<cards.length;i+=3) {
+          const card=cards[Math.min(i+1,cards.length-1)]
+          const scroller = card.closest('.rpage-main')
+          if(scroller && scroller.scrollHeight>scroller.clientHeight) scroller.scrollTop=card.offsetTop
+          else d.defaultView.scrollTo(0,card.getBoundingClientRect().top+d.defaultView.scrollY-200)
+          await sleep(195)
+          if(!collect())break
+        }
+      } else {
+        let stable=0
+        while(stable<5) {
+          const w=d.defaultView
+          w.scrollBy(0,w.innerHeight*.88)
+          await sleep(200)
+          if(!collect())break
+          stable=w.scrollY+w.innerHeight>=d.documentElement.scrollHeight-4 ? stable+1 : 0
+        }
+      }
+      if(frame.contentDocument!==d)continue
+      for (let i=0;i<10 && (!urls.size || urls.size<expected); i++) { await sleep(280); if(!collect())break }
+      if(frame.contentDocument!==d)continue
+      if (!urls.size || urls.size<expected) throw Error()
+      return [...urls.keys()].sort((a,b)=>urls.get(a)-urls.get(b))
     }
-    collect()
-    if (cards.length) {
-      for(let i=0;i<cards.length;i+=3) {
-        const card=cards[Math.min(i+1,cards.length-1)]
-        const scroller = card.closest('.rpage-main')
-        if(scroller && scroller.scrollHeight>scroller.clientHeight) scroller.scrollTop=card.offsetTop
-        else d.defaultView.scrollTo(0,card.getBoundingClientRect().top+d.defaultView.scrollY-200)
-        await sleep(195)
-        collect()
-      }
-    } else {
-      let stable=0
-      while(stable<5) {
-        const w=d.defaultView
-        w.scrollBy(0,w.innerHeight*.88)
-        await sleep(200)
-        collect()
-        stable=w.scrollY+w.innerHeight>=d.documentElement.scrollHeight-4 ? stable+1 : 0
-      }
-    }
-    for (let i=0;i<10 && (!urls.size || urls.size<expected); i++) { await sleep(280); collect() }
-    if (!urls.size || urls.size<expected) throw Error()
-    return [...urls.keys()].sort((a,b)=>urls.get(a)-urls.get(b))
   }
   $('#device').hidden = !download
   $('#device').onclick = async ev => {
@@ -121,7 +154,7 @@ function mtChapterPicker(send, doc = document, download = null) {
         const status='\u062f\u0631\u06cc\u0627\u0641\u062a \u0641\u0635\u0644 '+(i+1)+' \u0627\u0632 '+list.length
         message(status)
         const images=await localRead(list[i],status)
-        frame.remove()
+        frame.remove();viewer.remove()
         chapters.push({url:list[i],images})
       }
       if (stop) return
@@ -129,8 +162,8 @@ function mtChapterPicker(send, doc = document, download = null) {
       await download(chapters)
       message('\u062a\u0635\u0627\u0648\u06cc\u0631 \u0628\u0647 \u0628\u062e\u0634 \u062f\u0631\u06cc\u0627\u0641\u062a \u0645\u0646\u062a\u0642\u0644 \u0634\u062f\u0646\u062f')
     } catch (_) {
-      message('\u0641\u0635\u0644 \u06a9\u0627\u0645\u0644 \u062f\u0631 \u062f\u0633\u062a\u0631\u0633 \u0646\u0628\u0648\u062f. \u0622\u0646 \u0631\u0627 \u0628\u0627\u0632 \u06a9\u0646\u06cc\u062f \u0648 \u00ab\u0636\u0628\u0637\u00bb \u0631\u0627 \u0628\u0632\u0646\u06cc\u062f.')
-    } finally { running=false; frame?.remove() }
+      message(stop?'\u062f\u0631\u06cc\u0627\u0641\u062a \u0645\u062a\u0648\u0642\u0641 \u0634\u062f.':'\u0641\u0635\u0644 \u06a9\u0627\u0645\u0644 \u062f\u0631 \u062f\u0633\u062a\u0631\u0633 \u0646\u0628\u0648\u062f. \u0635\u0641\u062d\u0647\u0654 \u0641\u0635\u0644 \u0631\u0627 \u0645\u0633\u062a\u0642\u06cc\u0645 \u0628\u0627\u0632 \u06a9\u0646\u06cc\u062f \u0648 \u00ab\u0636\u0628\u0637\u00bb \u0631\u0627 \u0628\u0632\u0646\u06cc\u062f.')
+    } finally { running=false; frame?.remove();viewer.remove() }
   }
   function paint() {
     const list = [...selected]
@@ -192,7 +225,7 @@ function mtChapterPicker(send, doc = document, download = null) {
     }
     if (changed) paint()
   }
-  $('#reset').onclick = () => { stop=true; frame?.remove(); selected.clear(); paint() }
+  $('#reset').onclick = () => { stop=true; frame?.remove(); viewer.remove(); selected.clear(); paint() }
   $('#more').onclick = () => {
     if (running) return
     const keys = [...new Set([...rows.values()].filter(r=>r.host.getClientRects().length).map(r=>r.key))]
@@ -215,7 +248,7 @@ function mtChapterPicker(send, doc = document, download = null) {
   })
   observer.observe(doc.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['href']})
   scan()
-  return () => { stop=true; frame?.remove(); observer.disconnect(); win.clearTimeout(timer); tray.remove()
+  return () => { stop=true; frame?.remove(); viewer.remove(); observer.disconnect(); win.clearTimeout(timer); tray.remove()
     for (const r of rows.values()) r.host.remove()
     rows.clear(); selected.clear()
   }

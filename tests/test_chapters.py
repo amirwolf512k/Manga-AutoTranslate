@@ -135,6 +135,77 @@ class ChapterTests(unittest.TestCase):
             self.assertTrue(data["proxy"])
             self.assertEqual(data["cards"][0]["id"], -7)
 
+    def test_unique_chapters_and_selectable_editions(self):
+        lib = importlib.import_module("manga_sections.47_library")
+
+        def item(i, name, number=7, path=None):
+            return dict(
+                id=i,
+                name=name,
+                number=number,
+                uploaded=i,
+                url="https://example.org/" + (path or str(i)),
+            )
+
+        rows = lib._ky_group_chapters(
+            [
+                item(1, "Chapter 07"),
+                item(2, "Ch.7.0"),
+                item(3, "Ch.7", path="1/?utm_source=reader"),
+                item(4, "Vol. 2 Ch.7"),
+                item(5, "Ch.7 Part 2"),
+                item(6, "Chapter 7.1", 7.1),
+                item(7, "Extra", None),
+                item(8, "Extra", None),
+            ]
+        )
+        self.assertEqual([x["id"] for x in rows], [2, 4, 5, 6, 7, 8])
+        self.assertEqual([x["id"] for x in rows[0]["versions"]], [2, 1])
+
+    def test_public_manga_proxy_options(self):
+        lib = importlib.import_module("manga_sections.47_library")
+        items = [
+            dict(ip=host, https=True, port=443)
+            for host in (
+                "127.0.0.1",
+                "169.254.169.254",
+                "10.0.0.1",
+                "::1",
+                "example.org",
+                "224.0.0.1",
+                "8.8.8.8",
+                "8.8.8.8",
+            )
+        ]
+        items.extend(
+            [
+                dict(ip="1.1.1.1", https=False, port=443),
+                dict(ip="1.1.1.1", https=True, port=22),
+            ]
+        )
+        self.assertEqual(lib._ky_public_proxy_options(items), ["http://8.8.8.8:443"])
+
+    def test_proxifly_transport_failover_stops_at_site_response(self):
+        lib = importlib.import_module("manga_sections.47_library")
+        from unittest.mock import Mock
+
+        routes = ("http://example.org:443", "http://example.net:443")
+        with (
+            patch.object(lib, "_KY_FALLBACK", None),
+            patch.object(lib, "_ky_web", return_value=True),
+            patch.object(lib, "_ky_proxifly", return_value=True),
+            patch.object(lib, "_ky_public_proxy_routes", return_value=routes),
+        ):
+            rejected = Mock(side_effect=lib._KYMessage("captcha"))
+            with self.assertRaises(lib._KYMessage):
+                lib._ky_proxy_browse(rejected)
+            self.assertEqual(rejected.call_count, 1)
+            fetch = Mock(side_effect=[lib._KYTransport("timeout"), "catalog"])
+            engine, data = lib._ky_proxy_browse(fetch)
+            self.assertEqual(fetch.call_count, 2)
+            self.assertEqual(data, "catalog")
+            self.assertEqual(engine.proxy, routes[1])
+
     def test_web_library(self):
         app = (Path(__file__).resolve().parents[1] / "manga_app.py").read_text(
             encoding="utf-8"
