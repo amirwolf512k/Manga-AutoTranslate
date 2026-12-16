@@ -125,7 +125,7 @@ object SourceDirectory {
 
             @JavascriptInterface
             fun syncStorage(key: String, rawJson: String) {
-                if (key !in listOf("mtLibraryV2", "mtPinnedSources", "mtAdult")) return
+                if (key !in listOf("mtLibraryV2", "mtHistoryV1", "mtPinnedSources", "mtAdult", "mtOnlyHealthy", "mtChapSort")) return
                 try {
                     val prefs = activity.getSharedPreferences(AistudioLoginActivity.PREFS, Context.MODE_PRIVATE)
                     val cur = prefs.getString("manga_sources_ls", "") ?: ""

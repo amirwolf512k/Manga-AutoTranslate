@@ -11,7 +11,7 @@
     "enabled": false,
     "writeToLogFile": false
   },
-  "nativeAllowList": ["os.*"],
+  "nativeAllowList": ["os.*", "app.*", "window.*"],
   "modes": {
     "window": {
       "title": "مانگا کلود — مترجم مانگا",

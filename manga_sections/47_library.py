@@ -6,7 +6,6 @@ Android, Windows, Linux, and HF Space.
 Tier 2 (desktop/server): headless Suwayomi (kcefEnabled=false, zero Playwright) for all
 remaining Keiyoushi extensions, with automatic fallback to browserless 48_chapters.
 """
-
 import base64 as _ky_b64
 from concurrent.futures import ThreadPoolExecutor as _KYPool
 from datetime import datetime as _ky_dt
@@ -44,7 +43,7 @@ class _KYMessage(Exception):
 
 
 class _KYTransport(_KYMessage):
-    """A connection failure, independent of site authentication or policy."""
+    pass
 
 
 def _ky_is_android():
@@ -93,32 +92,134 @@ def _ky_stable_id(text):
 
 
 def _ky_parse_ts(val):
+    from datetime import timezone as _ky_tz
     if not val:
         return 0
     if isinstance(val, (int, float)):
         n = int(val)
-        return n * 1000 if 0 < n < 100_000_000_000 else n
+        if 946_684_800 <= n <= 4_102_444_800:
+            return n * 1000
+        if 946_684_800_000 <= n <= 4_102_444_800_000:
+            return n
+        return 0
     s = str(val).strip()
+    if not s:
+        return 0
     if s.isdigit():
         n = int(s)
-        return n * 1000 if 0 < n < 100_000_000_000 else n
+        if 946_684_800 <= n <= 4_102_444_800:
+            return n * 1000
+        if 946_684_800_000 <= n <= 4_102_444_800_000:
+            return n
+        return 0
+    low = s.lower()
+    if low in ("just now", "now", "today", "moments ago", "a few seconds ago", "less than a minute ago", "همین حالا", "امروز"):
+        return int(_ky_time.time() * 1000)
+    if low in ("yesterday", "دیروز"):
+        return int((_ky_time.time() - 86400) * 1000)
+    if low in ("a minute ago", "1 minute ago", "an min ago"):
+        return int((_ky_time.time() - 60) * 1000)
+    if low in ("an hour ago", "a hour ago", "1 hour ago"):
+        return int((_ky_time.time() - 3600) * 1000)
+    if low in ("a day ago", "1 day ago"):
+        return int((_ky_time.time() - 86400) * 1000)
+    if low in ("a week ago", "last week", "1 week ago"):
+        return int((_ky_time.time() - 604800) * 1000)
+    if low in ("a month ago", "last month", "1 month ago"):
+        return int((_ky_time.time() - 2592000) * 1000)
+    if low in ("a year ago", "last year", "1 year ago"):
+        return int((_ky_time.time() - 31536000) * 1000)
     try:
-        return int(_ky_dt.fromisoformat(s.replace("Z", "+00:00")).timestamp() * 1000)
+        dt = _ky_dt.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=_ky_tz.utc)
+        return int(dt.timestamp() * 1000)
     except Exception:
         pass
-    m = _ky_re.search(r"(\d+)\s+(second|minute|hour|day|week|month|year)s?\s+ago", s, _ky_re.I)
+    m = _ky_re.search(
+        r"([0-9][0-9,]*)\s*(?:(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|wks?|months?|mos?|years?|yrs?)\s+ago|([smhdwy]|mo|yr|hr|min|sec)\s+ago)\b",
+        s,
+        _ky_re.I,
+    )
     if m:
-        unit_sec = {
-            "second": 1,
-            "minute": 60,
-            "hour": 3600,
-            "day": 86400,
-            "week": 604800,
-            "month": 2592000,
-            "year": 31536000,
-        }[m[2].lower()]
-        return int((_ky_time.time() - int(m[1]) * unit_sec) * 1000)
+        qty = int(m[1].replace(",", ""))
+        u = (m[2] or m[3] or "").lower()
+        if u.startswith(("s",)):
+            unit_sec = 1
+        elif u.startswith(("mo",)):
+            unit_sec = 2592000
+        elif u.startswith(("mi", "m")):
+            unit_sec = 60
+        elif u.startswith(("h",)):
+            unit_sec = 3600
+        elif u.startswith(("d",)):
+            unit_sec = 86400
+        elif u.startswith(("w",)):
+            unit_sec = 604800
+        elif u.startswith(("y",)):
+            unit_sec = 31536000
+        else:
+            unit_sec = 0
+        if unit_sec:
+            return int((_ky_time.time() - qty * unit_sec) * 1000)
+    m_sh = _ky_re.match(r"^\s*([0-9][0-9,]*)\s*(s|m|h|d|w|mo|y)\s*$", s, _ky_re.I)
+    if m_sh:
+        qty = int(m_sh[1].replace(",", ""))
+        u_map = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800, "mo": 2592000, "y": 31536000}
+        return int((_ky_time.time() - qty * u_map[m_sh[2].lower()]) * 1000)
+    for fmt in (
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d %H:%M",
+        "%Y-%m-%d",
+        "%b %d, %Y",
+        "%B %d, %Y",
+        "%d %b %Y",
+        "%d %B %Y",
+        "%m/%d/%Y",
+        "%d/%m/%Y",
+    ):
+        try:
+            return int(_ky_dt.strptime(s, fmt).replace(tzinfo=_ky_tz.utc).timestamp() * 1000)
+        except Exception:
+            pass
+    m_cal = _ky_re.search(r"\b([A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4})\b", s)
+    if m_cal:
+        cand = _ky_re.sub(r"\s+", " ", m_cal[1].replace(",", ", ")).strip()
+        for fmt in ("%b %d, %Y", "%B %d, %Y", "%b %d %Y", "%B %d %Y"):
+            try:
+                return int(_ky_dt.strptime(cand, fmt).replace(tzinfo=_ky_tz.utc).timestamp() * 1000)
+            except Exception:
+                pass
     return 0
+
+
+def _ky_extract_ch_num(name, href=""):
+    norm = _ky_ud.normalize("NFKC", str(name or ""))
+    m = _ky_re.search(
+        r"(?:ch(?:apter)?\.?|ep(?:isode)?\.?|فصل|قسمت|چپتر|розділ|cap(?:ítulo|itulo)?\.?)\s*#?\s*([0-9]+(?:\.[0-9]+)?)",
+        norm,
+        _ky_re.I,
+    )
+    if m:
+        try:
+            return float(m[1])
+        except ValueError:
+            pass
+    stripped = _ky_re.sub(r"\bvol(?:ume)?\.?\s*[0-9]+(?:\.[0-9]+)?", " ", norm, flags=_ky_re.I)
+    m2 = _ky_re.search(r"([0-9]+(?:\.[0-9]+)?)", stripped)
+    if m2:
+        try:
+            return float(m2[1])
+        except ValueError:
+            pass
+    if href:
+        m3 = _ky_re.search(r"(?:chapter|ch|ep|episode)[-_/]([0-9]+(?:[.-][0-9]+)?)", str(href), _ky_re.I)
+        if m3:
+            try:
+                return float(m3[1].replace("-", "."))
+            except ValueError:
+                pass
+    return None
 
 
 def _ky_mature(tags):
@@ -163,9 +264,6 @@ def _ky_resilient(url, headers=None, params=None, timeout=16.0, impersonate=True
     )
 
 
-# ---------------------------------------------------------------------------
-# Cache & Image Utilities
-# ---------------------------------------------------------------------------
 def _ky_cache_root():
     base = _ky_os.getenv("MANGA_CHAPTER_CACHE")
     if not base:
@@ -321,19 +419,137 @@ def _ky_dex_download(url):
     return _ky_cached(url)
 
 
-# ---------------------------------------------------------------------------
-# Shared State & Helpers
-# ---------------------------------------------------------------------------
-_KY_KNOWN = {}       # (sid, mid) -> manga_url
-_KY_COVERS = {}      # (sid, mid) -> cover_url
-_KY_WORK_REF = {}    # (sid, mid) -> slug/uuid
-_KY_CHAPTERS = {}    # (sid, mid, cid) -> chapter_url
-_KY_INFO = {}        # (sid, mid) -> (ts, details_dict)
-_KY_BROWSE = {}      # key -> (ts, browse_dict)
-_KY_ENGINE_MODE = {} # (sid, mid) -> "py" | "suwayomi"
-_KY_META_SLOTS = _ky_thread.BoundedSemaphore(3)
-_KY_DOWNLOAD_SLOTS = _ky_thread.BoundedSemaphore(3)
+_KY_KNOWN = {}
+_KY_COVERS = {}
+_KY_WORK_REF = {}
+_KY_CHAPTERS = {}
+_KY_INFO = {}
+_KY_BROWSE = {}
+_KY_COVER_CACHE = {}
+_KY_ENGINE_MODE = {}
+_KY_META_SLOTS = _ky_thread.BoundedSemaphore(6)
+_KY_DOWNLOAD_SLOTS = _ky_thread.BoundedSemaphore(4)
 _KY_STATE_LOADED = False
+_KY_CACHE_TTL_S = 3600.0
+_KY_INFLIGHT = {}
+_KY_INFLIGHT_LOCK = _ky_thread.Lock()
+_KY_LAST_CACHE_PRUNE = 0.0
+
+
+def _ky_meta_cache_dir():
+    d = _ky_cache_root() / "meta_cache_v2"
+    d.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return d
+
+
+def _ky_disk_cache_prune():
+    global _KY_LAST_CACHE_PRUNE
+    now = _ky_time.time()
+    if now - _KY_LAST_CACHE_PRUNE < 600.0:
+        return
+    _KY_LAST_CACHE_PRUNE = now
+    try:
+        old_v1 = _ky_cache_root() / "meta_cache_v1"
+        if old_v1.is_dir() and not old_v1.is_symlink():
+            _ky_shutil.rmtree(old_v1, ignore_errors=True)
+        d = _ky_meta_cache_dir()
+        for p in d.iterdir():
+            try:
+                if p.is_file() and now - p.stat().st_mtime > _KY_CACHE_TTL_S * 2:
+                    p.unlink(missing_ok=True)
+            except OSError:
+                pass
+    except Exception:
+        pass
+
+
+def _ky_disk_cache_get(bucket, key_obj):
+    try:
+        h = _ky_hash.sha256(_ky_json.dumps(key_obj, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:32]
+        p = _ky_meta_cache_dir() / f"{bucket}_{h}.json"
+        if not p.is_file():
+            return None
+        age = _ky_time.time() - p.stat().st_mtime
+        if age > _KY_CACHE_TTL_S:
+            return None
+        raw = _ky_json.loads(p.read_text(encoding="utf-8"))
+        ts = float(raw.get("ts") or 0)
+        if _ky_time.time() - ts > _KY_CACHE_TTL_S:
+            return None
+        return ts, raw.get("data")
+    except Exception:
+        return None
+
+
+def _ky_disk_cache_set(bucket, key_obj, data):
+    try:
+        _ky_disk_cache_prune()
+        d = _ky_meta_cache_dir()
+        h = _ky_hash.sha256(_ky_json.dumps(key_obj, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:32]
+        p = d / f"{bucket}_{h}.json"
+        tmp = d / f"{bucket}_{h}.tmp"
+        tmp.write_text(_ky_json.dumps({"ts": _ky_time.time(), "data": data}, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(p)
+    except Exception:
+        pass
+
+
+def _ky_singleflight(sf_key, fn):
+    with _KY_INFLIGHT_LOCK:
+        slot = _KY_INFLIGHT.get(sf_key)
+        is_owner = slot is None
+        if is_owner:
+            slot = {"ev": _ky_thread.Event(), "val": None, "err": None}
+            _KY_INFLIGHT[sf_key] = slot
+    if not is_owner:
+        slot["ev"].wait(timeout=90.0)
+        if slot["err"] is not None:
+            raise slot["err"]
+        if slot["val"] is not None:
+            return slot["val"]
+        return fn()
+    try:
+        res = fn()
+        slot["val"] = res
+        return res
+    except Exception as exc:
+        slot["err"] = exc
+        raise
+    finally:
+        with _KY_INFLIGHT_LOCK:
+            _KY_INFLIGHT.pop(sf_key, None)
+        slot["ev"].set()
+
+
+def _ky_hydrate_browse(sid, data):
+    if not isinstance(data, dict):
+        return
+    for c in data.get("cards") or []:
+        if not isinstance(c, dict):
+            continue
+        mid = c.get("id")
+        url = c.get("url")
+        if mid is not None and url:
+            _KY_KNOWN.setdefault((sid, mid), url)
+            _KY_ENGINE_MODE.setdefault((sid, mid), "py")
+            lt = c.get("last")
+            if isinstance(lt, dict) and lt.get("id") and lt.get("url"):
+                _KY_CHAPTERS.setdefault((sid, mid, lt["id"]), lt["url"])
+
+
+def _ky_hydrate_details(sid, mid, data):
+    if not isinstance(data, dict):
+        return
+    for ch_item in data.get("chapters") or []:
+        if not isinstance(ch_item, dict):
+            continue
+        cid = ch_item.get("id")
+        cu = ch_item.get("url")
+        if cid is not None and cu:
+            _KY_CHAPTERS.setdefault((sid, mid, cid), cu)
+        for v in ch_item.get("versions") or []:
+            if isinstance(v, dict) and v.get("id") is not None and v.get("url"):
+                _KY_CHAPTERS.setdefault((sid, mid, v["id"]), v["url"])
 
 
 def _ky_state_file():
@@ -413,11 +629,9 @@ def _ky_chapter_sort_key(item):
     vol = float(vol_m[1]) if vol_m else -1.0
     if num is not None and num >= 0:
         return (1, float(num), vol, int(item.get("uploaded") or 0))
-    ch_m = _ky_re.search(r"(?:ch(?:apter)?\.?|ep(?:isode)?\.?|فصل|قسمت|چپتر)\s*([0-9]+(?:\.[0-9]+)?)", name, _ky_re.I)
-    if not ch_m:
-        ch_m = _ky_re.search(r"([0-9]+(?:\.[0-9]+)?)", name)
-    if ch_m:
-        return (1, float(ch_m[1]), vol, int(item.get("uploaded") or 0))
+    ch_n = _ky_extract_ch_num(name, item.get("url") or "")
+    if ch_n is not None and ch_n >= 0:
+        return (1, float(ch_n), vol, int(item.get("uploaded") or 0))
     return (0, -1.0, vol, int(item.get("uploaded") or 0))
 
 
@@ -472,9 +686,6 @@ def _ky_sort_chapters(rows):
     return rows
 
 
-# ---------------------------------------------------------------------------
-# Tier 1: Pure-Python Direct & Generic CMS Connectors (zero Java, zero Playwright)
-# ---------------------------------------------------------------------------
 def _py_kind_for(row):
     pkg = (row[4] or "").lower()
     host = (_ky_split(row[1]).hostname or "").lower()
@@ -490,7 +701,7 @@ def _py_kind_for(row):
         return "xcomic"
     if "mangafire" in pkg or "mangafire.to" in host:
         return "mangafire"
-    if pkg.endswith(".comix") or any(d in host for d in ("comix.ws", "comix.li", "comix.st", "comix.to")):
+    if pkg.endswith(".comix") or any(d in host for d in ("comix.ws", "comix.li", "comix.st", "comix.to", "comix.name")):
         return "comix"
     return "auto"
 
@@ -516,6 +727,112 @@ def _md_browse(row, payload):
     page = payload["page"]
     limit = 24
     offset = (page - 1) * limit
+    q = (payload.get("query") or "").strip()
+
+    if not q and payload.get("type") == "LATEST":
+        c_params = [
+            ("limit", "100"),
+            ("offset", str((page - 1) * 80)),
+            ("order[publishAt]", "desc"),
+            ("includeFuturePublishAt", "0"),
+            ("includeExternalUrl", "0"),
+            ("includes[]", "manga"),
+            ("includes[]", "scanlation_group"),
+            ("contentRating[]", "safe"),
+            ("contentRating[]", "suggestive"),
+        ]
+        if lang and lang != "all":
+            c_params.append(("translatedLanguage[]", lang))
+        if payload.get("adult"):
+            c_params.extend([("contentRating[]", "erotica"), ("contentRating[]", "pornographic")])
+        rc = _ky_resilient(
+            "https://api.mangadex.org/chapter",
+            params=c_params,
+            headers={"User-Agent": "MangaTranslator/1.0", "Accept": "application/json"},
+            timeout=16.0,
+            impersonate=False,
+            expect="json",
+        )
+        if rc:
+            cdata = _ky_json.loads(rc.text)
+            picked_m = []
+            seen_m = set()
+            for ch_item in cdata.get("data") or []:
+                attrs = ch_item.get("attributes") or {}
+                cid_str = ch_item.get("id")
+                if not cid_str or attrs.get("externalUrl") or int(attrs.get("pages") or 0) <= 0:
+                    continue
+                manga_rel = next((rel for rel in ch_item.get("relationships") or [] if rel.get("type") == "manga"), None)
+                if not manga_rel or not manga_rel.get("id") or manga_rel["id"] in seen_m:
+                    continue
+                seen_m.add(manga_rel["id"])
+                mattrs = manga_rel.get("attributes") or {}
+                ch_num = attrs.get("chapter")
+                ch_title = (attrs.get("title") or "").strip()
+                label = f"Ch. {ch_num}" if ch_num else (ch_title or "Oneshot")
+                if ch_num and ch_title:
+                    label = f"Ch. {ch_num} - {ch_title}"
+                try:
+                    num = float(ch_num) if ch_num is not None else -1.0
+                except ValueError:
+                    num = -1.0
+                scan = ""
+                for rel in ch_item.get("relationships") or []:
+                    if rel.get("type") == "scanlation_group":
+                        scan = (rel.get("attributes") or {}).get("name") or ""
+                        break
+                ch_url = f"https://mangadex.org/chapter/{cid_str}"
+                picked_m.append((
+                    manga_rel["id"],
+                    _md_title(mattrs),
+                    mattrs.get("contentRating") in ("erotica", "pornographic"),
+                    {
+                        "id": _ky_stable_id(ch_url),
+                        "name": label[:240],
+                        "url": ch_url,
+                        "number": num if num >= 0 else None,
+                        "uploaded": _ky_parse_ts(attrs.get("publishAt") or attrs.get("createdAt")),
+                        "scanlator": scan[:90],
+                    },
+                ))
+                if len(picked_m) >= limit:
+                    break
+            if picked_m:
+                covers = {}
+                m_params = [("limit", str(len(picked_m))), ("includes[]", "cover_art"),
+                            ("contentRating[]", "safe"), ("contentRating[]", "suggestive"),
+                            ("contentRating[]", "erotica"), ("contentRating[]", "pornographic")]
+                for uuid, _, _, _ in picked_m:
+                    m_params.append(("ids[]", uuid))
+                rm = _ky_resilient(
+                    "https://api.mangadex.org/manga",
+                    params=m_params,
+                    headers={"User-Agent": "MangaTranslator/1.0", "Accept": "application/json"},
+                    timeout=14.0,
+                    impersonate=False,
+                    expect="json",
+                )
+                if rm:
+                    try:
+                        for mi in _ky_json.loads(rm.text).get("data") or []:
+                            muid = mi.get("id")
+                            for rel in mi.get("relationships") or []:
+                                if rel.get("type") == "cover_art":
+                                    fn = (rel.get("attributes") or {}).get("fileName")
+                                    if fn and muid:
+                                        covers[muid] = f"https://uploads.mangadex.org/covers/{muid}/{fn}.256.jpg"
+                                        break
+                    except Exception:
+                        pass
+                cards = []
+                for uuid, title, adult, last in picked_m:
+                    url = f"https://mangadex.org/title/{uuid}"
+                    card = _ky_register_card(sid, title, url, cover=covers.get(uuid, ""), ref=uuid, adult=adult, mode="py", last=last)
+                    _KY_CHAPTERS[(sid, card["id"], last["id"])] = last["url"]
+                    cards.append(card)
+                total = int(cdata.get("total") or 0)
+                return {"cards": cards, "more": (page * 80) < total, "proxy": False}
+
     params = [
         ("limit", str(limit)),
         ("offset", str(offset)),
@@ -527,7 +844,6 @@ def _md_browse(row, payload):
         params.extend([("contentRating[]", "erotica"), ("contentRating[]", "pornographic")])
     if lang and lang != "all":
         params.append(("availableTranslatedLanguage[]", lang))
-    q = (payload.get("query") or "").strip()
     if q:
         params.append(("title", q))
         params.append(("order[relevance]", "desc"))
@@ -580,7 +896,8 @@ def _md_chapters(row, mid):
 
     rows = []
     offset = 0
-    while offset < 1500:
+    is_adult = False
+    while offset < 5000:
         params = [
             ("manga", uuid),
             ("limit", "100"),
@@ -590,17 +907,24 @@ def _md_chapters(row, mid):
             ("contentRating[]", "safe"),
             ("contentRating[]", "suggestive"),
             ("contentRating[]", "erotica"),
+            ("contentRating[]", "pornographic"),
         ]
+        if offset == 0:
+            params.append(("includes[]", "manga"))
         if lang and lang != "all":
             params.append(("translatedLanguage[]", lang))
-        r = _ky_resilient(
-            "https://api.mangadex.org/chapter",
-            params=params,
-            headers={"User-Agent": "MangaTranslator/1.0", "Accept": "application/json"},
-            timeout=16.0,
-            impersonate=False,
-            expect="json",
-        )
+        r = None
+        for _try in range(2):
+            r = _ky_resilient(
+                "https://api.mangadex.org/chapter",
+                params=params,
+                headers={"User-Agent": "MangaTranslator/1.0", "Accept": "application/json"},
+                timeout=16.0,
+                impersonate=False,
+                expect="json",
+            )
+            if r:
+                break
         if not r:
             break
         data = _ky_json.loads(r.text)
@@ -608,6 +932,13 @@ def _md_chapters(row, mid):
         for ch in batch:
             cid_str = ch.get("id")
             attrs = ch.get("attributes") or {}
+            if offset == 0:
+                for rel in ch.get("relationships") or []:
+                    if rel.get("type") == "manga":
+                        cr = (rel.get("attributes") or {}).get("contentRating")
+                        if cr in ("erotica", "pornographic"):
+                            is_adult = True
+                        break
             if not cid_str or attrs.get("externalUrl") or int(attrs.get("pages") or 0) <= 0:
                 continue
             ch_num = attrs.get("chapter")
@@ -646,7 +977,7 @@ def _md_chapters(row, mid):
         raise _KYMessage("فصلی برای این زبان در MangaDex پیدا نشد.")
     grouped = _ky_group_chapters(rows)
     latest = max(grouped, key=lambda r: r["uploaded"], default=grouped[0])
-    return {"chapters": grouped, "latest": latest, "adult": False}
+    return {"chapters": grouped, "latest": latest, "adult": is_adult}
 
 
 def _wc_browse(row, payload):
@@ -657,7 +988,58 @@ def _wc_browse(row, payload):
     limit = 24
     offset = (page - 1) * limit
     q = (payload.get("query") or "").strip()
-    sort_by = "Latest Updates" if payload.get("type") == "LATEST" and not q else "Popularity"
+    is_latest = payload.get("type") == "LATEST" and not q
+
+    if is_latest:
+        r_lat = _ky_resilient(
+            f"https://weebcentral.com/latest-updates/{page}",
+            headers={"Referer": "https://weebcentral.com/"},
+            timeout=16.0,
+            impersonate=True,
+            expect="html",
+        )
+        if r_lat:
+            soup_lat = BeautifulSoup(r_lat.text, "html.parser")
+            cards = []
+            seen = set()
+            for art in soup_lat.select("article"):
+                m_a = art.select_one("a[href*='/series/']")
+                if not m_a:
+                    continue
+                href = _ky_join("https://weebcentral.com/", m_a.get("href") or "")
+                if href in seen:
+                    continue
+                seen.add(href)
+                title = (art.get("data-tip") or "").strip()
+                if not title:
+                    t_nd = art.select_one(".truncate.font-semibold")
+                    title = t_nd.get_text(" ", strip=True) if t_nd else ""
+                img = art.select_one("img")
+                cover = (img.get("src") or img.get("data-src") or "") if img else ""
+                if not cover:
+                    m_id = _ky_re.search(r"/series/([A-Za-z0-9]+)", href)
+                    if m_id:
+                        cover = f"https://temp.compsci88.com/cover/normal/{m_id[1]}.webp"
+                last = None
+                ch_a = art.select_one("a[href*='/chapters/']")
+                if ch_a:
+                    ch_href = _ky_join("https://weebcentral.com/", ch_a.get("href") or "")
+                    sp = ch_a.select_one("span")
+                    ch_txt = " ".join((sp.get_text(" ", strip=True) if sp else ch_a.get_text(" ", strip=True)).split())
+                    t_nd = ch_a.select_one("time")
+                    up = _ky_parse_ts((t_nd.get("datetime") or t_nd.get_text(" ", strip=True)) if t_nd else "")
+                    last = {
+                        "id": _ky_stable_id(ch_href),
+                        "name": (ch_txt or "Chapter")[:240],
+                        "url": ch_href,
+                        "number": _ky_extract_ch_num(ch_txt, ch_href),
+                        "uploaded": up,
+                    }
+                cards.append(_ky_register_card(sid, title or "Untitled", href, cover=cover, mode="py", last=last))
+            if cards:
+                return {"cards": cards, "more": len(cards) >= 24, "proxy": False}
+
+    sort_by = "Latest Updates" if is_latest else "Popularity"
     params = {
         "limit": str(limit),
         "offset": str(offset),
@@ -758,9 +1140,10 @@ def _mpill_browse(row, payload):
     sid = row[3]
     q = (payload.get("query") or "").strip()
     page = payload["page"]
+    is_latest = payload.get("type") == "LATEST" and not q
     if q:
         url = f"https://mangapill.com/search?q={_ky_quote(q)}&page={page}"
-    elif payload.get("type") == "LATEST":
+    elif is_latest:
         url = "https://mangapill.com/chapters"
     else:
         url = "https://mangapill.com/mangas/new"
@@ -772,6 +1155,52 @@ def _mpill_browse(row, payload):
 
     cards = []
     seen = set()
+    if is_latest:
+        for ch_a in soup.select("a[href*='/chapters/']"):
+            ch_href = _ky_join("https://mangapill.com/", ch_a.get("href") or "")
+            card_box = ch_a.parent
+            for _ in range(3):
+                if card_box and card_box.select_one("a[href*='/manga/']"):
+                    break
+                card_box = card_box.parent if card_box else None
+            if not card_box:
+                continue
+            m_a = card_box.select_one("a[href*='/manga/']")
+            if not m_a:
+                continue
+            href = _ky_join("https://mangapill.com/", m_a.get("href") or "")
+            if not _ky_re.search(r"/manga/\d+/", href) or href in seen:
+                continue
+            title = " ".join(m_a.get_text(" ", strip=True).split())
+            if not title or len(title) < 2:
+                continue
+            seen.add(href)
+            img = card_box.select_one("img")
+            cover = (img.get("data-src") or img.get("src") or "") if img else ""
+            if cover.startswith("/"):
+                cover = _ky_join("https://mangapill.com/", cover)
+            ch_txt = ""
+            for ca in card_box.select("a[href*='/chapters/']"):
+                txt_cand = " ".join(ca.get_text(" ", strip=True).split()).lstrip("#").strip()
+                if txt_cand:
+                    ch_txt = txt_cand
+                    break
+            ch_num = _ky_extract_ch_num(ch_txt, ch_href)
+            if not ch_txt and ch_num is not None:
+                ch_txt = str(int(ch_num)) if float(ch_num).is_integer() else str(ch_num)
+            t_node = card_box.select_one("time-ago, time")
+            up = _ky_parse_ts((t_node.get("datetime") or t_node.get_text(" ", strip=True)) if t_node else "")
+            last = {
+                "id": _ky_stable_id(ch_href),
+                "name": (f"Chapter {ch_txt}" if ch_txt and ch_txt[0].isdigit() else (ch_txt or "Chapter"))[:240],
+                "url": ch_href,
+                "number": ch_num,
+                "uploaded": up,
+            }
+            cards.append(_ky_register_card(sid, title, href, cover=cover, mode="py", last=last))
+        if cards:
+            return {"cards": cards[:60], "more": False, "proxy": False}
+
     for a in soup.select("a[href*='/manga/']"):
         href = _ky_join("https://mangapill.com/", a.get("href") or "")
         if not _ky_re.search(r"/manga/\d+/", href) or href in seen:
@@ -808,8 +1237,7 @@ def _mpill_chapters(row, mid):
     for a in soup.select("a[href*='/chapters/']"):
         href = _ky_join("https://mangapill.com/", a.get("href") or "")
         name = " ".join(a.get_text(" ", strip=True).split())
-        m_num = _ky_re.search(r"([0-9]+(?:\.[0-9]+)?)", name)
-        num = float(m_num[1]) if m_num else None
+        num = _ky_extract_ch_num(name, href)
         cid = _ky_stable_id(href)
         _KY_CHAPTERS[(sid, mid, cid)] = href
         rows.append(
@@ -827,11 +1255,63 @@ def _asura_browse(row, payload):
     sid = row[3]
     page = payload["page"]
     q = (payload.get("query") or "").strip()
+    is_latest = payload.get("type") == "LATEST" and not q
+
+    if is_latest and page == 1:
+        r_home = _ky_resilient("https://asurascans.com/", headers={"Referer": "https://asurascans.com/"}, timeout=16.0, impersonate=True, expect="html")
+        if r_home:
+            s_home = BeautifulSoup(r_home.text, "html.parser")
+            sec = None
+            for h2 in s_home.select("h2"):
+                if "Latest Updates" in h2.get_text():
+                    sec = h2.find_parent("section") or (h2.parent.parent if h2.parent else None)
+                    break
+            if sec:
+                cards = []
+                seen = set()
+                for card_box in sec.select(".grid > div"):
+                    a_m = card_box.select_one("a[href*='/comics/']")
+                    if not a_m:
+                        continue
+                    href = _ky_join("https://asurascans.com/", a_m.get("href") or "").split("?")[0]
+                    if "/chapter/" in href or href in seen:
+                        continue
+                    img = card_box.select_one("img")
+                    title = (img.get("alt") or "").strip() if img else ""
+                    if not title:
+                        for node in card_box.select("a[href*='/comics/']:not([href*='/chapter/'])"):
+                            t = " ".join(node.get_text(" ", strip=True).split())
+                            if len(t) >= 2:
+                                title = t
+                                break
+                    if not title or len(title) < 2:
+                        continue
+                    seen.add(href)
+                    cover = (img.get("src") or img.get("data-src") or "") if img else ""
+                    last = None
+                    ch_a = card_box.select_one("a[href*='/chapter/']")
+                    if ch_a:
+                        ch_href = _ky_join("https://asurascans.com/", ch_a.get("href") or "").split("?")[0]
+                        t_node = ch_a.select_one("time")
+                        up = _ky_parse_ts((t_node.get("datetime") or t_node.get_text(" ", strip=True)) if t_node else "")
+                        sp = ch_a.select_one("span")
+                        ch_txt = " ".join((sp.get_text(" ", strip=True) if sp else ch_a.get_text(" ", strip=True)).split())
+                        last = {
+                            "id": _ky_stable_id(ch_href),
+                            "name": (ch_txt or "Chapter")[:240],
+                            "url": ch_href,
+                            "number": _ky_extract_ch_num(ch_txt, ch_href),
+                            "uploaded": up,
+                        }
+                    cards.append(_ky_register_card(sid, title, href, cover=cover, mode="py", last=last))
+                if cards:
+                    return {"cards": cards[:60], "more": True, "proxy": False}
+
     url = f"https://asurascans.com/browse?page={page}"
     if q:
         url += f"&search={_ky_quote(q)}"
-    elif payload.get("type") == "LATEST":
-        url += "&order=update"
+    elif not is_latest:
+        url += "&sort=popular"
 
     r = _ky_resilient(url, headers={"Referer": "https://asurascans.com/"}, timeout=16.0, impersonate=True, expect="html")
     if not r:
@@ -884,16 +1364,41 @@ def _asura_chapters(row, mid):
         seen.add(href)
         m_num = _ky_re.search(r"/chapter/([0-9]+(?:\.[0-9]+)?)", href)
         num = float(m_num[1]) if m_num else None
-        name = text or (f"Chapter {m_num[1]}" if m_num else "Chapter")
+        uploaded = 0
+        ch_name = ""
+        for node in a.find_all(["span", "div", "p", "time", "h3"]):
+            t = " ".join(node.get_text(" ", strip=True).split())
+            if not t:
+                continue
+            dt_val = node.get("datetime") or t
+            ts = _ky_parse_ts(dt_val)
+            if ts > 0 and not _ky_re.search(r"\b(?:chapter|ch\.?)\b", t, _ky_re.I):
+                uploaded = ts
+            elif not ch_name and _ky_re.search(r"\b(?:chapter|ch\.?)\s*[0-9]", t, _ky_re.I):
+                ch_name = t
+        if not uploaded:
+            m_tail = _ky_re.search(
+                r"(\d+\s+(?:second|minute|hour|day|week|month|year)s?\s+ago|(?:a|an|last)\s+(?:second|minute|hour|day|week|month|year)(?:\s+ago)?|[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}|just now|yesterday|today)\s*$",
+                text,
+                _ky_re.I,
+            )
+            if m_tail:
+                uploaded = _ky_parse_ts(m_tail[1])
+                if not ch_name:
+                    ch_name = text[:m_tail.start()].strip()
+        name = ch_name or text or (f"Chapter {m_num[1]}" if m_num else "Chapter")
+        if num is None:
+            num = _ky_extract_ch_num(name, href)
         cid = _ky_stable_id(href)
         _KY_CHAPTERS[(sid, mid, cid)] = href
         rows.append(
-            {"id": cid, "name": name[:240], "url": href, "number": num, "uploaded": 0, "scanlator": "Asura Scans"}
+            {"id": cid, "name": name[:240], "url": href, "number": num, "uploaded": uploaded, "scanlator": "Asura Scans"}
         )
     if not rows:
         raise _KYMessage("فصلی برای این اثر در Asura Scans پیدا نشد.")
     rows.sort(key=lambda x: x["number"] if x["number"] is not None else -1, reverse=True)
-    return {"chapters": _ky_group_chapters(rows), "latest": rows[0], "adult": False}
+    grouped = _ky_group_chapters(rows)
+    return {"chapters": grouped, "latest": grouped[0], "adult": False}
 
 
 def _comix_extract_json(html_text):
@@ -934,14 +1439,24 @@ def _comix_card_from_item(sid, item, base_host, adult_allowed=True):
     cr = str(item.get("contentRating") or item.get("content_rating") or "").lower()
     adult = bool(item.get("is_nsfw")) or cr in ("erotica", "pornographic")
     lc = item.get("latestChapter") or item.get("latest_chapter")
+    up = _ky_parse_ts(
+        item.get("chapterUpdatedAt")
+        or item.get("chapter_updated_at")
+        or item.get("chapterUpdatedAtFormatted")
+        or item.get("updatedAt")
+        or item.get("updatedAtFormatted")
+        or ""
+    )
     last = None
     if lc is not None:
         try:
             num = float(lc)
             num_s = str(int(num)) if num.is_integer() else str(num)
-            last = {"name": f"Chapter {num_s}", "number": num, "url": link}
+            last = {"name": f"Chapter {num_s}", "number": num, "url": link, "uploaded": up}
         except Exception:
             pass
+    elif up > 0:
+        last = {"name": "فصل‌ها", "number": None, "url": link, "uploaded": up}
     return _ky_register_card(sid, title, link, cover=cover, adult=adult, mode="py", last=last)
 
 
@@ -956,7 +1471,6 @@ def _comix_browse(row, payload):
     seen = set()
     more = False
 
-    # 1. Try signed Comix JSON API first (supports popular, latest, search, pagination)
     if q:
         api_pq = f"/api/v1/manga?keyword={_ky_quote(q)}&page={page}&limit=28"
     elif payload.get("type") == "LATEST":
@@ -977,7 +1491,6 @@ def _comix_browse(row, payload):
         if cards:
             return {"cards": cards[:60], "more": more, "proxy": False}
 
-    # 2. Fallback to SSR HTML (/home or /browse) across live Comix mirrors
     r = None
     used_base = "https://comix.ws"
     for host in ch._comix_hosts():
@@ -1029,17 +1542,21 @@ def _comix_chapters(row, mid):
     rows = []
     seen = set()
 
-    # 1. Fetch ALL chapter pages via signed Comix API
     if hid:
         page_num = 1
         last_page = 1
         used_base = pref_host
         while page_num <= last_page and page_num <= 50:
-            data, got_host = ch._comix_api_get(
-                f"/api/v1/manga/{hid}/chapters?page={page_num}&limit=100&order%5Bnumber%5D=desc&v=0&w=0",
-                preferred_host=used_base,
-                referer=manga_url,
-            )
+            data = None
+            got_host = ""
+            for _try in range(2):
+                data, got_host = ch._comix_api_get(
+                    f"/api/v1/manga/{hid}/chapters?page={page_num}&limit=100&order%5Bnumber%5D=desc&v=0&w=0",
+                    preferred_host=used_base,
+                    referer=manga_url,
+                )
+                if data and isinstance(data.get("result"), dict):
+                    break
             if not data or not isinstance(data.get("result"), dict):
                 break
             used_base = got_host or used_base
@@ -1089,7 +1606,6 @@ def _comix_chapters(row, mid):
                 })
             page_num += 1
 
-    # 2. HTML SSR fallback only if API yielded nothing
     if not rows:
         r = None
         used_base = pref_host
@@ -1134,12 +1650,22 @@ def _comix_chapters(row, mid):
 
 
 _XCOMIC_BASES = ("https://xcomic.me", "https://comik.to", "https://xcomic.net")
+_XCOMIC_FLAG_LANGS = {
+    "🇬🇧": "en", "🇺🇸": "en", "🇦🇺": "en", "🇨🇦": "en",
+    "🇮🇷": "fa", "🇸🇦": "ar", "🇪🇬": "ar",
+    "🇫🇷": "fr", "🇩🇪": "de", "🇮🇹": "it", "🇵🇱": "pl",
+    "🇪🇸": "es", "🇲🇽": "es-419", "🇦🇷": "es-419",
+    "🇵🇹": "pt", "🇧🇷": "pt-BR",
+    "🇷🇺": "ru", "🇺🇦": "uk", "🇹🇷": "tr",
+    "🇮🇩": "id", "🇻🇳": "vi", "🇹🇭": "th",
+    "🇯🇵": "ja", "🇰🇷": "ko", "🇨🇳": "zh", "🇹🇼": "zh-Hant", "🇭🇰": "zh-Hant",
+}
 
 
 def _xcomic_browse(row, payload):
     from bs4 import BeautifulSoup
 
-    sid = row[3]
+    sid, want_lang = row[3], (row[2] or "").lower()
     q = (payload.get("query") or "").strip()
     page = payload["page"]
     r = None
@@ -1169,8 +1695,84 @@ def _xcomic_browse(row, payload):
         cover = (img.get("data-src") or img.get("src") or "") if img else ""
         if cover.startswith("/"):
             cover = _ky_join(used_base + "/", cover)
-        cards.append(_ky_register_card(sid, title, href, cover=cover, mode="py"))
+        last = None
+        box = a.find_parent(class_=lambda c: c and "flex" in str(c)) or a.parent
+        if box:
+            best_key = None
+            for ch_a in box.select("a[href*='/chapter/']"):
+                ch_href = _ky_join(used_base + "/", ch_a.get("href") or "").split("?")[0]
+                ch_txt = _ky_re.sub(r"[\uf000-\uf8ff]+", "", " ".join(ch_a.get_text(" ", strip=True).split())).strip()
+                if not ch_txt:
+                    continue
+                ch_row = ch_a.parent.parent if (ch_a.parent and ch_a.parent.parent) else ch_a.parent
+                up = 0
+                lang_hit = 0
+                if ch_row:
+                    row_txt = " ".join(ch_row.get_text(" ", strip=True).split())
+                    if want_lang not in ("", "all"):
+                        for fl, lc in _XCOMIC_FLAG_LANGS.items():
+                            if fl in row_txt and (lc.lower() == want_lang or (want_lang in ("es", "pt") and lc.lower().startswith(want_lang))):
+                                lang_hit = 1
+                                break
+                    for nd in ch_row.find_all(["time", "span", "div"], recursive=True):
+                        t_raw = nd.get("data-time") or nd.get("datetime") or nd.get_text(" ", strip=True)
+                        if not t_raw:
+                            continue
+                        if not nd.get("data-time") and not nd.get("datetime") and _ky_re.search(r"\b(?:chapter|ch\.?|vol)\b", nd.get_text(" ", strip=True), _ky_re.I):
+                            continue
+                        t_val = _ky_parse_ts(t_raw)
+                        if t_val > 0:
+                            up = t_val
+                            break
+                num_v = _ky_extract_ch_num(ch_txt, ch_href)
+                cand = {
+                    "id": _ky_stable_id(ch_href),
+                    "name": ch_txt[:240],
+                    "url": ch_href,
+                    "number": num_v,
+                    "uploaded": up,
+                }
+                ck = (lang_hit, up, float(num_v) if num_v is not None else -1.0)
+                if best_key is None or ck > best_key:
+                    best_key = ck
+                    last = cand
+        cards.append(_ky_register_card(sid, title, href, cover=cover, mode="py", last=last))
     return {"cards": cards[:60], "more": len(cards) >= 20, "proxy": False}
+
+
+def _xcomic_parse_html_chapters(soup, used_base, manga_url, sid, mid, seen, rows):
+    for a in soup.select("a[href*='/chapter/'], a[href*='/title/']"):
+        href = _ky_join(used_base + "/", a.get("href") or "").split("?")[0]
+        if href in seen or href.rstrip("/") == manga_url.rstrip("/"):
+            continue
+        if "/chapter/" not in href and href.count("/") <= 4:
+            continue
+        raw_text = " ".join(a.get_text(" ", strip=True).split())
+        text = _ky_re.sub(r"[\uf000-\uf8ff]+", "", raw_text).strip()
+        if not text:
+            continue
+        uploaded = 0
+        row_box = a.parent
+        for _ in range(3):
+            if not row_box:
+                break
+            for nd in row_box.find_all(["time", "span", "div"], recursive=True):
+                nt = " ".join(nd.get_text(" ", strip=True).split())
+                dt_raw = nd.get("data-time") or nd.get("datetime") or nt
+                if not dt_raw or (not nd.get("data-time") and not nd.get("datetime") and (nt == raw_text or len(nt) > 40 or _ky_re.search(r"\b(?:chapter|ch\.?|vol)\b", nt, _ky_re.I))):
+                    continue
+                ts = _ky_parse_ts(dt_raw)
+                if ts > 0:
+                    uploaded = ts
+                    break
+            if uploaded:
+                break
+            row_box = row_box.parent
+        seen.add(href)
+        num = _ky_extract_ch_num(text, href)
+        cid = _ky_stable_id(href)
+        _KY_CHAPTERS[(sid, mid, cid)] = href
+        rows.append({"id": cid, "name": text[:240], "url": href, "number": num, "uploaded": uploaded, "scanlator": ""})
 
 
 def _xcomic_chapters(row, mid):
@@ -1178,7 +1780,7 @@ def _xcomic_chapters(row, mid):
     from email.utils import parsedate_to_datetime as _parse_rfc2822
     from bs4 import BeautifulSoup
 
-    sid = row[3]
+    sid, want_lang = row[3], (row[2] or "").lower()
     manga_url = _KY_KNOWN[(sid, mid)]
     p = _ky_split(manga_url)
     used_base = f"{p.scheme}://{p.netloc}" if p.netloc else _XCOMIC_BASES[0]
@@ -1187,7 +1789,6 @@ def _xcomic_chapters(row, mid):
     rows = []
     seen = set()
 
-    # 1. Fetch full RSS feed (/rss/title/{id}.xml) — contains all chapters instead of partial HTML slice
     rss_resp = None
     for base in bases:
         rss_url = f"{base}/rss{p.path.rstrip('/')}.xml"
@@ -1208,7 +1809,6 @@ def _xcomic_chapters(row, mid):
                 continue
             m_title = _ky_re.search(r"<title>(.*?)</title>", blk, _ky_re.S)
             raw_title = _h.unescape(m_title[1]).strip() if m_title else "Chapter"
-            # Strip leading flag/series prefix like "🇬🇧 Series Name - Chapter 5"
             ch_part = raw_title
             m_ch_split = _ky_re.search(r"((?:Vol(?:ume)?\.?\s*\d+\s*)?(?:Ch(?:apter)?\.?|Ep(?:isode)?\.?)\s*[0-9]+(?:\.[0-9]+)?.*)$", raw_title, _ky_re.I)
             if m_ch_split:
@@ -1223,13 +1823,11 @@ def _xcomic_chapters(row, mid):
                 except Exception:
                     uploaded = 0
             seen.add(href)
-            m_num = _ky_re.search(r"([0-9]+(?:\.[0-9]+)?)", ch_part or raw_title)
-            num = float(m_num[1]) if m_num else None
+            num = _ky_extract_ch_num(ch_part or raw_title, href)
             cid = _ky_stable_id(href)
             _KY_CHAPTERS[(sid, mid, cid)] = href
             rows.append({"id": cid, "name": ch_part[:240], "url": href, "number": num, "uploaded": uploaded, "scanlator": ""})
 
-    # 2. Also parse HTML title page & merge any chapter links missing from RSS
     r = None
     for base in [used_base] + [b for b in bases if b != used_base]:
         cand = base + p.path
@@ -1239,22 +1837,34 @@ def _xcomic_chapters(row, mid):
             break
     if r:
         soup = BeautifulSoup(r.text, "html.parser")
-        for a in soup.select("a[href*='/chapter/'], a[href*='/title/']"):
-            href = _ky_join(used_base + "/", a.get("href") or "").split("?")[0]
-            if href in seen or href.rstrip("/") == manga_url.rstrip("/"):
+        _xcomic_parse_html_chapters(soup, used_base, manga_url, sid, mid, seen, rows)
+
+        source_cands = []
+        fallback_cands = []
+        for card in soup.select(".border.border-base-300"):
+            a_src = card.select_one("a[href^='/source/']")
+            if not a_src:
                 continue
-            if "/chapter/" not in href and href.count("/") <= 4:
-                continue
-            raw_text = " ".join(a.get_text(" ", strip=True).split())
-            text = _ky_re.sub(r"[\uf000-\uf8ff]+", "", raw_text).strip()
-            if not text:
-                continue
-            seen.add(href)
-            m_num = _ky_re.search(r"([0-9]+(?:\.[0-9]+)?)", text or href)
-            num = float(m_num[1]) if m_num else None
-            cid = _ky_stable_id(href)
-            _KY_CHAPTERS[(sid, mid, cid)] = href
-            rows.append({"id": cid, "name": text[:240], "url": href, "number": num, "uploaded": 0, "scanlator": ""})
+            src_href = a_src.get("href") or ""
+            txt = " ".join(card.get_text(" ", strip=True).split())
+            m_cnt = _ky_re.search(r"(\d+)\s+chapters?", txt, _ky_re.I)
+            cnt = int(m_cnt[1]) if m_cnt else 0
+            flag = txt.split(" ", 1)[0] if txt else ""
+            card_lang = (_XCOMIC_FLAG_LANGS.get(flag) or "").lower()
+            fallback_cands.append((cnt, src_href))
+            if want_lang in ("", "all") or card_lang == want_lang or (want_lang == "es" and card_lang.startswith("es")) or (want_lang == "pt" and card_lang.startswith("pt")):
+                source_cands.append((cnt, src_href))
+        pick_srcs = source_cands if source_cands else fallback_cands
+        pick_srcs.sort(key=lambda x: x[0], reverse=True)
+        pick_urls = [_ky_join(used_base + "/", sh) for _, sh in pick_srcs[:8]]
+        if pick_urls:
+            def _fetch_src_page(su):
+                rs = _ky_resilient(su, headers={"Referer": manga_url}, timeout=12.0, impersonate=True, expect="html")
+                return rs.text if rs and len(rs.text) > 2000 else ""
+            with _KYPool(max_workers=4) as pool:
+                for html_txt in pool.map(_fetch_src_page, pick_urls):
+                    if html_txt:
+                        _xcomic_parse_html_chapters(BeautifulSoup(html_txt, "html.parser"), used_base, manga_url, sid, mid, seen, rows)
     elif not rows:
         raise _KYMessage("صفحهٔ اثر در XCOMIC باز نشد.")
 
@@ -1264,9 +1874,6 @@ def _xcomic_chapters(row, mid):
     return {"chapters": grouped, "latest": grouped[0], "adult": False}
 
 
-# ---------------------------------------------------------------------------
-# Connector: MangaFire (pure-Python VrfSigner API)
-# ---------------------------------------------------------------------------
 def _mf_lang(lang):
     return {"es-419": "es-la", "pt-BR": "pt-br"}.get(lang, lang)
 
@@ -1304,7 +1911,19 @@ def _mf_browse(row, payload):
         link = f"https://mangafire.to/title/{hid}-{slug}" if slug else f"https://mangafire.to/title/{hid}"
         poster = item.get("poster") or {}
         cover = poster.get("medium") or poster.get("large") or poster.get("small") or ""
-        cards.append(_ky_register_card(sid, title, link, cover=cover, ref=hid, mode="py"))
+        last = None
+        lc = item.get("latestChapter")
+        up = _ky_parse_ts(item.get("chapterUpdatedAt") or "")
+        if lc is not None:
+            try:
+                num = float(lc)
+                num_s = str(int(num)) if num.is_integer() else str(num)
+                last = {"name": f"Chapter {num_s}", "number": num, "url": link, "uploaded": up}
+            except Exception:
+                pass
+        elif up > 0:
+            last = {"name": "فصل‌ها", "number": None, "url": link, "uploaded": up}
+        cards.append(_ky_register_card(sid, title, link, cover=cover, ref=hid, mode="py", last=last))
     has_next = bool((data.get("meta") or {}).get("hasNext"))
     return {"cards": cards, "more": has_next, "proxy": False}
 
@@ -1326,13 +1945,17 @@ def _mf_chapters(row, mid):
             f"/api/titles/{hid}/chapters",
             [("language", lang), ("sort", "number"), ("order", "desc"), ("page", str(page)), ("limit", "200")],
         )
-        r = _ky_resilient(
-            cu,
-            headers={"Accept": "application/json", "Referer": manga_url},
-            timeout=16.0,
-            impersonate=True,
-            expect="json",
-        )
+        r = None
+        for _try in range(2):
+            r = _ky_resilient(
+                cu,
+                headers={"Accept": "application/json", "Referer": manga_url},
+                timeout=16.0,
+                impersonate=True,
+                expect="json",
+            )
+            if r:
+                break
         if not r:
             break
         data = _ky_json.loads(r.text)
@@ -1373,17 +1996,23 @@ def _mf_chapters(row, mid):
 
 
 def _generic_cms_browse(row, payload):
-    """Pure-Python Madara (WP-Manga) & MangaStream (Themesia) auto-adapter."""
     from bs4 import BeautifulSoup
 
     sid, base = row[3], row[1].rstrip("/")
+    ch_mod = _ky_chapter_reader()
     q = (payload.get("query") or "").strip()
     page = payload["page"]
     candidates = (
         [f"{base}/?s={_ky_quote(q)}&post_type=wp-manga", f"{base}/?s={_ky_quote(q)}", f"{base}/search?q={_ky_quote(q)}"]
         if q
-        else [base + (f"/page/{page}/" if page > 1 else "/"), f"{base}/manga/?m_orderby={'latest' if payload.get('type') == 'LATEST' else 'views'}"]
+        else [
+            f"{base}/genre/all?sort={'latest' if payload.get('type') == 'LATEST' else 'popular'}&page={page}",
+            base + (f"/page/{page}/" if page > 1 else "/"),
+            f"{base}/manga/?m_orderby={'latest' if payload.get('type') == 'LATEST' else 'views'}",
+        ]
     )
+    if not ("saiyanmanga.com" in base or "mangagoku.com" in base):
+        candidates = candidates[1:] if not q else candidates
     html_text = ""
     for target in candidates:
         r = _ky_resilient(target, headers={"Referer": base + "/"}, timeout=14.0, impersonate=True, expect="html")
@@ -1412,12 +2041,12 @@ def _generic_cms_browse(row, payload):
         if not nodes:
             continue
         for a in nodes:
-            href = _ky_join(base + "/", a.get("href") or "").split("?")[0]
+            href = ch_mod._restore_goog_url(_ky_join(base + "/", a.get("href") or "").split("?")[0])
             if not _ky_public_home(href) or href.rstrip("/") == base or href in seen:
                 continue
             if _ky_re.search(r"/(?:chapter|episode|genre|tag|login|register|wp-admin)/", href, _ky_re.I):
                 continue
-            box = a.find_parent(class_=_ky_re.compile(r"page-item-detail|c-tabs-item|bsx|utao|card|item")) or a.parent
+            box = a.find_parent(class_=_ky_re.compile(r"page-item-detail|c-tabs-item|bsx|utao|card|item|group")) or a.parent
             img = a.select_one("img") or (box.select_one("img") if box else None)
             title = (a.get("title") or (img.get("alt") if img else "") or "").strip()
             if not title and box:
@@ -1430,9 +2059,23 @@ def _generic_cms_browse(row, payload):
                 continue
             seen.add(href)
             cover = (img.get("data-src") or img.get("data-lazy-src") or img.get("src") or "") if img else ""
+            cover = ch_mod._restore_goog_url(cover)
             if cover.startswith("/"):
                 cover = _ky_join(base + "/", cover)
-            cards.append(_ky_register_card(sid, title, href, cover=cover, mode="py"))
+            last = None
+            if box:
+                for sp in box.select("span"):
+                    st = " ".join(sp.get_text(" ", strip=True).split())
+                    if _ky_re.fullmatch(r"(?:Ch(?:apter)?\.?\s*)[0-9]+(?:\.[0-9]+)?", st, _ky_re.I):
+                        last = {
+                            "id": _ky_stable_id(href + "|" + st),
+                            "name": st[:240],
+                            "url": href,
+                            "number": _ky_extract_ch_num(st),
+                            "uploaded": 0,
+                        }
+                        break
+            cards.append(_ky_register_card(sid, title, href, cover=cover, mode="py", last=last))
         if len(cards) >= 3:
             break
     if not cards:
@@ -1444,7 +2087,51 @@ def _generic_cms_chapters(row, mid):
     from bs4 import BeautifulSoup
 
     sid, base = row[3], row[1].rstrip("/")
-    manga_url = _KY_KNOWN[(sid, mid)]
+    ch_mod = _ky_chapter_reader()
+    manga_url = ch_mod._restore_goog_url(_KY_KNOWN[(sid, mid)])
+    m_api = _ky_re.search(r"^(https?://[^/]+)/manga/([^/?#]+)", manga_url)
+    if m_api and any(d in manga_url for d in ("saiyanmanga.com", "mangagoku.com")):
+        r_api = _ky_resilient(
+            f"{m_api[1]}/api/manga/{_ky_quote(m_api[2])}/chapters?limit=-1",
+            headers={"Referer": manga_url, "Accept": "application/json"},
+            timeout=14.0,
+            impersonate=True,
+            expect="json",
+        )
+        if r_api:
+            try:
+                api_chs = (_ky_json.loads(r_api.text).get("data") or {}).get("chapters") or []
+                if api_chs:
+                    rows = []
+                    base_sm = f"{m_api[1]}/manga/{m_api[2]}/"
+                    for it in api_chs:
+                        cslug = str(it.get("chapter_slug") or "").strip()
+                        if not cslug:
+                            continue
+                        cu = base_sm + cslug
+                        cid = _ky_stable_id(cu)
+                        _KY_CHAPTERS[(sid, mid, cid)] = cu
+                        cname = str(it.get("chapter_name") or cslug).strip()
+                        cnum = it.get("chapter_num")
+                        try:
+                            num_f = float(cnum) if cnum is not None else _ky_extract_ch_num(cname, cu)
+                        except Exception:
+                            num_f = _ky_extract_ch_num(cname, cu)
+                        rows.append({
+                            "id": cid,
+                            "name": cname[:240],
+                            "url": cu,
+                            "number": num_f,
+                            "uploaded": _ky_parse_ts(it.get("updated_at") or it.get("created_at") or ""),
+                            "scanlator": "",
+                        })
+                    if rows:
+                        grouped = _ky_group_chapters(rows)
+                        latest = max(grouped, key=lambda r: r["uploaded"], default=grouped[0])
+                        return {"chapters": grouped, "latest": latest, "adult": False}
+            except Exception:
+                pass
+
     r = _ky_resilient(manga_url, headers={"Referer": base + "/"}, timeout=16.0, impersonate=True, expect="html")
     if not r:
         raise _KYMessage("صفحهٔ اثر باز نشد.")
@@ -1465,27 +2152,37 @@ def _generic_cms_chapters(row, mid):
     rows = []
     seen = set()
     for a in nodes:
-        href = _ky_join(base + "/", a.get("href") or "").split("#")[0]
+        href = ch_mod._restore_goog_url(_ky_join(base + "/", a.get("href") or "").split("#")[0])
         if not _ky_public_home(href) or href in seen or href.rstrip("/") == manga_url.rstrip("/"):
             continue
         text = " ".join(a.get_text(" ", strip=True).split())
         if not text:
             continue
         seen.add(href)
-        m_num = _ky_re.search(r"([0-9]+(?:\.[0-9]+)?)", text)
-        num = float(m_num[1]) if m_num else None
+        num = _ky_extract_ch_num(text, href)
+        uploaded = 0
+        row_box = a.parent
+        for _ in range(2):
+            if not row_box:
+                break
+            for dt_el in row_box.select("time, .chapter-release-date, .chapterdate, span"):
+                dt_raw = dt_el.get("datetime") or dt_el.get_text(" ", strip=True)
+                ts = _ky_parse_ts(dt_raw)
+                if ts > 0:
+                    uploaded = ts
+                    break
+            if uploaded:
+                break
+            row_box = row_box.parent
         cid = _ky_stable_id(href)
         _KY_CHAPTERS[(sid, mid, cid)] = href
-        rows.append({"id": cid, "name": text[:240], "url": href, "number": num, "uploaded": 0, "scanlator": ""})
+        rows.append({"id": cid, "name": text[:240], "url": href, "number": num, "uploaded": uploaded, "scanlator": ""})
     if not rows:
         raise _KYMessage("فصلی پیدا نشد.")
     grouped = _ky_group_chapters(rows)
     return {"chapters": grouped, "latest": grouped[0], "adult": False}
 
 
-# ---------------------------------------------------------------------------
-# Tier 2: Headless Suwayomi Engine (Desktop/Server only, zero Playwright)
-# ---------------------------------------------------------------------------
 def _ky_artifact(url, dest, digest):
     import requests
 
@@ -1750,6 +2447,12 @@ def _ky_proxifly():
 def _ky_public_proxy_routes():
     from concurrent.futures import ThreadPoolExecutor as _TPE
 
+    now = _ky_time.monotonic()
+    with _KY_PROXY_LOCK:
+        cached_routes = globals().get("_KY_PROXY_ROUTES_CACHE")
+        if cached_routes and now < cached_routes[0] and cached_routes[1]:
+            return cached_routes[1]
+
     ch = _ky_chapter_reader()
     cands = ch._fetch_proxifly_candidates()
     http_routes = [c for c in cands if c.startswith("http://") and (":443" in c or ":8080" in c or ":8443" in c or ":3128" in c)]
@@ -1762,7 +2465,7 @@ def _ky_public_proxy_routes():
                 "https://api.mangadex.org/ping",
                 {"User-Agent": "MangaTranslator/1.0"},
                 None,
-                3.5,
+                3.0,
                 addr,
             )
             if r and r.status_code == 200:
@@ -1773,13 +2476,16 @@ def _ky_public_proxy_routes():
 
     alive = []
     if http_routes:
-        with _TPE(max_workers=12) as ex:
-            for r in ex.map(_alive, http_routes[:36]):
+        with _TPE(max_workers=10) as ex:
+            for r in ex.map(_alive, http_routes[:20]):
                 if r:
                     alive.append(r)
-                    if len(alive) >= 3:
+                    if len(alive) >= 2:
                         break
-    return tuple(alive or http_routes[:2])
+    res = tuple(alive or http_routes[:2])
+    with _KY_PROXY_LOCK:
+        globals()["_KY_PROXY_ROUTES_CACHE"] = (now + (600.0 if alive else 90.0), res)
+    return res
 
 
 def _ky_fallback():
@@ -1835,7 +2541,7 @@ def _suwayomi_browse(row, payload):
     def fetch(engine):
         engine.install(row[3])
         return engine.query(
-            "mutation($i:FetchSourceMangaInput!){fetchSourceManga(input:$i){mangas{id title url realUrl genre} hasNextPage}}",
+            "mutation($i:FetchSourceMangaInput!){fetchSourceManga(input:$i){mangas{id title url realUrl genre thumbnailUrl} hasNextPage}}",
             i={k: v for k, v in payload.items() if k in ("source", "page", "query", "type")},
         )
 
@@ -1855,6 +2561,9 @@ def _suwayomi_browse(row, payload):
         if not url or url.rstrip("/") == row[1].rstrip("/") or url.rstrip("/") in seen_urls:
             continue
         seen_urls.add(url.rstrip("/"))
+        thumb = item.get("thumbnailUrl") or ""
+        if thumb.startswith(("http://", "https://")) and mid:
+            _KY_COVERS[(row[3], mid)] = thumb
         cards.append(
             _ky_register_card(
                 row[3],
@@ -1871,11 +2580,13 @@ def _suwayomi_browse(row, payload):
 def _suwayomi_details(row, mid):
     sid = row[3]
     engine = _KY_ENGINE if mid > 0 else (_KY_FALLBACK or _KY_ENGINE)
-    with _KY_META_SLOTS:
-        result = engine.query(
-            "mutation($id:Int!){fetchMangaAndChapters(input:{id:$id,fetchManga:true,fetchChapters:true}){manga{genre} chapters{id name url realUrl chapterNumber sourceOrder uploadDate scanlator}}}",
-            id=abs(mid),
-        )
+    with engine.lock:
+        if not engine.port or (engine.process is not None and engine.process.poll() is not None):
+            engine.install(sid)
+    result = engine.query(
+        "mutation($id:Int!){fetchMangaAndChapters(input:{id:$id,fetchManga:true,fetchChapters:true}){manga{genre} chapters{id name url realUrl chapterNumber sourceOrder uploadDate scanlator}}}",
+        id=abs(mid),
+    )
     rows = []
     for item in result["chapters"]:
         cid = item["id"]
@@ -1894,6 +2605,46 @@ def _suwayomi_details(row, mid):
                 "scanlator": (item.get("scanlator") or "")[:90],
             }
         )
+    manga_url = _KY_KNOWN.get((sid, mid), "")
+    if ("saiyanmanga.com" in manga_url or "mangagoku.com" in manga_url) and len(rows) <= 20:
+        m_api = _ky_re.search(r"^(https?://[^/]+)/manga/([^/?#]+)", manga_url)
+        if m_api:
+            r_sm = _ky_resilient(
+                f"{m_api[1]}/api/manga/{_ky_quote(m_api[2])}/chapters?limit=-1",
+                headers={"Referer": manga_url, "Accept": "application/json"},
+                timeout=14.0,
+                impersonate=True,
+                expect="json",
+            )
+            if r_sm:
+                try:
+                    sm_chs = (_ky_json.loads(r_sm.text).get("data") or {}).get("chapters") or []
+                    if len(sm_chs) > len(rows):
+                        rows = []
+                        base_sm = f"{m_api[1]}/manga/{m_api[2]}/"
+                        for it in sm_chs:
+                            cslug = str(it.get("chapter_slug") or "").strip()
+                            if not cslug:
+                                continue
+                            cu = base_sm + cslug
+                            cid = _ky_stable_id(cu)
+                            _KY_CHAPTERS[(sid, mid, cid)] = cu
+                            cname = str(it.get("chapter_name") or cslug).strip()
+                            cnum = it.get("chapter_num")
+                            try:
+                                num_f = float(cnum) if cnum is not None else _ky_extract_ch_num(cname, cu)
+                            except Exception:
+                                num_f = _ky_extract_ch_num(cname, cu)
+                            rows.append({
+                                "id": cid,
+                                "name": cname[:240],
+                                "url": cu,
+                                "number": num_f,
+                                "uploaded": _ky_parse_ts(it.get("updated_at") or it.get("created_at") or ""),
+                                "scanlator": "",
+                            })
+                except Exception:
+                    pass
     grouped = _ky_group_chapters(rows)
     latest = max(grouped, key=lambda r: r["uploaded"], default=grouped[0] if grouped else None)
     return {
@@ -1952,117 +2703,168 @@ def _suwayomi_pages(chapter, url, engine=None):
 _ky_pages = _suwayomi_pages
 
 
-# ---------------------------------------------------------------------------
-# Unified Dispatchers (Pure Python Tier 1 -> Suwayomi Tier 2 -> Browserless 48_chapters)
-# ---------------------------------------------------------------------------
 def _ky_browse(row, payload):
-    key = (row[3], payload["type"], payload["query"], payload["page"], bool(payload.get("adult")))
+    sid = row[3]
+    key = (sid, payload["type"], payload["query"] or "", payload["page"], bool(payload.get("adult")))
+    now = _ky_time.time()
     cached = _KY_BROWSE.get(key)
-    if cached and _ky_time.time() - cached[0] < 120:
+    if cached and now - cached[0] < _KY_CACHE_TTL_S:
+        _ky_hydrate_browse(sid, cached[1])
         return cached[1]
 
-    kind = _py_kind_for(row)
-    result = None
-    if kind == "mangadex":
-        result = _md_browse(row, payload)
-    elif kind == "weebcentral":
-        result = _wc_browse(row, payload)
-    elif kind == "mangapill":
-        result = _mpill_browse(row, payload)
-    elif kind == "asura":
-        result = _asura_browse(row, payload)
-    elif kind == "comix":
-        result = _comix_browse(row, payload)
-    elif kind == "xcomic":
-        try:
-            result = _xcomic_browse(row, payload)
-        except Exception:
-            if not _ky_is_android():
-                result = _suwayomi_browse(row, payload)
-            else:
-                raise
-    elif kind == "mangafire":
-        result = _mf_browse(row, payload)
-    else:
-        if _ky_is_android():
-            result = _generic_cms_browse(row, payload)
-        else:
-            try:
-                result = _suwayomi_browse(row, payload)
-            except Exception as su_exc:
-                try:
-                    result = _generic_cms_browse(row, payload)
-                except Exception:
-                    raise su_exc
+    disk_key = ["browse", sid, payload["type"], payload["query"] or "", payload["page"], bool(payload.get("adult"))]
+    disk_hit = _ky_disk_cache_get("browse", disk_key)
+    if disk_hit is not None:
+        ts, data = disk_hit
+        if isinstance(data, dict) and "cards" in data:
+            _ky_hydrate_browse(sid, data)
+            if len(_KY_BROWSE) >= 400:
+                _KY_BROWSE.pop(next(iter(_KY_BROWSE)), None)
+            _KY_BROWSE[key] = (ts, data)
+            return data
 
-    _ky_save_state()
-    if len(_KY_BROWSE) > 160:
-        _KY_BROWSE.pop(next(iter(_KY_BROWSE)), None)
-    _KY_BROWSE[key] = (_ky_time.time(), result)
-    return result
+    def _compute():
+        cached2 = _KY_BROWSE.get(key)
+        if cached2 and _ky_time.time() - cached2[0] < _KY_CACHE_TTL_S:
+            _ky_hydrate_browse(sid, cached2[1])
+            return cached2[1]
+
+        kind = _py_kind_for(row)
+        result = None
+        if kind == "mangadex":
+            result = _md_browse(row, payload)
+        elif kind == "weebcentral":
+            result = _wc_browse(row, payload)
+        elif kind == "mangapill":
+            result = _mpill_browse(row, payload)
+        elif kind == "asura":
+            result = _asura_browse(row, payload)
+        elif kind == "comix":
+            result = _comix_browse(row, payload)
+        elif kind == "xcomic":
+            try:
+                result = _xcomic_browse(row, payload)
+            except Exception:
+                if not _ky_is_android():
+                    result = _suwayomi_browse(row, payload)
+                else:
+                    raise
+        elif kind == "mangafire":
+            result = _mf_browse(row, payload)
+        else:
+            if _ky_is_android():
+                result = _generic_cms_browse(row, payload)
+            else:
+                try:
+                    result = _suwayomi_browse(row, payload)
+                except Exception as su_exc:
+                    try:
+                        result = _generic_cms_browse(row, payload)
+                    except Exception:
+                        raise su_exc
+
+        if isinstance(result, dict) and payload.get("type") == "LATEST" and not payload.get("query") and result.get("cards"):
+            cards = list(result["cards"])
+            if any((c.get("last") or {}).get("uploaded") for c in cards):
+                cards.sort(key=lambda c: (c.get("last") or {}).get("uploaded") or 0, reverse=True)
+                result = dict(result, cards=cards)
+
+        _ky_save_state()
+        if isinstance(result, dict) and (result.get("cards") or not payload.get("query")):
+            if len(_KY_BROWSE) >= 400:
+                _KY_BROWSE.pop(next(iter(_KY_BROWSE)), None)
+            _KY_BROWSE[key] = (_ky_time.time(), result)
+            _ky_disk_cache_set("browse", disk_key, result)
+        return result
+
+    return _ky_singleflight(("browse",) + key, _compute)
 
 
 def _ky_details(row, mid):
     sid = row[3]
+    manga_url = _KY_KNOWN.get((sid, mid), "")
     key = (sid, mid)
+    now = _ky_time.time()
     cached = _KY_INFO.get(key)
-    if cached and _ky_time.time() - cached[0] < 300:
+    if cached and now - cached[0] < _KY_CACHE_TTL_S:
+        _ky_hydrate_details(sid, mid, cached[1])
         return cached[1]
 
-    mode = _KY_ENGINE_MODE.get((sid, mid))
-    kind = _py_kind_for(row)
-    with _KY_META_SLOTS:
-        if mode == "suwayomi" and not _ky_is_android() and kind not in ("comix", "mangadex", "weebcentral", "mangapill", "asura", "mangafire"):
-            try:
-                data = _suwayomi_details(row, mid)
-            except Exception as su_exc:
-                if kind == "xcomic":
+    disk_key = ["details", sid, manga_url or str(mid), row[2]]
+    disk_hit = _ky_disk_cache_get("details", disk_key)
+    if disk_hit is not None:
+        ts, data = disk_hit
+        if isinstance(data, dict) and "chapters" in data:
+            _ky_hydrate_details(sid, mid, data)
+            if len(_KY_INFO) >= 600:
+                _KY_INFO.pop(next(iter(_KY_INFO)), None)
+            _KY_INFO[key] = (ts, data)
+            return data
+
+    def _compute():
+        cached2 = _KY_INFO.get(key)
+        if cached2 and _ky_time.time() - cached2[0] < _KY_CACHE_TTL_S:
+            _ky_hydrate_details(sid, mid, cached2[1])
+            return cached2[1]
+
+        mode = _KY_ENGINE_MODE.get((sid, mid))
+        kind = _py_kind_for(row)
+        with _KY_META_SLOTS:
+            if mode == "suwayomi" and not _ky_is_android() and kind not in ("comix", "mangadex", "weebcentral", "mangapill", "asura", "mangafire"):
+                try:
+                    data = _suwayomi_details(row, mid)
+                except Exception as su_exc:
+                    if kind == "xcomic":
+                        data = _xcomic_chapters(row, mid)
+                    else:
+                        try:
+                            data = _generic_cms_chapters(row, mid)
+                        except Exception:
+                            raise su_exc
+            elif kind == "mangadex":
+                data = _md_chapters(row, mid)
+            elif kind == "weebcentral":
+                data = _wc_chapters(row, mid)
+            elif kind == "mangapill":
+                data = _mpill_chapters(row, mid)
+            elif kind == "asura":
+                data = _asura_chapters(row, mid)
+            elif kind == "comix":
+                data = _comix_chapters(row, mid)
+            elif kind == "xcomic":
+                try:
                     data = _xcomic_chapters(row, mid)
-                else:
+                except Exception:
+                    if not _ky_is_android():
+                        data = _suwayomi_details(row, mid)
+                    else:
+                        raise
+            elif kind == "mangafire":
+                data = _mf_chapters(row, mid)
+            elif _ky_is_android():
+                data = _generic_cms_chapters(row, mid)
+            else:
+                try:
+                    data = _suwayomi_details(row, mid)
+                except Exception as su_exc:
                     try:
                         data = _generic_cms_chapters(row, mid)
                     except Exception:
                         raise su_exc
-        elif kind == "mangadex":
-            data = _md_chapters(row, mid)
-        elif kind == "weebcentral":
-            data = _wc_chapters(row, mid)
-        elif kind == "mangapill":
-            data = _mpill_chapters(row, mid)
-        elif kind == "asura":
-            data = _asura_chapters(row, mid)
-        elif kind == "comix":
-            data = _comix_chapters(row, mid)
-        elif kind == "xcomic":
-            try:
-                data = _xcomic_chapters(row, mid)
-            except Exception:
-                if not _ky_is_android():
-                    data = _suwayomi_details(row, mid)
-                else:
-                    raise
-        elif kind == "mangafire":
-            data = _mf_chapters(row, mid)
-        elif _ky_is_android():
-            data = _generic_cms_chapters(row, mid)
-        else:
-            try:
-                data = _suwayomi_details(row, mid)
-            except Exception as su_exc:
-                try:
-                    data = _generic_cms_chapters(row, mid)
-                except Exception:
-                    raise su_exc
 
-    if data.get("chapters"):
-        data["chapters"] = _ky_sort_chapters(data["chapters"])
-        top_ch = data["chapters"][0]
-        by_ts = max(data["chapters"], key=lambda r: r.get("uploaded") or 0)
-        data["latest"] = by_ts if (by_ts.get("uploaded") or 0) > 0 else top_ch
-    if len(_KY_INFO) >= 256:
-        _KY_INFO.pop(next(iter(_KY_INFO)), None)
-    _KY_INFO[key] = (_ky_time.time(), data)
-    return data
+        if data.get("chapters"):
+            data["chapters"] = _ky_sort_chapters(data["chapters"])
+            top_ch = data["chapters"][0]
+            by_ts = max(data["chapters"], key=lambda r: r.get("uploaded") or 0)
+            data["latest"] = by_ts if (by_ts.get("uploaded") or 0) > 0 else top_ch
+        if len(_KY_INFO) >= 600:
+            _KY_INFO.pop(next(iter(_KY_INFO)), None)
+        _KY_INFO[key] = (_ky_time.time(), data)
+        if data.get("chapters"):
+            _ky_disk_cache_set("details", disk_key, data)
+        return data
+
+    return _ky_singleflight(("details", sid, manga_url or mid), _compute)
 
 
 def _ky_download_chapter_py(link):
@@ -2107,76 +2909,98 @@ def _ky_extract_cover_from_page(manga_url, referer):
 
 def _ky_fetch_cover(row, mid):
     sid = row[3]
-    raw = None
-    if _KY_ENGINE_MODE.get((sid, mid)) == "suwayomi" and not _ky_is_android():
-        try:
-            eng = _KY_ENGINE if mid > 0 else (_KY_FALLBACK or _KY_ENGINE)
-            raw = eng.request(f"/api/v1/manga/{abs(mid)}/thumbnail", limit=8_000_000, timeout=20)
-        except Exception:
-            raw = None
-    if not raw:
-        cover_url = _KY_COVERS.get((sid, mid), "")
-        manga_url = _KY_KNOWN.get((sid, mid), "")
-        if not cover_url and manga_url:
-            if _py_kind_for(row) == "mangadex":
-                m_id = _ky_re.search(r"/title/([a-f0-9-]+)", manga_url)
-                if m_id:
-                    rm = _ky_resilient(
-                        f"https://api.mangadex.org/manga/{m_id[1]}?includes[]=cover_art",
-                        headers={"User-Agent": "MangaTranslator/1.0", "Accept": "application/json"},
-                        timeout=12.0,
-                        impersonate=False,
-                        expect="json",
-                    )
-                    if rm:
-                        try:
-                            d = _ky_json.loads(rm.text).get("data") or {}
-                            for rel in d.get("relationships") or []:
-                                if rel.get("type") == "cover_art":
-                                    fn = (rel.get("attributes") or {}).get("fileName")
-                                    if fn:
-                                        cover_url = f"https://uploads.mangadex.org/covers/{m_id[1]}/{fn}.256.jpg"
-                                        break
-                        except Exception:
-                            pass
-            if not cover_url:
-                cover_url = _ky_extract_cover_from_page(manga_url, row[1] + "/")
-            if cover_url:
-                _KY_COVERS[(sid, mid)] = cover_url
-                _ky_save_state()
-        if not cover_url or not _ky_public_home(cover_url):
-            return {"cover": ""}
-        is_md = "uploads.mangadex.org" in cover_url or "mangadex.org" in cover_url
-        cov_hdrs = {
-            "User-Agent": "MangaTranslator/1.0" if is_md else (
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-            ),
-            "Referer": row[1] + "/",
-            "Accept": "image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8",
-        }
-        r = _ky_resilient(
-            cover_url,
-            headers=cov_hdrs,
-            timeout=14.0,
-            impersonate=not is_md,
-            expect="image",
-        )
-        if not r:
-            return {"cover": ""}
-        raw = r.content
+    manga_url = _KY_KNOWN.get((sid, mid), "")
+    cov_key = (sid, manga_url or str(mid))
+    now = _ky_time.time()
+    mem_hit = _KY_COVER_CACHE.get(cov_key)
+    if mem_hit and now - mem_hit[0] < _KY_CACHE_TTL_S:
+        return mem_hit[1]
+    disk_hit = _ky_disk_cache_get("cover", ["cover", sid, manga_url or str(mid)])
+    if disk_hit is not None:
+        ts, data = disk_hit
+        if isinstance(data, dict) and data.get("cover"):
+            if len(_KY_COVER_CACHE) >= 400:
+                _KY_COVER_CACHE.pop(next(iter(_KY_COVER_CACHE)), None)
+            _KY_COVER_CACHE[cov_key] = (ts, data)
+            return data
 
-    try:
-        from PIL import Image
-        with Image.open(_KYBytes(raw)) as im:
-            if im.width * im.height > 24_000_000:
+    def _compute_cover():
+        raw = None
+        if _KY_ENGINE_MODE.get((sid, mid)) == "suwayomi" and not _ky_is_android():
+            try:
+                eng = _KY_ENGINE if mid > 0 else (_KY_FALLBACK or _KY_ENGINE)
+                raw = eng.request(f"/api/v1/manga/{abs(mid)}/thumbnail", limit=8_000_000, timeout=20)
+            except Exception:
+                raw = None
+        if not raw:
+            cover_url = _KY_COVERS.get((sid, mid), "")
+            if not cover_url and manga_url:
+                if _py_kind_for(row) == "mangadex":
+                    m_id = _ky_re.search(r"/title/([a-f0-9-]+)", manga_url)
+                    if m_id:
+                        rm = _ky_resilient(
+                            f"https://api.mangadex.org/manga/{m_id[1]}?includes[]=cover_art",
+                            headers={"User-Agent": "MangaTranslator/1.0", "Accept": "application/json"},
+                            timeout=12.0,
+                            impersonate=False,
+                            expect="json",
+                        )
+                        if rm:
+                            try:
+                                d = _ky_json.loads(rm.text).get("data") or {}
+                                for rel in d.get("relationships") or []:
+                                    if rel.get("type") == "cover_art":
+                                        fn = (rel.get("attributes") or {}).get("fileName")
+                                        if fn:
+                                            cover_url = f"https://uploads.mangadex.org/covers/{m_id[1]}/{fn}.256.jpg"
+                                            break
+                            except Exception:
+                                pass
+                if not cover_url:
+                    cover_url = _ky_extract_cover_from_page(manga_url, row[1] + "/")
+                if cover_url:
+                    _KY_COVERS[(sid, mid)] = cover_url
+                    _ky_save_state()
+            if not cover_url or not _ky_public_home(cover_url):
                 return {"cover": ""}
-            im.thumbnail((260, 390))
-            buf = _KYBytes()
-            im.convert("RGB").save(buf, format="JPEG", quality=78)
-        return {"cover": "data:image/jpeg;base64," + _ky_b64.b64encode(buf.getvalue()).decode()}
-    except Exception:
-        return {"cover": ""}
+            is_md = "uploads.mangadex.org" in cover_url or "mangadex.org" in cover_url
+            cov_hdrs = {
+                "User-Agent": "MangaTranslator/1.0" if is_md else (
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+                ),
+                "Referer": row[1] + "/",
+                "Accept": "image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8",
+            }
+            r = _ky_resilient(
+                cover_url,
+                headers=cov_hdrs,
+                timeout=14.0,
+                impersonate=not is_md,
+                expect="image",
+            )
+            if not r:
+                return {"cover": ""}
+            raw = r.content
+
+        try:
+            from PIL import Image
+            with Image.open(_KYBytes(raw)) as im:
+                if im.width * im.height > 24_000_000:
+                    return {"cover": ""}
+                im.thumbnail((260, 390))
+                buf = _KYBytes()
+                im.convert("RGB").save(buf, format="JPEG", quality=78)
+            res = {"cover": "data:image/jpeg;base64," + _ky_b64.b64encode(buf.getvalue()).decode()}
+            if len(_KY_COVER_CACHE) >= 400:
+                _KY_COVER_CACHE.pop(next(iter(_KY_COVER_CACHE)), None)
+            _KY_COVER_CACHE[cov_key] = (_ky_time.time(), res)
+            _ky_disk_cache_set("cover", ["cover", sid, manga_url or str(mid)], res)
+            return res
+        except Exception:
+            return {"cover": ""}
+
+    return _ky_singleflight(("cover", sid, manga_url or mid), _compute_cover)
 
 
 _KY_CF_HOSTS = frozenset(['01.apkomik.com', '01.komikzoid.id', '01.sektekomik.id', '1668manga.com', '18comic.vip', '18mh.org', '2tencb.pro', '3xyaoi.com', 'acervohentai.com', 'ailurascans.com', 'akuma.moe', 'allporncomic.io', 'apcomics.org', 'apenasmaisumyaoi.com', 'ar.kenmanga.com', 'arabshentai.com', 'arcurafansub.com', 'asacomi.jp', 'bakaloli.eu', 'banchanscan.fr', 'begatranslation.com', 'beta.taimumangas.com', 'bibibi-comic.com', 'bigcomics.jp', 'blackparadiseyaoi.com', 'bloomscans.com', 'bokugents.com', 'boratscans.com', 'brainrotcomics.com', 'cafecomyaoi.com.br', 'championcross.jp', 'chochox.com', 'cn.baozimh.com', 'comic-growl.com', 'comic-room-base.com', 'comic-ryu.jp', 'comic.j-nbooks.jp', 'comicpash.jp', 'comicride.jp', 'comics.manga-bang.com', 'comirela.com', 'cosplayrule34.com', 'crunchyscan.st', 'daomeoden.net', 'dbook.docomo.ne.jp', 'ddt.hastateam.com', 'digitalcomicmuseum.com', 'dilar.tube', 'doctruyen3qhub.co', 'doujinku.org', 'dragontea.ink', 'drecomi-plus.jp', 'elan.school', 'empreguetes.wtf', 'en-hijala.com', 'epsilonscan.to', 'epsilonsoft.to', 'ero18x.com', 'euphoriascan.com', 'evil-manga.eu', 'fastscan.org', 'g-comi.jp', 'gafeland.com', 'gaiatoon.com', 'gcomics.online', 'hachiraw.net', 'hanamiheaven.org', 'hanayume.com', 'hattorimanga.net', 'hattoriscans.com', 'hayacomic.jp', 'hentai-img.com', 'hentaihand.com', 'hentairead.com', 'hentairead.io', 'hentaiteca.net', 'heros-web.com', 'hipertoon.com', 'hmcdrscan.site', 'honto.jp', 'hotcabaretscan.com', 'hotcomics.io', 'housesaikai.net', 'ikuhentai.net', 'japscan.st', 'kagane.moe', 'kaizenscan.com', 'kaliscan.org', 'kana-konoha.st', 'kansai.mag-garden.co.jp', 'kimicomi.com', 'korelimanga.com', 'kumaraw.com', 'kuromangas.com', 'lectortmo.online', 'lectorxd.com', 'lecturacelestialmoon.site', 'leitor.borutoexplorer.com.br', 'leitordemangas.com', 'lunatoons.net', 'luratoons.net', 'luvevalandn1.co', 'lycantoons.com', 'mabrute.com', 'manga-oni.com', 'manga-tr.com', 'manga-tube.me', 'manga-zegra.com', 'manga.detectiveconanar.com', 'manga.fod.fujitv.co.jp', 'mangabu.jp', 'mangadar.com', 'mangadash.net', 'mangadot.to', 'mangadraft.st', 'mangahub.fr', 'mangakusu.com', 'mangalix.com', 'mangalt.jp', 'mangamen.com', 'mangamoins.com', 'manganyx.com', 'mangaruu.com', 'mangas-origines.st', 'mangasbrasuka.org', 'mangasnosekai.com', 'mangaspa.nikkan-spa.jp', 'mangastop.net', 'mangatek.com', 'mangawt.com', 'mangtto.com', 'manhuarmtl.com', 'manhuaus.com', 'manhwa-latino.com', 'manhwa-online.com', 'manhwa-raw.com', 'manhwa68.com', 'manhwacomics.com', 'manhwadesu.rest', 'manhwaread.com', 'manhwaweb.com', 'manshen.mikeno.xyz', 'megabanana.mx', 'meitoon.org', 'merlintoon.net', 'meshmanga.com', 'mgread.io', 'millascan.com', 'mimihentai.moe', 'minitwoscan.com', 'mitaku.net', 'moetruyen.net', 'mrtenzus.com', 'mtlmanga.org', 'mugiwarasoficial.org', 'myreadingmanga.info', 'namicomic.jp', 'nebulosascan.com', 'neko-hentai.net', 'nettruyenar.com', 'nettruyenviet10.com', 'nettruyenx.net', 'nhattruyenqq.com', 'nhentai.com', 'ninjacomics.xyz', 'niverafansub.dev', 'nocfsb.com', 'novelcrow.com', 'novema.jp', 'noxmangas.org', 'okutoon.net', 'omniscan.site', 'one-piece-fans2.com', 'onisaga.com', 'only-yuri-scan-trad.fr', 'orckumangas.com', 'orimanga.net', 'panomic.online', 'paradise-bl.com', 'piacomic.jp', 'plotnofansub.com', 'pornhwareader.com', 'r1.richtoon.top', 'ragescans.com', 'ragnarscans2.com', 'randowis.com', 'ravenscans.org', 'readcomicsonline.ru', 'reader.hastateam.com', 'readhunters.xyz', 'readrealm.co', 'readtoon.com', 'rimacomiplus.jp', 's1.shinigami.mx', 'sbxh9.com', 'senkuro.me', 'seraphic-deviltry.com', 'setsuscans.com', 'shijiescans.com', 'siyahmelek.my', 'sleepytranslations.com', 'solaris-scans.fr', 'soraraw.com', 'stellarsaber.pro', 'streamex.hn', 'studio.booklista.co.jp', 'sushiscan.st', 'takecomic.jp', 'theblank.net', 'thegioitruyen.vn', 'thelibraryofohara.com', 'themanga.site', 'tonizu.top', 'toon-es.com', 'toonfr.com', 'toonhey.com', 'topcomicporno.net', 'truyenggvn.com', 'truyenqq.com.vn', 'univers-otaku.st', 'v6.luvyaa.co', 'vercomicsporno.com', 'vermangasporno.com', 'vermanhwa.com', 'vi-hentai.moe', 'web1.mgkomik.cc', 'webtoonoku.org', 'whytoon.com', 'wildtoon.com', 'ww2.readsakadays.com', 'ww4.readsololeveling.org', 'ww6.readchainsawman.com', 'ww6.readjujutsukaisen.com', 'ww7.readbleachmanga.com', 'www.8comic.com', 'www.cmoa.jp', 'www.hentai.name', 'www.hentaivnx.com', 'www.mangago.me', 'www.mangaportali.com', 'www.manhwa18.today', 'www.toongod.org', 'www.toptruyenzone15.com', 'www.visionhaze.com', 'www.webtoon.xyz', 'www.xomanga.site', 'www.zipcomic.com', 'x-manga.org', 'yabai.si', 'yaoi.only-yuri-scan-trad.fr', 'yaoiscan.com', 'younganimal.com', 'youngchampion.jp', 'yurei-scan.fr', 'zenithscans.com'])
@@ -2326,7 +3150,6 @@ def _ky_call(req):
     return {"url": link, "count": len(files), "paths": files}
 
 
-# BEGIN KEIYOUSHI — generated by scripts/sync_sources_catalog.py
 _KY_INDEX = (
     "eNrsvcuSI0mWJfYrYC7IaplyhL4fs2I+K6ursrImM6u7q1soFHPA3GHpcJiXAfAI9x/gkkKR4QdQuKBQejMrbrpHuCgR/gcX7OZn"
     "8B41M8AM8GJeyKiT6TZRGRWZoeZxDAeqevXeq/fxD//wyef1ffXhk19+strtHrb/9t27Bf48X1c0VG7oN2+199Jq56WJQcUoFR7t"

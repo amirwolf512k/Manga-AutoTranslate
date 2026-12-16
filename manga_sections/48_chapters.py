@@ -5,7 +5,6 @@
 4) Google Translate (.translate.goog)
 5) Proxifly free-proxy-list (parallel pool)
 """
-
 import hashlib
 import html as _html
 import json
@@ -115,7 +114,6 @@ class _SimpleResp:
 
 
 class _ChapterHTTP:
-    """Browserless HTTP session: curl_cffi (Chrome TLS) -> httpx (HTTP/2) -> requests."""
 
     def __init__(self, impersonate=True):
         self.kind = "requests"
@@ -205,6 +203,11 @@ def _is_cf_challenge(status_code, text):
     return False
 
 
+def _is_github_url(url):
+    host = (_chapter_split(url).hostname or "").lower()
+    return host in ("github.com", "www.github.com", "raw.githubusercontent.com", "api.github.com", "gist.githubusercontent.com")
+
+
 def _to_gh_proxy(url):
     return "https://gh-proxy.com/" + url
 
@@ -277,7 +280,6 @@ def _looks_valid_response(resp, expect):
             return True
         except Exception:
             return False
-    # html / any
     if _is_cf_challenge(resp.status_code, resp.content[:6000].decode("utf-8", "ignore")):
         return False
     if b"__CF$cv$params" in head or b"https://www.google.com/search?q=manga" in resp.content[:500]:
@@ -339,7 +341,6 @@ def _fetch_proxifly_candidates():
 
 
 def _resilient_get(url, headers=None, params=None, timeout=16.0, impersonate=True, expect="any", stopped=None):
-    """5-tier resilient GET: Direct -> gh-proxy.com -> jsDelivr/wsrv.nl -> translate.goog -> Proxifly."""
     if params:
         from urllib.parse import urlencode
         sep = "&" if "?" in url else "?"
@@ -350,7 +351,6 @@ def _resilient_get(url, headers=None, params=None, timeout=16.0, impersonate=Tru
     clean_hdrs = {k: v for k, v in hdrs.items() if k.lower() not in ("x-requested-with", "x-rt", "referer")}
     sess = _ChapterHTTP(impersonate=impersonate)
     try:
-        # Tier 1: Direct
         t1_status = 0
         t1_cf = False
         try:
@@ -362,7 +362,6 @@ def _resilient_get(url, headers=None, params=None, timeout=16.0, impersonate=Tru
         except Exception:
             pass
 
-        # If curl_cffi failed/challenged on API JSON, try plain requests/httpx direct once
         if impersonate and expect == "json":
             s2 = _ChapterHTTP(impersonate=False)
             try:
@@ -377,19 +376,17 @@ def _resilient_get(url, headers=None, params=None, timeout=16.0, impersonate=Tru
         if stopped and stopped():
             raise InterruptedError("دریافت متوقف شد.")
 
-        # On clean HTTP 404/410 for HTML/JSON path probes, do not stall across all proxy tiers
         if expect in ("html", "json") and t1_status in (404, 410) and not t1_cf:
             return None
 
-        # Tier 2: gh-proxy.com
-        try:
-            r = sess.get(_to_gh_proxy(url), headers=clean_hdrs, timeout=min(timeout, 12.0))
-            if _looks_valid_response(r, expect):
-                return r
-        except Exception:
-            pass
+        if _is_github_url(url):
+            try:
+                r = sess.get(_to_gh_proxy(url), headers=clean_hdrs, timeout=min(timeout, 12.0))
+                if _looks_valid_response(r, expect):
+                    return r
+            except Exception:
+                pass
 
-        # Tier 3: jsDelivr (for GitHub URLs) + wsrv.nl (for images)
         tier3_urls = _to_jsdelivr(url)
         if expect == "image":
             tier3_urls.append("https://wsrv.nl/?url=" + quote(url, safe=""))
@@ -404,23 +401,22 @@ def _resilient_get(url, headers=None, params=None, timeout=16.0, impersonate=Tru
         if stopped and stopped():
             raise InterruptedError("دریافت متوقف شد.")
 
-        # Tier 4: Google Translate (.translate.goog)
-        g_url = _to_translate_goog(url)
-        if g_url:
-            try:
-                r = sess.get(g_url, headers=clean_hdrs, timeout=min(timeout, 12.0))
-                if _looks_valid_response(r, expect):
-                    return r
-            except Exception:
-                pass
+        if expect in ("html", "any"):
+            g_url = _to_translate_goog(url)
+            if g_url:
+                try:
+                    r = sess.get(g_url, headers=clean_hdrs, timeout=min(timeout, 10.0))
+                    if _looks_valid_response(r, expect):
+                        return r
+                except Exception:
+                    pass
 
-        # Tier 5: Proxifly free-proxy-list (first try cached working proxies, then parallel probe)
         cands = _fetch_proxifly_candidates()
         if cands:
             working_snapshot = list(_PROXY_CACHE["working"])
-            for px in working_snapshot[:4]:
+            for px in working_snapshot[:3]:
                 try:
-                    r = sess.get(url, headers=hdrs, timeout=7.5, proxy=px)
+                    r = sess.get(url, headers=hdrs, timeout=6.5, proxy=px)
                     if _looks_valid_response(r, expect):
                         return r
                 except Exception:
@@ -428,7 +424,7 @@ def _resilient_get(url, headers=None, params=None, timeout=16.0, impersonate=Tru
                         if px in _PROXY_CACHE["working"]:
                             _PROXY_CACHE["working"].remove(px)
 
-            probe_list = [p for p in cands if p not in working_snapshot][:36]
+            probe_list = [p for p in cands if p not in working_snapshot][:18]
             if probe_list:
                 def _try_px(px):
                     if stopped and stopped():
@@ -438,7 +434,7 @@ def _resilient_get(url, headers=None, params=None, timeout=16.0, impersonate=Tru
                             url,
                             {"User-Agent": _BROWSER_UA, "Accept-Language": "en-US,en;q=0.9", **hdrs},
                             None,
-                            5.5,
+                            5.0,
                             px,
                         )
                         if _looks_valid_response(r, expect):
@@ -447,7 +443,7 @@ def _resilient_get(url, headers=None, params=None, timeout=16.0, impersonate=Tru
                         pass
                     return None
 
-                with ThreadPoolExecutor(max_workers=12) as pool:
+                with ThreadPoolExecutor(max_workers=10) as pool:
                     for res in pool.map(_try_px, probe_list):
                         if res is not None:
                             px_ok, resp_ok = res
@@ -545,7 +541,7 @@ def _mf_signed_url(path: str, params=None) -> str:
 
 
 _COMIX_DEFAULT_HOSTS = ("https://comix.ws", "https://comix.li", "https://comix.st", "https://comix.to")
-_COMIX_HUB_CACHE = {"until": 0.0, "hosts": list(_COMIX_DEFAULT_HOSTS)}
+_COMIX_HUB_CACHE = {"until": 0.0, "hosts": list(_COMIX_DEFAULT_HOSTS), "best": ""}
 _COMIX_KEY_LOCK = threading.RLock()
 _COMIX_KEY_STATE = {
     "kid": "lcd",
@@ -653,7 +649,7 @@ def _comix_hosts(preferred=""):
     if now >= _COMIX_HUB_CACHE["until"]:
         discovered = []
         try:
-            r = _resilient_get("https://mycomix.info/", timeout=10.0, impersonate=True, expect="html")
+            r = _resilient_get("https://mycomix.info/", timeout=8.0, impersonate=True, expect="html")
             if r:
                 for m in re.finditer(r"https://(comix\.[a-z0-9.-]+)", r.text, re.I):
                     h = "https://" + m[1].lower()
@@ -665,11 +661,15 @@ def _comix_hosts(preferred=""):
         _COMIX_HUB_CACHE["hosts"] = merged
         _COMIX_HUB_CACHE["until"] = now + 3600.0
     hosts = list(_COMIX_HUB_CACHE["hosts"])
+    best = _COMIX_HUB_CACHE.get("best") or ""
+    if best and best in hosts:
+        hosts = [best] + [h for h in hosts if h != best]
     if preferred:
         pref = preferred.rstrip("/")
-        if pref in hosts:
-            hosts = [pref] + [h for h in hosts if h != pref]
-        elif "comix." in pref:
+        if pref in hosts and pref != best:
+            if not best:
+                hosts = [pref] + [h for h in hosts if h != pref]
+        elif "comix." in pref and pref not in hosts:
             hosts = [pref] + hosts
     return hosts
 
@@ -697,6 +697,7 @@ def _comix_api_get(path_and_query, preferred_host="", referer=None, stopped=None
                 txt = r.text
             data = json.loads(txt)
             if isinstance(data, dict) and "result" in data:
+                _COMIX_HUB_CACHE["best"] = host
                 return data, host
         except Exception:
             continue
@@ -707,7 +708,7 @@ def _extract_comix(url, stopped=None):
     u = _restore_goog_url(url)
     p = _chapter_split(u)
     host = (p.hostname or "").lower()
-    if not any(d in host for d in ("comix.ws", "comix.li", "comix.st", "comix.to")):
+    if not any(d in host for d in ("comix.ws", "comix.li", "comix.st", "comix.to", "comix.name")):
         return None
     m_cid = re.search(r"/title/[^/]+/(\d+)(?:-chapter-[^/?#]+)?", p.path, re.I)
     if not m_cid:
@@ -786,7 +787,6 @@ def _extract_mangafire(url, stopped=None):
         m_cid = re.search(r"/(\d+)-chapter-", url)
     cid = m_cid[1] if m_cid else ""
     if not cid:
-        # Resolve hid + lang + chapter number from /read/<hid>-<slug>/<lang>/chapter-<num>
         m_rd = re.search(r"/read/([a-zA-Z0-9]+)(?:-[^/]+)?/([^/]+)/chapter-([0-9]+(?:\.[0-9]+)?)", url)
         if m_rd:
             hid, lang, num = m_rd.groups()
@@ -1165,16 +1165,20 @@ def _chapter_read(url, directory, stopped=None):
                 "Accept": "image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8",
             }
             for cu in cand_urls:
-                # Fast Tier 1 attempt on worker session
-                try:
-                    resp = ws.get(cu, headers=img_hdrs, timeout=16.0)
-                    if _looks_valid_response(resp, "any" if enc_key else "image"):
-                        raw = resp.content
-                        break
-                except Exception:
-                    pass
+                for attempt in range(2):
+                    try:
+                        resp = ws.get(cu, headers=img_hdrs, timeout=16.0)
+                        if _looks_valid_response(resp, "any" if enc_key else "image"):
+                            raw = resp.content
+                            break
+                    except Exception:
+                        pass
+                    if attempt == 0:
+                        time.sleep(0.35)
 
-                # Full 5-tier fallback if direct failed
+                if raw is not None:
+                    break
+
                 r_fb = _resilient_get(
                     cu,
                     headers=img_hdrs,

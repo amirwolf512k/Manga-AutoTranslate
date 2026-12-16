@@ -115,6 +115,8 @@ static HWND g_btnSysBr = NULL;
 static HWND g_btnRetry = NULL;
 static BOOL g_failMode = FALSE;
 static BOOL g_readerMode = FALSE;
+static BOOL g_overlayHidden = FALSE;
+static std::wstring g_sitePendingUrl;
 static BOOL g_recording = FALSE;
 static std::vector<std::wstring> g_recNet;
 static std::set<std::wstring> g_recNetSeen;
@@ -532,8 +534,10 @@ static std::wstring g_dirNear;
 static std::wstring g_dirMain;
 
 static const wchar_t MT_READER_WATCH_JS[] =
-    L"(function(){try{return document.getElementById('mangaReaderOverlay')"
-    L"?'1':'0'}catch(e){return '0'}})()";
+    L"(function(){try{if(document.getElementById('mangaReaderOverlay'))return 'R';"
+    L"var m=document.getElementById('mt_source_mount');"
+    L"if(m&&(m.classList.contains('mt-open')||(m.shadowRoot&&m.shadowRoot.querySelector('dialog[open]'))))return 'H';"
+    L"if(document.getElementById('mtWbrOv'))return 'H';return '0'}catch(e){return '0'}})()";
 
 static const wchar_t MT_READER_REFRESH_JS[] =
     L"(function(){try{var o=document.getElementById('mangaReaderOverlay');"
@@ -1336,7 +1340,9 @@ static void MtCloseExtractMenu(void);
 static void MtFireUploadBatch(void);
 static void Wv2Recount(void);
 static void MtOpenBrowserUi(void);
+static void MtOpenBrowserUrl(const std::wstring &url);
 static void MtShowBrowser(void);
+static BOOL MtGlobeAllowed(void);
 
 #if defined(_MSC_VER)
 #define MT_HAS_SEH 1
@@ -3555,6 +3561,22 @@ HRESULT MtAisMsgHandler::Impl(
             PostMessage(g_hwnd, WM_APP_UP_POLL, (WPARAM)ok, (LPARAM)g_dlOk);
             return S_OK;
         }
+        if (m == L"MTFAB 1" || m == L"MTFAB 0") {
+            g_overlayHidden = (m == L"MTFAB 1");
+            if (g_btnGlobe != NULL)
+                ShowWindow(g_btnGlobe, MtGlobeAllowed() ? SW_SHOW : SW_HIDE);
+            return S_OK;
+        }
+        if (m.compare(0, 7, L"MTSITE ") == 0) {
+            std::wstring u = m.substr(7);
+            while (!u.empty() && (u.front() == L' ' || u.front() == L'\t')) u.erase(0, 1);
+            while (!u.empty() && (u.back() == L' ' || u.back() == L'\r' || u.back() == L'\n')) u.pop_back();
+            if ((_wcsnicmp(u.c_str(), L"https://", 8) == 0 || _wcsnicmp(u.c_str(), L"http://", 7) == 0)
+                    && u.size() <= 4096 && u.find_first_of(L"\r\n\t ") == std::wstring::npos) {
+                MtOpenBrowserUrl(u);
+            }
+            return S_OK;
+        }
         if (m == L"MTAIS_GET") {
             MtAisSendCookies();
             return S_OK;
@@ -3840,7 +3862,10 @@ static void MtOpenBrowserUi(void) {
         LayoutBrowser();
     }
     g_brPending = TRUE;
-    if (g_webApp != NULL && !g_aisLoginPending) {
+    if (!g_sitePendingUrl.empty()) {
+        g_brTarget = g_sitePendingUrl;
+        g_sitePendingUrl.clear();
+    } else if (g_webApp != NULL && !g_aisLoginPending) {
         g_brTarget.clear();
         g_webApp->ExecuteScript(MT_GETFIELD_JS, &g_execGetUrl);
     } else if (g_aisLoginPending) {
@@ -3857,8 +3882,25 @@ static void MtOpenBrowserUi(void) {
     if (FAILED(hr)) {
         g_brPending = FALSE;
         g_aisLoginPending = FALSE;
+        g_sitePendingUrl.clear();
         LayoutBrowser();
     }
+}
+
+static void MtOpenBrowserUrl(const std::wstring &url) {
+    if (g_webBr != NULL) {
+        MtShowBrowser();
+        g_webBr->Navigate(MtFixSiteUrl(url).c_str());
+        return;
+    }
+    g_sitePendingUrl = url;
+    g_brTarget = url;
+    MtOpenBrowserUi();
+}
+
+static BOOL MtGlobeAllowed(void) {
+    BOOL brVis = (g_hwndBr != NULL && IsWindowVisible(g_hwndBr));
+    return (!g_failMode && g_webApp != NULL && !brVis && !g_readerMode && !g_overlayHidden);
 }
 
 static BOOL g_inBrShow = FALSE;
@@ -3892,8 +3934,7 @@ static void MtHideBrowser(void) {
     ShowWindow(g_hwndBr, SW_HIDE);
     if (g_brCtl != NULL)
         g_brCtl->put_IsVisible(FALSE);
-    if (!g_failMode && g_webApp != NULL && g_btnGlobe != NULL
-            && !g_readerMode)
+    if (MtGlobeAllowed() && g_btnGlobe != NULL)
         ShowWindow(g_btnGlobe, SW_SHOW);
     SetForegroundWindow(g_hwnd);
 }
@@ -3985,9 +4026,7 @@ static void LayoutApp(void) {
     BOOL fail = g_failMode;
     BOOL brVis = (g_hwndBr != NULL && IsWindowVisible(g_hwndBr));
 
-    ShowWindow(g_btnGlobe,
-               (!fail && g_webApp != NULL && !brVis && !g_readerMode)
-               ? SW_SHOW : SW_HIDE);
+    ShowWindow(g_btnGlobe, MtGlobeAllowed() ? SW_SHOW : SW_HIDE);
     ShowWindow(g_lblFailTitle, fail ? SW_SHOW : SW_HIDE);
     ShowWindow(g_lblFailBody, fail ? SW_SHOW : SW_HIDE);
     ShowWindow(g_btnWv2Dl, fail ? SW_SHOW : SW_HIDE);
@@ -5688,14 +5727,13 @@ HRESULT MtExecHandler::MtExecImpl(int mode, HRESULT errorCode,
     }
     if (mode == 5) {
         const wchar_t *s = resultObjectAsJson ? resultObjectAsJson : L"";
-        BOOL on = (wcsstr(s, L"1") != NULL);
-        if (on != g_readerMode) {
-            g_readerMode = on;
+        BOOL onR = (wcsstr(s, L"R") != NULL);
+        BOOL onH = (wcsstr(s, L"H") != NULL);
+        if (onR != g_readerMode || onH != g_overlayHidden) {
+            g_readerMode = onR;
+            g_overlayHidden = onH;
             if (g_btnGlobe != NULL) {
-                BOOL brVis0 = (g_hwndBr != NULL && IsWindowVisible(g_hwndBr));
-                ShowWindow(g_btnGlobe,
-                           (!on && !g_failMode && g_webApp != NULL && !brVis0)
-                           ? SW_SHOW : SW_HIDE);
+                ShowWindow(g_btnGlobe, MtGlobeAllowed() ? SW_SHOW : SW_HIDE);
             }
         }
         return S_OK;

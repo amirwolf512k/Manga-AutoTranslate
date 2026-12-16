@@ -49,6 +49,7 @@ public class MainActivity extends Activity {
     private static final int REQ_AIS_LOGIN = 1007;
     private boolean pageStarted = false;
     private boolean readerMode = false;
+    private boolean overlayHidden = false;
     private final android.os.Handler uiTick = new android.os.Handler();
     private final Runnable readerWatch = new Runnable() {
         @Override public void run() {
@@ -108,6 +109,30 @@ public class MainActivity extends Activity {
                 public void saveNamed(String dataUrl, String name) {
                     saveNamedFile(dataUrl, name);
                 }
+
+                @android.webkit.JavascriptInterface
+                public void setChromeHidden(boolean hide) {
+                    runOnUiThread(() -> {
+                        if (overlayHidden != hide) {
+                            overlayHidden = hide;
+                            updateFabVis();
+                        }
+                    });
+                }
+
+                @android.webkit.JavascriptInterface
+                public void openSite(String url) {
+                    if (url == null) return;
+                    String u = url.trim();
+                    if (u.length() > 4096 || (!u.startsWith("http://") && !u.startsWith("https://"))) return;
+                    runOnUiThread(() -> {
+                        try {
+                            Intent it = new Intent(MainActivity.this, BrowserActivity.class);
+                            it.putExtra(BrowserActivity.EXTRA_URL, u);
+                            startActivityForResult(it, REQ_BROWSER);
+                        } catch (Exception ignored) {}
+                    });
+                }
             }, "MangaCloud");
         } catch (Exception ignored) {
         }
@@ -146,21 +171,31 @@ public class MainActivity extends Activity {
         uiTick.postDelayed(readerWatch, 900);
     }
 
+    private void updateFabVis() {
+        if (fab != null) {
+            fab.setText("🌐");
+            fab.setTextSize(20);
+            fab.setContentDescription("باز کردن مرورگر + استخراج عکس");
+            fab.setVisibility((readerMode || overlayHidden) ? View.GONE : View.VISIBLE);
+        }
+    }
+
     private void watchReader() {
         if (web == null) return;
         try {
             web.evaluateJavascript(
-                "(function(){try{return document.getElementById('mangaReaderOverlay')?'1':'0'}catch(e){return '0'}})()",
+                "(function(){try{if(document.getElementById('mangaReaderOverlay'))return 'R';"
+                + "var m=document.getElementById('mt_source_mount');"
+                + "if(m&&(m.classList.contains('mt-open')||(m.shadowRoot&&m.shadowRoot.querySelector('dialog[open]'))))return 'H';"
+                + "if(document.getElementById('mtWbrOv'))return 'H';return '0'}catch(e){return '0'}})()",
                 v -> {
-                    boolean on = "\"1\"".equals(String.valueOf(v == null ? "" : v));
-                    if (on != readerMode) {
-                        readerMode = on;
-                        if (fab != null) {
-                            fab.setText("🌐");
-                            fab.setTextSize(20);
-                            fab.setContentDescription("باز کردن مرورگر + استخراج عکس");
-                            fab.setVisibility(readerMode ? View.GONE : View.VISIBLE);
-                        }
+                    String s = String.valueOf(v == null ? "" : v);
+                    boolean nextReader = "\"R\"".equals(s);
+                    boolean nextHide = "\"H\"".equals(s);
+                    if (nextReader != readerMode || nextHide != overlayHidden) {
+                        readerMode = nextReader;
+                        overlayHidden = nextHide;
+                        updateFabVis();
                     }
                 });
         } catch (Exception ignored) {

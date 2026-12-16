@@ -15,11 +15,57 @@ font-family:Tahoma,sans-serif}
 <script src="neutralino.js"></script>
 <script>
 (function () {
-  // v1.14.545 — دکمهٔ «خواندن جیمیلها از مرورگرهای سیستم» و پلهایِ
-  // mangaAisGet/mangaAisPing حذف شدند: کوکی در کلودِ PC لینوکس فقط با
-  // افزونهٔ کوکی + paste (سفارشِ کاربر). چون این شل دیگر به پینگِ
-  // رابطِ کاربری جواب نمیدهد (mangaAisPong)، دکمههایِ اسکنِ داخلِ
-  // صفحه هم خودکار مخفی میشوند. کلاینتِ ویندوز (win32) دست‌نخورده است.
+  function shQ(s) {
+    return "'" + String(s).replace(/'/g, "'\\''") + "'";
+  }
+  function openChildBrowser(url) {
+    var u = String(url || '').trim();
+    if (!/^https?:\/\//i.test(u) || u.length > 4096) return;
+    try {
+      var args = Array.isArray(window.NL_ARGS) ? window.NL_ARGS : [];
+      var bin = args[0] || '';
+      var kept = [];
+      for (var i = 0; i < args.length; i++) {
+        var a = String(args[i] || '');
+        if (i === 0 || a.indexOf('--path=') === 0 || a === '--debug-mode' || a === '--load-dir-res') {
+          kept.push(shQ(a));
+        }
+      }
+      if (kept.length) {
+        var cmd = kept.join(' ')
+          + ' --enable-server=false --enable-native-api=false'
+          + ' --window-exit-process-on-close=false --window-use-saved-state=false'
+          + ' --window-maximize=false --window-width=1120 --window-height=760'
+          + ' --window-title=' + shQ('مرورگر داخلی — مانگا کلود')
+          + ' --url=' + shQ(u);
+        Neutralino.os.execCommand(cmd, { background: true }).catch(function () {
+          try { Neutralino.os.open(u); } catch (e2) {}
+        });
+        return;
+      }
+    } catch (e) {}
+    try { Neutralino.os.open(u); } catch (e) {}
+  }
+  window.addEventListener('message', function (ev) {
+    try {
+      var fr = document.getElementById('fr');
+      if (!fr || ev.source !== fr.contentWindow) return;
+      var d = ev.data;
+      if (!d || typeof d !== 'object') return;
+      if (d.type === 'mtShellPing') {
+        ev.source.postMessage({ type: 'mtShellPong', shell: 'neutralino' }, '*');
+        return;
+      }
+      if (d.type === 'mtOpenSite' && d.url) {
+        openChildBrowser(d.url);
+        return;
+      }
+      if (d.type === 'mtOpenSys' && d.url) {
+        try { Neutralino.os.open(String(d.url)); } catch (e) {}
+        return;
+      }
+    } catch (e) {}
+  });
   try {
     Neutralino.init();
     Neutralino.events.on('windowClose', function () {

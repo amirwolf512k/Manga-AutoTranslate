@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.571"
+APP_VER = "1.14.572"
 
 # هم‌خوانِ ۲.۵بعدی (سبکِ Live2D) — مدلِ ساخته‌شده با کد (Canvas + فیزیکِ فنری)، جایگزینِ نکو-گِرلِ SVGِ قبلی.
 # یک منبع برای هر دو نمایشگرِ وب (زنده + مستقل)؛ نسخهٔ اندروید در android/app/src/main/assets/reader.html.
@@ -7281,9 +7281,9 @@ _MT_SOURCE_JS = r"""
 
   const fa=n=>Number(n).toLocaleString('fa'), fmtDate=new Intl.RelativeTimeFormat('fa',{numeric:'auto'});
   function ago(ms){
-    if(!ms)return '';
+    if(!ms||ms<946684800000)return '';
     const s=Math.max(0,(Date.now()-ms)/1000);
-    for(const [sz,u] of [[86400,'day'],[3600,'hour'],[60,'minute']])if(s>=sz)return fmtDate.format(-Math.floor(s/sz),u);
+    for(const [sz,u] of [[31536000,'year'],[2592000,'month'],[86400,'day'],[3600,'hour'],[60,'minute']])if(s>=sz)return fmtDate.format(-Math.floor(s/sz),u);
     return 'همین حالا'
   }
   function chapterText(c){return !c?'':c.number!=null&&c.number>=0?'فصل '+fa(c.number):c.name}
@@ -7436,20 +7436,92 @@ _MT_SOURCE_JS = r"""
     try{await navigator.clipboard.writeText(url);notify('لینک کپی شد.')}
     catch(e){window.prompt('کپی لینک',url)}
   }
-  async function api(op,args={}){
-    const payload={op,adult,source:source?.[3],origin_name:source?.[0],origin_lang:source?.[2],manga:book?.id,manga_url:book?.url,...args};
+  const CACHE_TTL=3600000, MEM_BROWSE_KEY='mtBrowseCacheV2', MEM_CAT_KEY='mtCatalogCacheV2';
+  function cacheGet(lsKey,subKey){
+    try{
+      const bag=JSON.parse(localStorage.getItem(lsKey)||'{}');
+      const ent=bag&&bag[subKey];
+      if(ent&&Date.now()-ent.t<CACHE_TTL)return ent.d;
+    }catch(e){}
+    return null
+  }
+  function cachePut(lsKey,subKey,data,maxEntries=25){
+    try{
+      let bag={};
+      try{bag=JSON.parse(localStorage.getItem(lsKey)||'{}')||{}}catch(e){bag={}}
+      const now=Date.now();
+      for(const k of Object.keys(bag))if(!bag[k]||now-bag[k].t>=CACHE_TTL)delete bag[k];
+      delete bag[subKey];
+      const ks=Object.keys(bag);
+      while(ks.length>=maxEntries)delete bag[ks.shift()];
+      bag[subKey]={t:now,d:data};
+      try{localStorage.setItem(lsKey,JSON.stringify(bag))}
+      catch(e2){try{localStorage.setItem(lsKey,JSON.stringify({[subKey]:{t:now,d:data}}))}catch(e3){}}
+    }catch(e){}
+  }
+  async function apiOnce(payload){
     if(window.__mtNativeCall){
       const raw=await window.__mtNativeCall(JSON.stringify(payload));
       const data=JSON.parse(raw);if(!data.ok)throw Error(data.error);return data
     }
     const base=location.pathname.replace(/\/$/,'')+'/gradio_api/call/mt_library';
     const req=await fetch(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:[JSON.stringify(payload)]})});
-    if(!req.ok)throw Error('ارتباط با کتابخانه برقرار نشد.');
+    if(!req.ok)throw Error('ارتباط با کتابخانه برقرار نشد ('+req.status+').');
     const {event_id}=await req.json();
     const response=await fetch(base+'/'+event_id);
-    const match=(await response.text()).match(/event:\s*complete\s+data:\s*([^\n]+)/);
-    if(!match)throw Error('پاسخ سرور ناقص بود.');
+    const txt=await response.text();
+    const match=txt.match(/event:\s*complete\s+data:\s*([^\n]+)/);
+    if(!match){
+      const errM=txt.match(/event:\s*error\s+data:\s*([^\n]+)/);
+      throw Error(errM?'خطا در پاسخ سرور؛ دوباره تلاش کنید.':'پاسخ سرور ناقص بود.');
+    }
     const data=JSON.parse(JSON.parse(match[1])[0]);if(!data.ok)throw Error(data.error);return data
+  }
+  const cacheableOps=new Set(['catalog','browse','brief','chapters','cover']);
+  async function api(op,args={}){
+    const payload={op,adult,source:source?.[3],origin_name:source?.[0],origin_lang:source?.[2],manga:book?.id,manga_url:book?.url,...args};
+    const refresh=!!args.refresh;
+    delete payload.refresh;
+    let cKey='';
+    if(op==='catalog')cKey='cat|'+adult;
+    else if(op==='browse')cKey=[payload.source,payload.page||1,payload.latest?1:0,payload.q||'',adult].join('|');
+    if(!refresh){
+      if(op==='catalog'){const hit=cacheGet(MEM_CAT_KEY,cKey);if(hit)return hit}
+      else if(op==='browse'){const hit=browseCache.get(cKey)||(cacheGet(MEM_BROWSE_KEY,cKey));if(hit){browseCache.set(cKey,hit);return hit}}
+    }
+    const sfKey=cacheableOps.has(op)?op+'|'+JSON.stringify(payload):'';
+    if(sfKey&&!refresh&&pending.has(sfKey))return pending.get(sfKey);
+    const run=async()=>{
+      let lastErr;
+      const tries=cacheableOps.has(op)||op==='pages'?2:1;
+      for(let attempt=0;attempt<tries;attempt++){
+        try{
+          const res=await apiOnce(payload);
+          if(op==='catalog')cachePut(MEM_CAT_KEY,cKey,res,4);
+          else if(op==='browse'&&res&&Array.isArray(res.cards)){remember(browseCache,cKey,res,80);cachePut(MEM_BROWSE_KEY,cKey,res,24)}
+          return res
+        }catch(e){
+          lastErr=e;
+          const m=String(e?.message||'');
+          if(attempt+1<tries&&(m.includes('برقرار نشد')||m.includes('ناقص')||m.includes('Failed to fetch')||m.includes('NetworkError')||m.includes('Load failed'))){
+            await new Promise(r=>setTimeout(r,450));continue
+          }
+          throw e
+        }
+      }
+      throw lastErr
+    };
+    const p=run();
+    if(sfKey){pending.set(sfKey,p);p.finally(()=>pending.delete(sfKey)).catch(()=>{})}
+    return p
+  }
+
+  function setChromeHidden(on){
+    try{mount.classList.toggle('mt-open',!!on)}catch(e){}
+    try{const wf=document.getElementById('mtWebFab');if(wf)wf.style.display=on?'none':''}catch(e){}
+    try{const rf=document.getElementById('mtRefreshFab');if(rf)rf.style.display=on?'none':''}catch(e){}
+    try{window.MangaCloud?.setChromeHidden?.(!!on)}catch(e){}
+    try{window.chrome?.webview?.postMessage?.(on?'MTFAB 1':'MTFAB 0')}catch(e){}
   }
 
   function screen(title,back){
@@ -7457,7 +7529,7 @@ _MT_SOURCE_JS = r"""
     topWrap.replaceChildren();
     if(back){el('#back').hidden=false;el('#back').onclick=back}else el('#back').hidden=true;
     add(topWrap,'strong',title);
-    nav.replaceChildren();list.replaceChildren();foot.replaceChildren();list.scrollTop=0;info.textContent='';langWarn.textContent='';
+    nav.replaceChildren();list.replaceChildren();list.className='';foot.replaceChildren();list.scrollTop=0;info.textContent='';langWarn.textContent='';
     renderShell();jobs.length=0;info.className='';
     return epoch
   }
@@ -7465,8 +7537,11 @@ _MT_SOURCE_JS = r"""
   const siteWindows=new Map();
   function openSite(url,parent=nav,label='باز کردن سایت'){
     if(window.MtAndroid?.openSite)return button(parent,label,()=>window.MtAndroid.openSite(url));
+    if(window.MangaCloud?.openSite)return button(parent,label,()=>window.MangaCloud.openSite(url));
     if(native)return button(parent,label,()=>alert('MTSITE '+url));
     if(window.pywebview?.api?.openBrowser)return button(parent,label,()=>window.pywebview.api.openBrowser(url));
+    if(window.chrome?.webview?.postMessage)return button(parent,label,()=>window.chrome.webview.postMessage('MTSITE '+url));
+    if(window.__mtCloudShell==='neutralino'||window.neutralino)return button(parent,label,()=>window.parent.postMessage({type:'mtOpenSite',url},'*'));
     const target=link(parent,label,url);
     target.onclick=e=>{
       if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
@@ -7495,11 +7570,11 @@ _MT_SOURCE_JS = r"""
     if(url)manualAccess(info,url)
   }
 
-  const jobs=[],thumbs=new Map(),meta=new Map(),pending=new Map();
+  const jobs=[],thumbs=new Map(),meta=new Map(),chapCache=new Map(),browseCache=new Map(),pending=new Map();
   let working=0;
   function background(id,task){jobs.push({id,task});pump()}
   function pump(){
-    while(working<6&&jobs.length){
+    while(working<4&&jobs.length){
       const j=jobs.shift();if(j.id!==epoch||!dlg.open||busy)continue;
       working++;Promise.resolve().then(j.task).catch(()=>{}).finally(()=>{working--;pump()})
     }
@@ -7516,17 +7591,24 @@ _MT_SOURCE_JS = r"""
   async function photo(r,c){
     const key=identity(r,c);if(thumbs.has(key))return thumbs.get(key);
     const data=await api('cover',{source:r[3],origin_name:r[0],origin_lang:r[2],manga:c.id,url:c.url});
-    if(data.cover)remember(thumbs,key,data.cover,140);
+    if(data.cover)remember(thumbs,key,data.cover,200);
     return data.cover
   }
   async function details(r,c,full=false,refresh=false){
-    const key=identity(r,c)+'|'+adult,cached=meta.get(key);
-    if(!full&&!refresh&&cached&&Date.now()-cached.time<240000)return cached.data;
-    const slot=[key,c.id,adult,full].join('|');if(pending.has(slot))return pending.get(slot);
-    const req=api(full?'chapters':'brief',{source:r[3],origin_name:r[0],origin_lang:r[2],manga:c.id,url:c.url});
-    pending.set(slot,req);
-    try{const data=await req;remember(meta,key,{data:{latest:data.latest,adult:data.adult},time:Date.now()},320);return data}
-    finally{pending.delete(slot)}
+    const key=identity(r,c)+'|'+adult;
+    if(full){
+      const chHit=chapCache.get(key);
+      if(!refresh&&chHit&&Date.now()-chHit.time<CACHE_TTL)return chHit.data;
+    }else{
+      const cached=meta.get(key);
+      if(!refresh&&cached&&Date.now()-cached.time<CACHE_TTL)return cached.data;
+    }
+    const req=api(full?'chapters':'brief',{source:r[3],origin_name:r[0],origin_lang:r[2],manga:c.id,url:c.url,refresh});
+    const data=await req;
+    const now=Date.now();
+    remember(meta,key,{data:{latest:data.latest,adult:data.adult},time:now},500);
+    if(full&&data.chapters?.length)remember(chapCache,key,{data,time:now},60);
+    return data
   }
   function pathKey(u){try{return new URL(u).pathname.replace(/\/+$/,'').toLowerCase()}catch(e){return String(u||'')}}
   async function restore(r,c,full=false){
@@ -7558,6 +7640,22 @@ _MT_SOURCE_JS = r"""
   }
   function go(r,newest=false,title=''){source=r;book=null;latest=newest;term=title;page=1;picked.clear();browse()}
 
+  function sortByUploaded(cards){
+    return [...cards].sort((a,b)=>(b?.last?.uploaded||0)-(a?.last?.uploaded||0))
+  }
+  function scheduleContainerSort(container){
+    if(container._sortQueued)return;
+    container._sortQueued=true;
+    requestAnimationFrame(()=>{
+      container._sortQueued=false;
+      if(!container.isConnected)return;
+      const items=Array.from(container.children).filter(n=>n.classList?.contains('work'));
+      if(items.length<2)return;
+      items.sort((a,b)=>(b.record?.last?.uploaded||0)-(a.record?.last?.uploaded||0));
+      for(const n of items)container.append(n);
+    });
+  }
+
   function cardNode(parent,r,c,id,grid=false,onUpdate=null){
     const block=add(parent,'div','','work');block.record=c;
     const b=button(block,'',()=>{source=r;chapters([c],grid?()=>browse(true):directory)},'workCard');
@@ -7568,13 +7666,15 @@ _MT_SOURCE_JS = r"""
     add(b,'b',c.title).dir='auto';
     saveButton(block,r,c);
     watch(block,async()=>{
-      if(!c.last){
+      if(!c.last||(!c.last.uploaded&&!c._briefDone)){
+        c._briefDone=true;
         try{
           const data=await details(r,c);if(id!==epoch)return;
           if(data.adult&&!adult){updateBook(r,c,data);block.remove();return}
-          updateBook(r,c,data);label.textContent=chapterText(c.last)||'فصل‌ها';time.textContent=ago(c.last?.uploaded);
+          if(data.latest||!c.last){updateBook(r,c,data)}
+          label.textContent=chapterText(c.last)||'فصل‌ها';time.textContent=ago(c.last?.uploaded);
           if(onUpdate)onUpdate(block,c)
-        }catch(e){label.textContent='فصل‌ها';if(!adult&&r[4]==='MIXED'){block.remove();return}}
+        }catch(e){if(!c.last)label.textContent='فصل‌ها';const em=String(e?.message||'');if(!adult&&(em.includes('۱۸+')||em.includes('سنی'))){block.remove();return}}
       }
       if(id===epoch){const src=await photo(r,c);if(src)img.src=src}
     });
@@ -7605,7 +7705,7 @@ _MT_SOURCE_JS = r"""
       button(ctrl,'›',()=>slide(index+1,1)).setAttribute('aria-label','بعدی');
       photo(r,c).then(url=>{if(key===view&&id===epoch&&url)pic.src=bg.src=url}).catch(()=>{});
       details(r,c).then(data=>{
-        if(key!==view||id===epoch)return;
+        if(key!==view||id!==epoch)return;
         if(data.adult&&!adult){slide(index+step,step,tried+1);return}
         updateBook(r,c,data);
         tag.textContent=['★ پیشنهاد ویژه',r[0],chapterText(c.last),ago(c.last?.uploaded)].filter(Boolean).join(' · ')
@@ -7631,22 +7731,24 @@ _MT_SOURCE_JS = r"""
     button(head,'نمایش همه ‹',()=>name.click(),'moreBtn');
     const body=add(section,'div','در حال دریافت آثار…','loadingText');
     let revision=0;
-    const load=async()=>{
+    const load=async(refresh=false)=>{
       const row=options[select.selectedIndex],rev=++revision;
       if(!row||id!==epoch||!section.isConnected)return;
       body.textContent='در حال دریافت آثار…';body.className='loadingText';
       try{
-        const data=await api('browse',{source:row[3],page:1,latest:mode==='latest',q:title});
+        const data=await api('browse',{source:row[3],page:1,latest:mode==='latest',q:title,refresh});
         if(id!==epoch||rev!==revision||!section.isConnected)return;
         body.replaceChildren();body.className='';
         if(!data.cards.length){add(body,'div','اثری پیدا نشد.','empty');return}
         if(first&&!title&&mode==='popular')featured(body,row,data.cards,id);
         const rail=add(body,'div','','rail');
-        for(const c of data.cards.slice(0,16))cardNode(rail,row,c,id,false)
+        const items=(mode==='latest'&&!title)?sortByUploaded(data.cards):data.cards;
+        const onUp=(mode==='latest'&&!title)?()=>scheduleContainerSort(rail):null;
+        for(const c of items.slice(0,16))cardNode(rail,row,c,id,false,onUp)
       }catch(e){
         if(id!==epoch||rev!==revision||!section.isConnected)return;
         body.className='errBox';body.replaceChildren();add(body,'small',e.message);
-        button(body,'تلاش دوباره',load,'tiny');manualAccess(body,row[1])
+        button(body,'تلاش دوباره',()=>load(true),'tiny');manualAccess(body,row[1])
       }
     };
     select.onchange=()=>{const row=options[select.selectedIndex];if(row)checkLangWarning(row[2],row[0]);load()};
@@ -7910,9 +8012,9 @@ _MT_SOURCE_JS = r"""
           const mk=node.querySelector('.pickBtn');mk.textContent=on?'✓':'□';mk.setAttribute('aria-pressed',on)
         }
       }
-      for(const c of data.cards){
+      for(const c of ((latest&&!term)?sortByUploaded(data.cards):data.cards)){
         if(c.adult&&!adult)continue;
-        const node=cardNode(list,source,c,id,true);
+        const node=cardNode(list,source,c,id,true,(latest&&!term)?()=>scheduleContainerSort(list):null);
         const mk=button(node,'□',()=>{
           if(picked.has(c.id))picked.delete(c.id);
           else if(picked.size>=10){notify('حداکثر ۱۰ اثر در یک فهرست قابل باز کردن است.');return}
@@ -7943,6 +8045,7 @@ _MT_SOURCE_JS = r"""
   }
   function leave(){
     if(busy)return;
+    setChromeHidden(false);
     if(window.MtAndroid?.finishLinks){const out=nativeLinks;nativeLinks='';if(out)window.MtAndroid.finishLinks(out);else window.MtAndroid.closeDialog?.();return}
     if(native&&nativeLinks)alert('MTLINKS '+nativeLinks);
     nativeLinks='';dlg.close()
@@ -8132,7 +8235,7 @@ _MT_SOURCE_JS = r"""
           const sel=versions?.find(v=>v.url===read)||item;
           rows.push({...sel,versions,work,srcRow:source,group:work.url+'|'+item.id})
         }
-        if(!work.cover&&book.multi)api('cover',{manga:work.id}).then(r=>{if(id===epoch&&r.cover){work.cover=r.cover;for(const im of list.querySelectorAll('.groupHead img'))if(im.record===work)im.src=r.cover}}).catch(()=>{})
+        if(!work.cover&&book.multi)api('cover',{manga:work.id,manga_url:work.url,url:work.url}).then(r=>{if(id===epoch&&r.cover){work.cover=r.cover;for(const im of list.querySelectorAll('.groupHead img'))if(im.record===work)im.src=r.cover}}).catch(()=>{})
       }catch(e){failures.push(work.title+' · '+e.message)}
     }
     if(id!==epoch)return;info.className='';
@@ -8166,6 +8269,7 @@ _MT_SOURCE_JS = r"""
     chosen.clear();readyFiles.clear();inputLinks.clear();nativeLinks='';
     library=stored('mtLibraryV2',{});historyList=stored('mtHistoryV1',[]);if(!Array.isArray(historyList))historyList=[];
     mode=view;query=language=category='';searchWorks=false;nativeLinks='';
+    setChromeHidden(true);
     if(!dlg.open)dlg.showModal();directory()
   }
   counts();
@@ -8208,7 +8312,7 @@ _MT_SOURCE_JS = r"""
     }
   }catch(e){}
   dlg.oncancel=e=>{e.preventDefault();leave()};
-  dlg.onclose=()=>{epoch++;observer?.disconnect()};
+  dlg.onclose=()=>{epoch++;observer?.disconnect();setChromeHidden(false)};
   function route(){if(location.hash==='#bookmarks')open('books');else if(native||location.hash==='#sources')open()}
   route();window.addEventListener('hashchange',route)
 })();
@@ -8227,7 +8331,7 @@ def _browser_extract_js() -> str:
                        && window.pywebview.api.openBrowser);
           const wv2 = !!(window.chrome && window.chrome.webview
                         && window.chrome.webview.postMessage);
-          const andr = /;\\s*wv\\)/i.test(navigator.userAgent || "");
+          const andr = /;\\s*wv\\)/i.test(navigator.userAgent || "") || !!window.MangaCloud;
           const row = document.getElementById('mt_browser_row');
           if (row) row.style.display = pw ? '' : 'none';
           const bm = document.querySelector('details.mt-browser');
@@ -8368,12 +8472,12 @@ def _browser_extract_js() -> str:
       const installWebBrowser = () => {
         try {
           if (window.__mtWebFabInst) return;
-          const neutr = !!(window.neutralino);
+          const neutr = !!(window.neutralino || window.__mtCloudShell === 'neutralino');
           const pw = !!(window.pywebview && window.pywebview.api
                        && window.pywebview.api.openBrowser);
           const wv2 = !!(window.chrome && window.chrome.webview
                         && window.chrome.webview.postMessage);
-          const andr = /;\\s*wv\\)/i.test(navigator.userAgent || "");
+          const andr = /;\\s*wv\\)/i.test(navigator.userAgent || "") || !!window.MangaCloud;
           if (pw || wv2 || andr) {
             try {
               const bm0 = document.querySelector('details.mt-browser');
@@ -8433,6 +8537,9 @@ def _browser_extract_js() -> str:
             + "transition:transform .15s}"
             + "#mtWebFab:hover{transform:scale(1.08)}"
             + "#mtWebFab:active{transform:scale(.95)}"
+            + "body:has(#mt_source_mount.mt-open) #mtWebFab,"
+            + "body:has(#mangaReaderOverlay) #mtWebFab,"
+            + "body:has(#mtWbrOv) #mtWebFab{display:none!important}"
             + "#mtWbrOv{position:fixed;top:0;left:0;right:0;bottom:0;"
             + "z-index:2147483600;background:#000;display:flex;"
             + "flex-direction:column;direction:rtl;"
@@ -8955,6 +9062,10 @@ def _browser_extract_js() -> str:
                     .catch(() => {});
                   return;
                 }
+                if (window.__mtCloudShell === 'neutralino' && window.parent !== window) {
+                  window.parent.postMessage({ type: 'mtOpenSys', url: String(u) }, '*');
+                  return;
+                }
               } catch (e) {}
               try { window.open(u, "_blank", "noopener"); } catch (e) {}
             };
@@ -9404,12 +9515,35 @@ def _browser_extract_js() -> str:
         try {
           if (window.__mtFabEl && !document.getElementById("mtWebFab"))
             document.body.appendChild(window.__mtFabEl);
+          const sm = document.getElementById("mt_source_mount");
+          const hide = !!(
+            (sm && (sm.classList.contains("mt-open") || (sm.shadowRoot && sm.shadowRoot.querySelector("dialog[open]"))))
+            || document.getElementById("mangaReaderOverlay")
+            || document.getElementById("mtWbrOv")
+          );
+          if (window.__mtFabEl) window.__mtFabEl.style.display = hide ? "none" : "";
+          const rf = document.getElementById("mtRefreshFab");
+          if (rf) rf.style.display = hide ? "none" : "";
         } catch (e) {}
       };
 
       __KY_UI__
+      try {
+        if (window.parent !== window) {
+          window.addEventListener("message", (ev) => {
+            try {
+              if (ev.source === window.parent && ev.data && ev.data.type === "mtShellPong") {
+                window.__mtCloudShell = ev.data.shell || true;
+                hostToggle(); installWebBrowser(); reFab();
+              }
+            } catch (e) {}
+          });
+          window.parent.postMessage({ type: "mtShellPing" }, "*");
+          setTimeout(() => { try { window.parent.postMessage({ type: "mtShellPing" }, "*"); } catch (e) {} }, 900);
+        }
+      } catch (e) {}
       const ready = () => {
-        buildBmk(); applyHash(); hostToggle(); installWebBrowser();
+        buildBmk(); applyHash(); hostToggle(); installWebBrowser(); reFab();
       };
       if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", ready);
@@ -9747,7 +9881,7 @@ _REFRESH_FAB_JS = """
       } catch (e) { location.reload(); }
     };
     (document.body || document.documentElement).appendChild(b);
-    css.textContent += 'body:has(#mangaReaderOverlay) #mtRefreshFab{display:none}';
+    css.textContent += 'body:has(#mangaReaderOverlay) #mtRefreshFab,body:has(#mt_source_mount.mt-open) #mtRefreshFab{display:none!important}';
   } catch (e) {}
   return [];
 }
@@ -12848,7 +12982,7 @@ window.MT_RT = (function () {
                     return json.dumps(dict(ok=False, error="ارتباط با منبع برقرار نشد. دوباره امتحان کنید یا سایت را باز کنید. (" + type(exc).__name__ + ")"), ensure_ascii=False)
 
             gr.Button(visible=False).click(source_library, inputs=[library_input],
-                outputs=[library_output], api_name="mt_library", concurrency_limit=5)
+                outputs=[library_output], api_name="mt_library", concurrency_limit=24)
             if _web_host():
                 gr.HTML(
                     '<details class="mt-browser" style="margin-top:8px;'
@@ -13577,7 +13711,7 @@ window.__mangaAis = {
         if (!ev.data || typeof ev.data !== 'object') return;
         if (ev.source !== window.parent) return;
         if (ev.data.type === 'mangaAisPong') {
-          window.__mangaCloudShell = true;
+          window.__mangaCloudShell = ev.data.shell || window.__mangaCloudShell || true;
           return;
         }
         if (ev.data.type !== 'mangaAisAccounts') return;
@@ -18954,13 +19088,13 @@ try { window.__mangaUpdateProg('', ''); } catch (e) {}
     _bore_watch(demo, int(_launch_kw.get("server_port") or 7860),
                 bool(_launch_kw.get("share")))
     try:
-        demo.queue(max_size=64).launch(**_launch_kw)
+        demo.queue(max_size=128).launch(**_launch_kw)
     except ValueError as _ve:
         if "localhost" not in str(_ve).lower():
             raise
         print("[!] پروکسیِ سیستم چکِ لوکال‌هاست را سد کرد — تلاشِ دوباره…")
         _no_proxy_localhost()
-        demo.queue(max_size=64).launch(**_launch_kw)
+        demo.queue(max_size=128).launch(**_launch_kw)
 
 def main():
     ensure_dirs()
