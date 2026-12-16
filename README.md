@@ -9,7 +9,7 @@
 [![APK](https://img.shields.io/badge/APK-%D8%AF%D8%A7%D9%86%D9%84%D9%88%D8%AF-3DDC84?logo=android&logoColor=white)](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/tag/app)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-![app](examples/app.jpg)
+![app](examples/app.webp)
 
 **ورودی** (پوشه / عکس / ZIP / PDF / URL) · **تشخیص حباب** RT-DETR · **OCR** Paddle/Rapid · **ترجمهٔ کل فصل در یک درخواست** · **پاکسازی دو-عکسی** · **رندر فارسی** · **خروجی:** PDF / ZIP / HTML / PSD
 
