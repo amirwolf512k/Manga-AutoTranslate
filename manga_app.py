@@ -13454,13 +13454,6 @@ window.__mangaAis = {
       };
       const list = this.load();
       const hadNone = !list.length;
-      const emailOf = (s) => {
-        try {
-          const m = String(s || '')
-            .match(/[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}/);
-          return m ? m[0].toLowerCase() : '';
-        } catch (e) { return ''; }
-      };
       for (const a of accs) {
         if (!a.label) a.label = 'حساب ' + (a.authuser + 1);
         const em = emailOf(a.label);
