@@ -887,6 +887,51 @@ def _extract_mangapill(url, stopped=None):
     return (cleaned, {"Referer": "https://mangapill.com/"}) if cleaned else None
 
 
+def _format_unlock_eta(iso_or_ts):
+    try:
+        from datetime import datetime, timezone
+        s = str(iso_or_ts or "").strip().strip('"')
+        if not s or s == "null":
+            return ""
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        rem = int(dt.timestamp() - time.time())
+        if rem <= 60:
+            return ""
+        hrs, mins = divmod(rem // 60, 60)
+        days, hrs = divmod(hrs, 24)
+        if days > 0:
+            return f"{days} روز و {hrs} ساعت دیگر"
+        if hrs > 0:
+            return f"{hrs} ساعت و {mins} دقیقه دیگر" if mins else f"{hrs} ساعت دیگر"
+        return f"{mins} دقیقه دیگر"
+    except Exception:
+        return ""
+
+
+def _detect_locked_chapter(txt, url=""):
+    low = (txt or "").lower()
+    if '"islocked":[0,true]' in low or '"ispremium":[0,true]' in low or "available early for asura+ premium" in low or "unlock with tokens" in low:
+        m_eta = re.search(r'"unlocktime"\s*:\s*\[\s*0\s*,\s*"([^"]+)"', txt, re.I)
+        eta = _format_unlock_eta(m_eta[1]) if m_eta else ""
+        extra = f" (باز شدن رایگان حدود {eta})" if eta else ""
+        return f"🔒 این فصل در سایت قفل است (نیازمند اشتراک/دسترسی زودهنگام){extra}."
+    if any(k in low for k in (
+        "this chapter is locked",
+        "chapter is locked",
+        "unlock this chapter",
+        "purchase this chapter",
+        "unlock with coins",
+        "buy coins to read",
+        "subscribers only",
+        "for premium members",
+        "early access chapter",
+    )):
+        return "🔒 این فصل در سایت قفل است (نیازمند اشتراک، سکه یا دسترسی زودهنگام)."
+    return ""
+
+
 def _extract_asura(url, stopped=None):
     host = (_chapter_split(url).hostname or "").lower()
     if "asura" not in host:
@@ -910,7 +955,12 @@ def _extract_asura(url, stopped=None):
             re.I,
         )
     cleaned = _clean_urls(urls, target)
-    return (cleaned, {"Referer": "https://asurascans.com/"}) if cleaned else None
+    if cleaned:
+        return cleaned, {"Referer": "https://asurascans.com/"}
+    lock_msg = _detect_locked_chapter(txt, target)
+    if lock_msg:
+        raise ValueError(lock_msg)
+    return None
 
 
 def _extract_mangaplus_api(url, stopped=None):
@@ -1057,6 +1107,10 @@ def _extract_from_html(url, stopped=None):
             pass
 
     cleaned = _clean_urls(candidates, url)
+    if not cleaned:
+        lock_msg = _detect_locked_chapter(unescaped, url)
+        if lock_msg:
+            raise ValueError(lock_msg)
     return cleaned, {"Referer": referer}
 
 

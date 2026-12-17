@@ -437,7 +437,7 @@ _KY_LAST_CACHE_PRUNE = 0.0
 
 
 def _ky_meta_cache_dir():
-    d = _ky_cache_root() / "meta_cache_v3"
+    d = _ky_cache_root() / "meta_cache_v4"
     d.mkdir(mode=0o700, parents=True, exist_ok=True)
     return d
 
@@ -449,7 +449,7 @@ def _ky_disk_cache_prune():
         return
     _KY_LAST_CACHE_PRUNE = now
     try:
-        for old_name in ("meta_cache_v1", "meta_cache_v2"):
+        for old_name in ("meta_cache_v1", "meta_cache_v2", "meta_cache_v3"):
             old_dir = _ky_cache_root() / old_name
             if old_dir.is_dir() and not old_dir.is_symlink():
                 _ky_shutil.rmtree(old_dir, ignore_errors=True)
@@ -1251,6 +1251,7 @@ def _mpill_chapters(row, mid):
 
 
 def _asura_browse(row, payload):
+    import html as _h
     from bs4 import BeautifulSoup
 
     sid = row[3]
@@ -1261,6 +1262,17 @@ def _asura_browse(row, payload):
     if is_latest and page == 1:
         r_home = _ky_resilient("https://asurascans.com/", headers={"Referer": "https://asurascans.com/"}, timeout=16.0, impersonate=True, expect="html")
         if r_home:
+            prem_map = {}
+            now_ms = int(_ky_time.time() * 1000)
+            try:
+                raw_h = _h.unescape(r_home.text)
+                for m_ch in _ky_re.finditer(r'"number":\[0,([0-9.]+)\].*?"comic_public_url":\[0,"([^"]+)"\].*?"is_premium":\[0,(true|false)\]', raw_h):
+                    c_path = m_ch[2].split("?")[0].rstrip("/")
+                    c_num = float(m_ch[1])
+                    is_p = (m_ch[3] == "true")
+                    prem_map[(c_path, c_num)] = is_p
+            except Exception:
+                pass
             s_home = BeautifulSoup(r_home.text, "html.parser")
             sec = None
             for h2 in s_home.select("h2"):
@@ -1297,13 +1309,18 @@ def _asura_browse(row, payload):
                         up = _ky_parse_ts((t_node.get("datetime") or t_node.get_text(" ", strip=True)) if t_node else "")
                         sp = ch_a.select_one("span")
                         ch_txt = " ".join((sp.get_text(" ", strip=True) if sp else ch_a.get_text(" ", strip=True)).split())
+                        ch_num = _ky_extract_ch_num(ch_txt, ch_href)
+                        c_rel = _ky_split(href).path.rstrip("/")
+                        is_locked = bool(ch_num is not None and prem_map.get((c_rel, float(ch_num))))
                         last = {
                             "id": _ky_stable_id(ch_href),
                             "name": (ch_txt or "Chapter")[:240],
                             "url": ch_href,
-                            "number": _ky_extract_ch_num(ch_txt, ch_href),
+                            "number": ch_num,
                             "uploaded": up,
                         }
+                        if is_locked:
+                            last["locked"] = True
                     cards.append(_ky_register_card(sid, title, href, cover=cover, mode="py", last=last))
                 if cards:
                     return {"cards": cards[:60], "more": True, "proxy": False}
@@ -1344,6 +1361,7 @@ def _asura_browse(row, payload):
 
 
 def _asura_chapters(row, mid):
+    import html as _h
     from bs4 import BeautifulSoup
 
     sid = row[3]
@@ -1351,10 +1369,60 @@ def _asura_chapters(row, mid):
     r = _ky_resilient(manga_url, headers={"Referer": "https://asurascans.com/"}, timeout=16.0, impersonate=True, expect="html")
     if not r:
         raise _KYMessage("صفحهٔ اثر در Asura Scans باز نشد.")
-    soup = BeautifulSoup(r.text, "html.parser")
 
     rows = []
     seen = set()
+    now_ms = int(_ky_time.time() * 1000)
+    base_series = manga_url.split("?", 1)[0].rstrip("/")
+    try:
+        unesc = _h.unescape(r.text)
+        m_ch = _ky_re.search(r'"chapters":\[1,(\[\[0,.*?\]\])\],"seriesSlug"', unesc)
+        if m_ch:
+            arr = _ky_json.loads(m_ch[1])
+            for entry in arr:
+                if not isinstance(entry, list) or len(entry) < 2 or not isinstance(entry[1], dict):
+                    continue
+                obj = entry[1]
+                slug = str((obj.get("slug") or [0, ""])[1] or "").strip()
+                num_raw = (obj.get("number") or [0, None])[1]
+                if not slug and num_raw is None:
+                    continue
+                try:
+                    num = float(num_raw) if num_raw is not None else _ky_extract_ch_num(slug)
+                except Exception:
+                    num = _ky_extract_ch_num(slug)
+                num_s = str(int(num)) if num is not None and float(num).is_integer() else (str(num) if num is not None else slug)
+                href = f"{base_series}/chapter/{num_s}" if num is not None else f"{base_series}/{slug}"
+                if href in seen:
+                    continue
+                seen.add(href)
+                ctitle = str((obj.get("title") or [0, ""])[1] or "").strip()
+                name = f"Chapter {num_s} - {ctitle}" if ctitle else f"Chapter {num_s}"
+                pub_raw = (obj.get("published_at") or [0, ""])[1] or (obj.get("created_at") or [0, ""])[1] or (obj.get("time_ago") or [0, ""])[1]
+                uploaded = _ky_parse_ts(pub_raw)
+                is_prem = bool((obj.get("is_premium") or [0, False])[1])
+                eau_raw = (obj.get("early_access_until") or [0, None])[1]
+                unlock_at = _ky_parse_ts(eau_raw) if eau_raw else 0
+                is_locked = is_prem or (unlock_at > now_ms)
+                cid = _ky_stable_id(href)
+                _KY_CHAPTERS[(sid, mid, cid)] = href
+                rec = {
+                    "id": cid,
+                    "name": name[:240],
+                    "url": href,
+                    "number": num,
+                    "uploaded": uploaded,
+                    "scanlator": "Asura Scans",
+                }
+                if is_locked:
+                    rec["locked"] = True
+                    if unlock_at > now_ms:
+                        rec["unlock_at"] = unlock_at
+                rows.append(rec)
+    except Exception:
+        pass
+
+    soup = BeautifulSoup(r.text, "html.parser")
     for a in soup.select("a[href*='/chapter/']"):
         href = _ky_join("https://asurascans.com/", a.get("href") or "").split("?")[0]
         if href in seen:
