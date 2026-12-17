@@ -47,14 +47,14 @@ object SourceDirectory {
             return
         }
         val web = WebView(activity)
-        @Volatile var destroyed = false
+        val destroyed = java.util.concurrent.atomic.AtomicBoolean(false)
         val dialog = AlertDialog.Builder(activity).setView(web)
             .setNegativeButton("بستن", null)
             .setNeutralButton("فهرست آفلاین") { _, _ -> offline(activity, open, fill) }
             .show()
         dialog.window?.setLayout(-1, -1)
         dialog.setOnDismissListener {
-            destroyed = true
+            destroyed.set(true)
             web.stopLoading()
             web.destroy()
         }
@@ -77,11 +77,11 @@ object SourceDirectory {
                             .put("error", "خطا در موتور محلی گوشی: ${e.message ?: "نامشخص"}")
                             .toString()
                     }
-                    if (destroyed) return@Thread
+                    if (destroyed.get()) return@Thread
                     val qId = JSONObject.quote(callbackId)
                     val qRaw = JSONObject.quote(raw)
                     activity.runOnUiThread {
-                        if (!destroyed) {
+                        if (!destroyed.get()) {
                             try {
                                 web.evaluateJavascript(
                                     "window.__mtNativeResolve && window.__mtNativeResolve($qId, $qRaw);",
@@ -97,7 +97,7 @@ object SourceDirectory {
             fun openSite(url: String) {
                 if (!valid(url)) return
                 activity.runOnUiThread {
-                    if (!destroyed) {
+                    if (!destroyed.get()) {
                         dialog.dismiss()
                         open(url)
                     }
@@ -109,7 +109,7 @@ object SourceDirectory {
                 val links = linksRaw.lines().map { it.trim() }.filter { it.isNotEmpty() }
                 if (links.isEmpty() || !links.all(::valid)) return
                 activity.runOnUiThread {
-                    if (!destroyed) {
+                    if (!destroyed.get()) {
                         dialog.dismiss()
                         fill(links.joinToString("\n"))
                     }
@@ -119,7 +119,7 @@ object SourceDirectory {
             @JavascriptInterface
             fun closeDialog() {
                 activity.runOnUiThread {
-                    if (!destroyed) dialog.dismiss()
+                    if (!destroyed.get()) dialog.dismiss()
                 }
             }
 

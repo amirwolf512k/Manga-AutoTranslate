@@ -8,7 +8,7 @@ import re
 import threading
 import time
 
-APP_VER = "1.14.572"
+APP_VER = "1.14.573"
 BATCH_WINDOW = 0.32
 SESSION_TTL = 3600
 

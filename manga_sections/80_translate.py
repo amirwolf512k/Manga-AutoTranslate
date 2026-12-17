@@ -1014,6 +1014,24 @@ class _MangaTranslatorBody_80:
         _sys = str(system_instruction or "").strip()
         if structured:
             _sys += self._AIS_OUT_CONTRACT
+        _th_lvl = None
+        if not structured:
+            _th_lvl = "low"
+        elif not getattr(self, "deep_thinking", True):
+            _th_lvl = "minimal"
+        else:
+            try:
+                _n_dlg = len(re.findall(r'\[\s*\d+\s*,\s*"', user_prompt or ""))
+                if _n_dlg >= 80:
+                    _th_lvl = "low"
+            except Exception:
+                pass
+
+        _ais_to = max(
+            120.0,
+            float(timeout or 0.0 or 0.0),
+            float(getattr(self, "api_timeout", 30.0) or 30.0),
+        )
 
         def _do():
             last = {}
@@ -1021,7 +1039,9 @@ class _MangaTranslatorBody_80:
                     [{"role": "user", "content": user_prompt}],
                     model=model, system=_sys,
                     temperature=_temp, max_output_tokens=_mot,
-                    top_p=_top_p, top_k=64):
+                    top_p=_top_p, top_k=64,
+                    timeout=_ais_to,
+                    thinking_level=_th_lvl):
                 if on_item is not None:
                     try:
                         self._salvage_stream_pages(
@@ -1034,7 +1054,7 @@ class _MangaTranslatorBody_80:
             return text
 
         return self._call_ai_with_timeout(
-            _do, label=f"aistudio/{model}", timeout=timeout)
+            _do, label=f"aistudio/{model}", timeout=_ais_to)
 
     _OAI_PARAM_STRIP = (
         (),
@@ -2143,12 +2163,13 @@ class _MangaTranslatorBody_80:
                 batches.append(cur)
             return batches
 
+        self._ais_fatal_err = ""
         self._note_style_samples(regions)
         pending = [r for r in regions
                    if not (getattr(r, "translated_text", "") or "").strip()]
         import concurrent.futures as _cf
         for round_i in range(1, 4):
-            if not pending:
+            if not pending or getattr(self, "_ais_fatal_err", ""):
                 break
             _dup_seen: dict = {}
             _pending_u: List[TextRegion] = []
@@ -2243,7 +2264,8 @@ class _MangaTranslatorBody_80:
             MangaTranslator._fanout_duplicate_translations(regions)
         except Exception:
             pass
-        if any(not (r.translated_text or "").strip() for r in regions):
+        if (not getattr(self, "_ais_fatal_err", "")
+                and any(not (r.translated_text or "").strip() for r in regions)):
             try:
                 if self._force_translate_missing(regions):
                     print("    [✓] نجاتِ نهایی در translate_regions انجام شد.")
@@ -2934,17 +2956,53 @@ class _MangaTranslatorBody_80:
                     if self._remove_current_key_and_switch(reason=str(e)[:100]):
                         continue
 
+                _ais_k = str(getattr(e, "ais_kind", "") or "")
+                if self.provider_type == "aistudio" and (
+                        _ais_k in ("verify", "auth", "account_unsupported", "region")
+                        or any(x in err_str for x in (
+                            "verify-account", "تأیید هویت",
+                            "کوکی ai studio باطل", "account not supported",
+                            "مشکل حساب دارند", "منطقهٔ پشتیبانی‌نشده",
+                        ))):
+                    print(f"    [X] خطای حساب AI Studio: {e}")
+                    if self._switch_to_next_key(reason="خطای حساب AI Studio", cycle=False):
+                        self._recreate_api_client()
+                        time.sleep(0.3)
+                        continue
+                    self._ais_fatal_err = str(e)
+                    return
+
                 if ("403" in err_str or "forbidden" in err_str.lower()
-                        or "does not have permission" in err_str.lower()):
+                        or "does not have permission" in err_str.lower()
+                        or _ais_k == "permission"):
                     print(f"    [!] دسترسی رد شد (403) — {self.provider}/{self.model_name}")
-                    if self._switch_to_next_model(reason="403 permission"):
+                    if self.provider_type == "aistudio":
+                        _dead403 = ""
+                        try:
+                            _dead403 = (self._thread_model()
+                                        or self.model_name or "").strip()
+                        except Exception:
+                            _dead403 = (self.model_name or "").strip()
+                        if _dead403:
+                            try:
+                                self._model_banned.add(_dead403)
+                            except Exception:
+                                pass
+                        if self._drop_current_model_and_switch(reason="403 permission"):
+                            time.sleep(0.3)
+                            continue
+                    elif self._switch_to_next_model(reason="403 permission"):
                         time.sleep(0.3)
                         continue
                     if self._switch_to_next_key(reason="403 permission", cycle=True):
                         time.sleep(0.5)
                         continue
-                    print("    [X] هیچ کلید/مدلی به Gemini دسترسی ندارد (403). "
-                          "احتمالاً شبکهٔ شما به سرویس گوگل مسدود است — VPN/پروکسی روشن کنید.")
+                    if self.provider_type == "aistudio":
+                        print(f"    [X] خطای دسترسی AI Studio (403): {last_err}")
+                        self._ais_fatal_err = str(last_err or "")
+                    else:
+                        print("    [X] هیچ کلید/مدلی به Gemini دسترسی ندارد (403). "
+                              "احتمالاً شبکهٔ شما به سرویس گوگل مسدود است — VPN/پروکسی روشن کنید.")
                     return
 
                 print(f"    [!] تلاش {attempt}/{self.max_retries} ناموفق: {last_err}")
@@ -3083,7 +3141,18 @@ class _MangaTranslatorBody_80:
                 except Exception:
                     pass
             except Exception as e:
-                print(f"    [!] نجاتِ دسته‌ای (دور {_round}) ناموفق: {str(e)[:90]}")
+                print(f"    [!] نجاتِ دسته‌ای (دور {_round}) ناموفق: {str(e)[:120]}")
+                _fk = str(getattr(e, "ais_kind", "") or "")
+                _fl = str(e).lower()
+                if self.provider_type == "aistudio" and (
+                        _fk in ("verify", "auth", "account_unsupported", "region")
+                        or any(x in _fl for x in (
+                            "verify-account", "تأیید هویت",
+                            "کوکی ai studio باطل", "account not supported",
+                            "مشکل حساب دارند",
+                        ))):
+                    self._ais_fatal_err = str(e)
+                    break
                 if (self.provider_type == "aistudio"
                         and ("404" in str(e) or "مدل پیدا نشد" in str(e)
                              or "requested entity was not found"

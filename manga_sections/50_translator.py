@@ -1683,7 +1683,11 @@ class MangaTranslator:
         user_list = [m.strip().replace("models/", "") for m in
                      (getattr(self, "model_list", None) or [])
                      if str(m or "").strip()]
-        user_list = [m for m in user_list if not self._is_bad_translate_model(m)]
+        _explicit_single = (len(user_list) == 1
+                            and self.provider_type == "aistudio"
+                            and user_list[0].lower().startswith(("gemini", "gemma")))
+        if not _explicit_single:
+            user_list = [m for m in user_list if not self._is_bad_translate_model(m)]
         _banned = getattr(self, "_model_banned", set())
         if _banned and user_list:
             _dropped = [m for m in user_list if m in _banned]
@@ -1694,6 +1698,27 @@ class MangaTranslator:
             user_list.insert(0, primary)
 
         if user_list:
+            if self.provider_type == "aistudio" and len(user_list) > 1:
+                try:
+                    from manga import aistudio_list_models
+                    _ck0 = str(self._current_api_key() or "")
+                    if _ck0:
+                        _disc0 = [m for m in (aistudio_list_models(_ck0) or [])
+                                  if m not in _banned]
+                        if _disc0:
+                            _dset = set(_disc0)
+                            _kept = [m for m in user_list if m in _dset]
+                            _drop_p = [m for m in user_list if m not in _dset]
+                            if _drop_p:
+                                print(f"[*] مدلهای پولی/حذف‌شده در AI Studio کنار گذاشته شدند: {'، '.join(_drop_p)}")
+                            for _dm in _disc0:
+                                if (not self._is_bad_translate_model(_dm)
+                                        and _dm not in _kept):
+                                    _kept.append(_dm)
+                            if _kept:
+                                user_list = _kept
+                except Exception:
+                    pass
             print(f"[*] مدل‌هایِ انتخابیِ شما: {' → '.join(user_list)}"
                   " — فقط همین‌ها استفاده می‌شوند.")
             return user_list
@@ -1732,7 +1757,8 @@ class MangaTranslator:
                     _keys_txt = str(self._current_api_key() or "")
                 except Exception:
                     _keys_txt = ""
-                if _keys_txt and len(discovered) > 1:
+                if (self.provider_type != "aistudio"
+                        and _keys_txt and len(discovered) > 1):
                     _good, _res = gemini_style_probe_many(discovered, _keys_txt)
                     if _good:
                         _drop = [m for m in discovered if m not in _good]

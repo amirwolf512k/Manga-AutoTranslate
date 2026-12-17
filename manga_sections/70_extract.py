@@ -7549,7 +7549,7 @@ class _MangaTranslatorBody_70:
                 and not getattr(self, "fake_translate", False)
                 and getattr(self, "_extraction_done", True)):
             for _g_round in range(1, 4):
-                if stop_requested():
+                if stop_requested() or getattr(self, "_ais_fatal_err", ""):
                     break
                 _g_missing = [r for r in dialogue_regions
                               if not (r.translated_text or "").strip()

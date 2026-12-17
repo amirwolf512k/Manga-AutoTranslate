@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.572"
+APP_VER = "1.14.573"
 
 # هم‌خوانِ ۲.۵بعدی (سبکِ Live2D) — مدلِ ساخته‌شده با کد (Canvas + فیزیکِ فنری)، جایگزینِ نکو-گِرلِ SVGِ قبلی.
 # یک منبع برای هر دو نمایشگرِ وب (زنده + مستقل)؛ نسخهٔ اندروید در android/app/src/main/assets/reader.html.
@@ -2228,9 +2228,6 @@ def _gemini_offline_models() -> list:
         "gemini-3.1-flash-lite",
         "gemini-4-hydrogen",
         "gemini-3.8-flash",
-        "gemini-3.7-flash",
-        "gemini-3.6-flash",
-        "gemini-3-flash-preview",
         "gemini-flash-lite-latest",
         "gemini-flash-latest",
     ]
@@ -2254,8 +2251,8 @@ _ML_DEFAULT_MODELS = [
     "gemini-3.1-flash-lite",
     "gemini-4-hydrogen",
     "gemini-3.8-flash",
-    "gemini-3.7-flash",
-    "gemini-3.6-flash",
+    "gemini-flash-lite-latest",
+    "gemini-flash-latest",
 ]
 
 _ML_ENGINES = ("gemini", "aistudio", "custom")
@@ -9992,7 +9989,7 @@ def _rt_resolve_ai(cfg: dict):
             ck = ais
         if ck:
             return ("aistudio", "", ck,
-                    (model if model and model != "auto" else "") or "gemini-2.5-flash",
+                    (model if model and model != "auto" else "") or "gemini-3.5-flash-lite",
                     temp, top_p)
     if not keys:
         try:
@@ -13456,6 +13453,14 @@ window.__mangaAis = {
         } catch (e) { return ''; }
       };
       const list = this.load();
+      const hadNone = !list.length;
+      const emailOf = (s) => {
+        try {
+          const m = String(s || '')
+            .match(/[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}/);
+          return m ? m[0].toLowerCase() : '';
+        } catch (e) { return ''; }
+      };
       for (const a of accs) {
         if (!a.label) a.label = 'حساب ' + (a.authuser + 1);
         const em = emailOf(a.label);
@@ -13463,19 +13468,43 @@ window.__mangaAis = {
         if (idx < 0) idx = list.findIndex(x => x.label === a.label);
         if (idx >= 0) list[idx] = a; else list.push(a);
       }
+      if (accs.some(a => emailOf(a.label))) {
+        for (let j = list.length - 1; j >= 0; j--) {
+          if (!emailOf(list[j].label) && /^حساب\s+\d+$/.test(String(list[j].label || '').trim())) {
+            list.splice(j, 1);
+          }
+        }
+      }
       this.saveAll(list);
-      localStorage.setItem(this.ACTIVE, accs[0].label);
+      localStorage.setItem(this.ACTIVE, (list[0] && list[0].label) || accs[0].label);
+      if (hadNone && list.length > 1) this.setAuto(true);
       this.render();
       this.injectActive();
     } catch (e) {}
   },
 
-  updateFromBox(v) {
+  updateFromBox(v, opts) {
     // به‌روزرسانیِ کوکیِ حسابهایِ موجود (همان جیمیلها) بدونِ ریختنِ
     // لیست/انتخابِ کاربر؛ جیمیلِ تازه = اضافه میشود.
     try {
-      const accs = (v && typeof v === 'object' && !Array.isArray(v)
-                    && Array.isArray(v.accounts)) ? v.accounts : this.parse(v);
+      let parsedObj = null;
+      if (v && typeof v === 'object' && !Array.isArray(v)) {
+        parsedObj = v;
+      } else {
+        try {
+          let s0 = String(v || '').trim();
+          if (s0.indexOf('base64:') === 0) s0 = s0.slice(7).trim();
+          if (s0.charAt(0) !== '{' && s0.charAt(0) !== '[') s0 = this.b64decode(s0);
+          parsedObj = JSON.parse(s0);
+        } catch (e2) { parsedObj = null; }
+      }
+      const syncAt = Number((parsedObj && parsedObj.at) || 0) || 0;
+      const fullScan = !!(parsedObj && parsedObj.fullScan) || !!(opts && opts.fullScan);
+      if (opts && opts.fromShell && syncAt > 0) {
+        const lastAt = Number(localStorage.getItem('manga_aistudio_sync_at') || '0') || 0;
+        if (lastAt >= syncAt && this.load().length > 0) return { fresh: 0, added: 0 };
+      }
+      const accs = (parsedObj && Array.isArray(parsedObj.accounts)) ? this.parse(JSON.stringify(parsedObj)) : this.parse(v);
       if (!accs.length) return { fresh: 0, added: 0 };
       const emailOf = (s) => {
         try {
@@ -13485,15 +13514,19 @@ window.__mangaAis = {
         } catch (e) { return ''; }
       };
       const list = this.load();
+      const hadNone = !list.length;
       let fresh = 0, added = 0;
       for (const a of accs) {
         if (!a || !a.cookie) continue;
         const em = emailOf(a.label);
         let idx = em ? list.findIndex(x => emailOf(x.label) === em) : -1;
-        if (idx < 0) idx = list.findIndex(x => x.cookie === a.cookie);
+        if (idx < 0 && !em) {
+          idx = list.findIndex(x => !emailOf(x.label) && (x.authuser === a.authuser) && x.cookie === a.cookie);
+        }
         if (idx >= 0) {
           list[idx].cookie = a.cookie;
           if (typeof a.authuser === 'number') list[idx].authuser = a.authuser;
+          if (em && !emailOf(list[idx].label)) list[idx].label = a.label;
           fresh++;
         } else {
           if (!a.label) a.label = 'حساب ' + (a.authuser + 1);
@@ -13501,7 +13534,18 @@ window.__mangaAis = {
           added++;
         }
       }
+      if (fullScan && accs.some(a => emailOf(a.label))) {
+        for (let j = list.length - 1; j >= 0; j--) {
+          if (!emailOf(list[j].label) && /^حساب\s+\d+$/.test(String(list[j].label || '').trim())) {
+            list.splice(j, 1);
+          }
+        }
+      }
       this.saveAll(list);
+      if (syncAt > 0) {
+        try { localStorage.setItem('manga_aistudio_sync_at', String(syncAt)); } catch (e3) {}
+      }
+      if (hadNone && list.length > 1) this.setAuto(true);
       const lab = (localStorage.getItem(this.ACTIVE) || '').trim();
       if (lab && !list.some(a => a.label === lab)) {
         localStorage.setItem(this.ACTIVE, list.length ? list[0].label : '');
@@ -13516,7 +13560,9 @@ window.__mangaAis = {
     try {
       const list = this.load();
       if (i < 0 || i >= list.length) return;
-      const gone = list[i].label;
+      const item = list[i] || {};
+      const gone = item.label || '';
+      const goneAu = (typeof item.authuser === 'number') ? item.authuser : 0;
       list.splice(i, 1);
       this.saveAll(list);
       if ((localStorage.getItem(this.ACTIVE) || '') === gone) {
@@ -13525,6 +13571,11 @@ window.__mangaAis = {
       if (list.length < 2) this.setAuto(false);
       this.render();
       this.injectActive();
+      try {
+        if (window.MangaCloudAis && typeof window.MangaCloudAis.aisRemove === 'function') {
+          window.MangaCloudAis.aisRemove(gone, goneAu);
+        }
+      } catch (e2) {}
     } catch (e) {}
   },
 
@@ -13586,6 +13637,28 @@ window.__mangaAis = {
           btnAnd.textContent = '📥 دریافت جیمیلهای ثبت‌شده از مرورگر داخلی';
           btnAnd.addEventListener('click', () => {
             try {
+              const home = '📥 دریافت جیمیلهای ثبت‌شده از مرورگر داخلی';
+              if (typeof window.MangaCloudAis.aisRefresh === 'function') {
+                btnAnd.textContent = '⏳ در حال اسکن جیمیلهای مرورگر داخلی…';
+                window.__mangaAisCloudReply = (b64) => {
+                  try {
+                    btnAnd.textContent = home;
+                    const s = String(b64 || '').trim();
+                    if (!s) {
+                      alert('هنوز جیمیلی داخل مرورگر داخلی ثبت نشده — اول «➕ ورود جیمیل جدید» را بزن.');
+                      return;
+                    }
+                    const res = window.__mangaAis.updateFromBox(s, { fullScan: true });
+                    alert('✔ همگام‌سازی شد: ' + (res.fresh || 0) + ' کوکی تازه شد، '
+                          + (res.added || 0) + ' جیمیل جدید اضافه شد.');
+                  } catch (e) {}
+                };
+                window.MangaCloudAis.aisRefresh();
+                setTimeout(() => {
+                  try { if (btnAnd.textContent.indexOf('…') >= 0) btnAnd.textContent = home; } catch (e) {}
+                }, 20000);
+                return;
+              }
               const sync = window.MangaCloudAis.aisAccounts();
               if (!sync || !String(sync).trim()) {
                 alert('هنوز جیمیلی داخل مرورگر داخلی ثبت نشده — اول «➕ ورود جیمیل جدید» را بزن.');
@@ -13595,7 +13668,7 @@ window.__mangaAis = {
               if (!list0.length) {
                 window.__mangaAis.saveFromBox(String(sync));
               } else {
-                const res = window.__mangaAis.updateFromBox(String(sync));
+                const res = window.__mangaAis.updateFromBox(String(sync), { fullScan: true });
                 alert('✔ همگام‌سازی شد: ' + (res.fresh || 0) + ' کوکی تازه شد، '
                       + (res.added || 0) + ' جیمیل جدید اضافه شد.');
               }
@@ -15410,40 +15483,45 @@ window.__mangaAis = {
             if prov == "aistudio":
                 try:
                     from manga import (aistudio_cookie_status,
-                                       aistudio_normalize_cookie)
+                                       aistudio_test_connection)
                     _ok, _msg = aistudio_cookie_status(
                         str(aistudio_cookie_v or ""))
                     if not _ok:
                         return gr.update(value="✘ " + _msg, visible=True)
                     _t0 = time.time()
-                    try:
-                        from manga import aistudio_list_models
-                        _models = aistudio_list_models(
-                            str(aistudio_cookie_v or ""))
-                        _lb = ""
-                        try:
-                            _lb = str(json.loads(
-                                aistudio_normalize_cookie(
-                                    str(aistudio_cookie_v or "")))
-                                .get("label") or "").strip()
-                        except Exception:
-                            pass
+                    _res = aistudio_test_connection(
+                        str(aistudio_cookie_v or ""),
+                        model=_model_str(model_v))
+                    _dt = time.time() - _t0
+                    _accs = _res.get("accounts") or []
+                    _lines = []
+                    for _a in _accs:
+                        _lb = str(_a.get("label") or "").strip() or (
+                            "حساب %d" % (int(_a.get("authuser") or 0) + 1))
+                        _au = int(_a.get("authuser") or 0)
+                        if _a.get("ok"):
+                            _lines.append(
+                                f"✔ {_lb} (authuser {_au}): سالم — "
+                                f"{len(_a.get('models') or [])} مدل رایگان "
+                                f"(تست با {_a.get('model') or 'مدل'})")
+                        else:
+                            _lines.append(
+                                f"✘ {_lb} (authuser {_au}): "
+                                f"{_a.get('error') or 'ناموفق'}")
+                    _ok_n = sum(1 for _a in _accs if _a.get("ok"))
+                    if _res.get("ok"):
+                        _head = (
+                            f"✔ تست واقعی موفق ({_ok_n}/{len(_accs)} جیمیل "
+                            f"سالم — {_dt:.1f} ثانیه)"
+                            if len(_accs) > 1 else
+                            f"✔ تست واقعی موفق — {_dt:.1f} ثانیه")
                         return gr.update(
-                            value=("✔ تستِ واقعی موفق — %d مدل از AI Studio "
-                                   "گرفته شد (%.1f ثانیه)%s. کوکی سالم است و "
-                                   "ترجمه کار می‌کند."
-                                   % (len(_models), time.time() - _t0,
-                                      (" برای «" + _lb + "»" if _lb else ""))),
+                            value=_head + "\n" + "\n".join(_lines),
                             visible=True)
-                    except Exception as _e:
-                        return gr.update(
-                            value=("✘ تستِ واقعی شکست خورد: %s\n"
-                                   "ساختار کوکی درست است ولی اتصال واقعی به "
-                                   "AI Studio برقرار نشد — اگر IP شما در منطقهٔ "
-                                   "پشتیبانی‌نشده است با VPN اجرا کن؛ اگر کوکی "
-                                   "کهنه است با افزونهٔ مرورگر تازه بگیر."
-                                   % str(_e)),
-                            visible=True)
+                    return gr.update(
+                        value=("✘ تست واقعی ناموفق (%.1f ثانیه)\n" % _dt)
+                        + ("\n".join(_lines) if _lines else str(_res.get("error") or "خطا")),
+                        visible=True)
                 except Exception as _e:
                     return gr.update(value=f"خطا در تست: {_e}", visible=True)
             if not str(api_keys_v or "").strip():
@@ -15673,7 +15751,7 @@ window.__mangaAis = {
                     pass
                 api_keys_v = _ais_ck
                 if not _model_str(model_v).strip():
-                    model_v = "gemini-2.5-flash"
+                    model_v = "gemini-3.5-flash-lite"
             if prov_s == "custom":
                 _ab = normalize_api_base(str(api_base_v or ""))
                 if not _ab:
@@ -16647,10 +16725,12 @@ window.__mangaAis = {
                         _pref.append((0, m))
                     elif "flash" in ml:
                         _pref.append((1, m))
-                    elif "pro" in ml or "learnlm" in ml or "gemma" in ml:
+                    elif ml.startswith("gemini") and "pro" not in ml:
                         _pref.append((2, m))
-                    else:
+                    elif "pro" in ml or "learnlm" in ml or "gemma" in ml:
                         _pref.append((3, m))
+                    else:
+                        _pref.append((4, m))
                 _pref.sort(key=lambda t: (t[0], str(t[1]).lower()))
                 models = [m for _, m in _pref]
                 merged = _ml_merge(_ml0, models)

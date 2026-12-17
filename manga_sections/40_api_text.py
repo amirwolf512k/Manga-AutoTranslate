@@ -177,33 +177,51 @@ def test_api_keys(keys_text: str, provider: str = "gemini",
 
     prov0 = str(provider or "gemini").strip().lower()
     if prov0 == "aistudio":
-        # AI Studio با کوکی آزموده میشود — نه با کلید؛ کوکی با کاما
-        # تفکیک نمیشود، متنِ خام میماند.
         import time as _t
         ck = str(keys_text or "").strip()
         if not ck:
             return [{"key": "کوکی", "ok": False,
                      "error": "کوکی AI Studio خالی است", "ms": 0}]
         try:
-            from manga import (aistudio_cookie_status,
-                               aistudio_list_models)
+            from manga import aistudio_test_connection
         except Exception as e:
             return [{"key": "کوکی", "ok": False,
                      "error": "موتور AI Studio در دسترس نیست: %s"
                               % str(e)[:80], "ms": 0}]
         _t0 = _t.time()
         try:
-            ok, msg = aistudio_cookie_status(ck)
-            if not ok:
-                return [{"key": "کوکی", "ok": False,
-                         "error": msg, "ms": int((_t.time() - _t0) * 1000)}]
-            models = aistudio_list_models(ck) or []
-            return [{"key": "کوکی", "ok": True, "error": "",
-                     "note": ("%s — %d مدلِ رایگان" % (msg, len(models))),
-                     "ms": int((_t.time() - _t0) * 1000)}]
+            res = aistudio_test_connection(ck, model=model)
+            ms_t = int((_t.time() - _t0) * 1000)
+            accs = res.get("accounts") or []
+            if accs:
+                out_rows = []
+                for a in accs:
+                    lb = a.get("label") or ("حساب %d" % (int(a.get("authuser") or 0) + 1))
+                    if a.get("ok"):
+                        out_rows.append({
+                            "key": lb, "ok": True, "error": "",
+                            "note": ("سالم — %d مدل رایگان (تست: %s)"
+                                     % (len(a.get("models") or []),
+                                        a.get("model") or "")),
+                            "ms": ms_t,
+                        })
+                    else:
+                        out_rows.append({
+                            "key": lb, "ok": False,
+                            "error": a.get("error") or "ناموفق",
+                            "ms": ms_t,
+                        })
+                return out_rows
+            if res.get("ok"):
+                return [{"key": "کوکی", "ok": True, "error": "",
+                         "note": "%d مدلِ رایگان" % len(res.get("models") or []),
+                         "ms": ms_t}]
+            return [{"key": "کوکی", "ok": False,
+                     "error": str(res.get("error") or "ناموفق")[:180],
+                     "ms": ms_t}]
         except Exception as e:
             return [{"key": "کوکی", "ok": False,
-                     "error": str(e)[:160],
+                     "error": str(e)[:180],
                      "ms": int((_t.time() - _t0) * 1000)}]
 
     keys = [k.strip() for k in re.split(r"[\s,;\n]+", str(keys_text or ""))
@@ -375,20 +393,11 @@ def source_has_letters(text: str) -> bool:
         return False
     return True
 
-# مدلهایِ زندهٔ رایگانِ فعلیِ AI Studio (بررسیِ ۹ دسامبر ۲۰۲۶):
-# - 3.7-flash و 3.6-flash به درخواست در فهرستِ انتخاب مدل برگشتند
-#   (ممکن است رویِ حسابِ رایگان 403 بدهند — cascade خودش میپَرد)
-# - 3.5-flash حذف شد (404 — از سرویس رفت)
-# - 4-argon/4-carbon/4-neon/genie-4 حسابِ رایگان را رد میکنند
-#   (403 «caller does not have permission» — مدلهایِ gated)
 GEMINI_FLASH_MODELS_OFFLINE = [
     "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
     "gemini-4-hydrogen",
     "gemini-3.8-flash",
-    "gemini-3.7-flash",
-    "gemini-3.6-flash",
-    "gemini-3-flash-preview",
     "gemini-flash-lite-latest",
     "gemini-flash-latest",
 ]
@@ -575,9 +584,6 @@ def list_provider_models(provider: str, keys_text: str, api_base: str = "",
 
     prov = str(provider or "gemini").strip().lower()
     if prov == "aistudio":
-        # AI Studio — فهرستِ کامل با کوکی (همهٔ مدلهایِ رایگان:
-        # فلش و غیرفلش — gemma / learnlm / pro و …).
-        # کوکی با کاما/سِمی‌کالِن جدا نمیشود — متنِ خام می‌ماند.
         ck = str(keys_text or "").strip()
         if not ck:
             return [], "کوکی AI Studio خالی است"

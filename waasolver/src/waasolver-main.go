@@ -59,7 +59,7 @@ func main() {
         cookieFile := flag.String("cookie-file", "", "Cookie file: request header, Cookie-Editor JSON export or Netscape cookies.txt")
         stateFile := flag.String("state", "", "path to an existing storage-state.json (default auth/<label>/storage-state.json)")
         label := flag.String("label", "default", "account directory name")
-        model := flag.String("model", "gemini-2.5-flash", "model ID used for the page load")
+        model := flag.String("model", "gemini-3.5-flash-lite", "model ID used for the page load")
         locale := flag.String("locale", "en-US", "account locale")
         timezone := flag.String("timezone", "UTC", "account timezone")
         proxy := flag.String("proxy", "", "HTTP, HTTPS or SOCKS5 proxy for the account egress")

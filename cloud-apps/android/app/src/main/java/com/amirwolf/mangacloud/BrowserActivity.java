@@ -35,8 +35,10 @@ public class BrowserActivity extends Activity {
     public static final String EXTRA_LINKS = "links";
     public static final String EXTRA_DL_DIR = "dl_dir";
     public static final String EXTRA_DL_COUNT = "dl_count";
+    public static final String EXTRA_AIS_MODE = "ais_mode";
 
     private static final String AIS_URL = "https://aistudio.google.com";
+    public static final int AIS_SCAN_VER = 2;
 
     public static String lastSite = "";
 
@@ -83,11 +85,14 @@ public class BrowserActivity extends Activity {
 
     private static final String AIS_EMAIL_JS =
             "(function(){try{"
+                    + "try{if(window.WIZ_global_data&&window.WIZ_global_data.oPEP7c"
+                    + "&&String(window.WIZ_global_data.oPEP7c).indexOf('@')>=0)"
+                    + "return String(window.WIZ_global_data.oPEP7c);}catch(e0){}"
                     + "var t=Array.from(document.scripts||[])"
                     + ".map(function(s){return s.textContent||''}).join('\\n');"
-                    + "var m=t.match(/\"oPEP7c\":\"([^\"]+)\"/);"
+                    + "var m=t.match(/\"oPEP7c\"\\s*:\\s*\"([^\"]+)\"/);"
                     + "if(m&&m[1]&&m[1].indexOf('@')>=0)return m[1];"
-                    + "m=t.match(/[a-zA-Z0-9._%\\-]+@(gmail|googlemail|google)\\.com/);"
+                    + "m=t.match(/[a-zA-Z0-9._%+\\-]+@(gmail|googlemail|google)\\.com/);"
                     + "return m?m[0]:''}catch(e){return ''}})()";
 
     private WebView web;
@@ -107,6 +112,10 @@ public class BrowserActivity extends Activity {
             new java.util.LinkedHashSet<>();
     private String chapterKeyNow = "";
     private boolean recording = false;
+    private boolean aisMode = false;
+    private boolean aisSawLogin = false;
+    private volatile boolean aisScanning = false;
+    private long aisLastScanAt = 0L;
     private final Handler aisHandler = new Handler();
     private Runnable aisCapturePending = null;
 
@@ -256,13 +265,18 @@ public class BrowserActivity extends Activity {
         top.setBackgroundColor(Color.parseColor("#10131b"));
         top.setPadding(dp(10), dp(8), dp(10), dp(8));
 
+        aisMode = getIntent() != null && getIntent().getBooleanExtra(EXTRA_AIS_MODE, false);
+
         TextView closeBtn = new TextView(this);
         closeBtn.setText("✕");
         closeBtn.setTextColor(Color.parseColor("#c8ceda"));
         closeBtn.setTextSize(16);
         closeBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
         closeBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { finish(); }
+            @Override public void onClick(View v) {
+                if (aisMode) setResult(RESULT_OK);
+                finish();
+            }
         });
 
         TextView reloadBtn = new TextView(this);
@@ -377,13 +391,15 @@ public class BrowserActivity extends Activity {
         bottom.setPadding(dp(10), dp(8), dp(10), dp(8));
 
         countLbl = new TextView(this);
-        countLbl.setText("اول فصل را باز کن، بعد «شروع ضبط» را بزن");
+        countLbl.setText(aisMode
+                ? "بعد از ورود، «ثبت همهٔ جیمیل‌ها» را بزن"
+                : "اول فصل را باز کن، بعد «شروع ضبط» را بزن");
         countLbl.setTextColor(Color.parseColor("#8a93a8"));
         countLbl.setTextSize(12);
         countLbl.setPadding(dp(4), 0, dp(4), 0);
 
         extractBtn = new TextView(this);
-        extractBtn.setText("▶ شروع ضبط");
+        extractBtn.setText(aisMode ? "🔄 ثبت همهٔ جیمیل‌ها" : "▶ شروع ضبط");
         extractBtn.setTextColor(Color.WHITE);
         extractBtn.setTextSize(14);
         extractBtn.setTypeface(Typeface.DEFAULT_BOLD);
@@ -394,7 +410,11 @@ public class BrowserActivity extends Activity {
         extractBtn.setBackground(exBg);
         extractBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                if (!recording) startRecording(); else showExtractChoice();
+                if (aisMode) {
+                    runAisScanAndFinish(true);
+                } else {
+                    if (!recording) startRecording(); else showExtractChoice();
+                }
             }
         });
 
@@ -566,6 +586,7 @@ public class BrowserActivity extends Activity {
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 super.onPageStarted(view, url, favicon);
                 try {
+                    if (url != null && url.contains("accounts.google.com")) aisSawLogin = true;
                     if (recording && view != null) view.evaluateJavascript(EXTRACT_JS, null);
                 } catch (Exception ignored) {}
             }
@@ -575,9 +596,12 @@ public class BrowserActivity extends Activity {
                 super.onPageFinished(view, url);
                 try {
                     if (url != null && url.startsWith("http")) lastSite = url;
+                    if (url != null && url.contains("accounts.google.com")) aisSawLogin = true;
                     urlBox.setText(url != null ? url : "");
                 } catch (Exception ignored) {}
-                if (url != null && url.startsWith("http")) installChapters(view);
+                if (url != null && url.startsWith("http") && !url.contains("google.com")) {
+                    installChapters(view);
+                }
                 recountAsync();
                 maybeCaptureAis(view, url);
             }
@@ -590,6 +614,7 @@ public class BrowserActivity extends Activity {
                     urlBox.setText(url != null ? url : "");
                 } catch (Exception ignored) {}
                 recountAsync();
+                maybeCaptureAis(view, url);
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
@@ -2606,22 +2631,36 @@ public class BrowserActivity extends Activity {
                 try { captureAisAccount(view, authuser); }
                 catch (Exception ignored) {}
             };
-            aisHandler.postDelayed(aisCapturePending, 1500);
+            aisHandler.postDelayed(aisCapturePending, 1400);
         } catch (Exception ignored) {}
     }
 
     private static int aisAuthuserOf(String url) {
+        if (url == null || url.isEmpty()) return 0;
         try {
-            String q = new java.net.URI(url).getRawQuery();
-            if (q == null) return 0;
-            for (String kv : q.split("&")) {
-                int eq = kv.indexOf('=');
-                if (eq < 0) continue;
-                if (!kv.substring(0, eq).toLowerCase().equals("authuser")) continue;
-                try {
-                    return Integer.parseInt(kv.substring(eq + 1).trim());
-                } catch (Exception e2) {
-                    return 0;
+            java.net.URI uri = new java.net.URI(url);
+            String path = uri.getPath();
+            if (path != null) {
+                java.util.regex.Matcher pm = java.util.regex.Pattern
+                        .compile("(?:^|/)u/(\\d+)(?:/|$)")
+                        .matcher(path);
+                if (pm.find()) {
+                    try {
+                        return Integer.parseInt(pm.group(1));
+                    } catch (Exception ignored) {}
+                }
+            }
+            String q = uri.getRawQuery();
+            if (q != null) {
+                for (String kv : q.split("&")) {
+                    int eq = kv.indexOf('=');
+                    if (eq < 0) continue;
+                    if (!kv.substring(0, eq).equalsIgnoreCase("authuser")) continue;
+                    try {
+                        return Integer.parseInt(kv.substring(eq + 1).trim());
+                    } catch (Exception e2) {
+                        return 0;
+                    }
                 }
             }
         } catch (Exception ignored) {}
@@ -2644,9 +2683,240 @@ public class BrowserActivity extends Activity {
                             || !cookies.contains("__Secure-1PSID")) return;
                     saveAisAccount(email, authuser, cookies);
                     try { CookieManager.getInstance().flush(); } catch (Exception ignored) {}
+                    long now = System.currentTimeMillis();
+                    if (now - aisLastScanAt > 8000L) {
+                        runAisScanAndFinish(false);
+                    }
                 } catch (Exception ignored) {}
             });
         } catch (Exception ignored) {}
+    }
+
+    private void runAisScanAndFinish(final boolean manualReturn) {
+        if (aisScanning) return;
+        aisScanning = true;
+        aisLastScanAt = System.currentTimeMillis();
+        if (aisMode && countLbl != null) {
+            runOnUiThread(() -> {
+                try { countLbl.setText("⏳ در حال اسکن همهٔ جیمیل‌ها…"); } catch (Exception ignored) {}
+            });
+        }
+        new Thread(() -> {
+            java.util.List<String> labels = new java.util.ArrayList<>();
+            boolean ok = false;
+            try {
+                labels = scanAisFromCookies(BrowserActivity.this);
+                ok = !labels.isEmpty();
+            } catch (Exception ignored) {
+            } finally {
+                aisScanning = false;
+            }
+            final java.util.List<String> foundLabels = labels;
+            final boolean finishNow = manualReturn || (aisMode && aisSawLogin && ok);
+            runOnUiThread(() -> {
+                try {
+                    if (ok) {
+                        String joined = android.text.TextUtils.join("، ", foundLabels);
+                        if (aisMode && countLbl != null) {
+                            countLbl.setText("✔ " + foundLabels.size() + " جیمیل ثبت شد: " + joined);
+                        }
+                        if (manualReturn || aisSawLogin) {
+                            Toast.makeText(BrowserActivity.this,
+                                    "✔ " + foundLabels.size() + " جیمیل ثبت شد: " + joined,
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                    } else if (manualReturn) {
+                        if (aisMode && countLbl != null) {
+                            countLbl.setText("جیمیلی پیدا نشد — اول با جیمیل وارد شو");
+                        }
+                        Toast.makeText(BrowserActivity.this,
+                                "جیمیلی با لاگین فعال پیدا نشد — اول وارد حساب شو",
+                                Toast.LENGTH_SHORT).show();
+                    }
+                    if (finishNow && ok) {
+                        aisSawLogin = false;
+                        setResult(RESULT_OK);
+                        aisHandler.postDelayed(() -> {
+                            try { finish(); } catch (Exception ignored) {}
+                        }, manualReturn ? 400 : 1000);
+                    }
+                } catch (Exception ignored) {}
+            });
+        }).start();
+    }
+
+    public static String cookieValueOf(String cookieHeader, String name) {
+        if (cookieHeader == null || name == null) return "";
+        for (String part : cookieHeader.split(";")) {
+            int eq = part.indexOf('=');
+            if (eq <= 0) continue;
+            if (part.substring(0, eq).trim().equals(name)) {
+                return part.substring(eq + 1).trim();
+            }
+        }
+        return "";
+    }
+
+    public static String sha256Hex(String s) {
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] dig = md.digest((s == null ? "" : s).getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : dig) sb.append(String.format("%02x", b & 0xff));
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    public static java.util.List<String> scanAisFromCookies(android.content.Context ctx) {
+        java.util.List<String> foundLabels = new java.util.ArrayList<>();
+        if (ctx == null) return foundLabels;
+        try { CookieManager.getInstance().flush(); } catch (Exception ignored) {}
+        String cookies = null;
+        try {
+            cookies = CookieManager.getInstance().getCookie("https://aistudio.google.com");
+        } catch (Exception ignored) {}
+        if (cookies == null || !cookies.contains("SAPISID")
+                || !cookies.contains("__Secure-1PSID")) {
+            return foundLabels;
+        }
+        String jarSapisid = cookieValueOf(cookies, "SAPISID");
+        java.util.List<org.json.JSONObject> scanned = new java.util.ArrayList<>();
+        java.util.HashSet<String> seenEmails = new java.util.HashSet<>();
+        java.util.regex.Pattern rePep = java.util.regex.Pattern.compile("\"oPEP7c\"\\s*:\\s*\"([^\"]+)\"");
+        java.util.regex.Pattern reGmail = java.util.regex.Pattern.compile("[a-zA-Z0-9._%+\\-]+@(?:gmail|googlemail|google)\\.com");
+        for (int n = 0; n <= 9; n++) {
+            try {
+                String curUrl = AIS_URL + "/?authuser=" + n;
+                String finalUrl = curUrl;
+                String html = "";
+                for (int hop = 0; hop < 5; hop++) {
+                    java.net.HttpURLConnection conn = null;
+                    try {
+                        String reqCk = null;
+                        try {
+                            reqCk = CookieManager.getInstance().getCookie(curUrl);
+                        } catch (Exception ignored) {}
+                        if (reqCk == null || reqCk.isEmpty()) reqCk = cookies;
+                        java.net.URL u = new java.net.URL(curUrl);
+                        conn = (java.net.HttpURLConnection) u.openConnection();
+                        conn.setConnectTimeout(15000);
+                        conn.setReadTimeout(20000);
+                        conn.setInstanceFollowRedirects(false);
+                        conn.setRequestProperty("Cookie", reqCk);
+                        conn.setRequestProperty("User-Agent", UA_STR);
+                        conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*;q=0.8");
+                        int code = conn.getResponseCode();
+                        if (code >= 300 && code < 400) {
+                            String loc = conn.getHeaderField("Location");
+                            if (loc == null || loc.isEmpty()) break;
+                            String nextUrl = new java.net.URL(u, loc).toString();
+                            finalUrl = nextUrl;
+                            if (nextUrl.contains("accounts.google.com")) break;
+                            curUrl = nextUrl;
+                            continue;
+                        }
+                        if (code >= 400) break;
+                        java.io.InputStream is = conn.getInputStream();
+                        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                        byte[] buf = new byte[8192];
+                        int rd;
+                        int total = 0;
+                        while ((rd = is.read(buf)) > 0 && total < 524288) {
+                            bo.write(buf, 0, rd);
+                            total += rd;
+                        }
+                        is.close();
+                        html = new String(bo.toByteArray(), "UTF-8");
+                        break;
+                    } finally {
+                        if (conn != null) {
+                            try { conn.disconnect(); } catch (Exception ignored) {}
+                        }
+                    }
+                }
+                if (finalUrl.contains("accounts.google.com")) {
+                    if (n == 0) continue;
+                    break;
+                }
+                String em = "";
+                java.util.regex.Matcher mp = rePep.matcher(html);
+                if (mp.find()) {
+                    String rawEm = mp.group(1).replace("\\u0040", "@").trim();
+                    if (rawEm.contains("@")) em = rawEm.toLowerCase();
+                }
+                if (em.isEmpty()) {
+                    java.util.regex.Matcher mg = reGmail.matcher(html);
+                    if (mg.find()) em = mg.group(0).trim().toLowerCase();
+                }
+                if (em.isEmpty()) {
+                    if (n == 0 && scanned.isEmpty()) {
+                        org.json.JSONObject o = new org.json.JSONObject();
+                        o.put("email", "");
+                        o.put("authuser", 0);
+                        o.put("cookies", cookies);
+                        scanned.add(o);
+                    }
+                    break;
+                }
+                if (!seenEmails.add(em)) {
+                    break;
+                }
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("email", em);
+                o.put("authuser", n);
+                o.put("cookies", cookies);
+                scanned.add(o);
+            } catch (Exception ignored) {
+                if (n > 0) break;
+            }
+        }
+        if (scanned.isEmpty()) return foundLabels;
+        try {
+            android.content.SharedPreferences sp =
+                    ctx.getSharedPreferences("manga_settings", MODE_PRIVATE);
+            String oldRaw = sp.getString("manga_aistudio_accounts", "[]");
+            org.json.JSONArray old;
+            try { old = new org.json.JSONArray(oldRaw); }
+            catch (Exception e) { old = new org.json.JSONArray(); }
+            boolean hasNamed = false;
+            for (org.json.JSONObject s : scanned) {
+                if (!s.optString("email", "").isEmpty()) {
+                    hasNamed = true;
+                    break;
+                }
+            }
+            org.json.JSONArray out = new org.json.JSONArray();
+            java.util.HashSet<String> addedEmails = new java.util.HashSet<>();
+            for (org.json.JSONObject s : scanned) {
+                String sem = s.optString("email", "").trim().toLowerCase();
+                if (!sem.isEmpty()) addedEmails.add(sem);
+                out.put(s);
+                foundLabels.add(sem.isEmpty() ? ("حساب " + (s.optInt("authuser", 0) + 1)) : sem);
+            }
+            for (int i = 0; i < old.length(); i++) {
+                org.json.JSONObject o = old.optJSONObject(i);
+                if (o == null) continue;
+                String oe = o.optString("email", "").trim().toLowerCase();
+                if (oe.isEmpty() && hasNamed) continue;
+                if (!oe.isEmpty() && addedEmails.contains(oe)) continue;
+                String ock = o.optString("cookies", "");
+                if (ock.isEmpty() || !ock.contains("SAPISID")) continue;
+                if (!jarSapisid.isEmpty() && jarSapisid.equals(cookieValueOf(ock, "SAPISID"))) {
+                    continue;
+                }
+                if (oe.isEmpty() && !scanned.isEmpty()) continue;
+                out.put(o);
+            }
+            sp.edit()
+                    .putString("manga_aistudio_accounts", out.toString())
+                    .putLong("manga_aistudio_at", System.currentTimeMillis())
+                    .putInt("manga_aistudio_scan_ver", AIS_SCAN_VER)
+                    .putString("manga_aistudio_scan_sig", sha256Hex(jarSapisid))
+                    .apply();
+        } catch (Exception ignored) {}
+        return foundLabels;
     }
 
     private static String aisJsString(String value) {
@@ -2687,6 +2957,7 @@ public class BrowserActivity extends Activity {
                     out.put(o);
                     replaced = true;
                 } else if (!same) {
+                    if (!em.isEmpty() && oe.isEmpty()) continue;
                     out.put(o);
                 }
             }
@@ -2702,7 +2973,7 @@ public class BrowserActivity extends Activity {
                     .putString("manga_aistudio_accounts", out.toString())
                     .putLong("manga_aistudio_at", System.currentTimeMillis())
                     .apply();
-            if (added) {
+            if (added && !aisMode) {
                 final String label = em.isEmpty() ? "گوگل" : em;
                 runOnUiThread(() -> {
                     try {
@@ -2719,8 +2990,13 @@ public class BrowserActivity extends Activity {
     @Override
     public void onBackPressed() {
         try {
-            if (web.canGoBack()) web.goBack(); else finish();
+            if (web.canGoBack()) web.goBack();
+            else {
+                if (aisMode) setResult(RESULT_OK);
+                finish();
+            }
         } catch (Exception e) {
+            if (aisMode) setResult(RESULT_OK);
             finish();
         }
     }

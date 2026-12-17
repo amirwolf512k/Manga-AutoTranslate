@@ -2638,7 +2638,8 @@ class _MangaTranslatorBody_95:
                 if _pg is not None and _pg >= 0:
                     _empty_ids_before[getattr(_r, "id", -1)] = int(_pg)
             for _er_round in range(1, 4):
-                if stop_requested() or quota_flag["dead"]:
+                if (stop_requested() or quota_flag["dead"]
+                        or getattr(self, "_ais_fatal_err", "")):
                     break
                 _empties = _collect_empty_dialogues()
                 if not _empties:

@@ -1675,10 +1675,8 @@ def _gemini_offline_models():
         "gemini-3.1-flash-lite",
         "gemini-4-hydrogen",
         "gemini-3.8-flash",
-        "gemini-3.7-flash",
-        "gemini-3.6-flash",
-        "gemini-3.5-flash",
-        "gemini-3-flash-preview",
+        "gemini-flash-lite-latest",
+        "gemini-flash-latest",
     ]
 
 def list_models(params_json):
@@ -1779,7 +1777,7 @@ def _retouch_open_ctx():
     base = str(p.get("api_base") or "").strip()
     model = str(p.get("model") or "").strip()
     if prov == "aistudio":
-        model = model or "gemini-2.5-flash"
+        model = model or "gemini-3.5-flash-lite"
     temp = top_p = None
     try:
         _ml = p.get("ml")

@@ -20,21 +20,27 @@ _AIS_RPC_BASE = ("https://alkalimakersuite-pa.clients6.google.com/$rpc/"
                  "MakerSuiteService/")
 _AIS_GENERATE_URL = _AIS_RPC_BASE + "GenerateContent"
 _AIS_LOGGING_URL = _AIS_RPC_BASE + "GetLoggingContext"
+_AIS_ACCEPT_TERMS_URL = _AIS_RPC_BASE + "AcceptTerms"
+_AIS_TIER_URL = _AIS_RPC_BASE + "GetAiStudioBenefitTier"
 _AIS_MODELS_URL = _AIS_RPC_BASE + "ListModels"
+_AIS_DEFAULT_MODEL = "gemini-3.5-flash-lite"
 _AIS_PUBLIC_KEY = "AIzaSyDdP816MREB3SkjZO04QXbjsigfcI0GWOs"
 _AIS_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:159.0) "
-            "Gecko/20100101 Firefox/159.0")
+           "Gecko/20100101 Firefox/159.0")
 _AIS_SAFETY = [[None, None, 7, 5], [None, None, 8, 5],
                [None, None, 9, 5], [None, None, 10, 5]]
-# کوکیهایِ __Secure-1PSID/__Secure-3PSID فقط HttpOnly هستند — یعنی از
-# document.cookie و بوکمارکلت نمیآیند؛ waasolver بدونِ __Secure-1PSID
-# کوکی را رد میکند («Cookies missing sign-in cookies __Secure-1PSID»).
-# پس همان کوکیِ HttpOnly را اینجا هم الزامی میکنیم تا خروجیِ ناقص
-# (مثلاً از بوکمارکلتِ قدیمی) همان‌جا با پیامِ روشن رد شود، نه وسطِ
-# ترجمه با خطای مبهم. منبعِ سالم: افزونهٔ کوکی، مرورگرِ خودِ اپ (گوشی
-# و PC) و «خودکار — از مرورگرهای همین سیستم».
 _AIS_COOKIE_REQUIRED = ("SAPISID", "__Secure-1PSID")
 _AIS_COOKIE_HTTPONLY = ("__Secure-1PSID", "__Secure-3PSID")
+
+try:
+    from curl_cffi import requests as _ais_cffi_req
+except Exception:
+    _ais_cffi_req = None
+
+_AIS_KEY_CACHE = {"key": "", "ts": 0.0}
+_AIS_KEY_LOCK = threading.Lock()
+_AIS_MAX_DAEMONS = 4
+_AIS_DAEMON_SEQ = 0
 
 _WAA_ASSET_MIRRORS = (
     "https://github.com/amirwolf512k/Manga-AutoTranslate/releases/download/models/",
@@ -44,14 +50,10 @@ _WAA_ASSET_MIRRORS = (
 )
 _WAA_MIN_BYTES = 2_000_000
 _WAA_READY_TIMEOUT = 420.0
-# هر ۶ ساعت یک‌بار اندازهٔ باینریِ کش‌شده با ریلیز مقایسه میشود تا
-# نسخهٔ کهنه (مثلاً proof از Firefox 158 وقتی ریلیس روی 159 رفته) خودکار
-# تعویض شود — وگرنه 403 «The caller does not have permission» میماند.
 _WAA_BIN_RECHECK_SECONDS = 6 * 3600.0
 
 
 def _ais_asset_size(url: str, timeout: float = 20.0) -> int:
-    """اندازهٔ باینری روی ریلیس (HEAD) — ۰ یعنی ناموفق."""
     try:
         req = urllib.request.Request(
             url, method="HEAD", headers={"User-Agent": "Mozilla/5.0"})
@@ -76,7 +78,6 @@ def _ais_is_android() -> bool:
 
 
 def _ais_bundled_binary() -> str:
-    """مسیرِ باینریِ همراهشدهٔ اپ (libwaasolver.so از nativeLibraryDir)."""
     p = str(os.environ.get("MANGA_WAASOLVER_BIN", "") or "").strip()
     if p and os.path.isfile(p):
         return p
@@ -89,7 +90,6 @@ def aistudio_supported() -> bool:
         return False
     if v in ("1", "on", "yes", "true", "force"):
         return True
-    # اپِ اندروید: فقط با باینریِ همراهشدهٔ ۶۴بیتی (jniLibs/arm64-v8a)
     if _ais_is_android():
         return bool(_ais_bundled_binary())
     if _ais_bundled_binary():
@@ -224,7 +224,6 @@ def _ais_accounts_from_payload(value: str) -> list:
 
 
 def _ais_accounts_from_auto(raw: str) -> list:
-    """حسابهای داخلِ بارِ حالتِ auto — یا [] اگر auto نباشد."""
     s = str(raw or "").strip()
     if not s:
         return []
@@ -311,9 +310,6 @@ def aistudio_normalize_cookie(value: str) -> str:
 
 
 def _ais_missing_help(missing) -> str:
-    """پیامِ راهنما برای کوکیِ ناقص — اگر کوکیِ HttpOnly غایب است،
-    یعنی از document.cookie (نشانکِ مرورگر) آمده که ذاتاً نمیتواند
-    اینها را بدهد؛ راهِ درست را میگوییم."""
     names = ", ".join(missing)
     if any(n in _AIS_COOKIE_HTTPONLY for n in missing):
         return ("کوکی ناقص است — این موارد پیدا نشد: " + names
@@ -328,9 +324,6 @@ def _ais_missing_help(missing) -> str:
 
 
 def _ais_httponly_note(cookie_text: str) -> str:
-    """اگر کوکیهایِ HttpOnly (__Secure-1PSID/__Secure-3PSID) در متن نیستند،
-    یک یادداشتِ صادقانه به پیامِ وضعیت اضافه کن — یعنی کوکی از
-    document.cookie/نشانک آمده است و برای waasolver کافی نیست."""
     cookies = _ais_parse_cookie_text(str(cookie_text or ""))
     lacking = [n for n in _AIS_COOKIE_HTTPONLY if not cookies.get(n)]
     if not lacking:
@@ -491,7 +484,12 @@ class _AisDaemon:
     def __init__(self):
         self.proc = None
         self.port = 0
+        self.authuser = 0
+        self.acct_key = "default"
         self.cookie = ""
+        self.last_used = 0.0
+        self.seq = 0
+        self.proof_lock = threading.Lock()
         self.log_path = os.path.join(_ais_cache_dir(), "waasolver.log")
 
     def _http(self, method, path, payload=None, timeout=60.0):
@@ -534,15 +532,34 @@ class _AisDaemon:
     def alive(self) -> bool:
         return self.proc is not None and self.proc.poll() is None
 
-    def start(self, cookie: str, authuser: int = 0, log=print):
+    def stop(self):
+        p = self.proc
+        self.proc = None
+        if p is not None:
+            try:
+                if p.poll() is None:
+                    p.terminate()
+                    try:
+                        p.wait(timeout=3.0)
+                    except Exception:
+                        p.kill()
+            except Exception:
+                pass
+
+    def start(self, cookie: str, authuser: int = 0, acct_key: str = "",
+              log=print):
         binary = _ais_download_binary(log=log)
         self.port = _ais_free_port()
         self.authuser = _ais_int(authuser)
-        suffix = "" if self.authuser == 0 else str(self.authuser)
-        cookie_path = os.path.join(_ais_cache_dir(), "cookies%s.txt" % suffix)
+        safe_key = re.sub(r"[^A-Za-z0-9._-]+", "_", str(acct_key or "")).strip("_")
+        if not safe_key:
+            safe_key = "au%d" % self.authuser
+        self.acct_key = safe_key
+        self.log_path = os.path.join(_ais_cache_dir(), "waasolver_%s.log" % safe_key)
+        cookie_path = os.path.join(_ais_cache_dir(), "cookies_%s.txt" % safe_key)
         with open(cookie_path, "w", encoding="utf-8") as f:
             f.write(cookie)
-        data_dir = os.path.join(_ais_cache_dir(), "data%s" % suffix)
+        data_dir = os.path.join(_ais_cache_dir(), "data_%s" % safe_key)
         try:
             os.makedirs(data_dir, exist_ok=True)
         except Exception:
@@ -575,15 +592,35 @@ class _AisDaemon:
                     env["SSL_CERT_DIR"] = ":".join(ca_dirs)
             popen_kw["env"] = env
         log("[aistudio] راه‌اندازیِ waasolver — ساختِ VM (تا ~۱ دقیقه) …")
-        with open(self.log_path, "ab") as lf:
+        with open(self.log_path, "wb") as lf:
             self.proc = subprocess.Popen(
                 cmd, stdout=lf, stderr=lf, **popen_kw)
         self.cookie = cookie
+        self.last_used = time.time()
         deadline = time.time() + _WAA_READY_TIMEOUT
         while time.time() < deadline:
             if self.proc.poll() is not None:
-                raise RuntimeError(
-                    "waasolver بسته شد: " + self._log_tail())
+                tail = self._log_tail()
+                tlow = tail.lower()
+                if ("session expired" in tlow or "servicelogin" in tlow
+                        or "accounts.google.com" in tlow
+                        or "missing sign-in" in tlow):
+                    err = RuntimeError(
+                        "کوکی AI Studio باطل شده — در مرورگر دوباره وارد شو و کوکی تازه بگیر.")
+                    err.ais_kind = "auth"
+                    raise err
+                if "verify-account" in tlow or "must be verified" in tlow:
+                    err = RuntimeError(
+                        "این جیمیل نیاز به تأیید هویت گوگل دارد — در مرورگر وارد "
+                        "https://aistudio.google.com/verify-account شو و تأییدش کن.")
+                    err.ais_kind = "verify"
+                    raise err
+                if "region" in tlow and "not supported" in tlow:
+                    err = RuntimeError(
+                        "IP شما در منطقهٔ پشتیبانی‌نشدهٔ AI Studio است — با VPN/پروکسی اجرا کن.")
+                    err.ais_kind = "region"
+                    raise err
+                raise RuntimeError("waasolver بسته شد: " + tail)
             h = self.health()
             if h.get("ok") and h.get("ready"):
                 log("[aistudio] VM آماده است — ترجمه شروع می‌شود.")
@@ -594,13 +631,18 @@ class _AisDaemon:
 
     def swap_cookie(self, cookie: str, log=print):
         if cookie == self.cookie:
+            self.last_used = time.time()
             return
         log("[aistudio] کوکی جدید → تعویضِ زندهٔ VM (تا ~۱ دقیقه) …")
-        self._http("POST", "/cookie", {"cookie": cookie}, timeout=420.0)
-        self.cookie = cookie
+        with self.proof_lock:
+            self._http("POST", "/cookie", {"cookie": cookie}, timeout=420.0)
+            self.cookie = cookie
+            self.last_used = time.time()
 
     def proof(self, body, timeout=300.0):
-        r = self._http("POST", "/proof", {"body": body}, timeout=timeout)
+        with self.proof_lock:
+            self.last_used = time.time()
+            r = self._http("POST", "/proof", {"body": body}, timeout=timeout)
         if isinstance(r, dict) and r.get("error"):
             raise RuntimeError(f"خطای waasolver: {str(r['error'])[:300]}")
         proof = str((r or {}).get("proof") or "")
@@ -609,15 +651,43 @@ class _AisDaemon:
         return proof
 
 
-def _ais_ensure_daemon(cookie: str, authuser: int = 0, log=print) -> _AisDaemon:
+def _ais_account_slot_key(authuser: int, label: str, cookies: dict) -> str:
+    au = _ais_int(authuser)
+    lab = str(label or "").strip().lower()
+    m = re.search(r"[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}", lab)
+    if m:
+        ident = "em:" + m.group(0)
+    else:
+        ident = "sid:" + str((cookies or {}).get("SAPISID") or "")
+    h = hashlib.sha256(f"{au}|{ident}".encode("utf-8", "ignore")).hexdigest()[:12]
+    return f"u{au}_{h}"
+
+
+def _ais_ensure_daemon(cookie: str, authuser: int = 0, acct_key: str = "",
+                       log=print) -> _AisDaemon:
+    global _AIS_DAEMON_SEQ
     authuser = _ais_int(authuser)
+    dkey = (authuser, str(acct_key or ("au%d" % authuser)))
     with _AIS_DAEMON_LOCK:
-        d = _AIS_DAEMONS.get(authuser)
+        for k in [k0 for k0, v0 in list(_AIS_DAEMONS.items()) if not v0.alive()]:
+            _AIS_DAEMONS.pop(k, None)
+        d = _AIS_DAEMONS.get(dkey)
         if d is None or not d.alive():
+            while len(_AIS_DAEMONS) >= _AIS_MAX_DAEMONS:
+                vic_k = min(_AIS_DAEMONS.keys(),
+                            key=lambda k0: (_AIS_DAEMONS[k0].last_used,
+                                            _AIS_DAEMONS[k0].seq))
+                vic = _AIS_DAEMONS.pop(vic_k, None)
+                if vic is not None:
+                    vic.stop()
             d = _AisDaemon()
-            d.start(cookie, authuser=authuser, log=log)
-            _AIS_DAEMONS[authuser] = d
+            _AIS_DAEMON_SEQ += 1
+            d.seq = _AIS_DAEMON_SEQ
+            d.start(cookie, authuser=authuser, acct_key=dkey[1], log=log)
+            _AIS_DAEMONS[dkey] = d
         else:
+            _AIS_DAEMON_SEQ += 1
+            d.seq = _AIS_DAEMON_SEQ
             d.swap_cookie(cookie, log=log)
         return d
 
@@ -649,22 +719,15 @@ def _ais_encode_fields(fields) -> bytes:
 
 
 class _AisStreamFrames:
-    """استخراجِ تجزیه‌ایِ فریمها از استریمِ AI Studio.
-
-    پاسخِ RPC یکی از دو شکل دارد: یک آرایهٔ در حال رشد یا چند سندِ
-    JSON پشت‌سرهم — و در هر دو، فریمها آرایههایِ بستهٔ درونِ آرایهٔ
-    فرزندِ اولِ سندند. این کلاس فریمها را بهمحضِ بستهشدنِ براکتشان
-    بیرون میکشد (بدونِ منتظرِ کاملشدنِ سند) تا ترجمه استریم/زنده شود.
-    """
 
     def __init__(self):
         self._buf = ""
         self._pos = 0
-        self._depth = 0        # عمقِ براکت (بیرونِ رشتهها)
+        self._depth = 0
         self._in_str = False
         self._esc = False
-        self._doc_child_seen = False   # اولینِ فرزندِ سند دیده شد؟
-        self._frames_open = False      # داخلِ آرایهٔ فریمها هستیم؟
+        self._doc_child_seen = False
+        self._frames_open = False
         self._frame_start = -1
 
     def feed(self, chunk: bytes) -> list:
@@ -690,11 +753,9 @@ class _AisStreamFrames:
                 self._in_str = True
             elif c == "[":
                 if self._depth == 0:
-                    # شروعِ سندِ تازه (پشتیبانیِ سندهای پشت‌سرهم)
                     self._doc_child_seen = False
                     self._frames_open = False
                 elif self._depth == 1 and not self._doc_child_seen:
-                    # آرایهٔ فریمها = فرزندِ اولِ سند (root[0])
                     self._doc_child_seen = True
                     self._frames_open = True
                 elif self._depth == 2 and self._frames_open:
@@ -720,7 +781,6 @@ class _AisStreamFrames:
                     self._frames_open = False
             i += 1
         self._pos = i
-        # رشدِ بی‌پایانِ بافر را مهار میکنیم
         if self._pos > 262144 and self._frame_start < 0:
             self._buf = ""
             self._pos = 0
@@ -733,7 +793,14 @@ _AIS_MODEL_BAN = (
     "imagen", "nano-banana", "chirp", "aqa", "dream", "transcribe",
     "decision", "dialog", "gecko", "vision", "native-audio",
     "bidirectional", "workspace", "guard", "shield", "music",
-    "live", "sora", "video", "screen", "3d",
+    "live", "sora", "video", "screen", "3d", "genie-", "deep-research",
+)
+
+_AIS_ROTATING_COOKIES = (
+    "SIDCC", "__Secure-1PSIDCC", "__Secure-3PSIDCC",
+    "__Secure-1PSIDTS", "__Secure-3PSIDTS",
+    "__Secure-1PSIDRTS", "__Secure-3PSIDRTS",
+    "NID", "AEC", "__Secure-ENID",
 )
 
 
@@ -751,8 +818,84 @@ def _ais_model_ok(name: str, methods) -> bool:
     return True
 
 
+def _ais_row_meta(row) -> dict:
+    meta = {
+        "max_out": 65536,
+        "has18": True,
+        "has64": True,
+        "has52": False,
+        "has35": False,
+        "think_lvl": None,
+        "think_levels": [],
+        "paid": False,
+        "access": [],
+        "is_inter": False,
+    }
+    if not isinstance(row, list):
+        return meta
+    try:
+        if len(row) > 6 and isinstance(row[6], int) and row[6] > 0:
+            meta["max_out"] = int(row[6])
+    except Exception:
+        pass
+    caps = set()
+    try:
+        if len(row) > 64 and isinstance(row[64], list):
+            caps = {int(x) for x in row[64] if isinstance(x, int)}
+            meta["has18"] = 18 in caps
+            meta["has64"] = 64 in caps
+            meta["has52"] = 52 in caps
+            meta["has35"] = 35 in caps
+    except Exception:
+        pass
+    try:
+        if len(row) > 77 and row[77] == 2:
+            meta["paid"] = True
+    except Exception:
+        pass
+    try:
+        if len(row) > 82 and isinstance(row[82], list):
+            meta["access"] = [int(x) for x in row[82] if isinstance(x, int)]
+    except Exception:
+        pass
+    try:
+        inter = row[78] if len(row) > 78 else None
+        if isinstance(inter, list) and len(inter) > 3 and inter[3] in (1, 2):
+            meta["is_inter"] = True
+    except Exception:
+        pass
+    try:
+        th = row[71] if len(row) > 71 else None
+        if isinstance(th, list):
+            if len(th) > 5 and isinstance(th[5], int):
+                meta["think_lvl"] = int(th[5])
+            if len(th) > 6 and isinstance(th[6], list):
+                meta["think_levels"] = [int(x) for x in th[6] if isinstance(x, int)]
+    except Exception:
+        pass
+    return meta
+
+
+def _ais_tier_allows(meta: dict, tier: int) -> bool:
+    if meta.get("is_inter"):
+        return False
+    access = meta.get("access") or []
+    t = _ais_int(tier, 0)
+    if t in (0, 3):  # Free or Plus
+        if meta.get("paid"):
+            return False
+        if access and all(a in (1, 3, 4) for a in access):
+            return False
+    elif t == 1:  # Pro
+        if access and all(a in (1, 4) for a in access):
+            return False
+    return True
+
+
 def _ais_model_sort_key(name):
     n = str(name or "").lower().replace("models/", "")
+    if n.startswith("gemma"):
+        return (1, 0.0, 5, n)
     m = re.search(r"gemini-(\d+(?:\.\d+)*)", n)
     ver = 0.0
     try:
@@ -771,31 +914,116 @@ def _ais_model_sort_key(name):
         rank = 2
     else:
         rank = 3
-    return (-ver, rank, n)
+    return (0, -ver, rank, n)
 
 
-def _ais_filter_models(rows):
-    """فیلترِ فهرستِ مدلها مثل روشِ Gemini — فقط مدلهایِ متنیِ قابلِ
-    GenerateContent؛ مدلهای ویدیو/عکس/صوت/امبدینگ و زامبیها حذف میشوند."""
+def _ais_filter_models(rows, tier: int = 0):
     out = []
+    fallback = []
     for row in rows:
         if isinstance(row, list) and row and isinstance(row[0], str):
             name = row[0].replace("models/", "")
             methods = row[7] if (len(row) > 7 and isinstance(row[7], list)) else None
             if _ais_model_ok(name, methods):
-                out.append(name)
+                meta = _ais_row_meta(row)
+                fallback.append(name)
+                if _ais_tier_allows(meta, tier):
+                    out.append(name)
     out = sorted(set(out), key=_ais_model_sort_key)
     if out:
         return out
+    fallback = sorted(set(fallback), key=_ais_model_sort_key)
+    if fallback:
+        return fallback
     for row in rows:
         if isinstance(row, list) and row and isinstance(row[0], str):
             out.append(row[0].replace("models/", ""))
     return sorted(set(out), key=_ais_model_sort_key)
 
 
+def _ais_extract_email(label: str) -> str:
+    m = re.search(r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}",
+                  str(label or ""))
+    return m.group(0).lower() if m else ""
+
+
+def _ais_src_hash(cookies: dict) -> str:
+    parts = [str((cookies or {}).get(k) or "")
+             for k in ("SAPISID", "__Secure-1PSID", "__Secure-3PSID")]
+    return hashlib.sha256("|".join(parts).encode("utf-8", "ignore")).hexdigest()[:20]
+
+
+def _ais_fetch_public_key() -> str:
+    now = time.time()
+    with _AIS_KEY_LOCK:
+        if _AIS_KEY_CACHE["key"] and now - _AIS_KEY_CACHE["ts"] < 6 * 3600:
+            return _AIS_KEY_CACHE["key"]
+    key = ""
+    try:
+        if _ais_cffi_req is not None:
+            r = _ais_cffi_req.get(
+                _AIS_ORIGIN + "/",
+                headers={"User-Agent": _AIS_UA, "Accept": "text/html"},
+                impersonate="firefox",
+                timeout=15.0,
+            )
+            html = r.text if getattr(r, "status_code", 0) == 200 else ""
+        else:
+            req = urllib.request.Request(
+                _AIS_ORIGIN + "/",
+                headers={"User-Agent": _AIS_UA, "Accept": "text/html"},
+            )
+            with urllib.request.urlopen(req, timeout=15.0) as r:
+                html = r.read().decode("utf-8", "replace")
+        m = re.search(r'"WIu0Nc":"([^"]+)"', html or "")
+        if m and m.group(1):
+            key = m.group(1).strip()
+    except Exception:
+        key = ""
+    if key:
+        with _AIS_KEY_LOCK:
+            _AIS_KEY_CACHE["key"] = key
+            _AIS_KEY_CACHE["ts"] = now
+        return key
+    return _AIS_PUBLIC_KEY
+
+
+class _AisRawResp:
+    def __init__(self, status: int, headers, body_bytes: bytes = b"", stream_iter=None, close_fn=None):
+        self.status = int(status)
+        self.headers = headers
+        self._body = body_bytes
+        self._pos = 0
+        self._iter = stream_iter
+        self._close_fn = close_fn
+
+    def read(self, n: int = -1) -> bytes:
+        if self._iter is None:
+            if n is None or n < 0:
+                out = self._body[self._pos:]
+                self._pos = len(self._body)
+                return out
+            out = self._body[self._pos:self._pos + n]
+            self._pos += len(out)
+            return out
+        try:
+            chunk = next(self._iter)
+            return chunk if isinstance(chunk, (bytes, bytearray)) else bytes(chunk)
+        except StopIteration:
+            return b""
+
+    def close(self):
+        if self._close_fn is not None:
+            try:
+                self._close_fn()
+            except Exception:
+                pass
+
+
 class AIStudioClient:
     def __init__(self, cookie_text: str, log=print):
         authuser = 0
+        label = ""
         raw = aistudio_normalize_cookie(cookie_text)
         try:
             obj = json.loads(raw)
@@ -803,6 +1031,7 @@ class AIStudioClient:
             obj = None
         if isinstance(obj, dict) and "cookie" in obj:
             authuser = _ais_int(obj.get("authuser"))
+            label = str(obj.get("label") or obj.get("email") or "").strip()
             raw = str(obj.get("cookie") or "").strip()
         cookies = _ais_parse_cookie_text(raw)
         missing = [n for n in _AIS_COOKIE_REQUIRED if not cookies.get(n)]
@@ -812,28 +1041,63 @@ class AIStudioClient:
                 + ", ".join(missing))
         self._lock = threading.Lock()
         self._authuser = authuser
+        self._label = label
+        self._log = log
+        self._raw_cookie = raw
         self._cookies = dict(cookies)
+        self._src_hash = _ais_src_hash(cookies)
+        self._slot_key = _ais_account_slot_key(authuser, label, cookies)
         self._session_file = os.path.join(
-            _ais_cache_dir(),
-            "session%s.json" % ("" if authuser == 0 else str(authuser)))
+            _ais_cache_dir(), f"session_{self._slot_key}.json")
+        self._visit_id = self.visit_id()
+        self._api_key = ""
         self._load_session()
-        self._daemon = _ais_ensure_daemon(raw, authuser, log=log)
+        self._daemon = _ais_ensure_daemon(
+            raw, authuser, acct_key=self._slot_key, log=log)
         self._ext = None
+        self._tier = None
+        self._model_meta = {}
+        self._models_cache = None
+        self._terms_checked = False
+
+    def _ensure_live_daemon(self):
+        if self._daemon is None or not self._daemon.alive():
+            self._daemon = _ais_ensure_daemon(
+                self.cookie_header() or self._raw_cookie,
+                self._authuser, acct_key=self._slot_key, log=self._log)
+        else:
+            self._daemon.last_used = time.time()
+        return self._daemon
 
     def _load_session(self):
         try:
-            if os.path.isfile(self._session_file):
-                with open(self._session_file, encoding="utf-8") as f:
-                    saved = json.load(f)
-                if isinstance(saved, dict):
-                    self._cookies.update(saved)
+            if not os.path.isfile(self._session_file):
+                return
+            with open(self._session_file, encoding="utf-8") as f:
+                saved = json.load(f)
+            if not isinstance(saved, dict):
+                return
+            if saved.get("src_hash") != self._src_hash:
+                return
+            ck_saved = saved.get("cookies")
+            if not isinstance(ck_saved, dict):
+                return
+            for name in _AIS_ROTATING_COOKIES:
+                v = ck_saved.get(name)
+                if v and name not in self._cookies:
+                    self._cookies[name] = str(v)
         except Exception:
             pass
 
     def _save_session(self):
         try:
+            payload = {
+                "src_hash": self._src_hash,
+                "cookies": {k: self._cookies[k] for k in _AIS_ROTATING_COOKIES
+                            if self._cookies.get(k)},
+            }
             with open(self._session_file, "w", encoding="utf-8") as f:
-                json.dump(self._cookies, f, ensure_ascii=False)
+                json.dump(payload, f, ensure_ascii=False)
         except Exception:
             pass
 
@@ -842,19 +1106,32 @@ class AIStudioClient:
             return "; ".join(f"{k}={v}" for k, v in self._cookies.items())
 
     def _merge_set_cookies(self, headers):
+        items = []
         try:
-            items = headers.get_all("Set-Cookie") or []
+            if hasattr(headers, "get_list"):
+                items = headers.get_list("set-cookie") or []
+            elif hasattr(headers, "get_all"):
+                items = headers.get_all("Set-Cookie") or []
+            elif hasattr(headers, "multi_items"):
+                items = [v for k, v in headers.multi_items()
+                         if str(k).lower() == "set-cookie"]
         except Exception:
             items = []
         if not items:
             return
         with self._lock:
+            changed = False
             for header in items:
-                first = header.split(";", 1)[0]
+                first = str(header or "").split(";", 1)[0]
                 name, sep, value = first.partition("=")
-                if sep and name.strip():
-                    self._cookies[name.strip()] = value.strip()
-            self._save_session()
+                nm = name.strip()
+                if sep and nm:
+                    val = value.strip()
+                    if val:
+                        self._cookies[nm] = val
+                        changed = True
+            if changed:
+                self._save_session()
 
     def auth_header(self) -> str:
         ts = int(time.time())
@@ -874,26 +1151,89 @@ class AIStudioClient:
     def visit_id() -> str:
         return "v1_" + base64.b64encode(str(uuid.uuid4()).encode()).decode()
 
-    def _base_headers(self) -> dict:
-        return {
+    def _base_headers(self, method_name: str = "") -> dict:
+        if not self._api_key:
+            self._api_key = _ais_fetch_public_key()
+        hdrs = {
             "accept": "*/*",
-            "accept-language": "en-US,en;q=0.5",
+            "accept-language": "en-US,en;q=0.9",
             "authorization": self.auth_header(),
             "content-type": "application/json+protobuf",
             "cookie": self.cookie_header(),
             "origin": _AIS_ORIGIN,
             "referer": _AIS_ORIGIN + "/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site",
             "user-agent": _AIS_UA,
-            "x-goog-api-key": _AIS_PUBLIC_KEY,
+            "x-goog-api-key": self._api_key or _AIS_PUBLIC_KEY,
             "x-goog-authuser": str(self._authuser),
             "x-user-agent": "grpc-web-javascript/0.1",
-            "x-aistudio-visit-id": self.visit_id(),
+            "x-aistudio-visit-id": self._visit_id,
         }
+        if method_name in ("GenerateContent", "CountTokens"):
+            tier = self._tier
+            if tier == 1:
+                hdrs["x-aistudio-g1-tier"] = "TIER1"
+            elif tier == 2:
+                hdrs["x-aistudio-g1-tier"] = "TIER2"
+        return hdrs
 
-    def _post(self, url, body_text, headers, timeout):
+    def _post(self, url, body_text, headers, timeout, stream=False):
+        payload = body_text.encode("utf-8")
+        if _ais_cffi_req is not None:
+            try:
+                r = _ais_cffi_req.post(
+                    url,
+                    data=payload,
+                    headers=headers,
+                    impersonate="firefox",
+                    stream=bool(stream),
+                    timeout=timeout,
+                )
+            except Exception as e:
+                raise RuntimeError(f"خطای شبکه در اتصال به AI Studio: {str(e)[:200]}") from e
+            sc = int(getattr(r, "status_code", 0) or 0)
+            if sc >= 400:
+                body = ""
+                if stream:
+                    try:
+                        chunks = []
+                        total = 0
+                        for ch in r.iter_content(chunk_size=4096):
+                            if ch:
+                                chunks.append(ch if isinstance(ch, (bytes, bytearray)) else bytes(ch))
+                                total += len(chunks[-1])
+                                if total >= 4096:
+                                    break
+                        if chunks:
+                            body = b"".join(chunks).decode("utf-8", "replace")[:800]
+                    except Exception:
+                        body = ""
+                if not body:
+                    try:
+                        body = (r.text or "")[:800]
+                    except Exception:
+                        try:
+                            body = r.content.decode("utf-8", "replace")[:800]
+                        except Exception:
+                            pass
+                try:
+                    r.close()
+                except Exception:
+                    pass
+                raise _AisHttpError(sc, body)
+            if stream:
+                it = r.iter_content(chunk_size=8192)
+                return _AisRawResp(sc, r.headers, stream_iter=it, close_fn=r.close)
+            raw = r.content
+            try:
+                r.close()
+            except Exception:
+                pass
+            return _AisRawResp(sc, r.headers, body_bytes=raw)
         req = urllib.request.Request(
-            url, data=body_text.encode("utf-8"), headers=headers,
-            method="POST")
+            url, data=payload, headers=headers, method="POST")
         try:
             return urllib.request.urlopen(req, timeout=timeout)
         except urllib.error.HTTPError as e:
@@ -903,6 +1243,49 @@ class AIStudioClient:
             except Exception:
                 pass
             raise _AisHttpError(e.code, body)
+
+    def _maybe_accept_terms(self, data):
+        if self._terms_checked:
+            return
+        self._terms_checked = True
+        try:
+            if not isinstance(data, list) or len(data) < 7:
+                return
+            accepted = data[5]
+            terms_ver = data[6]
+            if accepted is not False or not terms_ver:
+                return
+            onboarded = data[9] if len(data) > 9 else None
+            src = 5 if (onboarded is None or onboarded == 0) else 1
+            body = ["users/me", None, terms_ver, None, None, 1, None, None, src]
+            f15 = data[14] if len(data) > 14 else None
+            if isinstance(f15, int) and f15 != 0:
+                body[6] = f15
+            resp = self._post(_AIS_ACCEPT_TERMS_URL,
+                              json.dumps(body, separators=(",", ":")),
+                              self._base_headers(), 20.0)
+            resp.read()
+            resp.close()
+            self._merge_set_cookies(resp.headers)
+        except Exception:
+            pass
+
+    def benefit_tier(self, force=False) -> int:
+        if self._tier is not None and not force:
+            return self._tier
+        try:
+            resp = self._post(_AIS_TIER_URL, "[]", self._base_headers(), 20.0)
+            raw = resp.read()
+            resp.close()
+            self._merge_set_cookies(resp.headers)
+            data = json.loads(raw.decode("utf-8", "replace"))
+            if isinstance(data, list) and data and isinstance(data[0], int):
+                self._tier = int(data[0])
+            else:
+                self._tier = 0
+        except Exception:
+            self._tier = 0
+        return self._tier
 
     def ext_header(self, force=False) -> str:
         if self._ext is not None and not force:
@@ -914,6 +1297,8 @@ class AIStudioClient:
             resp.close()
             self._merge_set_cookies(resp.headers)
             data = json.loads(raw.decode("utf-8", "replace"))
+            if isinstance(data, list):
+                self._maybe_accept_terms(data)
             encoded = _ais_encode_fields(
                 data if isinstance(data, list) else [])
             self._ext = base64.b64encode(encoded).decode()
@@ -921,16 +1306,80 @@ class AIStudioClient:
             self._ext = ""
         return self._ext
 
+    def _model_info(self, model: str) -> dict:
+        key = str(model or "").replace("models/", "").strip()
+        if not key:
+            return {}
+        if key not in self._model_meta and self._models_cache is None:
+            try:
+                self.models(timeout=30.0)
+            except Exception:
+                pass
+        return dict(self._model_meta.get(key) or {})
+
+    @staticmethod
+    def _pick_thinking_level(requested, meta: dict):
+        if not meta.get("has52"):
+            return None
+        supported = list(meta.get("think_levels") or [])
+        default_lvl = meta.get("think_lvl")
+        if requested is None or requested == "":
+            return default_lvl
+        effort_order = [4, 1, 2, 3, 5]
+        name_map = {
+            "minimal": 4, "none": 4,
+            "low": 1,
+            "medium": 2,
+            "high": 3,
+            "extra_high": 5, "xhigh": 5, "max": 5,
+        }
+        if isinstance(requested, int):
+            req = requested
+        else:
+            req = name_map.get(str(requested).strip().lower())
+        if req is None:
+            return default_lvl
+        if not supported or req in supported:
+            return req
+        if req in effort_order:
+            r_idx = effort_order.index(req)
+            for dist in range(1, len(effort_order)):
+                if r_idx - dist >= 0 and effort_order[r_idx - dist] in supported:
+                    return effort_order[r_idx - dist]
+                if r_idx + dist < len(effort_order) and effort_order[r_idx + dist] in supported:
+                    return effort_order[r_idx + dist]
+        return default_lvl
+
     def build_body(self, messages, model, system=None, temperature=1.0,
-                   max_output_tokens=32768, top_p=0.95, top_k=64):
+                   max_output_tokens=32768, top_p=0.95, top_k=64,
+                   thinking_level=None):
+        m_id = str(model or _AIS_DEFAULT_MODEL).replace("models/", "").strip()
+        meta = self._model_info(m_id)
         contents = []
         for message in messages:
             role = ("model" if message.get("role") in ("model", "assistant")
                     else "user")
             contents.append([[[None, str(message.get("content", ""))]], role])
-        config = [None, None, None, max_output_tokens, temperature,
-                  top_p, top_k, None, None, None, None, None, None, 1]
-        body = [f"models/{model}", contents, _AIS_SAFETY, config, None]
+        max_out = max_output_tokens
+        if meta.get("max_out") and max_out:
+            max_out = min(int(max_out), int(meta["max_out"]))
+        elif meta.get("max_out"):
+            max_out = int(meta["max_out"])
+        if meta and not meta.get("has64", True):
+            max_out = None
+        has18 = meta.get("has18", True) if meta else True
+        config = [None, None, None, max_out, temperature,
+                  top_p, top_k, None, None, None, None, None, None,
+                  (1 if has18 else None)]
+        th_lvl = self._pick_thinking_level(thinking_level, meta)
+        if meta.get("has52") and th_lvl is not None:
+            lvl = int(th_lvl)
+            if lvl == 5:
+                lvl = 6
+            config.extend([None, None, [1, None, None, lvl]])
+        while len(config) > 4 and config[-1] is None:
+            config.pop()
+        body = [f"models/{m_id}", contents, _AIS_SAFETY, config, None]
         if system and str(system).strip():
             body.append([[[None, str(system)]], "user"])
         else:
@@ -941,40 +1390,75 @@ class AIStudioClient:
         return body
 
     @staticmethod
-    def _explain_http(err: _AisHttpError) -> str:
-        s = str(err.body or "")
+    def _err_kind(err: _AisHttpError) -> str:
+        s = str(getattr(err, "body", "") or "")
         low = s.lower()
-        if (err.status == 401 or "CREDENTIALS_MISSING" in s
+        status = int(getattr(err, "status", 0) or 0)
+        if (status == 401 or "CREDENTIALS_MISSING" in s
                 or "accounts.google.com" in s
                 or "Isolated sign-in" in s
                 or "unauthenticated" in low):
-            return ("کوکی AI Studio باطل شده — با افزونهٔ مرورگر کوکی تازه "
-                    "بگیر و در اپ جایگزین کن.")
-        if "Region not supported" in s or "region not supported" in low:
+            return "auth"
+        if "verify-account" in low or "must be verified" in low:
+            return "verify"
+        if "account not supported" in low:
+            return "account_unsupported"
+        if "region not supported" in low or "location is not supported" in low:
+            return "region"
+        if status == 404 or "requested entity was not found" in low:
+            return "not_found"
+        if status == 429 or "rate_limit" in low or "quota" in low or "resource_exhausted" in low:
+            return "rate"
+        if status == 403 and ('"code":7' in s or "code 7" in low
+                              or "[7," in s or "does not have permission" in low):
+            return "permission"
+        return "http"
+
+    @classmethod
+    def _explain_http(cls, err: _AisHttpError) -> str:
+        s = str(err.body or "")
+        kind = cls._err_kind(err)
+        if kind == "auth":
+            return ("کوکی AI Studio باطل شده — با افزونهٔ مرورگر یا ورودِ داخل اپ "
+                    "کوکی تازه بگیر و جایگزین کن.")
+        if kind == "verify":
+            return ("این جیمیل نیاز به تأیید هویت گوگل دارد — در مرورگر وارد "
+                    "https://aistudio.google.com/verify-account شو و تأییدش کن "
+                    "(کوکی‌گرفتنِ دوباره بدون تأیید آن صفحه مشکل را حل نمی‌کند).")
+        if kind == "account_unsupported":
+            return ("این اکانت گوگل اجازهٔ دسترسی به AI Studio را ندارد "
+                    "(Account not supported) — با جیمیل دیگری وارد شو.")
+        if kind == "region":
             return ("IP شما در منطقهٔ پشتیبانی‌نشدهٔ AI Studio است — "
                     "با VPN/پروکسیِ منطقهٔ مجاز اجرا کن.")
-        if err.status == 403 and ('"code":7' in s or "code 7" in low):
-            return ("proof از سمت گوگل رد شد — دوباره تلاش می‌کنم؛ اگر تکرار شد "
-                    "کوکی تازه بده.")
-        if err.status == 404 or "requested entity was not found" in low:
+        if kind == "rate":
+            return f"محدودیت نرخ/سهمیه (HTTP 429) از AI Studio: {s[:200]}"
+        if kind == "permission":
+            return ("دسترسی به این مدل رد شد (403 permission) — مدل پولی/محدود "
+                    "است یا proof پذیرفته نشد؛ مدل رایگانِ دیگر یا جیمیل دیگر امتحان می‌شود.")
+        if kind == "not_found":
             return ("خطای HTTP 404 از AI Studio — مدل پیدا نشد؛ "
                     f"نامِ مدل را چک کن: {s[:160]}")
         return f"خطای HTTP {err.status} از AI Studio: {s[:220]}"
 
-    def chat_stream(self, messages, model="gemini-2.5-flash", system=None,
+    def chat_stream(self, messages, model=_AIS_DEFAULT_MODEL, system=None,
                     temperature=1.0, max_output_tokens=32768,
-                    top_p=0.95, top_k=64, timeout=420.0):
-        headers = self._base_headers()
+                    top_p=0.95, top_k=64, timeout=420.0,
+                    thinking_level=None):
+        self.benefit_tier()
         ext = self.ext_header()
+        headers = self._base_headers("GenerateContent")
         if ext:
             headers["x-goog-ext-519733851-bin"] = ext
         body = self.build_body(
             messages, model, system=system, temperature=temperature,
-            max_output_tokens=max_output_tokens, top_p=top_p, top_k=top_k)
+            max_output_tokens=max_output_tokens, top_p=top_p, top_k=top_k,
+            thinking_level=thinking_level)
         proof_err = None
         for _try in range(2):
             try:
-                body[4] = self._daemon.proof(body)
+                daemon = self._ensure_live_daemon()
+                body[4] = daemon.proof(body)
                 proof_err = None
                 break
             except Exception as e:
@@ -989,14 +1473,26 @@ class AIStudioClient:
                 return
             except _AisHttpError as e:
                 last_err = e
-                body[4] = self._daemon.proof(body)
+                kind = self._err_kind(e)
+                if kind == "permission" and _try == 0:
+                    headers = self._base_headers("GenerateContent")
+                    if ext:
+                        headers["x-goog-ext-519733851-bin"] = ext
+                    body[4] = self._ensure_live_daemon().proof(body)
+                    continue
+                break
         err = RuntimeError(self._explain_http(last_err))
-        err.http = last_err  # برایِ چرخشِ حساب در حالتِ auto
+        err.http = last_err
+        err.ais_kind = self._err_kind(last_err)
         raise err
 
     def _stream_generate(self, body, headers, timeout):
         payload = json.dumps(body, ensure_ascii=False)
-        resp = self._post(_AIS_GENERATE_URL, payload, headers, timeout)
+        resp = self._post(_AIS_GENERATE_URL, payload, headers, timeout, stream=True)
+        try:
+            self._merge_set_cookies(resp.headers)
+        except Exception:
+            pass
         texts = ""
         thoughts = ""
         dec = _AisStreamFrames()
@@ -1022,29 +1518,41 @@ class AIStudioClient:
             except Exception:
                 pass
 
-    def chat_text(self, messages, model="gemini-2.5-flash", system=None,
+    def chat_text(self, messages, model=_AIS_DEFAULT_MODEL, system=None,
                   temperature=1.0, max_output_tokens=32768,
-                  top_p=0.95, top_k=64, timeout=420.0):
+                  top_p=0.95, top_k=64, timeout=420.0,
+                  thinking_level=None):
         last = {}
         for last in self.chat_stream(
                 messages, model=model, system=system,
                 temperature=temperature,
                 max_output_tokens=max_output_tokens, top_p=top_p,
-                top_k=top_k, timeout=timeout):
+                top_k=top_k, timeout=timeout,
+                thinking_level=thinking_level):
             pass
         if not (last or {}).get("text", "").strip():
             raise RuntimeError("پاسخ خالی از AI Studio دریافت شد.")
         return last["text"]
 
     def models(self, timeout=60.0):
-        headers = self._base_headers()
+        tier = self.benefit_tier()
+        headers = self._base_headers("ListModels")
         resp = self._post(_AIS_MODELS_URL, "[]", headers, timeout)
         raw = resp.read()
         resp.close()
         self._merge_set_cookies(resp.headers)
         root = json.loads(raw.decode("utf-8", "replace"))
         rows = root[0] if root and isinstance(root[0], list) else []
-        return _ais_filter_models(rows)
+        meta_map = {}
+        for row in rows:
+            if isinstance(row, list) and row and isinstance(row[0], str):
+                mid = row[0].replace("models/", "")
+                meta_map[mid] = _ais_row_meta(row)
+        if meta_map:
+            self._model_meta = meta_map
+        models = _ais_filter_models(rows, tier=tier)
+        self._models_cache = list(models)
+        return models
 
 
 def _ais_frame_text(frame):
@@ -1059,7 +1567,10 @@ def _ais_frame_text(frame):
                 for part in content[0]:
                     if (isinstance(part, list) and len(part) > 1
                             and isinstance(part[1], str)):
-                        is_thought = len(part) > 11 and part[11] == 1
+                        is_thought = (
+                            (len(part) > 12 and part[12] == 1)
+                            or (len(part) > 11 and part[11] == 1)
+                        )
                         if is_thought:
                             thought += part[1]
                         else:
@@ -1068,12 +1579,6 @@ def _ais_frame_text(frame):
 
 
 class AIStudioAutoClient:
-    """حالتِ auto — همهٔ جیمیلهایِ ثبتشده با چرخشِ خودکار.
-
-    اگر یک حساب با خطای کوکی/سهمیه (۴۰۱/۴۰۳/۴۲۹ و مشابه) بیفتد،
-    درخواست با جیمیلِ بعدی از نو شروع میشود؛ متنِ استریمشده تا آن
-    لحظه از بین نمیرود (موتورِ ترجمه صفحاتِ پرشده را نگه میدارد).
-    """
 
     def __init__(self, cookie_text: str, log=print):
         raw = aistudio_normalize_cookie(cookie_text)
@@ -1082,25 +1587,54 @@ class AIStudioAutoClient:
             raise RuntimeError("هیچ جیمیلِ ثبتشده‌ای برای حالتِ auto پیدا نشد.")
         self._accounts = accs
         self._clients = [None] * len(accs)
+        self._client_locks = [threading.Lock() for _ in accs]
+        self._dead_until = [0.0] * len(accs)
+        self._dead_reason = [""] * len(accs)
+        self._cooldown_until = [0.0] * len(accs)
         self._index = 0
         self._log = log
         self._lock = threading.Lock()
 
     def _client(self, idx: int) -> AIStudioClient:
-        c = self._clients[idx]
-        if c is None:
-            acc = self._accounts[idx]
-            payload = json.dumps(
-                {"authuser": acc.get("authuser", 0),
-                 "cookie": acc.get("cookie", ""),
-                 "label": acc.get("label") or ""},
-                ensure_ascii=False)
-            c = AIStudioClient(payload, log=self._log)
-            self._clients[idx] = c
-        return c
+        with self._client_locks[idx]:
+            c = self._clients[idx]
+            if c is None:
+                acc = self._accounts[idx]
+                payload = json.dumps(
+                    {"authuser": acc.get("authuser", 0),
+                     "cookie": acc.get("cookie", ""),
+                     "label": acc.get("label") or ""},
+                    ensure_ascii=False)
+                c = AIStudioClient(payload, log=self._log)
+                self._clients[idx] = c
+            return c
 
     @staticmethod
-    def _switchable(err) -> bool:
+    def _error_kind(err) -> str:
+        k = str(getattr(err, "ais_kind", "") or "")
+        if k:
+            return k
+        http = getattr(err, "http", None)
+        if http is None and isinstance(err, _AisHttpError):
+            http = err
+        if http is not None:
+            return AIStudioClient._err_kind(http)
+        s = str(err or "").lower()
+        if "verify-account" in s or "تأیید هویت" in s:
+            return "verify"
+        if "باطل" in s or "credential" in s or "unauthenticated" in s:
+            return "auth"
+        if "429" in s or "quota" in s or "rate" in s:
+            return "rate"
+        if "403" in s or "permission" in s:
+            return "permission"
+        return ""
+
+    @classmethod
+    def _switchable(cls, err) -> bool:
+        k = cls._error_kind(err)
+        if k in ("auth", "verify", "account_unsupported", "rate", "permission", "region"):
+            return True
         http = getattr(err, "http", None)
         if http is None and isinstance(err, _AisHttpError):
             http = err
@@ -1121,51 +1655,108 @@ class AIStudioAutoClient:
                 or "کوکی ai studio باطل" in low
                 or "باطل شده" in low)
 
-    def chat_stream(self, messages, model="gemini-2.5-flash", system=None,
+    def _pick_candidates(self):
+        now = time.time()
+        n = len(self._accounts)
+        with self._lock:
+            start = self._index % n
+            order = [(start + i) % n for i in range(n)]
+            ready = [i for i in order
+                     if now >= self._dead_until[i] and now >= self._cooldown_until[i]]
+            cooling = [i for i in order
+                       if now >= self._dead_until[i] and now < self._cooldown_until[i]]
+            cooling.sort(key=lambda i: self._cooldown_until[i])
+            return ready + cooling
+
+    def chat_stream(self, messages, model=_AIS_DEFAULT_MODEL, system=None,
                     temperature=1.0, max_output_tokens=32768,
-                    top_p=0.95, top_k=64, timeout=420.0):
+                    top_p=0.95, top_k=64, timeout=420.0,
+                    thinking_level=None):
         n = len(self._accounts)
         last_err = None
-        for _attempt in range(n):
-            with self._lock:
-                idx = self._index
+        cands = self._pick_candidates()
+        if not cands:
+            reasons = [r for r in self._dead_reason if r]
+            detail = reasons[0] if reasons else "همهٔ حساب‌ها غیرفعال شدند"
+            err = RuntimeError(
+                "همهٔ %d جیمیلِ حالتِ auto مشکل حساب دارند: %s"
+                % (n, detail[:260]))
+            err.ais_kind = "verify" if any("verify" in r.lower() or "تأیید" in r for r in reasons) else "auth"
+            raise err
+        for idx in cands:
+            now = time.time()
+            wait_s = self._cooldown_until[idx] - now
+            if wait_s > 0:
+                if wait_s > 18.0:
+                    continue
+                time.sleep(wait_s)
             try:
                 for chunk in self._client(idx).chat_stream(
                         messages, model=model, system=system,
                         temperature=temperature,
                         max_output_tokens=max_output_tokens,
-                        top_p=top_p, top_k=top_k, timeout=timeout):
+                        top_p=top_p, top_k=top_k, timeout=timeout,
+                        thinking_level=thinking_level):
                     yield chunk
+                with self._lock:
+                    self._index = idx
                 return
             except (_AisHttpError, RuntimeError) as e:
                 last_err = e
+                kind = self._error_kind(e)
                 if not self._switchable(e):
                     raise
                 with self._lock:
+                    if kind in ("auth", "verify", "account_unsupported"):
+                        self._dead_until[idx] = time.time() + 600.0
+                        self._dead_reason[idx] = str(e)[:220]
+                        _dead_c = self._clients[idx]
+                        self._clients[idx] = None
+                        if _dead_c is not None and getattr(_dead_c, "_daemon", None) is not None:
+                            try:
+                                _d = _dead_c._daemon
+                                _dead_c._daemon = None
+                                with _AIS_DAEMON_LOCK:
+                                    for _dk, _dv in list(_AIS_DAEMONS.items()):
+                                        if _dv is _d:
+                                            _AIS_DAEMONS.pop(_dk, None)
+                                _d.stop()
+                            except Exception:
+                                pass
+                    elif kind == "rate":
+                        self._cooldown_until[idx] = time.time() + 12.0
                     self._index = (idx + 1) % n
                 if n > 1:
                     try:
+                        tag = kind or str(getattr(e, "status", "")) or type(e).__name__
                         self._log("[aistudio:auto] حسابِ «%s» خطا داد "
                                   "(%s) → جیمیلِ بعدی…"
                                   % (self._accounts[idx].get("label")
-                                     or str(idx),
-                                     str(getattr(e, "status", ""))
-                                     or type(e).__name__))
+                                     or str(idx), tag))
                     except Exception:
                         pass
-        raise RuntimeError(
+        err = RuntimeError(
             "همهٔ %d جیمیلِ حالتِ auto خطا دادند — آخرین خطا: %s"
             % (n, str(last_err or "نامشخص")[:300]))
+        if last_err is not None:
+            k = self._error_kind(last_err)
+            if k:
+                err.ais_kind = k
+            if getattr(last_err, "http", None) is not None:
+                err.http = last_err.http
+        raise err
 
-    def chat_text(self, messages, model="gemini-2.5-flash", system=None,
+    def chat_text(self, messages, model=_AIS_DEFAULT_MODEL, system=None,
                   temperature=1.0, max_output_tokens=32768,
-                  top_p=0.95, top_k=64, timeout=420.0):
+                  top_p=0.95, top_k=64, timeout=420.0,
+                  thinking_level=None):
         last = {}
         for last in self.chat_stream(
                 messages, model=model, system=system,
                 temperature=temperature,
-                max_output_tokens=max_output_tokens,
-                top_p=top_p, top_k=top_k, timeout=timeout):
+                max_output_tokens=max_output_tokens, top_p=top_p,
+                top_k=top_k, timeout=timeout,
+                thinking_level=thinking_level):
             pass
         if not (last or {}).get("text", "").strip():
             raise RuntimeError("پاسخ خالی از AI Studio دریافت شد.")
@@ -1229,8 +1820,104 @@ def aistudio_list_models(cookie_value: str, log=print):
     return client.models()
 
 
-# Generic Chrome Elevation COM helper DLL (11.7 KB, zero personal data/credentials)
-# Compiled from AIStudio2API/internal/chromeauth/native/abe_helper.c
+def aistudio_test_connection(cookie_value: str, model: str = "", log=print) -> dict:
+    ok_fmt, msg_fmt = aistudio_cookie_status(cookie_value)
+    if not ok_fmt:
+        return {"ok": False, "error": msg_fmt, "accounts": [], "models": []}
+    norm = aistudio_normalize_cookie(cookie_value)
+    auto_accs = _ais_accounts_from_auto(norm)
+    if auto_accs:
+        targets = auto_accs
+    else:
+        raw_accs = _ais_accounts_from_payload(cookie_value)
+        if len(raw_accs) > 1:
+            targets = raw_accs
+        else:
+            try:
+                obj = json.loads(norm)
+            except Exception:
+                obj = None
+            if isinstance(obj, dict) and "cookie" in obj:
+                targets = [{"label": str(obj.get("label") or "").strip(),
+                            "authuser": _ais_int(obj.get("authuser")),
+                            "cookie": str(obj.get("cookie") or "")}]
+            else:
+                targets = [{"label": "", "authuser": 0, "cookie": norm}]
+    req_m = str(model or "").replace("models/", "").strip()
+    if req_m in ("", "auto"):
+        req_m = ""
+    results = []
+    any_ok = False
+    all_models = []
+    for i, acc in enumerate(targets):
+        lab = str(acc.get("label") or ("حساب %d" % (_ais_int(acc.get("authuser")) + 1)))
+        payload = json.dumps({
+            "label": acc.get("label") or "",
+            "authuser": _ais_int(acc.get("authuser")),
+            "cookie": acc.get("cookie") or "",
+        }, ensure_ascii=False)
+        row = {"label": lab, "authuser": _ais_int(acc.get("authuser")),
+               "ok": False, "models": [], "error": "", "kind": ""}
+        try:
+            cl = aistudio_client_for(payload, log=log)
+            ms = cl.models(timeout=30.0) or []
+            row["models"] = ms
+            if not all_models:
+                all_models = list(ms)
+            cands = []
+            if req_m:
+                cands.append(req_m)
+            else:
+                for cand in (_AIS_DEFAULT_MODEL, "gemini-3.1-flash-lite",
+                             "gemini-4-hydrogen", "gemini-3.8-flash",
+                             "gemini-flash-lite-latest", "gemini-flash-latest"):
+                    if cand in ms and cand not in cands:
+                        cands.append(cand)
+                for m0 in ms:
+                    if m0 not in cands:
+                        cands.append(m0)
+                if not cands:
+                    cands.append(_AIS_DEFAULT_MODEL)
+            last_probe_err = None
+            for probe_m in cands[:3]:
+                try:
+                    out = cl.chat_text(
+                        [{"role": "user", "content": "Reply with OK"}],
+                        model=probe_m,
+                        temperature=0.0,
+                        max_output_tokens=1024,
+                        timeout=35.0,
+                        thinking_level="minimal",
+                    )
+                    if str(out or "").strip():
+                        row["ok"] = True
+                        row["model"] = probe_m
+                        any_ok = True
+                        last_probe_err = None
+                        break
+                except Exception as pe:
+                    last_probe_err = pe
+                    pk = str(getattr(pe, "ais_kind", "") or "")
+                    if pk in ("verify", "auth", "account_unsupported", "region", "rate"):
+                        break
+            if last_probe_err is not None and not row["ok"]:
+                raise last_probe_err
+        except Exception as e:
+            if isinstance(e, _AisHttpError):
+                row["error"] = AIStudioClient._explain_http(e)
+                row["kind"] = AIStudioClient._err_kind(e)
+            else:
+                row["error"] = str(e)
+                row["kind"] = str(getattr(e, "ais_kind", "") or "")
+        results.append(row)
+    return {
+        "ok": any_ok,
+        "models": all_models,
+        "accounts": results,
+        "error": "" if any_ok else (results[-1]["error"] if results else "خطا"),
+    }
+
+
 _AIS_ABE_HELPER_SHA256 = (
     "7db2cae396465c3665f3d8e972e8b97270e05e17ae4f51f9d8fa615259bfc6fa"
 )
