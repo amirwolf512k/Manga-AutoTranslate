@@ -2437,7 +2437,7 @@ window.MT_RT = (function () {
   'use strict';
   const android = !!window.__MT_RT_ANDROID;
   const view = () => document.querySelector(android ? '.lgF' : '#cF');
-  const s = {token:'', on:false, models:[], choice:'', off:0, map:[], pending:new Map()};
+  const s = {token:'', on:false, models:[], choice:'', off:0, map:[], pending:new Map(), boxes:[]};
   const style = document.createElement('style');
   style.textContent = `
     .rt-fab,#mtRtActs button{position:fixed;right:max(15px,env(safe-area-inset-right));width:49px;height:49px;
@@ -2449,25 +2449,28 @@ window.MT_RT = (function () {
     #mtRtRefresh{bottom:calc(30px + env(safe-area-inset-bottom))}
     #mtRtBar,#mtRtInfo{position:fixed;z-index:94;left:50%;transform:translateX(-50%);direction:rtl;
       color:#f6f9ff;background:#121b2ff2;border:1px solid #aac3ff44;border-radius:18px;
-      padding:9px 14px;font-size:14px;line-height:1.5;box-shadow:0 5px 20px #0004;max-width:90vw}
-    #mtRtBar{top:calc(57px + env(safe-area-inset-top));white-space:nowrap;align-items:center;gap:9px}
+      padding:9px 14px;font-size:14px;line-height:1.5;box-shadow:0 5px 20px #0004;max-width:92vw}
+    #mtRtBar{top:calc(57px + env(safe-area-inset-top));white-space:nowrap;align-items:center;gap:8px}
     #mtRtBar select{color:#ecf2ff;background:#24324f;border:1px solid #91acdb70;border-radius:10px;padding:7px;
-      font:inherit;max-width:min(45vw,320px);direction:ltr}
+      font:inherit;max-width:min(40vw,300px);direction:ltr}
+    #mtRtSend{background:#057559;color:#fff;border:1px solid #ffffff44;border-radius:10px;padding:5px 10px;font:inherit;cursor:pointer;touch-action:manipulation}
     #mtRtInfo{bottom:calc(92px + env(safe-area-inset-bottom));max-width:calc(100vw - 155px);pointer-events:none}
-    #mtRtBox{position:fixed;z-index:90;box-sizing:border-box;border:2px solid #52d8ff;border-radius:6px;
-      background:#3c9eff26;box-shadow:0 0 0 1px #16325190,0 0 0 200vmax #0004;pointer-events:none}
+    #mtRtBox,.mtRtQBox{position:fixed;z-index:90;box-sizing:border-box;border:2px solid #52d8ff;border-radius:6px;
+      background:#3c9eff26;pointer-events:none}
+    #mtRtBox{box-shadow:0 0 0 1px #16325190,0 0 0 200vmax #0004}
+    .mtRtQBox{border-color:#26e3a8;background:#26e3a826;z-index:89}
     #mtRtActs{position:fixed;z-index:95;gap:6px;direction:ltr}
     #mtRtActs button{position:static;touch-action:manipulation;width:44px;height:44px;font:24px sans-serif}
-    #mtRtOk{background:#057559!important}#mtRtNo{background:#ac3342!important}
+    #mtRtOk{background:#057559!important}#mtRtAdd{background:#285ac4!important}#mtRtNo{background:#ac3342!important}
     .rt-drawing #cF,.rt-drawing .lgF,.rt-drawing .lgF img,.rt-drawing #cF img{pointer-events:auto!important;touch-action:none!important;user-select:none;-webkit-user-drag:none}
     .rt-drawing #nk2d,.rt-drawing #nk2d-menu,.rt-drawing #nk2d-back{opacity:0;pointer-events:none}
-    #mtRtBar[hidden],#mtRtInfo[hidden],#mtRtBox[hidden],#mtRtActs[hidden]{display:none!important}
+    #mtRtBar[hidden],#mtRtInfo[hidden],#mtRtBox[hidden],#mtRtActs[hidden],#mtRtSend[hidden]{display:none!important}
     #mtRtBar:not([hidden]),#mtRtActs:not([hidden]){display:flex}
-    @media(max-width:500px){#mtRtBar{font-size:12px;padding:6px 9px;gap:6px}#mtRtBar select{max-width:40vw}}
+    @media(max-width:500px){#mtRtBar{font-size:12px;padding:6px 9px;gap:6px}#mtRtBar select{max-width:34vw}}
   `;
   document.head.appendChild(style);
   function el(tag,id,parent=document.body,label=''){
-    const n=document.createElement(tag); n.id=id; parent.appendChild(n);
+    const n=document.createElement(tag); if(id)n.id=id; parent.appendChild(n);
     if(label){ n.title=label; n.setAttribute('aria-label',label); }
     if(tag==='button') n.type='button';
     return n;
@@ -2478,24 +2481,48 @@ window.MT_RT = (function () {
   }
   const pencil=fab('mtRtFab','انتخاب متن برای ترجمه','M15 5l4 4M4 16L17 3q1-1 2 0l2 2q1 1 0 2L8 20l-5 1z');
   const refresh=fab('mtRtRefresh','تازه‌سازی تصویر','M20 11a8 8 0 1 0-1.6 6M20 4v7h-7');
-  const bar=el('div','mtRtBar'), box=el('div','mtRtBox'), acts=el('div','mtRtActs');
+  const qlayer=el('div','mtRtQueueLayer'), bar=el('div','mtRtBar'), box=el('div','mtRtBox'), acts=el('div','mtRtActs');
   const info=el('div','mtRtInfo'); info.setAttribute('role','status');
   bar.appendChild(document.createTextNode('مدل'));
   const select=el('select','mtRtModelSel',bar,'مدل ترجمه'), badge=el('span','mtRtCount',bar);
-  const yes=el('button','mtRtOk',acts,'ارسال برای ترجمه'), no=el('button','mtRtNo',acts,'لغو');
-  yes.textContent='✓'; no.textContent='✕'; bar.hidden=box.hidden=acts.hidden=info.hidden=true;
+  const sendBtn=el('button','mtRtSend',bar,'ترجمه یکجا'); sendBtn.hidden=true;
+  const yes=el('button','mtRtOk',acts,'ارسال برای ترجمه'), addMore=el('button','mtRtAdd',acts,'افزودن کادر بعدی (ارسال یکجا)'), no=el('button','mtRtNo',acts,'لغو');
+  yes.textContent='✓'; addMore.textContent='+'; no.textContent='✕'; bar.hidden=box.hidden=acts.hidden=info.hidden=true;
   function message(text){
     clearTimeout(s.msgTimer); info.textContent=text; info.hidden=false;
     s.msgTimer=setTimeout(()=>info.hidden=true,3000);
   }
   const labels={queued:'در صف',ocr:'استخراج',clean:'پاک‌سازی',translating:'ترجمه'};
+  function paintBoxes(){
+    qlayer.replaceChildren();
+    if(!s.on || !s.boxes.length)return;
+    for(const b of s.boxes){
+      if(!b.im || !document.contains(b.im))continue;
+      const r=b.im.getBoundingClientRect();
+      if(!r.width || !r.height)continue;
+      const sc=android?10000:1;
+      const q=document.createElement('div');
+      q.className='mtRtQBox';
+      Object.assign(q.style,{
+        left:(r.left+(b.area.fx/sc)*r.width)+'px',
+        top:(r.top+(b.area.fy/sc)*r.height)+'px',
+        width:((b.area.fw/sc)*r.width)+'px',
+        height:((b.area.fh/sc)*r.height)+'px'
+      });
+      qlayer.appendChild(q);
+    }
+  }
   function status(){
-    badge.textContent=s.pending.size ? (labels[s.pending.values().next().value]||'پردازش')+' · '+s.pending.size : 'آماده';
+    sendBtn.hidden=!s.boxes.length;
+    if(s.boxes.length) sendBtn.textContent='✓ ارسال ('+s.boxes.length+')';
+    badge.textContent=s.pending.size ? (labels[s.pending.values().next().value]||'پردازش')+' · '+s.pending.size : (s.boxes.length?'انتخاب: '+s.boxes.length:'آماده');
   }
   async function api(op,data={}){
     let reply;
     if(android){
-      const params=new URLSearchParams({op,...data});
+      const flat={op};
+      for(const k of Object.keys(data)) flat[k]=(typeof data[k]==='object')?JSON.stringify(data[k]):data[k];
+      const params=new URLSearchParams(flat);
       const r=await fetch('/rt/api?'+params,{cache:'no-store',keepalive:op==='close'});
       reply=await r.json();
     } else {
@@ -2515,8 +2542,10 @@ window.MT_RT = (function () {
     return reply;
   }
   function cancel(){ s.draw=s.sel=null; box.hidden=acts.hidden=true; }
+  function clearBoxes(){ s.boxes=[]; paintBoxes(); status(); }
   function drawing(on){
-    cancel(); s.on=on; bar.hidden=!on; pencil.setAttribute('aria-pressed',String(on));
+    cancel(); if(!on) clearBoxes(); else paintBoxes();
+    s.on=on; bar.hidden=!on; pencil.setAttribute('aria-pressed',String(on));
     document.documentElement.classList.toggle('rt-drawing',on);
     status();
   }
@@ -2531,17 +2560,17 @@ window.MT_RT = (function () {
       select.replaceChildren(new Option(result.cur||'مدل فعلی','__initial__'));
       for(const model of s.models) select.add(new Option(model.g ? model.label+' · '+model.g : model.label,model.v));
       s.choice=select.value;
-      drawing(true); schedule(); message('روی متن جاافتاده کادر بکشید');
+      drawing(true); schedule(); message('روی متن کادر بکشید · با + چند کادر را یکجا بفرستید');
     } catch(err){ message(err.message); } finally {s.opening=false;}
   }
   pencil.onclick=open;
   select.onchange=async ()=>{
-    select.disabled=yes.disabled=true;
+    select.disabled=yes.disabled=addMore.disabled=sendBtn.disabled=true;
     try {
       await api('model',{token:s.token,v:select.value});
       s.choice=select.value; message('مدل برای انتخاب بعدی تغییر کرد');
     } catch(err){select.value=s.choice;message(err.message);}
-    finally {select.disabled=yes.disabled=false;}
+    finally {select.disabled=yes.disabled=addMore.disabled=sendBtn.disabled=false;}
   };
   function images(){return view() ? Array.from(view().querySelectorAll('img')):[];}
   function indexOfImage(im){
@@ -2575,7 +2604,7 @@ window.MT_RT = (function () {
       }).catch(()=>{message('تازه‌سازی تصویر ناموفق بود');});
     });
   }
-  refresh.onclick=()=>{cancel();reload();};
+  refresh.onclick=()=>{cancel();clearBoxes();reload();};
   document.addEventListener('pointerdown',e=>{
     if(!s.on || !e.isPrimary || e.button!==0 || !view() || !view().contains(e.target))return;
     if(e.target.tagName!=='IMG')return;
@@ -2601,28 +2630,41 @@ window.MT_RT = (function () {
       for(const key of Object.keys(area)) area[key]=Math.round(area[key]*10000);
       area.i=indexOfImage(d.im);
     } else Object.assign(area,slot(d.im));
-    s.sel=area;
+    s.sel={im:d.im,area};
     const right=d.left+d.w+6, bottom=d.top+d.h+6;
-    acts.style.left=Math.max(5,Math.min(innerWidth-100,right<=innerWidth-100?right:d.left+d.w-94))+'px';
-    acts.style.top=Math.max(5,Math.min(innerHeight-51,right<=innerWidth-100?d.top:bottom<innerHeight-51?bottom:d.top-50))+'px';
+    acts.style.left=Math.max(5,Math.min(innerWidth-154,right<=innerWidth-154?right:d.left+d.w-148))+'px';
+    acts.style.top=Math.max(5,Math.min(innerHeight-51,right<=innerWidth-154?d.top:bottom<innerHeight-51?bottom:d.top-50))+'px';
     acts.hidden=false;
   },true);
   document.addEventListener('pointercancel',()=>{if(s.draw)cancel();},true);
-  document.addEventListener('scroll',()=>{if(s.sel)cancel();},true);
-  window.addEventListener('resize',cancel);
-  no.onclick=cancel;
-  yes.onclick=async ()=>{
-    if(!s.sel || !s.token)return;
-    const payload={token:s.token,...s.sel}; drawing(false);
-    try{
-      if(android && !s.map.some(m=>m.i===payload.i)) s.map=(await api('map')).map||s.map;
-      const result=await api('add',payload);
-      s.pending.set(result.rid,'queued');status();schedule();message('در صف ترجمه · برای انتخاب بعدی مداد را بزنید');
-    }catch(err){message(err.message);}
+  document.addEventListener('scroll',()=>{if(s.sel)cancel();if(s.on&&s.boxes.length)paintBoxes();},true);
+  window.addEventListener('resize',()=>{cancel();paintBoxes();});
+  no.onclick=()=>{ if(s.sel) cancel(); else clearBoxes(); };
+  addMore.onclick=()=>{
+    if(!s.sel)return;
+    s.boxes.push(s.sel); cancel(); paintBoxes(); status();
+    message(s.boxes.length+' کادر آماده · بعدی را بکشید یا ✓ ارسال را بزنید');
   };
+  async function submitAll(){
+    if(!s.token)return;
+    const items=s.boxes.map(b=>b.area);
+    if(s.sel) items.push(s.sel.area);
+    if(!items.length)return;
+    drawing(false);
+    try{
+      if(android && items.some(it=>!s.map.some(m=>m.i===it.i))) s.map=(await api('map')).map||s.map;
+      const payload=items.length===1 ? {token:s.token,...items[0],flush:1} : {token:s.token,items};
+      const result=await api('add',payload);
+      const rids=Array.isArray(result.rids)&&result.rids.length ? result.rids : [result.rid];
+      for(const rid of rids) s.pending.set(rid,'queued');
+      status();schedule();message(rids.length>1 ? rids.length+' کادر در یک درخواست ارسال شد' : 'در صف ترجمه · برای انتخاب بعدی مداد را بزنید');
+    }catch(err){message(err.message);}
+  }
+  yes.onclick=submitAll;
+  sendBtn.onclick=submitAll;
   // A WebView can suppress the click immediately following a touch drag.
   // Both actions synchronously clear the selection so a later click is harmless.
-  for(const btn of [yes,no]){
+  for(const btn of [yes,addMore,no]){
     btn.addEventListener('pointerup',e=>{
       if(e.pointerType==='touch' && !btn.disabled && s.sel &&
           document.elementFromPoint(e.clientX,e.clientY)===btn) btn.click();

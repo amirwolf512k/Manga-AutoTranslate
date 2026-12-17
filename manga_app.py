@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.573"
+APP_VER = "1.14.574"
 
 # هم‌خوانِ ۲.۵بعدی (سبکِ Live2D) — مدلِ ساخته‌شده با کد (Canvas + فیزیکِ فنری)، جایگزینِ نکو-گِرلِ SVGِ قبلی.
 # یک منبع برای هر دو نمایشگرِ وب (زنده + مستقل)؛ نسخهٔ اندروید در android/app/src/main/assets/reader.html.
@@ -2255,10 +2255,28 @@ _ML_DEFAULT_MODELS = [
     "gemini-flash-latest",
 ]
 
-_ML_ENGINES = ("gemini", "aistudio", "custom")
+_ML_FREE_DEFAULT_MODELS = [
+    "gemini-3.6-flash",
+    "gemini-4-hydrogen",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-thinking",
+    "gemini-3.5-flash-thinking-lite",
+    "gemini-flash-lite",
+    "gemini-auto",
+]
 
-def _ml_engine_of(provider) -> str:
+_ML_ENGINES = ("gemini", "gemini-free", "aistudio", "custom")
+
+def _effective_provider(provider, gemini_mode=None) -> str:
     p = str(provider or "").strip()
+    if p == "gemini" and str(gemini_mode or "").strip() == "gemini-free":
+        return "gemini-free"
+    return p
+
+def _ml_engine_of(provider, gemini_mode=None) -> str:
+    p = _effective_provider(provider, gemini_mode)
+    if p == "gemini-free":
+        return "gemini-free"
     if p == "aistudio":
         return "aistudio"
     if p and p not in ("auto", "gemini"):
@@ -2297,25 +2315,32 @@ def _ml_choices(lst) -> list:
 
 MODEL_LIST_PATH = os.path.join(WORK_DIR, "model_list.json")
 
-def _ml_seed_list() -> list:
+def _ml_seed_list(engine: str = "gemini") -> list:
+    if engine == "gemini-free":
+        return _ml_sanitize([{"model": m} for m in _ML_FREE_DEFAULT_MODELS])
     return _ml_sanitize([{"model": m} for m in _ML_DEFAULT_MODELS])
 
 def _ml_map_sanitize(m) -> dict:
-    out = {"gemini": [], "aistudio": [], "custom": [], "pick": {}}
+    out = {"gemini": [], "gemini-free": [], "aistudio": [], "custom": [], "pick": {}}
     if isinstance(m, dict):
         for e in _ML_ENGINES:
-            out[e] = _ml_sanitize(m.get(e))
+            if e == "gemini-free" and e not in m:
+                out[e] = _ml_seed_list("gemini-free")
+            else:
+                out[e] = _ml_sanitize(m.get(e))
         pk = m.get("pick")
         pk = pk if isinstance(pk, dict) else {}
         for e in _ML_ENGINES:
             out["pick"][e] = str(pk.get(e) or "").strip() or "auto"
     else:
-        out["gemini"] = _ml_seed_list()
-        out["aistudio"] = _ml_seed_list()
+        out["gemini"] = _ml_seed_list("gemini")
+        out["gemini-free"] = _ml_seed_list("gemini-free")
+        out["aistudio"] = _ml_seed_list("aistudio")
     return out
 
 def load_model_map() -> dict:
-    seed = _ml_seed_list()
+    seed = _ml_seed_list("gemini")
+    seed_free = _ml_seed_list("gemini-free")
     raw = None
     if _keys_disk_allowed():
         try:
@@ -2326,6 +2351,7 @@ def load_model_map() -> dict:
     if isinstance(raw, list):
         old = _ml_sanitize(raw)
         m = {"gemini": _ml_sanitize(old + seed),
+             "gemini-free": list(seed_free),
              "aistudio": _ml_sanitize(old + seed),
              "custom": [], "pick": {}}
         save_model_map(m)
@@ -2335,12 +2361,13 @@ def load_model_map() -> dict:
         missing = any(not isinstance(raw.get(e), list) for e in _ML_ENGINES)
         if missing:
             m["gemini"] = m["gemini"] or list(seed)
+            m["gemini-free"] = m["gemini-free"] or list(seed_free)
             m["aistudio"] = m["aistudio"] or list(seed)
             m["custom"] = m.get("custom") or []
             save_model_map(m)
         return m
-    return {"gemini": list(seed), "aistudio": list(seed),
-            "custom": [], "pick": {}}
+    return {"gemini": list(seed), "gemini-free": list(seed_free),
+            "aistudio": list(seed), "custom": [], "pick": {}}
 
 def save_model_map(m) -> bool:
     try:
@@ -2394,7 +2421,7 @@ def _models_join(models) -> str:
 def resolve_ai_named(models: list, pick: str, api_keys: str = "",
                      model_id: str = ""):
     pick = str(pick or "").strip()
-    if not pick or pick in ("auto", "gemini", "custom"):
+    if not pick or pick in ("auto", "gemini", "gemini-free", "custom"):
         return None
     for m in (models or []):
         if str(m.get("name") or "").strip() == pick:
@@ -2406,11 +2433,14 @@ def resolve_ai_named(models: list, pick: str, api_keys: str = "",
     return None
 
 def resolve_ai_auto(models: list, api_keys: str = "", model_id: str = "",
-                    probe=None):
+                    probe=None, gemini_mode: str = "gemini-key"):
     models = [m for m in (models or [])
               if isinstance(m, dict) and str(m.get("name") or "").strip()]
-    cands = [("gemini", "Gemini", "", str(api_keys or ""),
-              str(model_id or ""))]
+    if str(gemini_mode or "").strip() == "gemini-free":
+        cands = [("gemini-free", "Gemini Free", "", "", str(model_id or ""))]
+    else:
+        cands = [("gemini", "Gemini", "", str(api_keys or ""),
+                  str(model_id or ""))]
     for m in models:
         cands.append(("custom",
                       str(m.get("name") or "").strip(),
@@ -9927,7 +9957,7 @@ def _rt_models_list() -> list:
     out = []
     try:
         ml = load_model_map() or {}
-        for eng in ("gemini", "aistudio", "custom"):
+        for eng in ("gemini", "gemini-free", "aistudio", "custom"):
             for it in (ml.get(eng) or []):
                 nm = str((it or {}).get("model") or "").strip()
                 if nm:
@@ -9946,7 +9976,7 @@ def _rt_model_extra(model: str):
     temp = top_p = None
     try:
         ml = load_model_map() or {}
-        for eng in ("gemini", "aistudio", "custom"):
+        for eng in ("gemini", "gemini-free", "aistudio", "custom"):
             for it in (ml.get(eng) or []):
                 if str((it or {}).get("model") or "") == str(model or ""):
                     temp = it.get("temp")
@@ -9960,7 +9990,7 @@ def _rt_model_extra(model: str):
 def _rt_resolve_ai(cfg: dict):
     """حلِ provider/model/keys برای سشنِ مداد — سریع و بدون پرسشِ شبکه."""
     cfg = cfg or {}
-    prov = str(cfg.get("prov") or "").strip()
+    prov = _effective_provider(cfg.get("prov"), cfg.get("gem_mode"))
     keys = str(cfg.get("keys") or "").strip()
     base = str(cfg.get("base") or "").strip()
     model = str(cfg.get("model") or "").strip()
@@ -9980,7 +10010,12 @@ def _rt_resolve_ai(cfg: dict):
                 temp, top_p)
     if prov == "custom" and (base or model):
         return ("custom", base or "https://api.example.com/v1", keys,
-                model or "gpt-4o-mini", temp, top_p)
+                (model if model and model != "auto" else "") or "gpt-4o-mini",
+                temp, top_p)
+    if prov == "gemini-free":
+        return ("gemini-free", "", "",
+                (model if model and model != "auto" else "") or "gemini-3.6-flash",
+                temp, top_p)
     if ais and prov in ("", "auto", "aistudio"):
         try:
             import manga as _manga_mod
@@ -9996,6 +10031,10 @@ def _rt_resolve_ai(cfg: dict):
             keys = default_keys()
         except Exception:
             keys = ""
+    if not keys:
+        return ("gemini-free", "", "",
+                (model if model and model != "auto" else "") or "gemini-3.6-flash",
+                temp, top_p)
     m2 = model if (model and model != "auto") else ""
     return ("gemini", "", keys, m2, temp, top_p)
 
@@ -10051,7 +10090,11 @@ def _rt_model_fn(payload_v):
         eng, nm = v.split("::", 1)
         model = nm
         temp, top_p = _rt_model_extra(nm)
-        if eng == "aistudio":
+        if eng == "gemini-free":
+            prov = "gemini-free"
+            keys = ""
+            base = ""
+        elif eng == "aistudio":
             prov = "aistudio"
             try:
                 ck = (load_config() or {}).get("aistudio_cookie") or ""
@@ -10062,6 +10105,12 @@ def _rt_model_fn(payload_v):
                 keys = None
         else:
             prov = eng if eng in ("gemini", "custom") else None
+            if prov == "gemini":
+                try:
+                    gk = str((load_config() or {}).get("gemini_keys") or "").strip() if _keys_disk_allowed() else ""
+                    keys = gk or str(default_keys() or "").strip() or None
+                except Exception:
+                    keys = None
     else:
         model = v
     res = _rc.api("model", {"token": tok, "model": model,
@@ -11802,7 +11851,7 @@ window.MT_RT = (function () {
   'use strict';
   const android = !!window.__MT_RT_ANDROID;
   const view = () => document.querySelector(android ? '.lgF' : '#cF');
-  const s = {token:'', on:false, models:[], choice:'', off:0, map:[], pending:new Map()};
+  const s = {token:'', on:false, models:[], choice:'', off:0, map:[], pending:new Map(), boxes:[]};
   const style = document.createElement('style');
   style.textContent = `
     .rt-fab,#mtRtActs button{position:fixed;right:max(15px,env(safe-area-inset-right));width:49px;height:49px;
@@ -11814,25 +11863,28 @@ window.MT_RT = (function () {
     #mtRtRefresh{bottom:calc(30px + env(safe-area-inset-bottom))}
     #mtRtBar,#mtRtInfo{position:fixed;z-index:94;left:50%;transform:translateX(-50%);direction:rtl;
       color:#f6f9ff;background:#121b2ff2;border:1px solid #aac3ff44;border-radius:18px;
-      padding:9px 14px;font-size:14px;line-height:1.5;box-shadow:0 5px 20px #0004;max-width:90vw}
-    #mtRtBar{top:calc(57px + env(safe-area-inset-top));white-space:nowrap;align-items:center;gap:9px}
+      padding:9px 14px;font-size:14px;line-height:1.5;box-shadow:0 5px 20px #0004;max-width:92vw}
+    #mtRtBar{top:calc(57px + env(safe-area-inset-top));white-space:nowrap;align-items:center;gap:8px}
     #mtRtBar select{color:#ecf2ff;background:#24324f;border:1px solid #91acdb70;border-radius:10px;padding:7px;
-      font:inherit;max-width:min(45vw,320px);direction:ltr}
+      font:inherit;max-width:min(40vw,300px);direction:ltr}
+    #mtRtSend{background:#057559;color:#fff;border:1px solid #ffffff44;border-radius:10px;padding:5px 10px;font:inherit;cursor:pointer;touch-action:manipulation}
     #mtRtInfo{bottom:calc(92px + env(safe-area-inset-bottom));max-width:calc(100vw - 155px);pointer-events:none}
-    #mtRtBox{position:fixed;z-index:90;box-sizing:border-box;border:2px solid #52d8ff;border-radius:6px;
-      background:#3c9eff26;box-shadow:0 0 0 1px #16325190,0 0 0 200vmax #0004;pointer-events:none}
+    #mtRtBox,.mtRtQBox{position:fixed;z-index:90;box-sizing:border-box;border:2px solid #52d8ff;border-radius:6px;
+      background:#3c9eff26;pointer-events:none}
+    #mtRtBox{box-shadow:0 0 0 1px #16325190,0 0 0 200vmax #0004}
+    .mtRtQBox{border-color:#26e3a8;background:#26e3a826;z-index:89}
     #mtRtActs{position:fixed;z-index:95;gap:6px;direction:ltr}
     #mtRtActs button{position:static;touch-action:manipulation;width:44px;height:44px;font:24px sans-serif}
-    #mtRtOk{background:#057559!important}#mtRtNo{background:#ac3342!important}
+    #mtRtOk{background:#057559!important}#mtRtAdd{background:#285ac4!important}#mtRtNo{background:#ac3342!important}
     .rt-drawing #cF,.rt-drawing .lgF,.rt-drawing .lgF img,.rt-drawing #cF img{pointer-events:auto!important;touch-action:none!important;user-select:none;-webkit-user-drag:none}
     .rt-drawing #nk2d,.rt-drawing #nk2d-menu,.rt-drawing #nk2d-back{opacity:0;pointer-events:none}
-    #mtRtBar[hidden],#mtRtInfo[hidden],#mtRtBox[hidden],#mtRtActs[hidden]{display:none!important}
+    #mtRtBar[hidden],#mtRtInfo[hidden],#mtRtBox[hidden],#mtRtActs[hidden],#mtRtSend[hidden]{display:none!important}
     #mtRtBar:not([hidden]),#mtRtActs:not([hidden]){display:flex}
-    @media(max-width:500px){#mtRtBar{font-size:12px;padding:6px 9px;gap:6px}#mtRtBar select{max-width:40vw}}
+    @media(max-width:500px){#mtRtBar{font-size:12px;padding:6px 9px;gap:6px}#mtRtBar select{max-width:34vw}}
   `;
   document.head.appendChild(style);
   function el(tag,id,parent=document.body,label=''){
-    const n=document.createElement(tag); n.id=id; parent.appendChild(n);
+    const n=document.createElement(tag); if(id)n.id=id; parent.appendChild(n);
     if(label){ n.title=label; n.setAttribute('aria-label',label); }
     if(tag==='button') n.type='button';
     return n;
@@ -11843,24 +11895,48 @@ window.MT_RT = (function () {
   }
   const pencil=fab('mtRtFab','انتخاب متن برای ترجمه','M15 5l4 4M4 16L17 3q1-1 2 0l2 2q1 1 0 2L8 20l-5 1z');
   const refresh=fab('mtRtRefresh','تازه‌سازی تصویر','M20 11a8 8 0 1 0-1.6 6M20 4v7h-7');
-  const bar=el('div','mtRtBar'), box=el('div','mtRtBox'), acts=el('div','mtRtActs');
+  const qlayer=el('div','mtRtQueueLayer'), bar=el('div','mtRtBar'), box=el('div','mtRtBox'), acts=el('div','mtRtActs');
   const info=el('div','mtRtInfo'); info.setAttribute('role','status');
   bar.appendChild(document.createTextNode('مدل'));
   const select=el('select','mtRtModelSel',bar,'مدل ترجمه'), badge=el('span','mtRtCount',bar);
-  const yes=el('button','mtRtOk',acts,'ارسال برای ترجمه'), no=el('button','mtRtNo',acts,'لغو');
-  yes.textContent='✓'; no.textContent='✕'; bar.hidden=box.hidden=acts.hidden=info.hidden=true;
+  const sendBtn=el('button','mtRtSend',bar,'ترجمه یکجا'); sendBtn.hidden=true;
+  const yes=el('button','mtRtOk',acts,'ارسال برای ترجمه'), addMore=el('button','mtRtAdd',acts,'افزودن کادر بعدی (ارسال یکجا)'), no=el('button','mtRtNo',acts,'لغو');
+  yes.textContent='✓'; addMore.textContent='+'; no.textContent='✕'; bar.hidden=box.hidden=acts.hidden=info.hidden=true;
   function message(text){
     clearTimeout(s.msgTimer); info.textContent=text; info.hidden=false;
     s.msgTimer=setTimeout(()=>info.hidden=true,3000);
   }
   const labels={queued:'در صف',ocr:'استخراج',clean:'پاک‌سازی',translating:'ترجمه'};
+  function paintBoxes(){
+    qlayer.replaceChildren();
+    if(!s.on || !s.boxes.length)return;
+    for(const b of s.boxes){
+      if(!b.im || !document.contains(b.im))continue;
+      const r=b.im.getBoundingClientRect();
+      if(!r.width || !r.height)continue;
+      const sc=android?10000:1;
+      const q=document.createElement('div');
+      q.className='mtRtQBox';
+      Object.assign(q.style,{
+        left:(r.left+(b.area.fx/sc)*r.width)+'px',
+        top:(r.top+(b.area.fy/sc)*r.height)+'px',
+        width:((b.area.fw/sc)*r.width)+'px',
+        height:((b.area.fh/sc)*r.height)+'px'
+      });
+      qlayer.appendChild(q);
+    }
+  }
   function status(){
-    badge.textContent=s.pending.size ? (labels[s.pending.values().next().value]||'پردازش')+' · '+s.pending.size : 'آماده';
+    sendBtn.hidden=!s.boxes.length;
+    if(s.boxes.length) sendBtn.textContent='✓ ارسال ('+s.boxes.length+')';
+    badge.textContent=s.pending.size ? (labels[s.pending.values().next().value]||'پردازش')+' · '+s.pending.size : (s.boxes.length?'انتخاب: '+s.boxes.length:'آماده');
   }
   async function api(op,data={}){
     let reply;
     if(android){
-      const params=new URLSearchParams({op,...data});
+      const flat={op};
+      for(const k of Object.keys(data)) flat[k]=(typeof data[k]==='object')?JSON.stringify(data[k]):data[k];
+      const params=new URLSearchParams(flat);
       const r=await fetch('/rt/api?'+params,{cache:'no-store',keepalive:op==='close'});
       reply=await r.json();
     } else {
@@ -11880,8 +11956,10 @@ window.MT_RT = (function () {
     return reply;
   }
   function cancel(){ s.draw=s.sel=null; box.hidden=acts.hidden=true; }
+  function clearBoxes(){ s.boxes=[]; paintBoxes(); status(); }
   function drawing(on){
-    cancel(); s.on=on; bar.hidden=!on; pencil.setAttribute('aria-pressed',String(on));
+    cancel(); if(!on) clearBoxes(); else paintBoxes();
+    s.on=on; bar.hidden=!on; pencil.setAttribute('aria-pressed',String(on));
     document.documentElement.classList.toggle('rt-drawing',on);
     status();
   }
@@ -11896,17 +11974,17 @@ window.MT_RT = (function () {
       select.replaceChildren(new Option(result.cur||'مدل فعلی','__initial__'));
       for(const model of s.models) select.add(new Option(model.g ? model.label+' · '+model.g : model.label,model.v));
       s.choice=select.value;
-      drawing(true); schedule(); message('روی متن جاافتاده کادر بکشید');
+      drawing(true); schedule(); message('روی متن کادر بکشید · با + چند کادر را یکجا بفرستید');
     } catch(err){ message(err.message); } finally {s.opening=false;}
   }
   pencil.onclick=open;
   select.onchange=async ()=>{
-    select.disabled=yes.disabled=true;
+    select.disabled=yes.disabled=addMore.disabled=sendBtn.disabled=true;
     try {
       await api('model',{token:s.token,v:select.value});
       s.choice=select.value; message('مدل برای انتخاب بعدی تغییر کرد');
     } catch(err){select.value=s.choice;message(err.message);}
-    finally {select.disabled=yes.disabled=false;}
+    finally {select.disabled=yes.disabled=addMore.disabled=sendBtn.disabled=false;}
   };
   function images(){return view() ? Array.from(view().querySelectorAll('img')):[];}
   function indexOfImage(im){
@@ -11940,7 +12018,7 @@ window.MT_RT = (function () {
       }).catch(()=>{message('تازه‌سازی تصویر ناموفق بود');});
     });
   }
-  refresh.onclick=()=>{cancel();reload();};
+  refresh.onclick=()=>{cancel();clearBoxes();reload();};
   document.addEventListener('pointerdown',e=>{
     if(!s.on || !e.isPrimary || e.button!==0 || !view() || !view().contains(e.target))return;
     if(e.target.tagName!=='IMG')return;
@@ -11966,28 +12044,41 @@ window.MT_RT = (function () {
       for(const key of Object.keys(area)) area[key]=Math.round(area[key]*10000);
       area.i=indexOfImage(d.im);
     } else Object.assign(area,slot(d.im));
-    s.sel=area;
+    s.sel={im:d.im,area};
     const right=d.left+d.w+6, bottom=d.top+d.h+6;
-    acts.style.left=Math.max(5,Math.min(innerWidth-100,right<=innerWidth-100?right:d.left+d.w-94))+'px';
-    acts.style.top=Math.max(5,Math.min(innerHeight-51,right<=innerWidth-100?d.top:bottom<innerHeight-51?bottom:d.top-50))+'px';
+    acts.style.left=Math.max(5,Math.min(innerWidth-154,right<=innerWidth-154?right:d.left+d.w-148))+'px';
+    acts.style.top=Math.max(5,Math.min(innerHeight-51,right<=innerWidth-154?d.top:bottom<innerHeight-51?bottom:d.top-50))+'px';
     acts.hidden=false;
   },true);
   document.addEventListener('pointercancel',()=>{if(s.draw)cancel();},true);
-  document.addEventListener('scroll',()=>{if(s.sel)cancel();},true);
-  window.addEventListener('resize',cancel);
-  no.onclick=cancel;
-  yes.onclick=async ()=>{
-    if(!s.sel || !s.token)return;
-    const payload={token:s.token,...s.sel}; drawing(false);
-    try{
-      if(android && !s.map.some(m=>m.i===payload.i)) s.map=(await api('map')).map||s.map;
-      const result=await api('add',payload);
-      s.pending.set(result.rid,'queued');status();schedule();message('در صف ترجمه · برای انتخاب بعدی مداد را بزنید');
-    }catch(err){message(err.message);}
+  document.addEventListener('scroll',()=>{if(s.sel)cancel();if(s.on&&s.boxes.length)paintBoxes();},true);
+  window.addEventListener('resize',()=>{cancel();paintBoxes();});
+  no.onclick=()=>{ if(s.sel) cancel(); else clearBoxes(); };
+  addMore.onclick=()=>{
+    if(!s.sel)return;
+    s.boxes.push(s.sel); cancel(); paintBoxes(); status();
+    message(s.boxes.length+' کادر آماده · بعدی را بکشید یا ✓ ارسال را بزنید');
   };
+  async function submitAll(){
+    if(!s.token)return;
+    const items=s.boxes.map(b=>b.area);
+    if(s.sel) items.push(s.sel.area);
+    if(!items.length)return;
+    drawing(false);
+    try{
+      if(android && items.some(it=>!s.map.some(m=>m.i===it.i))) s.map=(await api('map')).map||s.map;
+      const payload=items.length===1 ? {token:s.token,...items[0],flush:1} : {token:s.token,items};
+      const result=await api('add',payload);
+      const rids=Array.isArray(result.rids)&&result.rids.length ? result.rids : [result.rid];
+      for(const rid of rids) s.pending.set(rid,'queued');
+      status();schedule();message(rids.length>1 ? rids.length+' کادر در یک درخواست ارسال شد' : 'در صف ترجمه · برای انتخاب بعدی مداد را بزنید');
+    }catch(err){message(err.message);}
+  }
+  yes.onclick=submitAll;
+  sendBtn.onclick=submitAll;
   // A WebView can suppress the click immediately following a touch drag.
   // Both actions synchronously clear the selection so a later click is harmless.
-  for(const btn of [yes,no]){
+  for(const btn of [yes,addMore,no]){
     btn.addEventListener('pointerup',e=>{
       if(e.pointerType==='touch' && !btn.disabled && s.sel &&
           document.elementFromPoint(e.clientX,e.clientY)===btn) btn.click();
@@ -13139,6 +13230,27 @@ window.MT_RT = (function () {
                 token_btn = gr.Button(
                     TX("app.get_token", "↗"), variant="secondary",
                     scale=0, elem_id="manga_token_btn")
+            _init_gem_mode = str(cfg.get("gemini_mode") or "gemini-key").strip()
+            if _init_gem_mode not in ("gemini-key", "gemini-free"):
+                _init_gem_mode = "gemini-key"
+            if _init_prov == "gemini-free":
+                _init_gem_mode = "gemini-free"
+            with gr.Row(visible=(_init_prov in ("gemini", "gemini-free")),
+                        elem_id="manga_gemini_mode_row") as gemini_mode_row:
+                gemini_mode = gr.Radio(
+                    choices=[
+                        ("🔑 با کلید API (gemini-key)", "gemini-key"),
+                        ("🆓 رایگان بدون کلید و اکانت (gemini-free)", "gemini-free"),
+                    ],
+                    value="gemini-key",
+                    label=TX("app.gemini_mode", "حالتِ Gemini"),
+                    elem_id="manga_gemini_mode")
+            if _init_gem_mode == "gemini-free":
+                gemini_mode.value = "gemini-free"
+            gemini_free_hint = gr.Markdown(
+                "🆓 **حالت رایگان Gemini (gemini-free)** فعال است — بدون نیاز به کلید API یا اکانت، با استریم زنده و پرامپت کامل دوبله ترجمه می‌کند.",
+                visible=(_init_prov in ("gemini", "gemini-free") and _init_gem_mode == "gemini-free"),
+                elem_id="manga_gemini_free_hint")
             cm_info_md = gr.Markdown("", visible=False,
                                      elem_id="manga_cm_info")
             _saved_gk = ""
@@ -13161,7 +13273,7 @@ window.MT_RT = (function () {
                                   scale=3)
             # --- لیستِ مدل‌ها (مثلِ منوی انتخاب AI) + انتخابِ مدل ---
             _init_map = load_model_map()
-            _init_eng = _ml_engine_of(_init_prov)
+            _init_eng = _ml_engine_of(_init_prov, _init_gem_mode)
             _init_ml = list(_init_map.get(_init_eng) or [])
             _init_mch = _ml_choices(_init_ml)
             _init_mpick = str(_init_map.get("pick", {}).get(_init_eng)
@@ -13172,6 +13284,7 @@ window.MT_RT = (function () {
             with gr.Row(visible=(_init_prov != "auto")) as api_row:
                 api_keys = gr.Textbox(label=TX("app.api_keys", "کلیدهای API شما (با کاما = چرخش خودکار)"),
                                       value=_saved_gk,
+                                      visible=not (_init_prov in ("gemini", "gemini-free") and _init_gem_mode == "gemini-free"),
                                       type="password", scale=3,
                                       elem_id="manga_api_keys")
                 # ردیفِ تودرتو: منوی مدل + ✖ همیشه چسبیده به هم میمانند
@@ -14903,7 +15016,7 @@ window.__mangaAis = {
         LS_KEY = "manga_autotranslate_form_v2"
         JOB_KEY = "manga_job_v1"
         save_form_js = f"""
-(sid, sidBox, inp, prov, keys, model, mlJson, fmt, qual, workers, bubbles, timeout, batchw, maxre, reqdelay, readord, cleanm, device, twopass, fake, cleano, think, safety, mtmode, mtcust, glos, brief) => {{
+(sid, sidBox, inp, prov, gemMode, keys, model, mlJson, fmt, qual, workers, bubbles, timeout, batchw, maxre, reqdelay, readord, cleanm, device, twopass, fake, cleano, think, safety, mtmode, mtcust, glos, brief) => {{
   try {{
     const realSid = (sid || sidBox || "").toString().trim();
     const clean = (v) => {{
@@ -14914,6 +15027,7 @@ window.__mangaAis = {
       sid: realSid,
       inp: clean(inp),
       prov: clean(prov),
+      gemini_mode: clean(gemMode) || "gemini-key",
       keys: clean(keys),
       model: clean(model) || "auto",
       ml: (() => {{ try {{ const s = String(mlJson || "").trim(); if (s.startsWith("{{")) return JSON.parse(s); if (s.startsWith("[")) return JSON.parse(s); return []; }} catch (e) {{ return []; }} }})(),
@@ -15473,8 +15587,17 @@ window.__mangaAis = {
 """
 
         def _do_test_key(provider_v, api_keys_v, model_v, api_base_v,
-                         models_v=None, aistudio_cookie_v=None):
-            prov = str(provider_v or "").strip()
+                         models_v=None, aistudio_cookie_v=None,
+                         gemini_mode_v="gemini-key"):
+            prov = _effective_provider(provider_v, gemini_mode_v)
+            if prov == "gemini-free":
+                try:
+                    from manga import test_api_keys, format_key_test_text
+                    res = test_api_keys("", "gemini-free", "",
+                                        model=_model_str(model_v))
+                    return gr.update(value=format_key_test_text(res), visible=True)
+                except Exception as _e:
+                    return gr.update(value=f"خطا در تست: {_e}", visible=True)
             if prov == "aistudio":
                 try:
                     from manga import (aistudio_cookie_status,
@@ -15525,11 +15648,15 @@ window.__mangaAis = {
                 from manga import test_api_keys, format_key_test_text
             except Exception as e:
                 return gr.update(value=f"خطا در تست: {e}", visible=True)
-            prov = str(provider_v or "").strip()
+            prov = _effective_provider(provider_v, gemini_mode_v)
             if prov == "auto":
                 lines = []
-                _cands = [("Gemini", "gemini", "", str(api_keys_v or ""),
-                           _model_str(model_v))]
+                if str(gemini_mode_v or "").strip() == "gemini-free":
+                    _cands = [("Gemini Free", "gemini-free", "", "",
+                               _model_str(model_v))]
+                else:
+                    _cands = [("Gemini", "gemini", "", str(api_keys_v or ""),
+                               _model_str(model_v))]
                 for m in (models_v or []):
                     if isinstance(m, dict) and str(m.get("name") or "").strip():
                         _cands.append((str(m.get("name")).strip(), "custom",
@@ -15567,27 +15694,32 @@ window.__mangaAis = {
                             thinking_v, safety_v, max_tokens_v, max_tokens_custom_v,
                             models_v,
                             glossary_text_v, story_brief_v,
+                            gemini_mode_v="gemini-key",
                             *tone_args):
             _t_prep = time.time()
-            _cfg_keys = ""
-            try:
-                if _keys_disk_allowed():
-                    _cfg_keys = str(load_config().get("gemini_keys")
-                                    or "").strip()
-            except Exception:
+            _eff_prov0 = _effective_provider(provider_v, gemini_mode_v)
+            if _eff_prov0 != "gemini-free":
                 _cfg_keys = ""
-            if not str(api_keys_v or "").strip():
-                api_keys_v = ((_cfg_keys
-                               if _keys_disk_allowed() else "")
-                              or os.environ.get("GEMINI_API_KEY", "").strip())
-            elif str(api_keys_v or "").strip() != _cfg_keys:
                 try:
                     if _keys_disk_allowed():
-                        _c = load_config()
-                        _c["gemini_keys"] = str(api_keys_v or "").strip()
-                        save_config(_c)
+                        _cfg_keys = str(load_config().get("gemini_keys")
+                                        or "").strip()
                 except Exception:
-                    pass
+                    _cfg_keys = ""
+                if not str(api_keys_v or "").strip():
+                    api_keys_v = ((_cfg_keys
+                                   if _keys_disk_allowed() else "")
+                                  or os.environ.get("GEMINI_API_KEY", "").strip())
+                elif str(api_keys_v or "").strip() != _cfg_keys:
+                    try:
+                        if _keys_disk_allowed():
+                            _c = load_config()
+                            _c["gemini_keys"] = str(api_keys_v or "").strip()
+                            save_config(_c)
+                    except Exception:
+                        pass
+            else:
+                api_keys_v = ""
             ocr_lang_v = _ocr_lang_norm(ocr_lang_v)
             sid = (sid or sid_box_v or "").strip()
             sid = _find_active_sid(sid) or sid
@@ -15694,7 +15826,8 @@ window.__mangaAis = {
                 return _pack("🚀  شروع ترجمه",
                              "❌ فونت فارسی روی سرور نیست — یک .ttf آپلود کنید.")
 
-            prov_s = str(provider_v or "").strip()
+            prov_s = _effective_provider(provider_v, gemini_mode_v)
+            provider_v = prov_s or provider_v
             _models_now = [m for m in (models_v or [])
                            if isinstance(m, dict)
                            and str(m.get("name") or "").strip()]
@@ -15710,7 +15843,8 @@ window.__mangaAis = {
                     f"(provider={prov_s}، model={str(model_v or '')[:40]}) — فقط همین.")
             elif prov_s == "auto":
                 _ap, _ab, _ak, _am, _auto_log_lines, _auto_rest = resolve_ai_auto(
-                    _models_now, str(api_keys_v or ""), _model_str(model_v))
+                    _models_now, str(api_keys_v or ""), _model_str(model_v),
+                    gemini_mode=str(gemini_mode_v or "gemini-key"))
                 if not _ap:
                     return _pack(
                         "🚀  شروع ترجمه",
@@ -15720,7 +15854,7 @@ window.__mangaAis = {
                           "به «لیست مدل‌ها» اضافه کنید.")
                 prov_s, api_base_v, api_keys_v, model_v = _ap, _ab, _ak, _am
                 provider_v = prov_s
-            elif prov_s and prov_s not in ("gemini", "custom", "aistudio"):
+            elif prov_s and prov_s not in ("gemini", "gemini-free", "custom", "aistudio"):
                 return _pack(
                     "🚀  شروع ترجمه",
                     f"❌ مدلِ «{prov_s}» در «لیست مدل‌ها» پیدا نشد — بعد از رفرش، "
@@ -15840,8 +15974,10 @@ window.__mangaAis = {
             if _mpick and _mpick != "auto":
                 _mstr = _mpick
             else:
-                _mstr = _models_join(_ml_names(_ml_lst)
-                                     or ["gemini-3.5-flash-lite"])
+                _fb_ml = (_ML_FREE_DEFAULT_MODELS if prov_s == "gemini-free"
+                          else (["gpt-4o-mini"] if prov_s == "custom"
+                                else ["gemini-3.5-flash-lite"]))
+                _mstr = _models_join(_ml_names(_ml_lst) or _fb_ml)
             _by_m = {str(x.get("model") or "").strip(): x for x in _ml_lst}
 
             def _sv(nm, k, hi):
@@ -16142,10 +16278,17 @@ window.__mangaAis = {
                 job["_rt_config"] = {
                     "font_by_style": reader_fonts, "active_tones": active_tones,
                     "provider": prov_s, "api_base": str(api_base_v or ""),
-                    "model": _model_str(model_v).split(",")[0],
+                    "model": (_model_str(_mstr) or _model_str(model_v)).split(",")[0],
                     "api_key": str(api_keys_v or ""), "font": str(font_v or ""),
                     "ocr_langs": str(ocr_lang_v or "en").split(),
                     "reading_order": str(readord_v or "rtl"),
+                    "prompt_mode": sanitize_prompt_mode(prompt_mode_v),
+                    "instruction_text": str(prompt_body_v or "").strip(),
+                    "deep_thinking": bool(thinking_v if thinking_v is not None else True),
+                    "safety_settings": bool(safety_v),
+                    "max_tokens_mode": _mt_mode_c,
+                    "max_tokens_custom": int(_mtc_c if _mt_mode_c == "custom" else 4096),
+                    "api_timeout": float(timeout_v or 30.0),
                 }
                 _old_slicer = job.get("live_slicer")
             if _old_slicer:
@@ -16207,23 +16350,33 @@ window.__mangaAis = {
             )
 
         def _on_provider_change(p, models, bank, cur_base, cur_key,
-                                 cur_model, ml_map):
+                                 cur_model, ml_map, gem_mode="gemini-key"):
             bank = dict(bank or {})
             v = str(p or "").strip()
+            gm = str(gem_mode or "gemini-key").strip()
+            if gm not in ("gemini-key", "gemini-free"):
+                gm = "gemini-key"
+            eff = _effective_provider(v, gm)
+            is_gemini_ui = (v in ("gemini", "gemini-free"))
+            is_gemini_free = (eff == "gemini-free")
             on_auto = (v == "auto")
             is_custom = (v == "custom")
             is_aistudio = (v == "aistudio")
             mine = v in _cm_names(models)
             last = str(bank.get("_last") or "").strip()
+            last_gm = str(bank.get("_last_gm") or "gemini-key").strip()
             if last in ("gemini", "custom") and last != v:
                 bank[last] = {"base": str(cur_base or ""),
                               "key": str(cur_key or ""),
                               "model": _model_str(cur_model)}
+            elif last in ("gemini", "gemini-free") and is_gemini_ui and last_gm != gm and last_gm == "gemini-key":
+                bank["gemini"] = {"base": "", "key": str(cur_key or ""),
+                                  "model": _model_str(cur_model)}
             # لیستِ مدلها برایِ هر سرویس جداست — انتخابِ سرویسِ قبلی
             # در لیستِ خودش ذخیره میشود و سرویسِ تازه لیستِ خودش را میآورد
             ml_map = _ml_map_sanitize(ml_map)
-            new_eng = _ml_engine_of(v)
-            last_eng = _ml_engine_of(last) if last else ""
+            new_eng = _ml_engine_of(v, gm)
+            last_eng = _ml_engine_of(last, last_gm) if last else ""
             if last_eng and last_eng != new_eng:
                 _pk = _model_str(cur_model)
                 if _pk:
@@ -16235,6 +16388,7 @@ window.__mangaAis = {
             if not _pv or _pv not in _ch_new:
                 _pv = "auto"
             bank["_last"] = v
+            bank["_last_gm"] = gm
             saved = bank.get(v) if v in ("gemini", "custom") else {}
             saved = saved if isinstance(saved, dict) else {}
             nb = str(saved.get("base") or "")
@@ -16248,14 +16402,21 @@ window.__mangaAis = {
                 nk = str(cur_key or "").strip() or _gk
             info = _cm_info_html(models, v) if mine else ""
             row_vis = not on_auto and not mine
-            key_vis = row_vis and not is_aistudio
-            _lbl = ("مدل — auto = خودش انتخاب میکند — ↻ فهرستِ"
-                    " کاملِ رایگان را میگیرد") if is_aistudio else \
-                "مدل — auto = خودش انتخاب میکند"
+            key_vis = row_vis and not is_aistudio and not is_gemini_free
+            if is_aistudio:
+                _lbl = ("مدل — auto = خودش انتخاب میکند — ↻ فهرستِ"
+                        " کاملِ رایگان را میگیرد")
+            elif is_gemini_free:
+                _lbl = "مدل رایگان Gemini (بدون کلید — استریم)"
+            else:
+                _lbl = "مدل — auto = خودش انتخاب میکند"
             mdl_upd = gr.update(visible=row_vis, label=_lbl,
                                 choices=_ch_new, value=_pv)
-            key_upd = gr.update(visible=key_vis, value=("" if is_aistudio else nk))
-            if not nk and str(cur_key or "").strip() and not is_aistudio:
+            if is_aistudio or is_gemini_free:
+                key_upd = gr.update(visible=False)
+            elif nk:
+                key_upd = gr.update(visible=key_vis, value=nk)
+            else:
                 key_upd = gr.update(visible=key_vis)
             return (gr.update(visible=is_custom, value=nb),
                     gr.update(visible=row_vis),
@@ -16268,11 +16429,13 @@ window.__mangaAis = {
                     bank,
                     gr.update(visible=mine),
                     gr.update(visible=False),
-                    gr.update(visible=(v == "gemini" or v == "aistudio")),
+                    gr.update(visible=(eff in ("gemini", "gemini-free", "aistudio"))),
                     gr.update(visible=is_aistudio),
                     gr.update(visible=is_aistudio),
                     ml_map,
-                    json.dumps(ml_map, ensure_ascii=False))
+                    json.dumps(ml_map, ensure_ascii=False),
+                    gr.update(visible=is_gemini_ui),
+                    gr.update(visible=is_gemini_ui and is_gemini_free))
 
         def _cm_edit_start(prov, models):
             nm = str(prov or "").strip()
@@ -16326,17 +16489,28 @@ window.__mangaAis = {
                     gr.update(visible=False))
 
         try:
+            _prov_chg_in = [provider, custom_models_state, fields_bank,
+                            api_base, api_keys, model, model_list_state,
+                            gemini_mode]
+            _prov_chg_out = [api_base, api_row, api_keys, model,
+                             add_model_btn, cm_hint_md, cm_info_md,
+                             cm_del_btn, fields_bank,
+                             cm_edit_btn, cm_save_btn, model_ref_btn,
+                             aistudio_row, aistudio_accounts_html,
+                             model_list_state, ml_json_box,
+                             gemini_mode_row, gemini_free_hint]
             provider.change(
                 _on_provider_change,
-                inputs=[provider, custom_models_state, fields_bank,
-                        api_base, api_keys, model, model_list_state],
-                outputs=[api_base, api_row, api_keys, model,
-                         add_model_btn, cm_hint_md, cm_info_md,
-                         cm_del_btn, fields_bank,
-                         cm_edit_btn, cm_save_btn, model_ref_btn,
-                         aistudio_row, aistudio_accounts_html,
-                         model_list_state, ml_json_box],
+                inputs=_prov_chg_in,
+                outputs=_prov_chg_out,
                 api_name="toggle_custom_base",
+            )
+            gemini_mode.change(
+                _on_provider_change,
+                inputs=_prov_chg_in,
+                outputs=_prov_chg_out,
+                api_name="toggle_gemini_mode",
+                queue=False,
             )
         except Exception:
             pass
@@ -16350,7 +16524,7 @@ window.__mangaAis = {
     const b = document.getElementById('manga_model_ref');
     if (b) {
       const v = String(p || '').trim();
-      b.style.display = (v === 'gemini' || v === 'aistudio') ? '' : 'none';
+      b.style.display = (v === 'gemini' || v === 'gemini-free' || v === 'aistudio') ? '' : 'none';
     }
   } catch (e) {}
 }""",
@@ -16545,8 +16719,16 @@ window.__mangaAis = {
     }
     if (!Array.isArray(models)) models = [];
     let url = '';
+    let gemFree = false;
+    try {
+      const gr = document.getElementById('manga_gemini_mode');
+      const chk = gr && gr.querySelector('input:checked');
+      gemFree = !!(chk && String(chk.value || '').trim() === 'gemini-free');
+    } catch (e) {}
     if (provInp === 'aistudio') {
       url = 'https://aistudio.google.com/';
+    } else if (provInp === 'gemini-free' || (provInp === 'gemini' && gemFree)) {
+      url = 'https://gemini.google.com/app';
     } else if (provInp === 'gemini' || provInp === 'auto' || provInp === '') {
       url = GEM;
     } else if (provInp === 'custom') {
@@ -16587,11 +16769,11 @@ window.__mangaAis = {
             except Exception:
                 return None
 
-        def _ml_on_pick(pick, prov, m):
+        def _ml_on_pick(pick, prov, m, gem_mode="gemini-key"):
             """انتخابِ مدل → ذخیرهٔ انتخابش برایِ همین سرویس +
             باز شدنِ ردیفِ ویرایشِ temp/topPِ همان مدل."""
             nm = str(pick or "").strip()
-            eng = _ml_engine_of(prov)
+            eng = _ml_engine_of(prov, gem_mode)
             m = _ml_map_sanitize(m)
             lst = list(m.get(eng) or [])
             m["pick"][eng] = nm or "auto"
@@ -16617,10 +16799,10 @@ window.__mangaAis = {
                     gr.update(visible=False), m,
                     json.dumps(m, ensure_ascii=False))
 
-        def _ml_open(pick, prov, m):
+        def _ml_open(pick, prov, m, gem_mode="gemini-key"):
             """دکمهٔ «➕ افزودن مدل» → ردیفِ افزودنِ مدلِ تازه."""
             nm = str(pick or "").strip()
-            eng = _ml_engine_of(prov)
+            eng = _ml_engine_of(prov, gem_mode)
             lst = list((m or {}).get(eng) or [])
             names = _ml_names(lst)
             if nm and nm != "auto" and nm in names:
@@ -16637,7 +16819,7 @@ window.__mangaAis = {
             return (gr.update(visible=True), gr.update(value=""),
                     gr.update(value=""), gr.update(value=""))
 
-        def _ml_save(name, temp, topp, prov, m, pick):
+        def _ml_save(name, temp, topp, prov, m, pick, gem_mode="gemini-key"):
             """ذخیرهٔ مدل + temp/topP در لیستِ همین سرویس
             (ویرایشِ همان نام = جایگزینی)."""
             nm = str(name or "").strip()
@@ -16649,7 +16831,7 @@ window.__mangaAis = {
                 t = _model_default_temp(nm)
             if p is None:
                 p = _model_default_topp(nm)
-            eng = _ml_engine_of(prov)
+            eng = _ml_engine_of(prov, gem_mode)
             m = _ml_map_sanitize(m)
             lst = list(m.get(eng) or [])
             lst2 = [dict(x) for x in lst
@@ -16663,10 +16845,10 @@ window.__mangaAis = {
                     gr.update(value=str(t)),
                     gr.update(value=str(p)))
 
-        def _ml_del(pick, prov, m):
+        def _ml_del(pick, prov, m, gem_mode="gemini-key"):
             """حذفِ مدلِ انتخابی از لیستِ همین سرویس."""
             nm = str(pick or "").strip()
-            eng = _ml_engine_of(prov)
+            eng = _ml_engine_of(prov, gem_mode)
             m = _ml_map_sanitize(m)
             lst = list(m.get(eng) or [])
             m[eng] = [dict(x) for x in lst
@@ -16677,8 +16859,9 @@ window.__mangaAis = {
                     gr.update(value=""), gr.update(value=""))
 
         def _refresh_model_list(provider_v, api_keys_v, api_base_v, model_v,
-                                aistudio_cookie_v=None, ml_state=None):
-            prov0 = str(provider_v or "").strip()
+                                aistudio_cookie_v=None, ml_state=None,
+                                gemini_mode_v="gemini-key"):
+            prov0 = _effective_provider(provider_v, gemini_mode_v)
             _mlm = _ml_map_sanitize(ml_state or {})
             _eng = _ml_engine_of(prov0)
             _ml0 = list(_mlm.get(_eng) or [])
@@ -16696,6 +16879,16 @@ window.__mangaAis = {
                         out.append(m)
                 return out
 
+            if prov0 == "gemini-free":
+                from manga import gemini_free_models
+                models = list(gemini_free_models())
+                merged = _ml_merge(_ml0, models)
+                _added = len(merged) - len(_ml0)
+                _mlm[_eng] = merged
+                return _ml_pack(
+                    _mlm, _eng, _pick,
+                    label=(f"مدل رایگان Gemini — {len(models)} مدل آماده"
+                           + (f" (+{_added} تازه به لیست)" if _added else "")))
             if prov0 == "aistudio":
                 ck = str(aistudio_cookie_v or "").strip()
                 if not ck:
@@ -16819,7 +17012,7 @@ window.__mangaAis = {
             model_ref_btn.click(
                 _refresh_model_list,
                 inputs=[provider, api_keys, api_base, model,
-                        aistudio_active, model_list_state],
+                        aistudio_active, model_list_state, gemini_mode],
                 outputs=[model_list_state, ml_json_box, model],
                 api_name="refresh_models", show_progress="full")
         except Exception:
@@ -16829,7 +17022,7 @@ window.__mangaAis = {
         try:
             model.change(
                 _ml_on_pick,
-                inputs=[model, provider, model_list_state],
+                inputs=[model, provider, model_list_state, gemini_mode],
                 outputs=[ml_add_row, ml_name, ml_temp, ml_topp, ml_del_btn,
                          model_list_state, ml_json_box],
                 queue=False)
@@ -16838,7 +17031,7 @@ window.__mangaAis = {
         try:
             ml_add_open_btn.click(
                 _ml_open,
-                inputs=[model, provider, model_list_state],
+                inputs=[model, provider, model_list_state, gemini_mode],
                 outputs=[ml_add_row, ml_name, ml_temp, ml_topp],
                 queue=False)
         except Exception:
@@ -16847,7 +17040,7 @@ window.__mangaAis = {
             ml_save_btn.click(
                 _ml_save,
                 inputs=[ml_name, ml_temp, ml_topp, provider,
-                        model_list_state, model],
+                        model_list_state, model, gemini_mode],
                 outputs=[model_list_state, ml_json_box, model, ml_del_btn,
                          ml_add_row, ml_name, ml_temp, ml_topp],
                 queue=False)
@@ -16856,7 +17049,7 @@ window.__mangaAis = {
         try:
             ml_del_btn.click(
                 _ml_del,
-                inputs=[model, provider, model_list_state],
+                inputs=[model, provider, model_list_state, gemini_mode],
                 outputs=[model_list_state, ml_json_box, model, ml_del_btn,
                          ml_add_row, ml_name, ml_temp, ml_topp],
                 queue=False)
@@ -17047,7 +17240,7 @@ window.__mangaAis = {
     const inp = document.querySelector('#manga_provider_row input, #manga_provider_row select');
     if (inp) {
       const cur = String(inp.value || '').trim();
-      const valid = ['auto', 'gemini', 'custom'].concat(names);
+      const valid = ['auto', 'gemini', 'gemini-free', 'custom'].concat(names);
       if (cur && valid.indexOf(cur) < 0) {
         const fb = names.length ? 'auto' : 'gemini';
         try {
@@ -17099,7 +17292,8 @@ window.__mangaAis = {
             pass
 
         _BACKUP_FIELDS = [
-            ("provider", provider), ("api_base", api_base),
+            ("provider", provider), ("gemini_mode", gemini_mode),
+            ("api_base", api_base),
             ("api_keys", api_keys), ("model", model),
             ("ocr_lang", ocr_lang), ("out_fmt", out_fmt),
             ("quality", quality), ("workers", workers),
@@ -17225,7 +17419,8 @@ window.__mangaAis = {
                         ups[_mi] = gr.update(value=_mv)
                         save_model_map(_mv)
                         _imp_eng = _ml_engine_of(
-                            str(st.get("provider") or "").strip())
+                            str(st.get("provider") or "").strip(),
+                            str(st.get("gemini_mode") or "").strip())
                         _imp_lst = list(_mv.get(_imp_eng) or [])
                         _imp_ch = _ml_choices(_imp_lst)
                         _imp_pk = str(st.get("model") or "").strip()
@@ -17251,6 +17446,16 @@ window.__mangaAis = {
                 save_custom_models(merged)
                 _ch = _ai_choices(merged)
                 _imp = str(st.get("provider") or "").strip()
+                if _imp == "gemini-free":
+                    _imp = "gemini"
+                    _gm_i = next((i for i, (k, _) in enumerate(
+                        _BACKUP_FIELDS) if k == "gemini_mode"), -1)
+                    if _gm_i >= 0:
+                        ups[_gm_i] = gr.update(value="gemini-free")
+                    _pr_i = next((i for i, (k, _) in enumerate(
+                        _BACKUP_FIELDS) if k == "provider"), -1)
+                    if _pr_i >= 0:
+                        ups[_pr_i] = gr.update(value="gemini")
                 _old = str(prov_cur or "").strip()
                 _newv = _imp if _imp in _ch else (
                     _old if _old in _ch
@@ -17368,14 +17573,15 @@ window.__mangaAis = {
         except Exception:
             pass
 
-        def _prompt_preview_update(mode_v, prov_v, mdl_v):
+        def _prompt_preview_update(mode_v, prov_v, mdl_v, gm_v="gemini-key"):
             try:
-                return gr.update(value=resolve_prompt_preview(mode_v, prov_v, mdl_v, None))
+                return gr.update(value=resolve_prompt_preview(
+                    mode_v, _effective_provider(prov_v, gm_v), mdl_v, None))
             except Exception as e:
                 return gr.update(value=f"خطا در پیش‌نمایش پرامپت: {e}")
         try:
-            _pp_inputs = [prompt_mode, provider, model]
-            for _pp_comp in (prompt_mode, provider, model):
+            _pp_inputs = [prompt_mode, provider, model, gemini_mode]
+            for _pp_comp in (prompt_mode, provider, model, gemini_mode):
                 _pp_comp.change(
                     _prompt_preview_update, inputs=_pp_inputs,
                     outputs=[prompt_preview_body],
@@ -17396,7 +17602,7 @@ window.__mangaAis = {
                     aistudio_active,
                     deep_thinking, safety_settings, max_tokens, max_tokens_custom,
                     custom_models_state,
-                    glossary_text, story_brief,
+                    glossary_text, story_brief, gemini_mode,
                 ] + tone_uploads + tone_enables,
             outputs=[session_id, sid_box, run_btn, log_box, dl_btn, btn_view, result_group, viewer_html, html_state,
                      dl_btn_debug, btn_view_debug, debug_row, html_debug_state,
@@ -17431,7 +17637,7 @@ window.__mangaAis = {
             _test_evt = test_key_btn.click(
                 _do_test_key,
                 inputs=[provider, api_keys, model, api_base,
-                        custom_models_state, aistudio_active],
+                        custom_models_state, aistudio_active, gemini_mode],
                 outputs=[test_key_out],
             )
             try:
@@ -17488,7 +17694,7 @@ window.__mangaAis = {
             pass
 
         _save_inputs = [
-            session_id, sid_box, inp_path, provider, api_keys, model, ml_json_box,
+            session_id, sid_box, inp_path, provider, gemini_mode, api_keys, model, ml_json_box,
             out_fmt, quality,
             workers, bubbles, timeout, batchw, maxre, reqdelay, readord,
             clean_method, device, two_pass, fake_test, clean_only,
@@ -17515,7 +17721,7 @@ window.__mangaAis = {
         except Exception:
             pass
 
-        for _comp in (api_keys, provider, model, out_fmt, inp_path, glossary_text):
+        for _comp in (api_keys, provider, gemini_mode, model, out_fmt, inp_path, glossary_text):
             try:
                 _comp.change(fn=None, inputs=_save_inputs, outputs=[], js=save_form_js)
             except Exception:
@@ -17616,6 +17822,8 @@ window.__mangaAis = {
 
             def u_prov(models_now):
                 v = str(data.get("prov") or "").strip()
+                if v == "gemini-free":
+                    v = "gemini"
                 if not v or v.lower() in ("null", "undefined"):
                     return gr.update()
                 try:
@@ -17682,7 +17890,28 @@ window.__mangaAis = {
                     {"gemini": _ml_sanitize(_old_ml + _seed_ml),
                      "aistudio": _ml_sanitize(_old_ml + _seed_ml),
                      "custom": [], "pick": {}})
-            _rest_eng = _ml_engine_of(str(data.get("prov") or "").strip())
+            _rest_prov = str(data.get("prov") or "").strip()
+            if _rest_prov == "gemini-free":
+                _rest_prov = "gemini"
+            _rest_gm = str(data.get("gemini_mode") or "gemini-key").strip()
+            if _rest_gm not in ("gemini-key", "gemini-free"):
+                _rest_gm = "gemini-key"
+            if str(data.get("prov") or "").strip() == "gemini-free":
+                _rest_gm = "gemini-free"
+            _rest_prov_eff = _rest_prov or _init_prov
+            _rest_is_gem = (_rest_prov_eff == "gemini")
+            _rest_is_gf = (_rest_is_gem and _rest_gm == "gemini-free")
+            _rest_eng = _ml_engine_of(_rest_prov_eff, _rest_gm)
+
+            def u_keys_rest():
+                if _rest_is_gf or _rest_prov_eff == "aistudio":
+                    return gr.update(visible=False)
+                if "keys" not in data or data.get("keys") is None:
+                    return gr.update()
+                s = str(data.get("keys") or "").strip()
+                if s.lower() in ("null", "undefined"):
+                    return gr.update()
+                return gr.update(value=s)
 
             def u_model_pick():
                 if _ml_rest is None:
@@ -17738,7 +17967,10 @@ window.__mangaAis = {
                 html if vis else gr.update(),
                 u_str("inp"),
                 u_prov(models_now),
-                u_str("keys"),
+                gr.update(value=_rest_gm),
+                gr.update(visible=_rest_is_gem),
+                gr.update(visible=_rest_is_gf),
+                u_keys_rest(),
                 u_model_pick(),
                 u_str("fmt"),
                 u_num("qual"),
@@ -17766,7 +17998,7 @@ window.__mangaAis = {
 
         _restore_outputs = [
             session_id, sid_box, run_btn, log_box, dl_btn, btn_view, result_group, viewer_html, html_state,
-            inp_path, provider, api_keys, model, out_fmt, quality,
+            inp_path, provider, gemini_mode, gemini_mode_row, gemini_free_hint, api_keys, model, out_fmt, quality,
             workers, bubbles, timeout, batchw, maxre, reqdelay, readord,
             clean_method, device, two_pass, fake_test, clean_only,
             deep_thinking, safety_settings, max_tokens, max_tokens_custom,
@@ -18469,7 +18701,8 @@ window.__mangaAis = {
                 if not cfg:
                     provider, base, keys, model, temp, top_p = _rt_resolve_ai({})
                     cfg = dict(provider=provider, api_base=base, api_key=keys,
-                               model=model, temperature=temp, top_p=top_p, font=find_font())
+                               model=model, temperature=temp, top_p=top_p,
+                               font=find_font(), prompt_mode="professional")
                 cfg["models"] = _rt_models_list()
                 return json.dumps(rc.api("open", {"ctx": ctx, "cfg": cfg}), ensure_ascii=False)
             return json.dumps({"ok": False, "error": "صفحه را دوباره از نمایش باز کنید"}, ensure_ascii=False)

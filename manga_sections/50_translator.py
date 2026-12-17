@@ -524,7 +524,9 @@ class MangaTranslator:
         device_pref: str = "auto",
         glossary_path: Optional[str] = None,
         story_brief: bool = False,
+        retouch_mode: bool = False,
     ):
+        self.retouch_mode = bool(retouch_mode)
         self.fake_translate = bool(fake_translate)
         self.clean_only = bool(clean_only)
         self._name_glossary: Dict[str, str] = {}
@@ -604,7 +606,7 @@ class MangaTranslator:
         else:
             keys = [k.strip() for k in api_key if k and str(k).strip()]
         random.shuffle(keys)
-        if not keys and self.provider not in ("ollama", "aistudio"):
+        if not keys and self.provider not in ("ollama", "aistudio", "gemini-free"):
             raise ValueError(f"حداقل یک کلید API برای {provider} لازم است.")
         if not keys and provider == "aistudio":
             raise ValueError("کوکی AI Studio لازم است (حالت aistudio).")
@@ -626,9 +628,9 @@ class MangaTranslator:
         self.model_name_raw = (model_name or "").strip()
         _user_models = parse_model_list(self.model_name_raw)
         self.model_list = _user_models
-        self.model_name = (_user_models[0] if _user_models
-                           else (self.provider_cfg.get("default_model")
-                                 or "gemini-3.5-flash-lite")).strip()
+        _def_m = self.provider_cfg.get("default_model") or (
+            "gpt-4o-mini" if provider == "custom" else "gemini-3.5-flash-lite")
+        self.model_name = (_user_models[0] if _user_models else _def_m).strip()
         self._model_cascade: List[str] = []
         self._model_index: int = 0
         self._last_good_model: str = ""
@@ -998,20 +1000,43 @@ class MangaTranslator:
 
         self.det = None
         self.det_confidence = float(getattr(self, "det_confidence", 0.28) or 0.28)
-        try:
-            print("[*] بارگذاری مدل تشخیص حباب…")
-            self.det = RTDetrV2ONNXDetector(
-                prefer_gpu=self.use_gpu,
-                conf_thresh=self.det_confidence,
-                iou_thresh=0.45,
-                threads=max(1, int(self.max_workers or 2)),
-                multi_scale=(self._ocr_backend_name == "rapidocr"),
-            )
-        except Exception as e:
-            print(f"[!] RT-DETR لود نشد ({e}). در صورت پشتیبانی موتور، OCR صفحه اجرا می‌شود.")
-            self.det = None
+        if not getattr(self, "retouch_mode", False):
+            try:
+                print("[*] بارگذاری مدل تشخیص حباب…")
+                self.det = RTDetrV2ONNXDetector(
+                    prefer_gpu=self.use_gpu,
+                    conf_thresh=self.det_confidence,
+                    iou_thresh=0.45,
+                    threads=max(1, int(self.max_workers or 2)),
+                    multi_scale=(self._ocr_backend_name == "rapidocr"),
+                )
+            except Exception as e:
+                print(f"[!] RT-DETR لود نشد ({e}). در صورت پشتیبانی موتور، OCR صفحه اجرا می‌شود.")
+                self.det = None
 
-        if self.provider_type == "gemini":
+        if self.provider_type == "gemini-free":
+            self._key_index = 0
+            self.client = None
+            self.openai_client = None
+            _gf_def = []
+            try:
+                _gf_def = list(gemini_free_models())
+            except Exception:
+                _gf_def = ["gemini-3.6-flash", "gemini-4-hydrogen",
+                           "gemini-3.8-flash", "gemini-3.5-flash-thinking",
+                           "gemini-flash-lite"]
+            _user_gf = [m for m in (getattr(self, "model_list", None) or [])
+                        if str(m or "").strip()]
+            self._model_cascade = _user_gf or _gf_def
+            if self.model_name and self.model_name not in self._model_cascade:
+                self._model_cascade = [self.model_name] + list(self._model_cascade)
+            self.model_name = self._model_cascade[0]
+            if len(self._model_cascade) > 1:
+                print(f"[*] مترجم: {self.model_name} (gemini-free — بدون کلید "
+                      f"| +{len(self._model_cascade) - 1} فال‌بک)")
+            else:
+                print(f"[*] مترجم: {self.model_name} (gemini-free — بدون کلید)")
+        elif self.provider_type == "gemini":
             if not _HAS_GEMINI and _HAS_OPENAI:
                 print("[!] google-genai روی این دستگاه نیست → "
                       "Gemini از مسیر سازگار openai (SDK واقعی) اجرا می‌شود")
@@ -1042,12 +1067,9 @@ class MangaTranslator:
             else:
                 print(f"[*] مترجم: {self.model_name}")
         else:
-
-            if not _HAS_OPENAI:
-                raise ImportError(
-                    "برای استفاده از OpenAI / DeepSeek / Groq / ... باید openai نصب باشد:\n"
-                    "  pip install openai"
-                )
+            if not _HAS_OPENAI and self.provider_type == "openai" \
+                    and not self.clean_only and not self.fake_translate:
+                print("[!] openai نصب نیست — مسیرِ HTTP/SSE مستقیم استفاده می‌شود.")
             self._key_index = 0
             if not self.clean_only and not self.fake_translate:
                 self._apply_api_key(self._api_keys[0])
@@ -1698,7 +1720,8 @@ class MangaTranslator:
             user_list.insert(0, primary)
 
         if user_list:
-            if self.provider_type == "aistudio" and len(user_list) > 1:
+            if (self.provider_type == "aistudio" and len(user_list) > 1
+                    and not getattr(self, "retouch_mode", False)):
                 try:
                     from manga import aistudio_list_models
                     _ck0 = str(self._current_api_key() or "")
@@ -1722,6 +1745,11 @@ class MangaTranslator:
             print(f"[*] مدل‌هایِ انتخابیِ شما: {' → '.join(user_list)}"
                   " — فقط همین‌ها استفاده می‌شوند.")
             return user_list
+
+        if getattr(self, "retouch_mode", False):
+            static = self._static_fallback_models(primary or "gemini-3.5-flash-lite")
+            kept = [m for m in static if m not in getattr(self, "_model_banned", set())]
+            return kept or static
 
         discovered: List[str] = []
         if self.provider_type == "aistudio" and not user_list:
@@ -1971,7 +1999,7 @@ class MangaTranslator:
         return True
 
     def _apply_api_key(self, key: str, timeout_s: float = None) -> None:
-        if self.provider_type == "aistudio":
+        if self.provider_type in ("aistudio", "gemini-free"):
             tls = getattr(self, "_tls", None)
             if tls is not None:
                 tls.api_key = key
@@ -2008,6 +2036,13 @@ class MangaTranslator:
                 tls.client = client
                 tls.api_key = key
         else:
+            if not _HAS_OPENAI:
+                self.openai_client = None
+                tls = getattr(self, "_tls", None)
+                if tls is not None:
+                    tls.openai_client = None
+                    tls.api_key = key
+                return
             oc = self._client_cache.get(cache_key)
             if oc is None:
                 oc = OpenAI(

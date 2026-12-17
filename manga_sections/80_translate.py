@@ -621,7 +621,9 @@ class _MangaTranslatorBody_80:
         except json.JSONDecodeError as e:
             _err = e
             repaired = self._JSON_BRACE_REPAIR.sub(r"}\1", text)
-            for cand in (repaired, text):
+            escaped = re.sub(r'\\u(?![0-9a-fA-F]{4})', r'\\\\u',
+                             re.sub(r'\\(?![\\/"bfnrtu])', r'\\\\', repaired))
+            for cand in (repaired, escaped, text):
                 try:
                     results = json.loads(cand)
                     break
@@ -633,6 +635,17 @@ class _MangaTranslatorBody_80:
                             break
                         except json.JSONDecodeError:
                             continue
+            if results is None:
+                _salv_pages = []
+                try:
+                    self._salvage_stream_pages(text, _salv_pages.extend)
+                except Exception:
+                    _salv_pages = []
+                if _salv_pages:
+                    applied = self._apply_mt_pages(
+                        _salv_pages, regions, region_page)
+                    if applied > 0:
+                        return True
         if results is None:
             raise _err
 
@@ -858,13 +871,14 @@ class _MangaTranslatorBody_80:
                 config_args["response_schema"] = MT_JSON_SCHEMA
             if getattr(self, "deep_thinking", True):
                 try:
-                    # برای فصل‌های بزرگ، فکرِ «high» بخشِ زیادی از
-                    # سقفِ توکنِ خروجی را می‌خورد و JSON قبل از آخرین id
-                    # قطع می‌شود؛ در درخواست‌های بزرگ فکر را low می‌کنیم
-                    # تا سهمِ کاملِ خروجی به خودِ ترجمه برسد.
+                    # برای فصل‌های بزرگ یا مداد retouch، فکرِ «high» بخشِ زیادی
+                    # از زمان/سقفِ توکن را می‌خورد؛ در این حالت فکر را low می‌کنیم
+                    # تا سرعت و ترجمه هر دو عالی بمانند.
                     _n_dlg = len(re.findall(
                         r'\[\s*\d+\s*,\s*"', user_prompt or ""))
-                    _think = "low" if _n_dlg >= 80 else "high"
+                    _think = "low" if (
+                        _n_dlg >= 80 or getattr(self, "retouch_mode", False)
+                    ) else "high"
                     config_args["thinking_config"] = \
                         genai_types.ThinkingConfig(thinking_level=_think)
                 except Exception:
@@ -913,56 +927,46 @@ class _MangaTranslatorBody_80:
             _cfg = config
             while True:
                 try:
-                    if on_item is not None:
-                        _parts: list = []
-                        _stream_err = None
-                        # استریمِ کاملِ همان یک درخواست؛ اگر قبل از اولین
-                        # chunk خطا خورد (شبکه/تایم‌اوت)، فقط یک بار دیگر
-                        # استریم را تکرار میکنیم — هرگز به درخواستِ
-                        # غیراستریمِ دوم نمیرویم.
-                        for _stream_try in range(2):
-                            _parts = []
-                            try:
-                                self._mt_stream_calls = int(getattr(
-                                    self, "_mt_stream_calls", 0)) + 1
-                                for _chunk in client.models.generate_content_stream(
-                                        model=model, contents=user_prompt,
-                                        config=_cfg):
-                                    self._note_gemini_finish(_chunk)
+                    _parts: list = []
+                    _stream_err = None
+                    # استریمِ کاملِ همان یک درخواست؛ اگر قبل از اولین
+                    # chunk خطا خورد (شبکه/تایم‌اوت)، فقط یک بار دیگر
+                    # استریم را تکرار میکنیم — هرگز به درخواستِ
+                    # غیراستریمِ دوم نمیرویم.
+                    for _stream_try in range(2):
+                        _parts = []
+                        try:
+                            self._mt_stream_calls = int(getattr(
+                                self, "_mt_stream_calls", 0)) + 1
+                            for _chunk in client.models.generate_content_stream(
+                                    model=model, contents=user_prompt,
+                                    config=_cfg):
+                                self._note_gemini_finish(_chunk)
+                                _t = None
+                                try:
+                                    _t = _chunk.text
+                                except Exception:
                                     _t = None
-                                    try:
-                                        _t = _chunk.text
-                                    except Exception:
-                                        _t = None
-                                    if not _t:
-                                        continue
-                                    _parts.append(_t)
+                                if not _t:
+                                    continue
+                                _parts.append(_t)
+                                if on_item is not None:
                                     try:
                                         self._salvage_stream_pages(
                                             "".join(_parts), on_item)
                                     except Exception:
                                         pass
-                                _stream_err = None
-                                self._mt_stream_ok = int(getattr(
-                                    self, "_mt_stream_ok", 0)) + 1
-                                break
-                            except Exception as _se:
-                                _stream_err = _se
-                                if _parts:
-                                    raise
-                        if _stream_err is not None and not _parts:
-                            raise _stream_err
-                        text = "".join(_parts)
-                    else:
-                        self._mt_stream_calls = int(getattr(
-                            self, "_mt_stream_calls", 0)) + 1
-                        response = client.models.generate_content(
-                            model=model, contents=user_prompt, config=_cfg,
-                        )
-                        self._mt_stream_ok = int(getattr(
-                            self, "_mt_stream_ok", 0)) + 1
-                        self._note_gemini_finish(response)
-                        text = response.text
+                            _stream_err = None
+                            self._mt_stream_ok = int(getattr(
+                                self, "_mt_stream_ok", 0)) + 1
+                            break
+                        except Exception as _se:
+                            _stream_err = _se
+                            if _parts:
+                                raise
+                    if _stream_err is not None and not _parts:
+                        raise _stream_err
+                    text = "".join(_parts)
                     if not text or not text.strip():
                         _fr = str(getattr(self, "_last_finish_reason", "")
                                   or "")
@@ -1015,7 +1019,7 @@ class _MangaTranslatorBody_80:
         if structured:
             _sys += self._AIS_OUT_CONTRACT
         _th_lvl = None
-        if not structured:
+        if not structured or getattr(self, "retouch_mode", False):
             _th_lvl = "low"
         elif not getattr(self, "deep_thinking", True):
             _th_lvl = "minimal"
@@ -1041,7 +1045,8 @@ class _MangaTranslatorBody_80:
                     temperature=_temp, max_output_tokens=_mot,
                     top_p=_top_p, top_k=64,
                     timeout=_ais_to,
-                    thinking_level=_th_lvl):
+                    thinking_level=_th_lvl,
+                    skip_meta_fetch=bool(getattr(self, "retouch_mode", False))):
                 if on_item is not None:
                     try:
                         self._salvage_stream_pages(
@@ -1055,6 +1060,48 @@ class _MangaTranslatorBody_80:
 
         return self._call_ai_with_timeout(
             _do, label=f"aistudio/{model}", timeout=_ais_to)
+
+    def _translate_with_gemini_free(self, user_prompt: str,
+                                    system_instruction: str,
+                                    *, structured: bool = True,
+                                    timeout: float = None,
+                                    on_item=None) -> str:
+        from manga import gemini_free_client
+        cl = gemini_free_client()
+        model = (self._thread_model() or "gemini-3.6-flash").strip()
+        _sys = str(system_instruction or "").strip()
+        if structured:
+            _sys += self._AIS_OUT_CONTRACT
+        _combined = (f"{_sys}\n\n{user_prompt}").strip() if _sys else str(user_prompt or "")
+        _th_ov = None
+        if "thinking" in model.lower():
+            _th_ov = 0
+        elif not structured or getattr(self, "retouch_mode", False) or not getattr(self, "deep_thinking", True):
+            _th_ov = 4
+        _gf_to = max(
+            90.0,
+            float(timeout or 0.0 or 0.0),
+            float(getattr(self, "api_timeout", 30.0) or 30.0),
+        )
+
+        def _do():
+            last = {}
+            for last in cl.chat_stream(
+                    _combined, model=model, timeout=_gf_to,
+                    think_override=_th_ov):
+                if on_item is not None:
+                    try:
+                        self._salvage_stream_pages(
+                            str(last.get("text") or ""), on_item)
+                    except Exception:
+                        pass
+            text = str((last or {}).get("text") or "")
+            if not text or not text.strip():
+                raise RuntimeError("پاسخ خالی از Gemini رایگان دریافت شد.")
+            return text
+
+        return self._call_ai_with_timeout(
+            _do, label=f"gemini-free/{model}", timeout=_gf_to)
 
     _OAI_PARAM_STRIP = (
         (),
@@ -1113,7 +1160,8 @@ class _MangaTranslatorBody_80:
             kwargs["top_p"] = self.translation_top_p
             if getattr(self, "deep_thinking", True) \
                     and not getattr(self, "_reasoning_unsupported", False):
-                kwargs["reasoning_effort"] = "high"
+                kwargs["reasoning_effort"] = (
+                    "low" if getattr(self, "retouch_mode", False) else "high")
             _mtok = getattr(self, "max_output_tokens", None)
             try:
                 _mtok = int(_mtok) if _mtok else None
@@ -1245,6 +1293,31 @@ class _MangaTranslatorBody_80:
                 raise RuntimeError(f"پاسخ خالی از {self.provider} دریافت شد.")
             return text
 
+        if client is None:
+            url = (self.api_base or "").rstrip("/")
+            if not url.endswith("/chat/completions"):
+                if not url.endswith("/v1"):
+                    url += "/v1"
+                url += "/chat/completions"
+            spay = dict(kwargs, stream=True)
+            def _ext_oai(ev):
+                if not isinstance(ev, dict):
+                    return ""
+                ch = (ev.get("choices") or [None])[0]
+                if not isinstance(ch, dict):
+                    return ""
+                _fr = self._norm_finish_reason(ch.get("finish_reason"))
+                if _fr and _fr != "NONE":
+                    self._last_finish_reason = _fr
+                d = ch.get("delta") or {}
+                return str(d.get("content") or "")
+            text_s = self._raw_api_post_sse(
+                url, {}, spay, label=f"{self.provider}/{model}",
+                extract_delta=_ext_oai, timeout_s=_eff_t, on_item=on_item)
+            if text_s and text_s.strip():
+                return text_s
+            raise RuntimeError(f"پاسخ خالی از {self.provider} دریافت شد.")
+
         if structured:
             def _do_stream():
                 parts: list = []
@@ -1345,9 +1418,73 @@ class _MangaTranslatorBody_80:
         obj = self._call_ai_with_timeout(_do, label=label)
         return obj
 
+    def _raw_api_post_sse(self, url: str, headers: dict, payload: dict,
+                          label: str, extract_delta, timeout_s: float = None,
+                          on_item=None) -> str:
+        import urllib.request as _ureq
+        import urllib.error as _uerr
+
+        key = self._current_api_key()
+        hdrs = {
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream",
+            "User-Agent": "Mozilla/5.0",
+        }
+        hdrs.update(headers or {})
+        if key and "Authorization" not in hdrs:
+            hdrs["Authorization"] = "Bearer " + key
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        to = max(90.0, float(timeout_s or getattr(self, "api_timeout", 30.0) or 30.0))
+
+        def _do():
+            req = _ureq.Request(url, data=data, method="POST", headers=hdrs)
+            parts = []
+            try:
+                with _ureq.urlopen(req, timeout=to) as resp:
+                    for raw_ln in resp:
+                        try:
+                            ln = raw_ln.decode("utf-8", "ignore").strip()
+                        except Exception:
+                            continue
+                        if not ln.startswith("data:"):
+                            continue
+                        ev_s = ln[5:].strip()
+                        if not ev_s or ev_s == "[DONE]":
+                            continue
+                        try:
+                            ev = json.loads(ev_s)
+                        except Exception:
+                            continue
+                        piece = extract_delta(ev)
+                        if piece:
+                            parts.append(piece)
+                            if on_item is not None:
+                                try:
+                                    self._salvage_stream_pages(
+                                        "".join(parts), on_item)
+                                except Exception:
+                                    pass
+            except _uerr.HTTPError as e:
+                body = ""
+                try:
+                    body = (e.read() or b"").decode("utf-8", "ignore")[:600]
+                except Exception:
+                    pass
+                ok, msg = explain_api_http_error(e.code, body)
+                if not ok:
+                    raise RuntimeError(
+                        msg + (f" — {' '.join(body.split())[:150]}"
+                               if body and "HTTP" in msg else "")) from e
+                raise RuntimeError(msg) from e
+            return "".join(parts)
+
+        return self._call_ai_with_timeout(_do, label=label, timeout=to)
+
     def _translate_with_openai_responses(self, user_prompt: str,
                                          system_instruction: str,
-                                         *, structured: bool = True) -> str:
+                                         *, structured: bool = True,
+                                         timeout: float = None,
+                                         on_item=None) -> str:
         model = self._thread_model()
         url = (self.api_base or "").rstrip("/") + "/responses"
         payload = {
@@ -1358,7 +1495,9 @@ class _MangaTranslatorBody_80:
             ],
         }
         if getattr(self, "deep_thinking", True):
-            payload["reasoning"] = {"effort": "high"}
+            payload["reasoning"] = {
+                "effort": "low" if getattr(self, "retouch_mode", False) else "high"
+            }
         _mtok = getattr(self, "max_output_tokens", None)
         try:
             _mtok = int(_mtok) if _mtok else None
@@ -1368,6 +1507,23 @@ class _MangaTranslatorBody_80:
             _mtok = self._auto_out_tokens(user_prompt)
         if _mtok and _mtok >= 1024:
             payload["max_output_tokens"] = _mtok
+        if structured or on_item is not None:
+            spay = dict(payload, stream=True)
+            def _ext(ev):
+                if not isinstance(ev, dict):
+                    return ""
+                if ev.get("type") == "response.output_text.delta":
+                    return str(ev.get("delta") or "")
+                return ""
+            try:
+                text_s = self._raw_api_post_sse(
+                    url, {}, spay, label=f"{self.provider}-responses/{model}",
+                    extract_delta=_ext, timeout_s=timeout, on_item=on_item)
+                if text_s and text_s.strip():
+                    return text_s
+            except Exception as _se:
+                if "stream" not in str(_se).lower():
+                    raise
         data = self._raw_api_post_text(url, {}, payload,
                                        label=f"{self.provider}-responses/{model}")
         text = ""
@@ -1393,7 +1549,9 @@ class _MangaTranslatorBody_80:
 
     def _translate_with_anthropic(self, user_prompt: str,
                                   system_instruction: str,
-                                  *, structured: bool = True) -> str:
+                                  *, structured: bool = True,
+                                  timeout: float = None,
+                                  on_item=None) -> str:
         model = self._thread_model()
         base = (self.api_base or "").rstrip("/")
         if not base.endswith("/v1"):
@@ -1420,6 +1578,25 @@ class _MangaTranslatorBody_80:
             "anthropic-version": "2023-06-01",
             "Authorization": "Bearer " + key,
         }
+        if structured or on_item is not None:
+            spay = dict(payload, stream=True)
+            def _ext(ev):
+                if not isinstance(ev, dict):
+                    return ""
+                if ev.get("type") == "content_block_delta":
+                    d = ev.get("delta") or {}
+                    if isinstance(d, dict) and d.get("type") == "text_delta":
+                        return str(d.get("text") or "")
+                return ""
+            try:
+                text_s = self._raw_api_post_sse(
+                    url, headers, spay, label=f"{self.provider}-anthropic/{model}",
+                    extract_delta=_ext, timeout_s=timeout, on_item=on_item)
+                if text_s and text_s.strip():
+                    return text_s
+            except Exception as _se:
+                if "stream" not in str(_se).lower():
+                    raise
         data = self._raw_api_post_text(url, headers, payload,
                                        label=f"{self.provider}-anthropic/{model}")
         text = ""
@@ -1435,7 +1612,9 @@ class _MangaTranslatorBody_80:
 
     def _translate_with_google_endpoint(self, user_prompt: str,
                                         system_instruction: str,
-                                        *, structured: bool = True) -> str:
+                                        *, structured: bool = True,
+                                        timeout: float = None,
+                                        on_item=None) -> str:
         import urllib.parse as _uparse
         self._last_finish_reason = ""
         model = self._thread_model()
@@ -1454,7 +1633,9 @@ class _MangaTranslatorBody_80:
             _gc["topP"] = _g_top_p
             _gc["responseMimeType"] = "application/json"
             if getattr(self, "deep_thinking", True):
-                _gc["thinkingConfig"] = {"thinkingLevel": "high"}
+                _gc["thinkingConfig"] = {
+                    "thinkingLevel": "low" if getattr(self, "retouch_mode", False) else "high"
+                }
         payload = {
             "systemInstruction": {"parts": [{"text": system_instruction}]},
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
@@ -1475,6 +1656,31 @@ class _MangaTranslatorBody_80:
             "x-goog-api-key": key,
             "Authorization": "Bearer " + key,
         }
+        if structured or on_item is not None:
+            surl = f"{base}/models/{_uparse.quote(model)}:streamGenerateContent?alt=sse"
+            def _ext(ev):
+                if not isinstance(ev, dict):
+                    return ""
+                out_p = []
+                for cand in (ev.get("candidates") or []):
+                    if not isinstance(cand, dict):
+                        continue
+                    _fr = self._norm_finish_reason(cand.get("finishReason"))
+                    if _fr and "UNSPECIFIED" not in _fr and _fr != "NONE":
+                        self._last_finish_reason = _fr
+                    for p in ((cand.get("content") or {}).get("parts") or []):
+                        if isinstance(p, dict) and p.get("text"):
+                            out_p.append(str(p["text"]))
+                return "".join(out_p)
+            try:
+                text_s = self._raw_api_post_sse(
+                    surl, headers, payload, label=f"{self.provider}-google/{model}",
+                    extract_delta=_ext, timeout_s=timeout, on_item=on_item)
+                if text_s and text_s.strip():
+                    return text_s
+            except Exception as _se:
+                if "404" not in str(_se) and "405" not in str(_se):
+                    raise
         data = self._raw_api_post_text(url, headers, payload,
                                        label=f"{self.provider}-google/{model}")
         text = ""
@@ -1512,6 +1718,10 @@ class _MangaTranslatorBody_80:
                                 *, structured: bool = True,
                                 timeout: float = None,
                                 on_item=None) -> str:
+        if self.provider_type == "gemini-free":
+            return self._translate_with_gemini_free(
+                user_prompt, system_instruction, structured=structured,
+                timeout=timeout, on_item=on_item)
         if self.provider_type == "aistudio":
             return self._translate_with_aistudio(
                 user_prompt, system_instruction, structured=structured,
@@ -1522,13 +1732,16 @@ class _MangaTranslatorBody_80:
                 timeout=timeout, on_item=on_item)
         if self.provider_type == "openai-responses":
             return self._translate_with_openai_responses(
-                user_prompt, system_instruction, structured=structured)
+                user_prompt, system_instruction, structured=structured,
+                timeout=timeout, on_item=on_item)
         if self.provider_type == "anthropic":
             return self._translate_with_anthropic(
-                user_prompt, system_instruction, structured=structured)
+                user_prompt, system_instruction, structured=structured,
+                timeout=timeout, on_item=on_item)
         if self.provider_type == "google-endpoint":
             return self._translate_with_google_endpoint(
-                user_prompt, system_instruction, structured=structured)
+                user_prompt, system_instruction, structured=structured,
+                timeout=timeout, on_item=on_item)
         return self._translate_with_openai(
             user_prompt, system_instruction, structured=structured,
             timeout=timeout, on_item=on_item)
@@ -2016,6 +2229,8 @@ class _MangaTranslatorBody_80:
                     print(f"[+] بریف داستان آماده شد ({len(brief)} نویسه)")
                     return
                 _berr = f"بریف خارجِ اندازه ({len(brief)} نویسه)"
+            except JobCancelled:
+                raise
             except Exception as e:
                 _berr = e
                 _bs = str(e).lower()
@@ -2204,6 +2419,8 @@ class _MangaTranslatorBody_80:
                         print(f"    [*] بسته {bi}/{len(batches)}: {len(batch)} دیالوگ (موازی)")
                         try:
                             self._translate_regions_batch(batch, scope=regions)
+                        except JobCancelled:
+                            raise
                         except Exception as e:
                             print(f"    [!] بسته {bi} ناموفق: {str(e)[:80]}")
                         finally:
@@ -2336,6 +2553,8 @@ class _MangaTranslatorBody_80:
             return _out
 
         for attempt in range(1, self.max_retries + 1):
+            if stop_requested():
+                raise JobCancelled("لغو توسط کاربر")
             _attempt_cell[0] = attempt
             try:
                 user_prompt = _make_prompt()
@@ -2356,7 +2575,10 @@ class _MangaTranslatorBody_80:
 
                 _on_item = None
                 _applied_pages: dict = {}
-                _want_stream = self.provider_type in ("gemini", "openai", "aistudio")
+                _last_psave = [0.0]
+                _want_stream = self.provider_type in (
+                    "gemini", "gemini-free", "openai", "openai-responses",
+                    "anthropic", "google-endpoint", "aistudio")
                 if _want_stream:
                     def _on_pages(pages) -> None:
                         _new = []
@@ -2395,6 +2617,14 @@ class _MangaTranslatorBody_80:
                             if _n_tw:
                                 print(f"    [✓] استریم: {_n_tw} دوقلوی "
                                       f"هم‌متن همان‌لحظه پر شد", flush=True)
+                        except Exception:
+                            pass
+                        try:
+                            _ps = getattr(self, "_on_partial_save", None)
+                            _now_ps = time.time()
+                            if callable(_ps) and (_now_ps - _last_psave[0] >= 1.5):
+                                _last_psave[0] = _now_ps
+                                _ps(work_regions)
                         except Exception:
                             pass
                     _on_item = _on_pages
@@ -2532,12 +2762,25 @@ class _MangaTranslatorBody_80:
                     pass
                 try:
                     self._force_translate_missing(regions)
+                except JobCancelled:
+                    raise
                 except Exception as _e:
                     print(f"    [!] نجاتِ نهایی: {str(_e)[:80]}")
                 if self.request_delay > 0:
                     time.sleep(self.request_delay)
                 return
 
+            except JobCancelled:
+                _salv_jc = [r for r in work_regions
+                            if (r.translated_text or "").strip()]
+                if _salv_jc:
+                    try:
+                        _ps = getattr(self, "_on_partial_save", None)
+                        if callable(_ps):
+                            _ps(work_regions)
+                    except Exception:
+                        pass
+                raise
             except Exception as e:
                 last_err = e
                 err_str = str(e).lower()
@@ -2559,6 +2802,12 @@ class _MangaTranslatorBody_80:
                          if not (r.translated_text or "").strip()]
                 _had_salv = bool(_salv) and len(_salv) < len(work_regions)
                 if _had_salv:
+                    try:
+                        _ps = getattr(self, "_on_partial_save", None)
+                        if callable(_ps):
+                            _ps(work_regions)
+                    except Exception:
+                        pass
                     work_regions = _salv
                 if _had_salv and (isinstance(e, json.JSONDecodeError)
                                   or any(k in err_str for k in (
@@ -2688,6 +2937,19 @@ class _MangaTranslatorBody_80:
                         continue
                     if attempt < self.max_retries:
                         time.sleep(0.25)
+                        continue
+
+                if self.provider_type == "gemini-free":
+                    print(f"    [!] خطای Gemini رایگان ({self.model_name}): {str(e)[:120]}")
+                    if any(x in err_str for x in ("429", "barderror", "http ", "خالی", "ریدایرکت")):
+                        if self._switch_to_next_model(reason="gemini-free خطا → مدل بعدی"):
+                            time.sleep(0.4)
+                            continue
+                    if attempt >= 2 and self._switch_to_next_model(reason="gemini-free تلاش مجدد"):
+                        time.sleep(0.4)
+                        continue
+                    if attempt < self.max_retries:
+                        time.sleep(min(1.0 * attempt, 3.0))
                         continue
 
                 if self.provider_type == "gemini" and _HAS_GEMINI:
@@ -3056,6 +3318,8 @@ class _MangaTranslatorBody_80:
                 self._note_model_ok(self.model_name)
                 print(f"[فاز ۳ - نهایی {self.model_name}] {got} بالن نجات یافت.")
                 return
+        except JobCancelled:
+            raise
         except Exception as e:
             print(f"    [!] تلاش نهایی هم شکست: {e}")
         print(f"    [!] ترجمه‌ی این بخش بعد از {self.max_retries}+1 تلاش ناموفق موند.")
@@ -3140,6 +3404,8 @@ class _MangaTranslatorBody_80:
                     MangaTranslator._fanout_duplicate_translations(regions)
                 except Exception:
                     pass
+            except JobCancelled:
+                raise
             except Exception as e:
                 print(f"    [!] نجاتِ دسته‌ای (دور {_round}) ناموفق: {str(e)[:120]}")
                 _fk = str(getattr(e, "ais_kind", "") or "")

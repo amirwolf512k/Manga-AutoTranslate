@@ -1209,7 +1209,10 @@ class _MangaTranslatorBody_95:
         except Exception:
             pass
         _trans_store_path = os.path.join(cache_dir, "trans.json")
+        _done_pages_path = os.path.join(cache_dir, "done_pages.json")
+        _preview_dir = os.path.join(cache_dir, "preview" + cache_tag)
         _trans_store: Dict[str, dict] = {"sig": _sig_cur, "items": {}}
+        _done_pages: Dict[str, dict] = {}
         _trans_store_lock = threading.Lock()
         _fake_toggled = (_fake_prev is not None
                          and _fake_prev != bool(getattr(self, "fake_translate", False)))
@@ -1223,10 +1226,12 @@ class _MangaTranslatorBody_95:
                 print("[*] «از اول ترجمه کن» — ترجمه‌های قبلی پاک و همهٔ "
                       "حباب‌ها از نو ترجمه میشوند (استخراج/پاکسازی از کش "
                       "می‌ماند).")
-            try:
-                os.remove(_trans_store_path)
-            except Exception:
-                pass
+            for _rmp in (_trans_store_path, _done_pages_path):
+                try:
+                    os.remove(_rmp)
+                except Exception:
+                    pass
+            shutil.rmtree(_preview_dir, ignore_errors=True)
             try:
                 for _n in os.listdir(cache_dir):
                     if ((_n == "out" or _n.startswith("out_"))
@@ -1253,6 +1258,15 @@ class _MangaTranslatorBody_95:
                           f"از کش برگشت (ادامه از همان‌جا).")
             except Exception:
                 pass
+        if resume and os.path.isfile(_done_pages_path):
+            try:
+                with open(_done_pages_path, encoding="utf-8") as _fh:
+                    _dp_j = json.load(_fh) or {}
+                if isinstance(_dp_j, dict):
+                    _done_pages = {str(k): dict(v) for k, v in _dp_j.items()
+                                   if isinstance(v, dict)}
+            except Exception:
+                pass
         if (_sig_cur and not getattr(self, "clean_only", False)):
             try:
                 with open(_state_path, "w", encoding="utf-8") as _fh:
@@ -1267,6 +1281,12 @@ class _MangaTranslatorBody_95:
             _h = _hl.sha256((src or "").encode("utf-8", "ignore")).hexdigest()[:10]
             return f"p{page_i}_i{idx}_{_h}"
 
+        def _atomic_json_write(path: str, data) -> None:
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as _fh:
+                json.dump(data, _fh, ensure_ascii=False)
+            os.replace(tmp, path)
+
         def _trans_store_save(regions) -> None:
             try:
                 _upd = {}
@@ -1275,6 +1295,8 @@ class _MangaTranslatorBody_95:
                     _t = (getattr(_r, "translated_text", "") or "").strip()
                     if not _k or not _t:
                         continue
+                    if self._is_censored_translation(_t) or self._is_json_garbage_text(_t):
+                        continue
                     _upd[_k] = {"t": _t,
                                 "s": (getattr(_r, "bubble_style", "") or "")}
                 if not _upd:
@@ -1282,9 +1304,18 @@ class _MangaTranslatorBody_95:
                 with _trans_store_lock:
                     _trans_store["items"].update(_upd)
                     _items = dict(_trans_store["items"])
-                    with open(_trans_store_path, "w", encoding="utf-8") as _fh:
-                        json.dump({"sig": _sig_cur, "items": _items}, _fh,
-                                  ensure_ascii=False)
+                    _atomic_json_write(
+                        _trans_store_path, {"sig": _sig_cur, "items": _items})
+            except Exception:
+                pass
+
+        self._on_partial_save = _trans_store_save
+
+        def _done_page_mark(page_i: int, complete: bool) -> None:
+            try:
+                with _trans_store_lock:
+                    _done_pages[str(page_i)] = {"complete": bool(complete)}
+                    _atomic_json_write(_done_pages_path, _done_pages)
             except Exception:
                 pass
 
@@ -1354,6 +1385,38 @@ class _MangaTranslatorBody_95:
             except Exception:
                 pass
 
+        def _out_page_truly_complete(page_i: int, out_file: str) -> bool:
+            if not (resume and os.path.isfile(out_file)):
+                return False
+            if getattr(self, "clean_only", False) or getattr(self, "fake_translate", False):
+                return True
+            _dp_ent = _done_pages.get(str(page_i))
+            if isinstance(_dp_ent, dict):
+                return bool(_dp_ent.get("complete"))
+            if os.path.isfile(_done_pages_path):
+                return False
+            _ex_p = os.path.join(extract_dir, f"page_{page_i:04d}.json")
+            if not os.path.isfile(_ex_p):
+                return False
+            try:
+                with open(_ex_p, encoding="utf-8") as _fh:
+                    _cd = json.load(_fh) or {}
+                _regs_c = _cd.get("regions") or []
+                for _ri_c, _rc_d in enumerate(_regs_c):
+                    if str(_rc_d.get("kind") or "") != "dialogue":
+                        continue
+                    _st_c = str(_rc_d.get("source_text") or "").strip()
+                    if not _st_c or not source_has_letters(_st_c):
+                        continue
+                    _tr_c = str(_rc_d.get("translated_text") or "").strip()
+                    _it_c = _trans_store["items"].get(_tkey(page_i, _ri_c, _st_c))
+                    _tr_s = str((_it_c or {}).get("t") or "").strip()
+                    if not (_tr_c or _tr_s):
+                        return False
+            except Exception:
+                return False
+            return True
+
         pending = []
         _src_of_page: Dict[int, str] = {}
         _page_of_src: Dict[str, int] = {}
@@ -1366,18 +1429,23 @@ class _MangaTranslatorBody_95:
             _dbg_pending = (bool(getattr(self, "debug", False))
                             and not os.path.isfile(_dbg_file_of(out_file)))
             if resume and os.path.isfile(out_file) and not _dbg_pending:
-                processed_files.append(out_file)
-                _page_status[page_i] = "done"
-                skipped += 1
+                if _out_page_truly_complete(page_i, out_file):
+                    processed_files.append(out_file)
+                    _page_status[page_i] = "done"
+                    skipped += 1
+                    try:
+                        _live_page_dump(out_file, key=out_file, slot=page_i + 1)
+                    except Exception:
+                        pass
+                    try:
+                        _live_dbg_from_files(page_i, out_file)
+                    except Exception:
+                        pass
+                    continue
                 try:
-                    _live_page_dump(out_file, key=out_file, slot=page_i + 1)
+                    os.remove(out_file)
                 except Exception:
                     pass
-                try:
-                    _live_dbg_from_files(page_i, out_file)
-                except Exception:
-                    pass
-                continue
             pending.append((page_i, f, out_file))
 
         if skipped:
@@ -1489,8 +1557,12 @@ class _MangaTranslatorBody_95:
                                     if not _it:
                                         continue
                                     try:
-                                        _r.translated_text = str(_it.get("t") or "")
-                                        _n_hit += 1
+                                        _t_val = str(_it.get("t") or "").strip()
+                                        if (_t_val
+                                                and not self._is_json_garbage_text(_t_val)
+                                                and not self._is_censored_translation(_t_val)):
+                                            _r.translated_text = _t_val
+                                            _n_hit += 1
                                     except Exception:
                                         continue
                             _hit_note = (f" + {_n_hit} حباب از کشِ ترجمه"
@@ -1780,8 +1852,16 @@ class _MangaTranslatorBody_95:
                         pass
                     results_by_i[page_i] = (out_file, True, dbg)
                     _page_status[page_i] = "done"
+                    _done_page_mark(page_i, True)
                     return
                 _t_fin = time.time()
+                _has_missing = any(
+                    getattr(_r, "kind", "") == "dialogue"
+                    and (_r.source_text or "").strip()
+                    and source_has_letters(_r.source_text)
+                    and not (_r.translated_text or "").strip()
+                    for _r in (regions or [])
+                )
                 result, page_debug = self.finish_page_phase(
                     image, regions, skip_translate=True, precleaned=precleaned,
                     final=True,
@@ -1804,7 +1884,8 @@ class _MangaTranslatorBody_95:
                     self._write_image(result, out_file, final=True)
                     results_by_i[page_i] = (out_file, True,
                                             _dbg_spill(dbg_out, page_i))
-                    _page_status[page_i] = "done"
+                    _page_status[page_i] = "done" if not _has_missing else "partial"
+                    _done_page_mark(page_i, not _has_missing)
                     _live_page_dump(out_file, key=out_file, slot=page_i + 1)
                     if self.debug and _dbg_view_now is not None:
                         _live_dump(_dbg_view_now, dbg=True, slot=page_i + 1)
@@ -1888,8 +1969,11 @@ class _MangaTranslatorBody_95:
                     result, _pd = self.finish_page_phase(
                         image, regions, skip_translate=True, precleaned=precleaned,
                         page_boxes=_pctxv.get("boxes"))
-                    self._write_image(result, out_file)
-                    _live_page_dump(out_file, key=out_file, slot=page_i + 1)
+                    os.makedirs(_preview_dir, exist_ok=True)
+                    _prev_file = os.path.join(
+                        _preview_dir, os.path.basename(out_file))
+                    self._write_image(result, _prev_file)
+                    _live_page_dump(_prev_file, key=out_file, slot=page_i + 1)
                     _prev_counts[page_i] = n_tr
                     del result
                 except Exception as _perr:
@@ -2607,6 +2691,14 @@ class _MangaTranslatorBody_95:
                     det_quads=_pctxr.get("quads"),
                     page_boxes=_pctxr.get("boxes"))
                 self._write_image(_res, _of, final=True)
+                _still_miss = any(
+                    getattr(_r, "kind", "") == "dialogue"
+                    and (_r.source_text or "").strip()
+                    and source_has_letters(_r.source_text)
+                    and not (_r.translated_text or "").strip()
+                    for _r in (_regs or []))
+                _page_status[page_i] = "done" if not _still_miss else "partial"
+                _done_page_mark(page_i, not _still_miss)
                 try:
                     _live_page_dump(_of, key=_of, slot=page_i + 1)
                 except Exception:
@@ -2658,6 +2750,19 @@ class _MangaTranslatorBody_95:
                 _trans_store_save(_empties)
                 _still = _collect_empty_dialogues()
                 if len(_still) >= len(_empties):
+                    _switched = False
+                    if _er_round < 3:
+                        try:
+                            _switched = bool(
+                                (self._model_cascade and len(self._model_cascade) > 1
+                                 and self._switch_to_next_model(reason="پسگیریِ خالی‌ها"))
+                                or (self._api_keys and len(self._api_keys) > 1
+                                    and self._switch_to_next_key(reason="پسگیریِ خالی‌ها", cycle=True))
+                            )
+                        except Exception:
+                            _switched = False
+                    if _switched:
+                        continue
                     print(f"[!] دوبارهترجمه پیشرفت نکرد ({len(_still)} حباب "
                           f"همچنان خالی) — قانونِ ۱۹۲: متنِ مبدأ میماند")
                     break

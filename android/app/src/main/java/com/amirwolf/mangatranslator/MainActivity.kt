@@ -97,6 +97,10 @@ class MainActivity : AppCompatActivity() {
 
     private var providerBtn: Button? = null
     private var providerFieldId: String = "provider"
+    private var gemModeBox: LinearLayout? = null
+    private var gemModeKeyBtn: Button? = null
+    private var gemModeFreeBtn: Button? = null
+    private var gemModeHintTv: TextView? = null
     private var aisSupported: Boolean = false
     private var aisRowBox: LinearLayout? = null
     private var aisBtnMain: Button? = null
@@ -118,12 +122,19 @@ class MainActivity : AppCompatActivity() {
     private var formReady: Boolean = false
     private val selectMaps = HashMap<String, List<Pair<String, String>>>()
 
-    // --- لیستِ مدل‌ها — برایِ هر سرویس جداست (gemini/aistudio/custom؛
+    // --- لیستِ مدل‌ها — برایِ هر سرویس جداست (gemini/gemini-free/aistudio/custom؛
     // custom از اول خالی است) + انتخابِ مدل برایِ هر سرویس جدا ذخیره میشود ---
+    private fun gemMode(): String {
+        val m = (values["manga_gemini_mode"]
+            ?: prefs.getString("manga_gemini_mode", "gemini-key"))?.toString()?.trim() ?: "gemini-key"
+        return if (m == "gemini-free") "gemini-free" else "gemini-key"
+    }
+
     private fun mlEngine(): String {
         val p = (values[providerFieldId]
             ?: prefs.getString(providerFieldId, null))?.toString()?.trim() ?: ""
         return when {
+            p == "gemini-free" || (p == "gemini" && gemMode() == "gemini-free") -> "gemini-free"
             p == "aistudio" -> "aistudio"
             p.isNotEmpty() && p != "auto" && p != "gemini" -> "custom"
             else -> "gemini"
@@ -136,8 +147,18 @@ class MainActivity : AppCompatActivity() {
         "gemini-flash-lite-latest", "gemini-flash-latest"
     ).map { JSONObject().put("model", it) }
 
+    private fun mlFreeDefaults(): List<JSONObject> = listOf(
+        "gemini-3.6-flash", "gemini-4-hydrogen", "gemini-3.8-flash",
+        "gemini-3.5-flash-thinking", "gemini-3.5-flash-thinking-lite",
+        "gemini-flash-lite", "gemini-auto"
+    ).map { JSONObject().put("model", it) }
+
     private fun mlMigrate() {
         try {
+            if (!prefs.contains("manga_ml_gemini-free")) {
+                prefs.edit().putString("manga_ml_gemini-free",
+                    org.json.JSONArray(mlFreeDefaults()).toString()).apply()
+            }
             if (prefs.contains("manga_ml_gemini")) return
             val old = try {
                 val s = prefs.getString("manga_ml", null)
@@ -162,6 +183,7 @@ class MainActivity : AppCompatActivity() {
             }
             prefs.edit()
                 .putString("manga_ml_gemini", org.json.JSONArray(seeded()).toString())
+                .putString("manga_ml_gemini-free", org.json.JSONArray(mlFreeDefaults()).toString())
                 .putString("manga_ml_aistudio", org.json.JSONArray(seeded()).toString())
                 .putString("manga_ml_custom", "[]")
                 .apply()
@@ -2010,6 +2032,61 @@ class MainActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT))
 
+        // حالت Gemini: کلید API یا رایگان بدون کلید (gemini-web2api)
+        val gmOuter = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        val gmRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val gmKeyB = Button(this).apply {
+            text = "🔑 با کلید (gemini-key)"
+            setTextColor(TXT); textSize = 12.5f
+            setPadding(dp(8), dp(9), dp(8), dp(9))
+            stateListAnimator = null
+            minWidth = 0; minimumWidth = 0
+        }
+        val gmFreeB = Button(this).apply {
+            text = "🆓 رایگان بدون کلید (gemini-free)"
+            setTextColor(TXT); textSize = 12.5f
+            setPadding(dp(8), dp(9), dp(8), dp(9))
+            stateListAnimator = null
+            minWidth = 0; minimumWidth = 0
+        }
+        fun setGemMode(mode: String) {
+            values["manga_gemini_mode"] = mode
+            prefs.edit().putString("manga_gemini_mode", mode).apply()
+            applyProviderGate()
+        }
+        gmKeyB.setOnClickListener { setGemMode("gemini-key") }
+        gmFreeB.setOnClickListener { setGemMode("gemini-free") }
+        gmRow.addView(gmKeyB, LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        gmRow.addView(gmFreeB, LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
+        gmOuter.addView(gmRow, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT))
+        val gmHint = TextView(this).apply {
+            text = "🆓 حالت رایگان Gemini فعال است — بدون نیاز به کلید API و اکانت، با استریم زنده و پرامپت کامل دوبله ترجمه می‌کند."
+            setTextColor(Color.parseColor("#8ce99a")); textSize = 11.5f
+            setPadding(dp(4), dp(5), dp(4), dp(2))
+            visibility = View.GONE
+        }
+        gmOuter.addView(gmHint)
+        row.addView(gmOuter, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        gemModeBox = gmOuter
+        gemModeKeyBtn = gmKeyB
+        gemModeFreeBtn = gmFreeB
+        gemModeHintTv = gmHint
+        if (values["manga_gemini_mode"] == null) {
+            values["manga_gemini_mode"] = gemMode()
+        }
+
         // AI Studio — جیمیلهایِ گوشی: بدونِ افزونه، خودکار از اپ خوانده میشوند
         val aisBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2357,7 +2434,9 @@ class MainActivity : AppCompatActivity() {
         }
         var url = gem
         try {
-            if (cur == "custom") {
+            if (cur == "gemini-free" || (cur == "gemini" && gemMode() == "gemini-free")) {
+                url = "https://gemini.google.com/app"
+            } else if (cur == "custom") {
                 val b = fieldText("manga_api_base", "api_base").trim()
                 url = originOf(b) ?: gem
             } else if (cur.isNotEmpty() && cur != "gemini" && cur != "auto") {
@@ -2398,31 +2477,43 @@ class MainActivity : AppCompatActivity() {
         val onAuto = cur == "auto"
         val isCustom = cur == "custom"
         val isAis = (cur == "aistudio")
+        val isGemFree = (cur == "gemini-free") || (cur == "gemini" && gemMode() == "gemini-free")
         val mine = cmLoad().any { it.optString("name") == cur }
         val editing = cmEditing && mine
+        gemModeBox?.visibility = if (cur == "gemini" || cur == "gemini-free") View.VISIBLE else View.GONE
+        gemModeHintTv?.visibility = if (isGemFree) View.VISIBLE else View.GONE
+        gemModeKeyBtn?.let { b ->
+            val on = !isGemFree
+            b.background = if (on) rounded(Color.parseColor("#1a1114"), 11, 2, ACC) else rounded(CARD2, 11, 1)
+            b.setTextColor(if (on) Color.WHITE else MUT)
+        }
+        gemModeFreeBtn?.let { b ->
+            val on = isGemFree
+            b.background = if (on) rounded(Color.parseColor("#0c2419"), 11, 2, Color.parseColor("#40c057")) else rounded(CARD2, 11, 1)
+            b.setTextColor(if (on) Color.WHITE else MUT)
+        }
         // سرویس عوض شد → مدل، انتخابِ ذخیره‌شدهٔ همین سرویس را میآورد
         // (برایِ هر سرویس انتخابش جدا ذخیره میشود و ریست نمیشود)
         try {
             val eng = mlEngine()
-            val pk = prefs.getString("manga_model_" + eng, null)
-            if (!pk.isNullOrBlank()) {
-                val vNow = (values["manga_model"] ?: values["model"])
-                    ?.toString()?.trim() ?: ""
-                if (vNow != pk) {
-                    values["manga_model"] = pk
-                    modelPickBtn?.let { b -> b.text = "$pk  ▾" }
-                }
+            val pk = prefs.getString("manga_model_" + eng, null) ?: "auto"
+            val vNow = (values["manga_model"] ?: values["model"])
+                ?.toString()?.trim() ?: ""
+            if (vNow != pk) {
+                values["manga_model"] = pk
+                modelPickBtn?.let { b -> b.text = "$pk  ▾" }
             }
         } catch (_: Exception) {}
         modelFieldRoot?.visibility =
             if (onAuto || (mine && !editing)) View.GONE else View.VISIBLE
         modelRefBtn?.visibility =
-            if (cur == "gemini" || isAis) View.VISIBLE else View.GONE
+            if (cur == "gemini" || cur == "gemini-free" || isAis) View.VISIBLE else View.GONE
         modelAddBtn?.visibility = View.VISIBLE
-        modelLabelTv?.text = if (isAis)
-            "مدل — auto = خودش انتخاب میکند (↻ فهرستِ رایگانِ AI Studio)"
-        else
-            "مدل — auto = خودش انتخاب میکند"
+        modelLabelTv?.text = when {
+            isAis -> "مدل — auto = خودش انتخاب میکند (↻ فهرستِ رایگانِ AI Studio)"
+            isGemFree -> "مدل رایگان Gemini (بدون کلید — استریم)"
+            else -> "مدل — auto = خودش انتخاب میکند"
+        }
         for (id in arrayOf("manga_api_base", "api_base")) {
             fieldRows[id]?.visibility =
                 if (isCustom || editing) View.VISIBLE else View.GONE
@@ -2430,7 +2521,7 @@ class MainActivity : AppCompatActivity() {
         }
         for (id in arrayOf("manga_api_keys", "api_keys")) {
             fieldRows[id]?.visibility =
-                if (isAis) View.GONE else {
+                if (isAis || isGemFree) View.GONE else {
                     if (onAuto || (mine && !editing)) View.GONE else View.VISIBLE
                 }
             fieldViews[id]?.isEnabled = !onAuto
@@ -2615,13 +2706,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun fetchModelListIntoMl() {
-        val prov = (values[providerFieldId]
+        val provRaw = (values[providerFieldId]
             ?: prefs.getString(providerFieldId, null))?.toString()?.trim() ?: "gemini"
+        val prov = if (provRaw == "gemini" && gemMode() == "gemini-free") "gemini-free" else provRaw
         val isAis = prov == "aistudio"
+        val isFree = prov == "gemini-free"
         val keys = if (isAis) aisKeysPayload()
+        else if (isFree) ""
         else
             fieldText("manga_api_keys", "api_keys", "keys")
-        if (keys.isBlank() && !isAis) {
+        if (keys.isBlank() && !isAis && !isFree) {
             Toast.makeText(this,
                 "کلید خالی است — فهرستِ آفلاینِ داخلِ برنامه می‌آید؛ برای فهرستِ زنده کلید API را وارد کن",
                 Toast.LENGTH_LONG).show()
@@ -2875,7 +2969,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun backupKeys(): List<String> = listOf(
-        "provider", "api_base", "api_keys", "model", "ocr_lang", "out_fmt",
+        "provider", "gemini_mode", "api_base", "api_keys", "model", "ocr_lang", "out_fmt",
         "quality", "workers", "bubbles", "timeout", "batchw", "maxre",
         "reqdelay", "readord", "clean_method", "two_pass",
         "fake_test", "clean_only", "web_debug", "prompt_mode",
@@ -2947,6 +3041,7 @@ class MainActivity : AppCompatActivity() {
                 for (m in cmLoad()) arr.put(m)
                 val mlMap = JSONObject()
                 mlMap.put("gemini", org.json.JSONArray(mlLoad("gemini")))
+                mlMap.put("gemini-free", org.json.JSONArray(mlLoad("gemini-free")))
                 mlMap.put("aistudio", org.json.JSONArray(mlLoad("aistudio")))
                 mlMap.put("custom", org.json.JSONArray(mlLoad("custom")))
                 val mlArr = org.json.JSONArray()
@@ -3050,6 +3145,11 @@ class MainActivity : AppCompatActivity() {
             else -> {
                 values[k] = s
                 prefs.edit().putString(k, s).apply()
+                if (k == "gemini_mode") {
+                    prefs.edit().putString("manga_gemini_mode", s).apply()
+                    values["manga_gemini_mode"] = s
+                    applyProviderGate()
+                }
             }
         }
     }
@@ -3109,8 +3209,10 @@ class MainActivity : AppCompatActivity() {
                     ?: payload.optJSONObject("settings")
                         ?.optJSONObject("model_list")
                 if (mmap != null) {
-                    for (e in listOf("gemini", "aistudio", "custom")) {
-                        mlSave(e, parseArr(mmap.optJSONArray(e)))
+                    for (e in listOf("gemini", "gemini-free", "aistudio", "custom")) {
+                        val parsed = parseArr(mmap.optJSONArray(e))
+                        if (e == "gemini-free" && parsed.isEmpty()) continue
+                        mlSave(e, parsed)
                     }
                 } else {
                     val mlArr = payload.optJSONArray("model_list")
@@ -3478,25 +3580,30 @@ class MainActivity : AppCompatActivity() {
                             }
                             try {
                                 val p = JSONObject()
-                                val prov = settingVal("provider", "manga_provider")
+                                val provRaw = settingVal("provider", "manga_provider")
                                     .ifBlank { "auto" }
+                                val prov = if (provRaw == "gemini" && gemMode() == "gemini-free")
+                                    "gemini-free" else provRaw
                                 // aistudio کوکی را از حسابهای ثبتشده/فیلدِ
                                 // کوکی میگیرد نه از فیلدِ کلیدِ API
-                                val keyVal = if (prov == "aistudio") {
-                                    try { aisKeysPayload() } catch (e: Exception) { "" }
-                                } else {
-                                    settingVal("manga_api_keys", "api_keys", "keys")
+                                val keyVal = when (prov) {
+                                    "aistudio" -> try { aisKeysPayload() } catch (e: Exception) { "" }
+                                    "gemini-free" -> ""
+                                    else -> settingVal("manga_api_keys", "api_keys", "keys")
                                 }
                                 val baseVal = settingVal("manga_api_base", "api_base")
                                 val modelVal0 = settingVal("manga_model", "model")
                                 val modelVal = if (modelVal0.isBlank() || modelVal0 == "auto")
                                     mlNames().joinToString(",").ifBlank { "" }
                                 else modelVal0
-                                if (prov == "auto" || (prov != "gemini" && prov != "custom" && prov != "aistudio")) {
+                                if (prov == "auto" || (prov != "gemini" && prov != "gemini-free" && prov != "custom" && prov != "aistudio")) {
                                     val cm = cmLoad()
                                     val cands = mutableListOf<Array<String>>()
                                     if (prov == "auto") {
-                                        cands.add(arrayOf("gemini", "gemini", "", keyVal, modelVal))
+                                        if (gemMode() == "gemini-free")
+                                            cands.add(arrayOf("gemini-free", "gemini-free", "", "", modelVal))
+                                        else
+                                            cands.add(arrayOf("gemini", "gemini", "", keyVal, modelVal))
                                         for (m in cm) {
                                             cands.add(arrayOf(
                                                 m.optString("name").ifBlank { "مدل" },
@@ -4047,18 +4154,30 @@ class MainActivity : AppCompatActivity() {
         map.put("src", urlVal
             ?: pickedFiles["inp_upload"] ?: "")
         map.put("file", pickedFiles["inp_upload"] ?: "")
-        map.put("provider", firstNonEmpty(o, "provider", "manga_provider") ?: "gemini")
+        val provRaw = firstNonEmpty(o, "provider", "manga_provider") ?: "gemini"
+        val gemM = firstNonEmpty(o, "manga_gemini_mode", "gemini_mode") ?: gemMode()
+        val provEff = if (provRaw == "gemini" && gemM == "gemini-free") "gemini-free" else provRaw
+        map.put("provider", provEff)
+        map.put("gemini_mode", gemM)
         map.put("custom_models", cmJson())
         val provKey = map.optString("provider")
-        map.put("keys", if (provKey == "aistudio") {
-            try { aisKeysPayload() } catch (e: Exception) { "" }
-        } else {
-            firstNonEmpty(o, "manga_api_keys", "api_keys", "keys") ?: ""
+        map.put("keys", when (provKey) {
+            "aistudio" -> try { aisKeysPayload() } catch (e: Exception) { "" }
+            "gemini-free" -> ""
+            else -> firstNonEmpty(o, "manga_api_keys", "api_keys", "keys") ?: ""
         })
         val modelPickRaw = firstNonEmpty(o, "manga_model", "model") ?: "auto"
         // "auto" = خودش انتخاب میکند → رشتهٔ مدلهایِ ثبتشده (فال‌بک) یا خالی (پیش‌فرض)
+        val engForCollect = when {
+            provEff == "gemini-free" -> "gemini-free"
+            provEff == "aistudio" -> "aistudio"
+            provEff.isNotEmpty() && provEff != "auto" && provEff != "gemini" -> "custom"
+            else -> "gemini"
+        }
+        val namesForCollect = mlLoad(engForCollect)
+            .map { it.optString("model").trim() }.filter { it.isNotEmpty() }
         map.put("model", if (modelPickRaw.isBlank() || modelPickRaw == "auto") {
-            mlNames().joinToString(",").ifBlank { "" }
+            namesForCollect.joinToString(",").ifBlank { "" }
         } else modelPickRaw)
         map.put("ml", mlJson())
         map.put("api_base", firstNonEmpty(o, "manga_api_base", "api_base") ?: "")
@@ -5122,9 +5241,10 @@ class MainActivity : AppCompatActivity() {
                                 val pj = org.json.JSONObject()
                                 if (op == "add") {
                                     pj.put("token", u.getQueryParameter("token") ?: "")
-                                    val ii = u.getQueryParameter("i")?.toIntOrNull() ?: -1
-                                    val target = if (ii in paths.indices) paths[ii] else ""
-                                    if (target.isNotBlank()) {
+                                    val rawItems = u.getQueryParameter("items")
+                                    fun buildItemObj(ii: Int, fx: Double, fy: Double, fw: Double, fh: Double): org.json.JSONObject? {
+                                        val target = if (ii in paths.indices) paths[ii] else ""
+                                        if (target.isBlank()) return null
                                         val info = rtSliceInfo[target]
                                         val dim = imgDimOf(target)
                                         val pageP: String
@@ -5136,29 +5256,60 @@ class MainActivity : AppCompatActivity() {
                                             pageP = target; y0v = 0
                                             y1v = dim?.getOrNull(1) ?: 0
                                         }
-                                        pj.put("img", target)
-                                        pj.put("page", pageP)
-                                        pj.put("y0", y0v)
-                                        pj.put("y1", y1v)
-                                        fun fq(k: String): Double =
-                                            (((u.getQueryParameter(k) ?: "0")
-                                                .toDoubleOrNull() ?: 0.0)) / 10000.0
-                                        pj.put("fx", fq("fx"))
-                                        pj.put("fy", fq("fy"))
-                                        pj.put("fw", fq("fw"))
-                                        pj.put("fh", fq("fh"))
-                                        val pb = rtPageBounds[pageP]
-                                            ?: listOf(intArrayOf(0, y1v))
+                                        val item = org.json.JSONObject()
+                                            .put("img", target)
+                                            .put("page", pageP)
+                                            .put("y0", y0v)
+                                            .put("y1", y1v)
+                                            .put("fx", fx)
+                                            .put("fy", fy)
+                                            .put("fw", fw)
+                                            .put("fh", fh)
+                                        val pb = rtPageBounds[pageP] ?: listOf(intArrayOf(0, y1v))
                                         val ja = org.json.JSONArray()
                                         for (b in pb) {
-                                            val sp = rtSliceByBound[pageP + "#" + b[0]]
-                                                ?: continue
+                                            val sp = rtSliceByBound[pageP + "#" + b[0]] ?: continue
                                             ja.put(org.json.JSONObject()
                                                 .put("p", sp)
                                                 .put("y0", b[0])
                                                 .put("y1", b[1]))
                                         }
-                                        pj.put("slices", ja)
+                                        item.put("slices", ja)
+                                        return item
+                                    }
+                                    if (!rawItems.isNullOrBlank()) {
+                                        val inArr = org.json.JSONArray(rawItems)
+                                        val outArr = org.json.JSONArray()
+                                        for (idx in 0 until inArr.length()) {
+                                            val itObj = inArr.optJSONObject(idx) ?: continue
+                                            val built = buildItemObj(
+                                                itObj.optInt("i", -1),
+                                                itObj.optDouble("fx", 0.0) / 10000.0,
+                                                itObj.optDouble("fy", 0.0) / 10000.0,
+                                                itObj.optDouble("fw", 0.0) / 10000.0,
+                                                itObj.optDouble("fh", 0.0) / 10000.0
+                                            )
+                                            if (built != null) outArr.put(built)
+                                        }
+                                        pj.put("items", outArr)
+                                    } else {
+                                        fun fq(k: String): Double =
+                                            (((u.getQueryParameter(k) ?: "0")
+                                                .toDoubleOrNull() ?: 0.0)) / 10000.0
+                                        val built = buildItemObj(
+                                            u.getQueryParameter("i")?.toIntOrNull() ?: -1,
+                                            fq("fx"), fq("fy"), fq("fw"), fq("fh")
+                                        )
+                                        if (built != null) {
+                                            val ki = built.keys()
+                                            while (ki.hasNext()) {
+                                                val kk = ki.next()
+                                                pj.put(kk, built.get(kk))
+                                            }
+                                        }
+                                        if ((u.getQueryParameter("flush") ?: "") in listOf("1", "true")) {
+                                            pj.put("flush", true)
+                                        }
                                     }
                                 } else {
                                     for (k in listOf("token", "v", "off")) {

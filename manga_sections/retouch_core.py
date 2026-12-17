@@ -8,7 +8,7 @@ import re
 import threading
 import time
 
-APP_VER = "1.14.573"
+APP_VER = "1.14.574"
 BATCH_WINDOW = 0.32
 SESSION_TTL = 3600
 
@@ -136,6 +136,7 @@ class _Session:
         self.hist = []
         self.eng_key = None
         self.eng = None
+        self._eng_lock = threading.Lock()
         self.events = deque(maxlen=512)
         self.event_lock = threading.Lock()
         self.next_id = 0
@@ -240,10 +241,20 @@ class _Session:
             return None
         if self.eng is not None:
             return self.eng
+        with self._eng_lock:
+            if self.closed:
+                return None
+            if self.eng is not None:
+                return self.eng
+            return self._build_engine_locked()
+
+    def _build_engine_locked(self):
         m = _manga()
         cfg = self.cfg
         prov = str(cfg.get("provider") or "gemini").strip() or "gemini"
         model = str(cfg.get("model") or "").strip()
+        if model.lower() == "auto":
+            model = ""
         keys = str(cfg.get("api_key") or "").strip()
         base = str(cfg.get("api_base") or "").strip() or None
         langs = [str(x) for x in (cfg.get("ocr_langs") or []) if str(x).strip()] \
@@ -264,7 +275,28 @@ class _Session:
                 ocr_langs=langs,
                 gpu=False, device_pref="cpu", clean_method="lama-manga",
                 reading_order=str(cfg.get("reading_order") or "rtl"),
+                retouch_mode=True,
             )
+            if cfg.get("prompt_mode") is not None:
+                kw["prompt_mode"] = str(cfg.get("prompt_mode") or "professional")
+            if cfg.get("instruction_text") is not None:
+                kw["instruction_text"] = str(cfg.get("instruction_text") or "")
+            if cfg.get("deep_thinking") is not None:
+                kw["deep_thinking"] = bool(cfg.get("deep_thinking"))
+            if cfg.get("safety_settings") is not None:
+                kw["safety_settings"] = bool(cfg.get("safety_settings"))
+            if cfg.get("max_tokens_mode") is not None:
+                kw["max_tokens_mode"] = str(cfg.get("max_tokens_mode") or "auto")
+            if cfg.get("max_tokens_custom") is not None:
+                try:
+                    kw["max_tokens_custom"] = int(cfg.get("max_tokens_custom") or 4096)
+                except Exception:
+                    pass
+            if cfg.get("api_timeout") is not None:
+                try:
+                    kw["api_timeout"] = float(cfg.get("api_timeout") or 30.0)
+                except Exception:
+                    pass
             try:
                 if temp is not None:
                     kw["translation_temperature"] = float(temp)
@@ -313,6 +345,22 @@ class _Session:
             self.qcond.notify_all()
             return item["rid"]
 
+    def add_batch(self, items, flush: bool = False):
+        rids = []
+        with self.qcond:
+            if self.closed:
+                raise RuntimeError("نمایشگر بسته شده است")
+            for item in (items or []):
+                self.next_id += 1
+                item["rid"] = self.next_id
+                if flush:
+                    item["flush"] = True
+                self.queue.append(item)
+                rids.append(item["rid"])
+            self.last_busy = time.time()
+            self.qcond.notify_all()
+        return rids
+
     def close(self):
         if self.closed:
             return
@@ -325,6 +373,16 @@ class _Session:
             pass
 
     def _worker(self):
+        try:
+            f = str(self.cfg.get("font") or "").strip()
+            if f and os.path.isfile(f) and not self.closed and not self.queue:
+                inst = self._engine()
+                if inst is not None and getattr(inst, "provider_type", "") == "gemini-free":
+                    threading.Thread(
+                        target=lambda: _manga().gemini_free_client()._ensure_boot(timeout=15.0),
+                        daemon=True, name="rt-gf-boot").start()
+        except Exception:
+            pass
         while not self.closed:
             batch = []
             with self.qcond:
@@ -337,12 +395,14 @@ class _Session:
                 if "switch" in self.queue[0]:
                     self._switch_model(self.queue.pop(0)["switch"])
                     continue
-                deadline = time.monotonic() + BATCH_WINDOW
-                while not self.closed and len(self.queue) < 24 and not any("switch" in i for i in self.queue):
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        break
-                    self.qcond.wait(remaining)
+                if not any(i.get("flush") for i in self.queue):
+                    deadline = time.monotonic() + BATCH_WINDOW
+                    while not self.closed and len(self.queue) < 24 and not any(
+                            "switch" in i or i.get("flush") for i in self.queue):
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            break
+                        self.qcond.wait(remaining)
                 if self.closed:
                     return
                 while self.queue and len(batch) < 24 and "switch" not in self.queue[0]:
@@ -539,27 +599,31 @@ class _Session:
         for idx, (_, region) in enumerate(all_items, 1):
             region.id = idx
         pages = [{"filename": "p1", "dialogues": payload}]
-        ctx_txt = ""
         try:
-            if self.hist:
-                ctx_txt = " | ".join(
-                    "%s -> %s" % (s[:48], f[:48]) for s, f in self.hist[-6:])
-        except Exception:
-            ctx_txt = ""
-        try:
-            rules = m.PROMPT_PRESETS.get("professional")
+            _pm = m.resolve_prompt_mode(
+                getattr(inst, "prompt_mode", "professional"),
+                getattr(inst, "provider", "gemini"),
+                getattr(inst, "model_name", ""),
+            )
+            rules = (getattr(inst, "custom_instruction", "") or "").strip() \
+                or m.PROMPT_PRESETS.get(_pm, "")
         except Exception:
             rules = ""
         try:
+            _jp = bool(inst._ocr_lang_flags()[2])
+        except Exception:
+            _jp = False
+        _uncens = not bool(getattr(inst, "safety_settings", False))
+        _sref = [(s, f) for s, f in self.hist[-6:] if s and f]
+        try:
             prompt = m.mt_user_prompt(
-                rules or "", pages, japanese=False, style_ref=None,
-                context=("Context (previous retouch translations, keep consistent): "
-                         + ctx_txt) if ctx_txt else "")
+                rules or "", pages, japanese=_jp, style_ref=_sref or None,
+                context="")
         except Exception:
             prompt = json.dumps([["p1", payload]])
         sys_i = ""
         try:
-            sys_i = m.mt_system_instruction(japanese=False)
+            sys_i = m.mt_system_instruction(japanese=_jp, uncensored=_uncens)
         except Exception:
             sys_i = ""
 
@@ -586,10 +650,15 @@ class _Session:
             except Exception:
                 pass
 
+        _chars = sum(len(r.source_text or "") for _, r in all_items)
+        _tout = min(180.0, max(
+            float(getattr(inst, "api_timeout", 30.0) or 30.0),
+            35.0 + 1.5 * len(all_items) + _chars / 40.0,
+        ))
         txt = ""
         try:
             txt = inst._translate_via_provider(
-                prompt, sys_i, on_item=on_item) or ""
+                prompt, sys_i, timeout=_tout, on_item=on_item) or ""
         except Exception as e:
             for rid, r in all_items:
                 state._emit({"kind": "region", "rid": rid, "phase": "error",
@@ -806,21 +875,16 @@ def _api_open(params):
             "cur": sess.cfg.get("model") or ""}
 
 
-def _api_add(sess, params):
-    if sess.closed:
-        return {"ok": False, "error": "سشن بسته است"}
-    rid = None
-    platform = sess.ctx.get("platform") or "web"
-    item = None
+def _normalize_add_item(sess, params, platform):
     if platform == "android":
         page_path = str(params.get("page") or params.get("img") or "")
         if not page_path or not os.path.isfile(page_path):
-            return {"ok": False, "error": "صفحهٔ هدف پیدا نشد"}
+            raise ValueError("صفحهٔ هدف پیدا نشد")
         out_path, page_i = sess._out_page_android(page_path)
         live_path = sess._live_page(page_i - 1) if page_i > 0 else ""
         img = sess._imread(out_path or page_path)
         if img is None:
-            return {"ok": False, "error": "تصویر صفحه خوانده نشد"}
+            raise ValueError("تصویر صفحه خوانده نشد")
         h, w = img.shape[:2]
         y0 = _fint(params.get("y0"), 0)
         y1 = _fint(params.get("y1"), 0)
@@ -835,28 +899,58 @@ def _api_add(sess, params):
         x2 = int(min(w, max(x1 + 8, x2)))
         yy1 = int(max(0, min(h - 8, yy1)))
         yy2 = int(min(h, max(yy1 + 8, yy2)))
-        item = {
-            "rid": rid, "page_key": "p%s" % out_path,
+        return {
+            "rid": None, "page_key": "p%s" % out_path,
             "page_path": out_path or page_path,
             "live_path": live_path, "page_i": page_i - 1,
             "rect": (x1, yy1, x2, yy2), "from_live": False, "k": 0,
             "slices": _slices_of(params),
         }
-    else:
-        page_i = _fint(params.get("page"), -1)
-        live_path = sess._live_page(page_i)
-        page_path = sess._out_page_web(page_i) or live_path
-        if not page_path:
-            return {"ok": False, "error": "صفحهٔ خروجی این اسلات پیدا نشد"}
-        item = {
-            "rid": rid, "page_key": "p%d" % page_i, "page_path": page_path,
-            "live_path": live_path, "page_i": page_i, "from_live": True,
-            "k": _fint(params.get("k"), 0),
-            "sliced": params.get("sliced", True),
-            "fx": _fsj(params.get("fx")), "fy": _fsj(params.get("fy")),
-            "fw": _fsj(params.get("fw")), "fh": _fsj(params.get("fh")),
-            "slices": [],
-        }
+    page_i = _fint(params.get("page"), -1)
+    live_path = sess._live_page(page_i)
+    page_path = sess._out_page_web(page_i) or live_path
+    if not page_path:
+        raise ValueError("صفحهٔ خروجی این اسلات پیدا نشد")
+    return {
+        "rid": None, "page_key": "p%d" % page_i, "page_path": page_path,
+        "live_path": live_path, "page_i": page_i, "from_live": True,
+        "k": _fint(params.get("k"), 0),
+        "sliced": params.get("sliced", True),
+        "fx": _fsj(params.get("fx")), "fy": _fsj(params.get("fy")),
+        "fw": _fsj(params.get("fw")), "fh": _fsj(params.get("fh")),
+        "slices": [],
+    }
+
+
+def _api_add(sess, params):
+    if sess.closed:
+        return {"ok": False, "error": "سشن بسته است"}
+    platform = sess.ctx.get("platform") or "web"
+    raw_items = params.get("items")
+    if isinstance(raw_items, str):
+        try:
+            raw_items = json.loads(raw_items)
+        except Exception:
+            raw_items = None
+    if isinstance(raw_items, list) and raw_items:
+        built = []
+        for sub in raw_items:
+            if not isinstance(sub, dict):
+                continue
+            try:
+                built.append(_normalize_add_item(sess, sub, platform))
+            except ValueError as e:
+                return {"ok": False, "error": str(e)}
+        if not built:
+            return {"ok": False, "error": "هیچ ناحیه‌ای انتخاب نشده است"}
+        rids = sess.add_batch(built, flush=True)
+        return {"ok": True, "rid": rids[0], "rids": rids}
+    try:
+        item = _normalize_add_item(sess, params, platform)
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}
+    if params.get("flush"):
+        item["flush"] = True
     return {"ok": True, "rid": sess.add(item)}
 
 

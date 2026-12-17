@@ -6,6 +6,11 @@ PROVIDER_PRESETS = {
         "default_model": "gemini-3.5-flash-lite",
         "env_key": "GEMINI_API_KEY",
     },
+    "gemini-free": {
+        "type": "gemini-free",
+        "default_model": "gemini-3.6-flash",
+        "env_key": "",
+    },
     "aistudio": {
         "type": "aistudio",
         "default_model": "gemini-3.5-flash-lite",
@@ -176,6 +181,24 @@ def test_api_keys(keys_text: str, provider: str = "gemini",
     import time as _time
 
     prov0 = str(provider or "gemini").strip().lower()
+    if prov0 == "gemini-free":
+        try:
+            from manga import gemini_free_test_connection
+        except Exception as e:
+            return [{"key": "gemini-free", "ok": False,
+                     "error": "موتور gemini-free در دسترس نیست: %s" % str(e)[:80],
+                     "ms": 0}]
+        r = gemini_free_test_connection(model=model)
+        if r.get("ok"):
+            return [{"key": "gemini-free (رایگان بدون کلید)", "ok": True,
+                     "error": "",
+                     "note": ("متصل به Gemini وب — مدل: %s (%d مدل آماده)"
+                              % (r.get("model") or "gemini-3.6-flash",
+                                 len(r.get("models") or []))),
+                     "ms": int(r.get("ms") or 0)}]
+        return [{"key": "gemini-free (رایگان بدون کلید)", "ok": False,
+                 "error": str(r.get("error") or "ناموفق")[:180],
+                 "ms": int(r.get("ms") or 0)}]
     if prov0 == "aistudio":
         import time as _t
         ck = str(keys_text or "").strip()
@@ -568,7 +591,7 @@ def parse_model_list(raw: str) -> List[str]:
     out: List[str] = []
     for m in items:
         m = _clean_model_token(m)
-        if m and m not in out:
+        if m and m.lower() != "auto" and m not in out:
             out.append(m)
     return out
 
@@ -583,6 +606,14 @@ def list_provider_models(provider: str, keys_text: str, api_base: str = "",
     import urllib.parse
 
     prov = str(provider or "gemini").strip().lower()
+    if prov == "gemini-free":
+        try:
+            from manga import gemini_free_models
+            return list(gemini_free_models()), ""
+        except Exception as e:
+            return ["gemini-3.6-flash", "gemini-4-hydrogen",
+                    "gemini-3.8-flash", "gemini-3.5-flash-thinking",
+                    "gemini-3.5-flash-thinking-lite", "gemini-flash-lite"], ""
     if prov == "aistudio":
         ck = str(keys_text or "").strip()
         if not ck:

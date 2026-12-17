@@ -1306,16 +1306,20 @@ class AIStudioClient:
             self._ext = ""
         return self._ext
 
-    def _model_info(self, model: str) -> dict:
+    def _model_info(self, model: str, skip_fetch: bool = False) -> dict:
         key = str(model or "").replace("models/", "").strip()
         if not key:
             return {}
-        if key not in self._model_meta and self._models_cache is None:
+        if not skip_fetch and key not in self._model_meta and self._models_cache is None:
             try:
                 self.models(timeout=30.0)
             except Exception:
                 pass
-        return dict(self._model_meta.get(key) or {})
+        meta = dict(self._model_meta.get(key) or {})
+        if not meta and skip_fetch and key.lower().startswith("gemini-"):
+            if any(x in key.lower() for x in ("2.5", "3.", "4-")):
+                meta = {"has52": True, "has64": True, "has18": True}
+        return meta
 
     @staticmethod
     def _pick_thinking_level(requested, meta: dict):
@@ -1352,9 +1356,9 @@ class AIStudioClient:
 
     def build_body(self, messages, model, system=None, temperature=1.0,
                    max_output_tokens=32768, top_p=0.95, top_k=64,
-                   thinking_level=None):
+                   thinking_level=None, skip_meta_fetch: bool = False):
         m_id = str(model or _AIS_DEFAULT_MODEL).replace("models/", "").strip()
-        meta = self._model_info(m_id)
+        meta = self._model_info(m_id, skip_fetch=skip_meta_fetch)
         contents = []
         for message in messages:
             role = ("model" if message.get("role") in ("model", "assistant")
@@ -1444,8 +1448,9 @@ class AIStudioClient:
     def chat_stream(self, messages, model=_AIS_DEFAULT_MODEL, system=None,
                     temperature=1.0, max_output_tokens=32768,
                     top_p=0.95, top_k=64, timeout=420.0,
-                    thinking_level=None):
-        self.benefit_tier()
+                    thinking_level=None, skip_meta_fetch: bool = False):
+        if not skip_meta_fetch:
+            self.benefit_tier()
         ext = self.ext_header()
         headers = self._base_headers("GenerateContent")
         if ext:
@@ -1453,7 +1458,7 @@ class AIStudioClient:
         body = self.build_body(
             messages, model, system=system, temperature=temperature,
             max_output_tokens=max_output_tokens, top_p=top_p, top_k=top_k,
-            thinking_level=thinking_level)
+            thinking_level=thinking_level, skip_meta_fetch=skip_meta_fetch)
         proof_err = None
         for _try in range(2):
             try:
@@ -1671,7 +1676,7 @@ class AIStudioAutoClient:
     def chat_stream(self, messages, model=_AIS_DEFAULT_MODEL, system=None,
                     temperature=1.0, max_output_tokens=32768,
                     top_p=0.95, top_k=64, timeout=420.0,
-                    thinking_level=None):
+                    thinking_level=None, skip_meta_fetch: bool = False):
         n = len(self._accounts)
         last_err = None
         cands = self._pick_candidates()
@@ -1696,7 +1701,8 @@ class AIStudioAutoClient:
                         temperature=temperature,
                         max_output_tokens=max_output_tokens,
                         top_p=top_p, top_k=top_k, timeout=timeout,
-                        thinking_level=thinking_level):
+                        thinking_level=thinking_level,
+                        skip_meta_fetch=skip_meta_fetch):
                     yield chunk
                 with self._lock:
                     self._index = idx

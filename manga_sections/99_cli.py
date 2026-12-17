@@ -285,7 +285,7 @@ def main():
             seen.add(k)
             unique_keys.append(k)
 
-    if not unique_keys and provider not in ("ollama", "custom") \
+    if not unique_keys and provider not in ("ollama", "custom", "gemini-free") \
             and not getattr(args, "fake_translate", False) \
             and not getattr(args, "clean_only", False):
         print(

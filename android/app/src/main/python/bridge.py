@@ -294,7 +294,9 @@ def _defaults(mf):
                 try:
                     _prov_dev = str(_cfgd.get("provider") or "gemini")
                     _ml_dev = manga_app.load_model_map() or {}
-                    _ml_lst_dev = (_ml_dev.get("aistudio")
+                    _ml_lst_dev = (_ml_dev.get("gemini-free")
+                                   if _prov_dev == "gemini-free"
+                                   else _ml_dev.get("aistudio")
                                    if _prov_dev == "aistudio"
                                    else _ml_dev.get("custom")
                                    if _prov_dev == "custom"
@@ -459,11 +461,10 @@ def manifest():
             if f.get("id") in ("manga_api_base", "api_base"):
                 f["visible_if"] = {"field": "provider", "equals": "custom"}
                 f["label"] = "دامنهٔ API سفارشی (فقط برای custom — مثال: https://api.example.com/v1)"
-            if f.get("id") in ("manga_aistudio_cookie", "aistudio_cookie"):
-                # اندرویدِ واقعی: ورودیِ کوکیِ اختصاصیِ داخلِ پنلِ
-                # AI Studio (aisBox در MainActivity) هست؛ فیلدِ جداگانهٔ
-                # manifest حذف میشود تا دو کادرِ ورودیِ کوکی نشان
-                # داده نشود (خواستهٔ کاربر: یکی کافی است).
+            if f.get("id") in ("manga_gemini_mode", "gemini_mode",
+                               "manga_aistudio_cookie", "aistudio_cookie"):
+                # اندرویدِ واقعی: کلید/رایگان و کوکیِ اختصاصی داخلِ پنلِ
+                # MainActivity هستند — فیلدهایِ جداگانهٔ manifest حذف میشوند.
                 if _android():
                     f["drop"] = True
             if f.get("id") in ("manga_ml_name", "ml_name",
@@ -661,7 +662,10 @@ def _resolve_auto_or_named(p, keys, log):
         _prov0 = str(p.get("provider") or "").strip()
         _keys0 = str(p.get("keys") or "")
         _mdl0 = str(p.get("model") or "")
-        if _prov0 and _prov0 not in ("auto", "gemini", "custom", "aistudio"):
+        if _prov0 == "gemini" and str(p.get("gemini_mode") or "").strip() == "gemini-free":
+            _prov0 = "gemini-free"
+            p["provider"] = "gemini-free"
+        if _prov0 and _prov0 not in ("auto", "gemini", "gemini-free", "custom", "aistudio"):
             # aistudio کوکیِ خودش را دارد — هیچ جابه‌جایی/تفکیک با کاما نباید انجام شود
             _named = getattr(manga_app, "resolve_ai_named", None)
             _r = _named(_cm, _prov0, _keys0, _mdl0) if (_named and _cm) else None
@@ -784,6 +788,9 @@ def trans_sig_check(params_json, files_dir):
         if bool(p.get("clean_only")):
             return json.dumps({"ask": False}, ensure_ascii=False)
         _prov = str(p.get("provider") or "").strip()
+        if _prov == "gemini" and str(p.get("gemini_mode") or "").strip() == "gemini-free":
+            _prov = "gemini-free"
+            p["provider"] = "gemini-free"
         if not _prov or _prov == "auto":
             return json.dumps({"ask": False}, ensure_ascii=False)
         try:
@@ -792,7 +799,7 @@ def trans_sig_check(params_json, files_dir):
                 _cm = json.loads(_cm) if _cm.strip().startswith("[") else []
             _cm = [m for m in (_cm or [])
                    if isinstance(m, dict) and str(m.get("name") or "").strip()]
-            if _prov not in ("gemini", "custom"):
+            if _prov not in ("gemini", "gemini-free", "custom"):
                 _named = getattr(manga_app, "resolve_ai_named", None)
                 _r = (_named(_cm, _prov, str(p.get("keys") or ""),
                              str(p.get("model") or ""))
@@ -1238,10 +1245,13 @@ def _run(job):
         if _prov_keys == "aistudio":
             keys = [str(p.get("keys") or "").strip()]
             keys = [k for k in keys if k]
+        elif _prov_keys == "gemini-free":
+            keys = []
         else:
             keys = [k.strip() for k in str(p.get("keys") or "").split(",") if k.strip()]
         keys = _resolve_auto_or_named(p, keys, lambda m: _log(job, str(m)))
-        if not keys and not (bool(p.get("fake")) or bool(p.get("clean_only"))):
+        _prov_eff = str(p.get("provider") or "").strip().lower()
+        if not keys and _prov_eff != "gemini-free" and not (bool(p.get("fake")) or bool(p.get("clean_only"))):
             _log(job, "[!] حداقل یک کلید API لازم است — کلید بده یا "
                       "«حالت تست» / «حالت پاکسازی» را در تنظیمات پیشرفته فعال کن.")
             with STATE["lock"]:
@@ -1740,7 +1750,7 @@ def _retouch_models_list():
     out = []
     try:
         ml = manga_app.load_model_map() or {}
-        for eng in ("gemini", "aistudio", "custom"):
+        for eng in ("gemini", "gemini-free", "aistudio", "custom"):
             for it in (ml.get(eng) or []):
                 nm = str((it or {}).get("model") or "").strip()
                 if nm:
@@ -1773,11 +1783,18 @@ def _retouch_open_ctx():
         except Exception:
             _cm = []
     prov = str(p.get("provider") or "gemini").strip() or "gemini"
+    if prov == "gemini" and str(p.get("gemini_mode") or "").strip() == "gemini-free":
+        prov = "gemini-free"
     keys = str(p.get("keys") or "")
     base = str(p.get("api_base") or "").strip()
     model = str(p.get("model") or "").strip()
+    if model.lower() == "auto":
+        model = ""
     if prov == "aistudio":
         model = model or "gemini-3.5-flash-lite"
+    elif prov == "gemini-free":
+        model = model or "gemini-3.6-flash"
+        keys = ""
     temp = top_p = None
     try:
         _ml = p.get("ml")
@@ -1799,12 +1816,20 @@ def _retouch_open_ctx():
         font = _resolve_main_font(job)
     except Exception:
         font = ""
+    _pmode, _instr = _prompt_params(p)
     cfg = {"provider": prov, "api_key": keys, "api_base": base,
            "model": model, "temperature": temp, "top_p": top_p,
            "ocr_langs": langs, "font": font or "",
            "reading_order": str(p.get("readord") or "rtl"),
            "font_by_style": job.get("reader_fonts", {}),
            "active_tones": job.get("reader_tones"),
+           "prompt_mode": _pmode,
+           "instruction_text": _instr or "",
+           "deep_thinking": bool(p.get("thinking", p.get("deep_thinking", True))),
+           "safety_settings": bool(p.get("safety", p.get("safety_settings", False))),
+           "max_tokens_mode": str(p.get("max_tokens", "auto") or "auto"),
+           "max_tokens_custom": int(float(p.get("max_tokens_custom") or 4096)),
+           "api_timeout": float(p.get("timeout") or 40.0),
            "models": _retouch_models_list()}
     ctx = {"platform": "android", "job": {
         "params": p, "images": imgs, "live": live,
@@ -1851,8 +1876,17 @@ def retouch_api(op, params_json=""):
         elif "::" in v:
             eng, nm = v.split("::", 1)
             p["model"] = nm
-            if eng in ("gemini", "aistudio", "custom"):
+            if eng in ("gemini", "gemini-free", "aistudio", "custom"):
                 p["provider"] = eng
+            if eng == "gemini-free":
+                p["api_key"] = ""
+                p["api_base"] = ""
+            elif eng == "gemini":
+                try:
+                    gk = str((manga_app.load_config() or {}).get("gemini_keys") or "").strip()
+                    p["api_key"] = gk or str(manga_app.default_keys() or "").strip() or None
+                except Exception:
+                    pass
         elif v == "__initial__":
             p["model"] = v
         return _json.dumps(_rc.api("model", p), ensure_ascii=False)
