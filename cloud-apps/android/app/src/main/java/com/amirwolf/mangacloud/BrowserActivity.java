@@ -2703,15 +2703,16 @@ public class BrowserActivity extends Activity {
         }
         new Thread(() -> {
             java.util.List<String> labels = new java.util.ArrayList<>();
-            boolean ok = false;
+            boolean scanOk = false;
             try {
                 labels = scanAisFromCookies(BrowserActivity.this);
-                ok = !labels.isEmpty();
+                scanOk = !labels.isEmpty();
             } catch (Exception ignored) {
             } finally {
                 aisScanning = false;
             }
             final java.util.List<String> foundLabels = labels;
+            final boolean ok = scanOk;
             final boolean finishNow = manualReturn || (aisMode && aisSawLogin && ok);
             runOnUiThread(() -> {
                 try {
