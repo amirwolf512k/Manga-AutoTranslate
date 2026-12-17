@@ -743,11 +743,20 @@ public class MainActivity extends Activity {
             String b64 = aisAccountsB64();
             if (b64 == null || b64.isEmpty() || web == null) return;
             String q = org.json.JSONObject.quote(b64);
-            String js = "(function(b,f){try{if(!window.__mangaAis)return;"
+            String js = "(function(b,f){var n=0;function go(){try{"
+                    + "if(!window.__mangaAis){if(++n<30)setTimeout(go,700);return;}"
                     + "var l=window.__mangaAis.load();"
                     + "if(!l||!l.length)window.__mangaAis.saveFromBox(b);"
                     + "else window.__mangaAis.updateFromBox(b,{fromShell:!f,fullScan:true});"
-                    + "}catch(e){}})(" + q + "," + (force ? "true" : "false") + ");";
+                    + "var l2=window.__mangaAis.load();"
+                    + "if(l2&&l2.some(function(x){return /@/.test(x.label||'');})){"
+                    + "var f2=l2.filter(function(x){return /@/.test(x.label||'')||!/^حساب\\s+\\d+$/.test((x.label||'').trim());});"
+                    + "if(f2.length!==l2.length){window.__mangaAis.saveAll(f2);"
+                    + "var act=localStorage.getItem(window.__mangaAis.ACTIVE)||'';"
+                    + "if(act&&!f2.some(function(x){return x.label===act;}))"
+                    + "localStorage.setItem(window.__mangaAis.ACTIVE,f2[0]?f2[0].label:'');"
+                    + "window.__mangaAis.render();window.__mangaAis.injectActive();}}"
+                    + "}catch(e){}}go();})(" + q + "," + (force ? "true" : "false") + ");";
             runOnUiThread(() -> {
                 try {
                     if (web != null) web.evaluateJavascript(js, null);

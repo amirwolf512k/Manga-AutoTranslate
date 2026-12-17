@@ -13669,10 +13669,12 @@ window.__mangaAis = {
           });
           wrap.appendChild(btnAnd);
           try {
-            if (!window.__mangaAis.load().length) {
-              const sync0 = window.MangaCloudAis.aisAccounts();
-              if (sync0 && String(sync0).trim()) {
+            const sync0 = window.MangaCloudAis.aisAccounts();
+            if (sync0 && String(sync0).trim()) {
+              if (!window.__mangaAis.load().length) {
                 window.__mangaAis.saveFromBox(String(sync0));
+              } else {
+                window.__mangaAis.updateFromBox(String(sync0), { fromShell: true, fullScan: true });
               }
             }
           } catch (e) {}
