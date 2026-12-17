@@ -7175,8 +7175,8 @@ _MT_SOURCE_JS = r"""
     .chap .cGrow:before{content:'';flex:none;width:17px;height:17px;line-height:17px;text-align:center;border-radius:5px;border:1.5px solid #6b7fa3}
     .chap.locked .cGrow:before{content:'🔒';font-size:11px;border-color:rgba(251,191,36,.5);background:rgba(251,191,36,.12)}
     .chap.active .cGrow:before{content:'✓';background:var(--mint);border-color:var(--mint);color:#042420;font-weight:900}
-    .chap .cGrow small{margin-inline-start:auto;font-size:11.5px;color:var(--muted);font-weight:500;direction:rtl;unicode-bidi:isolate}
-    .chap .lockTag{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(251,191,36,.16);border:1px solid rgba(251,191,36,.42);color:#fde68a;direction:rtl;unicode-bidi:isolate;flex:none}
+    .chap .cGrow small{margin-inline-start:auto;font-size:11.5px;color:var(--muted);font-weight:500;direction:rtl;unicode-bidi:isolate;white-space:nowrap;flex:none}
+    .chap .lockTag{flex:1 0 100%;font-size:11.5px;font-weight:700;padding:5px 10px;border-radius:9px;background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.35);color:#fde68a;direction:rtl;text-align:right}
     .chap button.lockBtn{background:rgba(251,191,36,.14);border-color:rgba(251,191,36,.4);color:#fde68a;font-weight:700}
     .chap button:not(.cGrow){flex:1;white-space:nowrap;padding:7px 7px;font-size:12px}
     .chap button.done{background:#153b37;color:#9ff8e6;border-color:rgba(100,234,208,.35)}
@@ -8204,8 +8204,8 @@ _MT_SOURCE_JS = r"""
           chk.setAttribute('aria-pressed',chosen.has(r.id));line.classList.toggle('active');actions()
         },'cGrow');
         chk.setAttribute('aria-pressed',chosen.has(r.id));
-        if(locked)add(chk,'span',unlockEta(r.unlock_at)||'🔒 قفل (پریمیوم)','lockTag');
         if(r.uploaded)add(chk,'small',ago(r.uploaded));
+        if(locked)add(line,'div','🔒 '+(unlockEta(r.unlock_at)||'فصل قفل است (پریمیوم / دسترسی زودهنگام)'),'lockTag');
         if(r.versions?.length){
           const ed=add(line,'select','','edition');
           for(const [n,v] of r.versions.entries())add(ed,'option',[(isLockedChap(v)?'🔒 ':'')+'نسخهٔ '+fa(n+1),v.scanlator,ago(v.uploaded)].filter(Boolean).join(' · ')).value=n;
