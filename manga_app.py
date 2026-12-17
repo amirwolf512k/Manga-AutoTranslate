@@ -8050,6 +8050,7 @@ _MT_SOURCE_JS = r"""
     if(native&&nativeLinks)alert('MTLINKS '+nativeLinks);
     nativeLinks='';dlg.close()
   }
+  try{window.__mtCloseSources=()=>{if(dlg.open&&!busy)leave()}}catch(e){}
   async function receive(items){
     if(busy)return;
     items=items.slice(0,MAX_CH);
@@ -8334,6 +8335,13 @@ def _browser_extract_js() -> str:
           const andr = /;\\s*wv\\)/i.test(navigator.userAgent || "") || !!window.MangaCloud;
           const row = document.getElementById('mt_browser_row');
           if (row) row.style.display = pw ? '' : 'none';
+          if (pw || wv2 || andr) {
+            try {
+              const wf = document.getElementById('mtWebFab');
+              if (wf && wf.parentNode) wf.parentNode.removeChild(wf);
+              window.__mtFabEl = null;
+            } catch (e2) {}
+          }
           const bm = document.querySelector('details.mt-browser');
           if (bm) bm.style.display = (pw || wv2 || andr || window.__mtWebFab)
             ? 'none' : '';
@@ -8363,6 +8371,7 @@ def _browser_extract_js() -> str:
           const el = findLinksEl();
           if (!el) return false;
           setVal(el, text);
+          try { window.__mtCloseSources && window.__mtCloseSources(); } catch (e) {}
           try {
             const box = document.querySelector(
               '[id*="manga_inp_path"], #manga_inp_path');

@@ -1085,6 +1085,7 @@
     if(native&&nativeLinks)alert('MTLINKS '+nativeLinks);
     nativeLinks='';dlg.close()
   }
+  try{window.__mtCloseSources=()=>{if(dlg.open&&!busy)leave()}}catch(e){}
   async function receive(items){
     if(busy)return;
     items=items.slice(0,MAX_CH);

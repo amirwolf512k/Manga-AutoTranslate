@@ -437,7 +437,7 @@ _KY_LAST_CACHE_PRUNE = 0.0
 
 
 def _ky_meta_cache_dir():
-    d = _ky_cache_root() / "meta_cache_v2"
+    d = _ky_cache_root() / "meta_cache_v3"
     d.mkdir(mode=0o700, parents=True, exist_ok=True)
     return d
 
@@ -449,9 +449,10 @@ def _ky_disk_cache_prune():
         return
     _KY_LAST_CACHE_PRUNE = now
     try:
-        old_v1 = _ky_cache_root() / "meta_cache_v1"
-        if old_v1.is_dir() and not old_v1.is_symlink():
-            _ky_shutil.rmtree(old_v1, ignore_errors=True)
+        for old_name in ("meta_cache_v1", "meta_cache_v2"):
+            old_dir = _ky_cache_root() / old_name
+            if old_dir.is_dir() and not old_dir.is_symlink():
+                _ky_shutil.rmtree(old_dir, ignore_errors=True)
         d = _ky_meta_cache_dir()
         for p in d.iterdir():
             try:
@@ -1683,7 +1684,7 @@ def _xcomic_browse(row, payload):
     cards = []
     seen = set()
     for a in soup.select("a[href*='/title/']"):
-        href = _ky_join(used_base + "/", a.get("href") or "").split("?")[0]
+        href = _ky_clean_url(a.get("href") or "", used_base).split("?")[0]
         if href.count("/") > 4 or href in seen:
             continue
         img = a.select_one("img") or (a.parent.select_one("img") if a.parent else None)
@@ -1692,15 +1693,13 @@ def _xcomic_browse(row, payload):
         if not title or len(title) < 2:
             continue
         seen.add(href)
-        cover = (img.get("data-src") or img.get("src") or "") if img else ""
-        if cover.startswith("/"):
-            cover = _ky_join(used_base + "/", cover)
+        cover = _ky_clean_url((img.get("data-src") or img.get("src") or "") if img else "", used_base)
         last = None
         box = a.find_parent(class_=lambda c: c and "flex" in str(c)) or a.parent
         if box:
             best_key = None
             for ch_a in box.select("a[href*='/chapter/']"):
-                ch_href = _ky_join(used_base + "/", ch_a.get("href") or "").split("?")[0]
+                ch_href = _ky_clean_url(ch_a.get("href") or "", used_base).split("?")[0]
                 ch_txt = _ky_re.sub(r"[\uf000-\uf8ff]+", "", " ".join(ch_a.get_text(" ", strip=True).split())).strip()
                 if not ch_txt:
                     continue
@@ -1742,7 +1741,7 @@ def _xcomic_browse(row, payload):
 
 def _xcomic_parse_html_chapters(soup, used_base, manga_url, sid, mid, seen, rows):
     for a in soup.select("a[href*='/chapter/'], a[href*='/title/']"):
-        href = _ky_join(used_base + "/", a.get("href") or "").split("?")[0]
+        href = _ky_clean_url(a.get("href") or "", used_base).split("?")[0]
         if href in seen or href.rstrip("/") == manga_url.rstrip("/"):
             continue
         if "/chapter/" not in href and href.count("/") <= 4:
@@ -1781,9 +1780,10 @@ def _xcomic_chapters(row, mid):
     from bs4 import BeautifulSoup
 
     sid, want_lang = row[3], (row[2] or "").lower()
-    manga_url = _KY_KNOWN[(sid, mid)]
+    manga_url = _ky_clean_url(_KY_KNOWN[(sid, mid)])
     p = _ky_split(manga_url)
-    used_base = f"{p.scheme}://{p.netloc}" if p.netloc else _XCOMIC_BASES[0]
+    cand_base = f"{p.scheme}://{p.netloc}" if p.netloc else _XCOMIC_BASES[0]
+    used_base = cand_base if cand_base in _XCOMIC_BASES else _XCOMIC_BASES[0]
     bases = [used_base] + [b for b in _XCOMIC_BASES if b != used_base]
 
     rows = []
@@ -1804,7 +1804,7 @@ def _xcomic_chapters(row, mid):
             m_link = _ky_re.search(r"<link>\s*([^<\s]+)\s*</link>", blk)
             if not m_link:
                 continue
-            href = _ky_join(used_base + "/", _h.unescape(m_link[1]).strip()).split("?")[0]
+            href = _ky_clean_url(_h.unescape(m_link[1]).strip(), used_base).split("?")[0]
             if href in seen:
                 continue
             m_title = _ky_re.search(r"<title>(.*?)</title>", blk, _ky_re.S)
@@ -1842,18 +1842,21 @@ def _xcomic_chapters(row, mid):
         source_cands = []
         fallback_cands = []
         for card in soup.select(".border.border-base-300"):
-            a_src = card.select_one("a[href^='/source/']")
+            a_src = card.select_one("a[href*='/source/']")
             if not a_src:
                 continue
-            src_href = a_src.get("href") or ""
+            src_href = _ky_clean_url(a_src.get("href") or "", used_base).split("?")[0]
+            if "/source/" not in src_href:
+                continue
+            src_path = _ky_split(src_href).path
             txt = " ".join(card.get_text(" ", strip=True).split())
             m_cnt = _ky_re.search(r"(\d+)\s+chapters?", txt, _ky_re.I)
             cnt = int(m_cnt[1]) if m_cnt else 0
             flag = txt.split(" ", 1)[0] if txt else ""
             card_lang = (_XCOMIC_FLAG_LANGS.get(flag) or "").lower()
-            fallback_cands.append((cnt, src_href))
+            fallback_cands.append((cnt, src_path))
             if want_lang in ("", "all") or card_lang == want_lang or (want_lang == "es" and card_lang.startswith("es")) or (want_lang == "pt" and card_lang.startswith("pt")):
-                source_cands.append((cnt, src_href))
+                source_cands.append((cnt, src_path))
         pick_srcs = source_cands if source_cands else fallback_cands
         pick_srcs.sort(key=lambda x: x[0], reverse=True)
         pick_urls = [_ky_join(used_base + "/", sh) for _, sh in pick_srcs[:8]]
@@ -2528,6 +2531,19 @@ def _ky_proxy_browse(fetch):
             engine.has_results = True
             return engine, result
         raise _KYMessage("پروکسی به این سایت وصل نشد. کمی بعد دوباره تلاش کنید.")
+
+
+def _ky_clean_url(raw_url, base_url=""):
+    u = str(raw_url or "").strip()
+    if not u:
+        return ""
+    if base_url:
+        u = _ky_join(base_url.rstrip("/") + "/", u)
+    try:
+        u = _ky_chapter_reader()._restore_goog_url(u)
+    except Exception:
+        pass
+    return u
 
 
 def _ky_link(row, record):
