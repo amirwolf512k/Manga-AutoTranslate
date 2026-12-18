@@ -129,7 +129,7 @@ img{display:block}
 @keyframes sh{to{background-position:-220% 0}}
 .pos:after{content:'';position:absolute;inset:auto 0 0;height:45%;background:linear-gradient(to top,rgba(8,8,12,.9),transparent);pointer-events:none}
 .card:hover .pos{transform:translateY(-4px);box-shadow:0 20px 38px rgba(0,0,0,.6),0 0 0 2px rgba(255,93,79,.6)}
-.cBadge{position:absolute;bottom:9px;inset-inline:9px;z-index:1;display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;font-weight:800}
+.cBadge{position:absolute;bottom:9px;inset-inline:6px;z-index:1;display:flex;justify-content:space-between;align-items:center;gap:4px;font-size:10px;font-weight:800;flex-wrap:wrap}
 .cBadge b{background:var(--ac);color:#1a0704;padding:3px 9px;border-radius:999px;white-space:nowrap;flex:none}
 .cBadge span{color:#ddd7cf;white-space:nowrap}
 .cAdd{position:absolute;top:9px;inset-inline-start:9px;z-index:1;width:32px;height:32px;border-radius:11px;background:rgba(10,10,15,.65);backdrop-filter:blur(8px);display:grid;place-items:center;font-size:17px;color:#fff;opacity:0;transition:.15s}
@@ -502,9 +502,21 @@ function cardNode(src,c,opts){
     box.append(h('div',{class:'cBadge'},badgeKids));
   }
   if(opts.editStatus&&libItem){
-    box.append(h('button',{class:'cAdd',style:'inset-inline-start:8px;inset-inline-end:auto;bottom:38px;top:auto;width:32px;height:32px;font-size:14px',title:'ویرایش وضعیت: '+(libItem.status||'در حال خواندن'),onclick:function(e){
-      e.stopPropagation();var i=STATUSES.indexOf(libItem.status||'در حال خواندن');
-      libItem.status=STATUSES[(i+1)%STATUSES.length];save('mtV2Library',library);toast(libItem.status);route();
+    box.append(h('button',{class:'cAdd',style:'inset-inline-end:8px;inset-inline-start:auto;top:8px;width:32px;height:32px;font-size:14px',title:'ویرایش وضعیت',onclick:function(e){
+      e.stopPropagation();
+      var old=document.querySelector('.stMenu');if(old)old.remove();
+      var menu=h('div',{class:'stMenu',style:'position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.55);display:grid;place-items:center',onclick:function(ev){if(ev.target===menu)menu.remove()}});
+      var card=h('div',{style:'background:var(--s2);border:1px solid var(--ln2);border-radius:18px;padding:16px;width:min(300px,86vw);display:flex;flex-direction:column;gap:8px'});
+      card.append(h('b',{text:'کجا بذارمش؟',style:'margin-bottom:4px'}));
+      STATUSES.concat(['حذف‌شده']).forEach(function(st){
+        card.append(h('button',{class:'btn',style:'justify-content:center'+((libItem.status||'در حال خواندن')===st?';border-color:var(--ac);color:var(--ac)':''),onclick:function(){
+          menu.remove();
+          if(st==='حذف‌شده'){library=library.filter(function(x){return x.k!==libItem.k});toast('از نشانک حذف شد')}
+          else{libItem.status=st;toast(st)}
+          save('mtV2Library',library);route();
+        }},[st]));
+      });
+      menu.append(card);root.append(menu);
     }},['✎']));
   }
   var n=h('div',{class:'card',onclick:function(){openSeries(src,c)}},[box,h('div',{class:'cT',text:c.title}),opts.site?h('div',{class:'cS'},[src[0]]):null]);
