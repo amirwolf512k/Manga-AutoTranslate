@@ -282,7 +282,7 @@ def _looks_valid_response(resp, expect):
             return False
     if _is_cf_challenge(resp.status_code, resp.content[:6000].decode("utf-8", "ignore")):
         return False
-    if b"__CF$cv$params" in head or b"https://www.google.com/search?q=manga" in resp.content[:500]:
+    if b"__CF$cv$params" in resp.content[:8000] or b"maintainance.jpg" in resp.content[:8000] or b"https://www.google.com/search?q=manga" in resp.content[:500]:
         return False
     return True
 
@@ -399,7 +399,7 @@ def _resilient_get(url, headers=None, params=None, timeout=16.0, impersonate=Tru
         if stopped and stopped():
             raise InterruptedError("دریافت متوقف شد.")
 
-        if expect in ("html", "json") and t1_status in (404, 410) and not t1_cf:
+        if expect == "json" and t1_status in (404, 410) and not t1_cf:
             return None
 
         if _is_github_url(url):
