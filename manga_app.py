@@ -1914,6 +1914,12 @@ def load_config() -> dict:
         p = str(cfg.get("provider") or "").strip().lower()
         if p in PROVIDER_ALIASES:
             cfg["provider"] = PROVIDER_ALIASES[p]
+            p = cfg["provider"]
+        if p == "aistudio":
+            # مهاجرت: aistudio دیگر گزینهٔ مستقل نیست — داخلِ Gemini (حالتِ سوم) میآید
+            cfg["provider"] = "gemini"
+            if str(cfg.get("gemini_mode") or "").strip() != "gemini-free":
+                cfg["gemini_mode"] = "aistudio"
     except Exception:
         pass
     return cfg
@@ -2175,15 +2181,11 @@ def _aistudio_ok() -> bool:
     except Exception:
         return False
 
-if _aistudio_ok():
-    PROVIDERS.insert(1, "aistudio")
-
 def _ai_choices(models: list) -> list:
+    # aistudio دیگر گزینهٔ مستقل نیست — داخلِ Gemini (حالتِ سوم) میآید
     names = [n for n in _cm_names(models)
              if n not in ("auto", "gemini", "custom", "aistudio")]
     out = (["auto"] if names else []) + ["gemini"]
-    if _aistudio_ok():
-        out.append("aistudio")
     out.extend(names)
     out.append("custom")
     return out
@@ -2269,8 +2271,11 @@ _ML_ENGINES = ("gemini", "gemini-free", "aistudio", "custom")
 
 def _effective_provider(provider, gemini_mode=None) -> str:
     p = str(provider or "").strip()
-    if p == "gemini" and str(gemini_mode or "").strip() == "gemini-free":
+    gm = str(gemini_mode or "").strip()
+    if p == "gemini" and gm == "gemini-free":
         return "gemini-free"
+    if p == "gemini" and gm == "aistudio":
+        return "aistudio"
     return p
 
 def _ml_engine_of(provider, gemini_mode=None) -> str:
@@ -3112,11 +3117,9 @@ def run_cli_interactive():
     except Exception:
         _ais_menu_ok = False
     prov_menu = [
-        ("gemini", "Google Gemini - رایگان با سهمیه"),
+        ("gemini", "Google Gemini — سه حالت: رایگان / کلید / AI Studio"),
         ("custom", "سرویس دلخواه — ۴ فرمت: OpenAI / Responses / Anthropic / Google (دامنه + توکن + مدل)"),
     ]
-    if _ais_menu_ok:
-        prov_menu.insert(1, ("aistudio", "AI Studio بدون کلید API — با کوکی مرورگر + waasolver خودکار"))
     for i, (pid, desc) in enumerate(prov_menu, 1):
         print(f"  {i}) {pid:12} ({desc})")
     pc = input("انتخاب [پیش‌فرض 1]: ").strip() or "1"
@@ -3124,12 +3127,32 @@ def run_cli_interactive():
         provider = prov_menu[int(pc) - 1][0]
     except (ValueError, IndexError):
         provider = "gemini"
+    gem_mode = "gemini-key"
+    if provider == "gemini":
+        print("\nحالتِ Gemini:")
+        gem_modes = [
+            ("gemini-free", "🆓 رایگان بدون کلید و اکانت (gemini-free)"),
+            ("gemini-key", "🔑 با کلید API (gemini-key)"),
+        ]
+        if _ais_menu_ok:
+            gem_modes.append(
+                ("aistudio", "🎓 AI Studio — با کوکی مرورگر + waasolver (aistudio)"))
+        for i, (pid, desc) in enumerate(gem_modes, 1):
+            print(f"  {i}) {pid:12} ({desc})")
+        mc = input("انتخاب [پیش‌فرض 1]: ").strip() or "1"
+        try:
+            gem_mode = gem_modes[int(mc) - 1][0]
+        except (ValueError, IndexError):
+            gem_mode = "gemini-free"
+        provider = _effective_provider(provider, gem_mode)
     if provider == "aistudio":
         keys = input("کوکی AI Studio (base64 از افزونه، یا هدر خام — خالی = saved): ").strip() \
             or cfg.get("aistudio_cookie") or ""
         if not keys:
             print("❌ کوکی AI Studio لازم است — از افزونهٔ مرورگر خروجی base64 را بگیر.")
             return
+    elif provider == "gemini-free":
+        keys = ""
     else:
         keys = input("کلید API (خالی = env/config): ").strip() \
             or cfg.get("api_keys") or default_keys()
@@ -13231,22 +13254,25 @@ window.MT_RT = (function () {
                     TX("app.get_token", "↗"), variant="secondary",
                     scale=0, elem_id="manga_token_btn")
             _init_gem_mode = str(cfg.get("gemini_mode") or "gemini-key").strip()
-            if _init_gem_mode not in ("gemini-key", "gemini-free"):
-                _init_gem_mode = "gemini-key"
             if _init_prov == "gemini-free":
                 _init_gem_mode = "gemini-free"
+            if _init_gem_mode not in ("gemini-key", "gemini-free", "aistudio"):
+                _init_gem_mode = "gemini-key"
+            if _init_gem_mode == "aistudio" and not _aistudio_ok():
+                _init_gem_mode = "gemini-key"
+            _init_eff = _effective_provider(_init_prov, _init_gem_mode)
+            _gem_mode_ch = [("🔑 با کلید API (gemini-key)", "gemini-key"),
+                            ("🆓 رایگان بدون کلید و اکانت (gemini-free)", "gemini-free")]
+            if _aistudio_ok():
+                _gem_mode_ch.append(
+                    ("🎓 AI Studio — با جیمیل/کوکی (aistudio)", "aistudio"))
             with gr.Row(visible=(_init_prov in ("gemini", "gemini-free")),
                         elem_id="manga_gemini_mode_row") as gemini_mode_row:
                 gemini_mode = gr.Radio(
-                    choices=[
-                        ("🔑 با کلید API (gemini-key)", "gemini-key"),
-                        ("🆓 رایگان بدون کلید و اکانت (gemini-free)", "gemini-free"),
-                    ],
-                    value="gemini-key",
+                    choices=_gem_mode_ch,
+                    value=_init_gem_mode,
                     label=TX("app.gemini_mode", "حالتِ Gemini"),
                     elem_id="manga_gemini_mode")
-            if _init_gem_mode == "gemini-free":
-                gemini_mode.value = "gemini-free"
             gemini_free_hint = gr.Markdown(
                 "🆓 **حالت رایگان Gemini (gemini-free)** فعال است — بدون نیاز به کلید API یا اکانت، با استریم زنده و پرامپت کامل دوبله ترجمه می‌کند.",
                 visible=(_init_prov in ("gemini", "gemini-free") and _init_gem_mode == "gemini-free"),
@@ -13284,7 +13310,7 @@ window.MT_RT = (function () {
             with gr.Row(visible=(_init_prov != "auto")) as api_row:
                 api_keys = gr.Textbox(label=TX("app.api_keys", "کلیدهای API شما (با کاما = چرخش خودکار)"),
                                       value=_saved_gk,
-                                      visible=not (_init_prov in ("gemini", "gemini-free") and _init_gem_mode == "gemini-free"),
+                                      visible=not (_init_prov in ("gemini", "gemini-free") and _init_gem_mode in ("gemini-free", "aistudio")),
                                       type="password", scale=3,
                                       elem_id="manga_api_keys")
                 # ردیفِ تودرتو: منوی مدل + ✖ همیشه چسبیده به هم میمانند
@@ -13303,7 +13329,7 @@ window.MT_RT = (function () {
                 model_ref_btn = gr.Button(
                     TX("app.refresh_models", "↻ مدل‌ها"), variant="secondary", scale=1,
                     elem_id="manga_model_ref",
-                    visible=(_init_prov in ("gemini", "aistudio")))
+                    visible=(_init_eff in ("gemini", "aistudio")))
             # --- لیستِ مدل‌ها: افزودنِ تکی + temperature/TopPِ دستیِ هر مدل ---
             ml_add_open_btn = gr.Button(
                 TX("app.ml_add", "➕ افزودن مدل"), variant="secondary", scale=1,
@@ -13330,19 +13356,19 @@ window.MT_RT = (function () {
                 value=json.dumps(_init_map, ensure_ascii=False),
                 visible=True, elem_id="manga_ml_json", container=False,
                 elem_classes=["manga-hide-channel"])
-            with gr.Row(visible=(_init_prov == "aistudio"),
+            with gr.Row(visible=(_init_eff == "aistudio"),
                         elem_id="manga_aistudio_row") as aistudio_row:
                 ai_sys_btn = gr.Button(
                     TX("app.aistudio_sys",
                        "🖥 خودکار — کوکی از مرورگرهای همین سیستم"),
                     variant="secondary", scale=1, elem_id="manga_ai_sys_btn",
-                    visible=(_init_prov == "aistudio" and not _web_host()
+                    visible=(_init_eff == "aistudio" and not _web_host()
                              and os.name == "nt"))
                 ai_web_btn = gr.Button(
                     TX("app.aistudio_web",
                        "🌐 حالت مرورگر — ورود/ثبت‌نام جیمیل"),
                     variant="primary", scale=1, elem_id="manga_ai_web_btn",
-                    visible=(_init_prov == "aistudio" and not _web_host()))
+                    visible=(_init_eff == "aistudio" and not _web_host()))
                 ai_ext_btn = gr.Button(
                     TX("app.aistudio_ext", "⬇ دانلود افزونهٔ کوکی (کروم/اج)"),
                     variant="secondary", scale=1, elem_id="manga_ai_ext_btn")
@@ -13357,7 +13383,7 @@ window.MT_RT = (function () {
                     TX("app.aistudio_save", "ثبت و ذخیرهٔ همهٔ جیمیل‌ها"),
                     variant="primary", scale=1, elem_id="manga_ai_save_btn")
             aistudio_accounts_html = gr.HTML("", elem_id="manga_ais_accounts",
-                                             visible=(_init_prov == "aistudio"))
+                                             visible=(_init_eff == "aistudio"))
             aistudio_active = gr.Textbox(
                 value="", visible=True, elem_id="manga_ais_active",
                 elem_classes=["manga-hide-channel"], container=False)
@@ -16354,14 +16380,16 @@ window.__mangaAis = {
             bank = dict(bank or {})
             v = str(p or "").strip()
             gm = str(gem_mode or "gemini-key").strip()
-            if gm not in ("gemini-key", "gemini-free"):
+            if gm not in ("gemini-key", "gemini-free", "aistudio"):
+                gm = "gemini-key"
+            if gm == "aistudio" and not _aistudio_ok():
                 gm = "gemini-key"
             eff = _effective_provider(v, gm)
             is_gemini_ui = (v in ("gemini", "gemini-free"))
             is_gemini_free = (eff == "gemini-free")
             on_auto = (v == "auto")
             is_custom = (v == "custom")
-            is_aistudio = (v == "aistudio")
+            is_aistudio = (eff == "aistudio")
             mine = v in _cm_names(models)
             last = str(bank.get("_last") or "").strip()
             last_gm = str(bank.get("_last_gm") or "gemini-key").strip()
@@ -16720,12 +16748,15 @@ window.__mangaAis = {
     if (!Array.isArray(models)) models = [];
     let url = '';
     let gemFree = false;
+    let gemAis = false;
     try {
       const gr = document.getElementById('manga_gemini_mode');
       const chk = gr && gr.querySelector('input:checked');
-      gemFree = !!(chk && String(chk.value || '').trim() === 'gemini-free');
+      const gmv = chk ? String(chk.value || '').trim() : '';
+      gemFree = gmv === 'gemini-free';
+      gemAis = gmv === 'aistudio';
     } catch (e) {}
-    if (provInp === 'aistudio') {
+    if (provInp === 'aistudio' || (provInp === 'gemini' && gemAis)) {
       url = 'https://aistudio.google.com/';
     } else if (provInp === 'gemini-free' || (provInp === 'gemini' && gemFree)) {
       url = 'https://gemini.google.com/app';
@@ -17893,8 +17924,11 @@ window.__mangaAis = {
             _rest_prov = str(data.get("prov") or "").strip()
             if _rest_prov == "gemini-free":
                 _rest_prov = "gemini"
+            if _rest_prov == "aistudio":
+                _rest_prov = "gemini"
+                data["gemini_mode"] = "aistudio"
             _rest_gm = str(data.get("gemini_mode") or "gemini-key").strip()
-            if _rest_gm not in ("gemini-key", "gemini-free"):
+            if _rest_gm not in ("gemini-key", "gemini-free", "aistudio"):
                 _rest_gm = "gemini-key"
             if str(data.get("prov") or "").strip() == "gemini-free":
                 _rest_gm = "gemini-free"

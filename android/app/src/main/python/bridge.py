@@ -665,6 +665,9 @@ def _resolve_auto_or_named(p, keys, log):
         if _prov0 == "gemini" and str(p.get("gemini_mode") or "").strip() == "gemini-free":
             _prov0 = "gemini-free"
             p["provider"] = "gemini-free"
+        if _prov0 == "gemini" and str(p.get("gemini_mode") or "").strip() == "aistudio":
+            _prov0 = "aistudio"
+            p["provider"] = "aistudio"
         if _prov0 and _prov0 not in ("auto", "gemini", "gemini-free", "custom", "aistudio"):
             # aistudio کوکیِ خودش را دارد — هیچ جابه‌جایی/تفکیک با کاما نباید انجام شود
             _named = getattr(manga_app, "resolve_ai_named", None)
@@ -788,9 +791,13 @@ def trans_sig_check(params_json, files_dir):
         if bool(p.get("clean_only")):
             return json.dumps({"ask": False}, ensure_ascii=False)
         _prov = str(p.get("provider") or "").strip()
-        if _prov == "gemini" and str(p.get("gemini_mode") or "").strip() == "gemini-free":
+        _gm = str(p.get("gemini_mode") or "").strip()
+        if _prov == "gemini" and _gm == "gemini-free":
             _prov = "gemini-free"
             p["provider"] = "gemini-free"
+        if _prov == "gemini" and _gm == "aistudio":
+            _prov = "aistudio"
+            p["provider"] = "aistudio"
         if not _prov or _prov == "auto":
             return json.dumps({"ask": False}, ensure_ascii=False)
         try:
@@ -1252,8 +1259,12 @@ def _run(job):
         keys = _resolve_auto_or_named(p, keys, lambda m: _log(job, str(m)))
         _prov_eff = str(p.get("provider") or "").strip().lower()
         if not keys and _prov_eff != "gemini-free" and not (bool(p.get("fake")) or bool(p.get("clean_only"))):
-            _log(job, "[!] حداقل یک کلید API لازم است — کلید بده یا "
-                      "«حالت تست» / «حالت پاکسازی» را در تنظیمات پیشرفته فعال کن.")
+            if _prov_eff == "aistudio":
+                _log(job, "[!] جیمیلِ AI Studio ثبت نشده — دکمهٔ «جیمیلهایِ "
+                          "AI Studio» را بزن و داخلِ اپ وارد شو.")
+            else:
+                _log(job, "[!] حداقل یک کلید API لازم است — کلید بده یا "
+                          "«حالت تست» / «حالت پاکسازی» را در تنظیمات پیشرفته فعال کن.")
             with STATE["lock"]:
                 job["done"] = True
                 job["error"] = True

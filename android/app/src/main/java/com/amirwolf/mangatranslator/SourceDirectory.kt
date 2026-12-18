@@ -3,12 +3,14 @@ package com.amirwolf.mangatranslator
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.JsResult
 import android.webkit.WebChromeClient
@@ -48,18 +50,69 @@ object SourceDirectory {
         }
         val web = WebView(activity)
         val destroyed = java.util.concurrent.atomic.AtomicBoolean(false)
-        val dialog = AlertDialog.Builder(activity).setView(web)
-            .setNegativeButton("بستن", null)
-            .setNeutralButton("فهرست آفلاین") { _, _ -> offline(activity, open, fill) }
-            .show()
+        val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        fun dp(v: Int): Int = android.util.TypedValue.applyDimension(
+            android.util.TypedValue.COMPLEX_UNIT_DIP, v.toFloat(),
+            activity.resources.displayMetrics).toInt()
+        val close = android.widget.TextView(activity).apply {
+            text = "✕"; setTextColor(android.graphics.Color.WHITE); textSize = 15f
+            gravity = android.view.Gravity.CENTER
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(0x99000000.toInt())
+            }
+        }
+        val offlineBtn = android.widget.Button(activity).apply {
+            text = "فهرست آفلاین"
+            setTextColor(android.graphics.Color.WHITE)
+            textSize = 13f
+            stateListAnimator = null
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(0xCC17203A.toInt())
+                setStroke(1, 0x33FFFFFF)
+            }
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        val toolbar = android.widget.LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setBackgroundColor(0xF20A0C16.toInt())
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+        }
+        toolbar.addView(offlineBtn, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        toolbar.addView(android.widget.Space(activity), LinearLayout.LayoutParams(0, 1, 1f))
+        toolbar.addView(close, LinearLayout.LayoutParams(dp(34), dp(34)))
+        val root = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF0A0C16.toInt())
+        }
+        root.addView(toolbar, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(web, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        dialog.setContentView(root)
         dialog.window?.apply {
-            setLayout(-1, -1)
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF0A0C16.toInt()))
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        dialog.show()
+        dialog.setOnKeyListener { _, keyCode, _ ->
+            if (keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+                try { dialog.dismiss() } catch (_: Exception) {}
+                true
+            } else false
         }
         dialog.setOnDismissListener {
             destroyed.set(true)
             web.stopLoading()
             web.destroy()
+        }
+        close.setOnClickListener { dialog.dismiss() }
+        offlineBtn.setOnClickListener {
+            try { dialog.dismiss() } catch (_: Exception) {}
+            offline(activity, open, fill)
         }
         web.settings.apply {
             javaScriptEnabled = true

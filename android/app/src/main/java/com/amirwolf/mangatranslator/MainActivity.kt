@@ -100,6 +100,7 @@ class MainActivity : AppCompatActivity() {
     private var gemModeBox: LinearLayout? = null
     private var gemModeKeyBtn: Button? = null
     private var gemModeFreeBtn: Button? = null
+    private var gemModeAisBtn: Button? = null
     private var gemModeHintTv: TextView? = null
     private var aisSupported: Boolean = false
     private var aisRowBox: LinearLayout? = null
@@ -127,7 +128,7 @@ class MainActivity : AppCompatActivity() {
     private fun gemMode(): String {
         val m = (values["manga_gemini_mode"]
             ?: prefs.getString("manga_gemini_mode", "gemini-key"))?.toString()?.trim() ?: "gemini-key"
-        return if (m == "gemini-free") "gemini-free" else "gemini-key"
+        return if (m == "gemini-free" || m == "aistudio") m else "gemini-key"
     }
 
     private fun mlEngine(): String {
@@ -135,7 +136,7 @@ class MainActivity : AppCompatActivity() {
             ?: prefs.getString(providerFieldId, null))?.toString()?.trim() ?: ""
         return when {
             p == "gemini-free" || (p == "gemini" && gemMode() == "gemini-free") -> "gemini-free"
-            p == "aistudio" -> "aistudio"
+            p == "aistudio" || (p == "gemini" && gemMode() == "aistudio") -> "aistudio"
             p.isNotEmpty() && p != "auto" && p != "gemini" -> "custom"
             else -> "gemini"
         }
@@ -1923,7 +1924,6 @@ class MainActivity : AppCompatActivity() {
         val models = cmLoad()
         if (models.isNotEmpty()) out.add("auto" to "auto")
         out.add("gemini" to "gemini")
-        if (aisSupported) out.add("aistudio" to "aistudio")
         for (m in models) {
             val nm = m.optString("name").trim()
             if (nm.isNotEmpty() && out.none { it.second == nm }) out.add(nm to nm)
@@ -1938,6 +1938,12 @@ class MainActivity : AppCompatActivity() {
         val id = providerFieldId
         val items = providerItems()
         var cur = (values[id] ?: prefs.getString(id, null))?.toString()?.trim() ?: ""
+        if (cur == "aistudio") {
+            // مهاجرت: aistudio دیگر گزینهٔ مستقل نیست — داخلِ Gemini (حالتِ سوم) میآید
+            cur = "gemini"
+            values["manga_gemini_mode"] = "aistudio"
+            prefs.edit().putString("manga_gemini_mode", "aistudio").apply()
+        }
         if (cur.isEmpty() || items.none { it.second == cur }) {
             cur = if (cmLoad().isNotEmpty()) "auto" else "gemini"
         }
@@ -2049,11 +2055,19 @@ class MainActivity : AppCompatActivity() {
             minWidth = 0; minimumWidth = 0
         }
         val gmFreeB = Button(this).apply {
-            text = "🆓 رایگان بدون کلید (gemini-free)"
+            text = "🆓 رایگان (gemini-free)"
             setTextColor(TXT); textSize = 12.5f
             setPadding(dp(8), dp(9), dp(8), dp(9))
             stateListAnimator = null
             minWidth = 0; minimumWidth = 0
+        }
+        val gmAisB = Button(this).apply {
+            text = "🎓 AI Studio (aistudio)"
+            setTextColor(TXT); textSize = 12.5f
+            setPadding(dp(8), dp(9), dp(8), dp(9))
+            stateListAnimator = null
+            minWidth = 0; minimumWidth = 0
+            visibility = if (aisSupported) View.VISIBLE else View.GONE
         }
         fun setGemMode(mode: String) {
             values["manga_gemini_mode"] = mode
@@ -2062,9 +2076,12 @@ class MainActivity : AppCompatActivity() {
         }
         gmKeyB.setOnClickListener { setGemMode("gemini-key") }
         gmFreeB.setOnClickListener { setGemMode("gemini-free") }
+        gmAisB.setOnClickListener { setGemMode("aistudio") }
         gmRow.addView(gmKeyB, LinearLayout.LayoutParams(
             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         gmRow.addView(gmFreeB, LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
+        gmRow.addView(gmAisB, LinearLayout.LayoutParams(
             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
         gmOuter.addView(gmRow, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -2082,6 +2099,7 @@ class MainActivity : AppCompatActivity() {
         gemModeBox = gmOuter
         gemModeKeyBtn = gmKeyB
         gemModeFreeBtn = gmFreeB
+        gemModeAisBtn = gmAisB
         gemModeHintTv = gmHint
         if (values["manga_gemini_mode"] == null) {
             values["manga_gemini_mode"] = gemMode()
@@ -2270,7 +2288,9 @@ class MainActivity : AppCompatActivity() {
         val box = aisRowBox ?: return
         val cur = (values[providerFieldId]
             ?: prefs.getString(providerFieldId, null))?.toString()?.trim() ?: ""
-        if (cur != "aistudio" || !aisSupported) {
+        val isAis = (cur == "aistudio") ||
+            (cur == "gemini" && gemMode() == "aistudio")
+        if (!isAis || !aisSupported) {
             box.visibility = View.GONE
             return
         }
@@ -2428,7 +2448,7 @@ class MainActivity : AppCompatActivity() {
         val gem = "https://aistudio.google.com/docs/api-key"
         val cur = (values[providerFieldId]
             ?: prefs.getString(providerFieldId, null))?.toString()?.trim() ?: ""
-        if (cur == "aistudio") {
+        if (cur == "aistudio" || (cur == "gemini" && gemMode() == "aistudio")) {
             openAisLogin()
             return
         }
@@ -2476,20 +2496,31 @@ class MainActivity : AppCompatActivity() {
             ?: prefs.getString(providerFieldId, null))?.toString()?.trim() ?: ""
         val onAuto = cur == "auto"
         val isCustom = cur == "custom"
-        val isAis = (cur == "aistudio")
+        val isAis = (cur == "aistudio") ||
+            (cur == "gemini" && gemMode() == "aistudio" && aisSupported)
         val isGemFree = (cur == "gemini-free") || (cur == "gemini" && gemMode() == "gemini-free")
         val mine = cmLoad().any { it.optString("name") == cur }
         val editing = cmEditing && mine
         gemModeBox?.visibility = if (cur == "gemini" || cur == "gemini-free") View.VISIBLE else View.GONE
-        gemModeHintTv?.visibility = if (isGemFree) View.VISIBLE else View.GONE
+        gemModeAisBtn?.visibility = if (aisSupported) View.VISIBLE else View.GONE
+        gemModeHintTv?.visibility = if (isGemFree || isAis) View.VISIBLE else View.GONE
+        gemModeHintTv?.text = if (isAis)
+            "🎓 حالت AI Studio فعال است — با جیمیلهایِ ثبت‌شدهٔ گوشی، بدونِ کلیدِ API و بدونِ افزونه."
+        else
+            "🆓 حالت رایگان Gemini فعال است — بدون نیاز به کلید API و اکانت، با استریم زنده و پرامپت کامل دوبله ترجمه می‌کند."
         gemModeKeyBtn?.let { b ->
-            val on = !isGemFree
+            val on = !isGemFree && !isAis
             b.background = if (on) rounded(Color.parseColor("#1a1114"), 11, 2, ACC) else rounded(CARD2, 11, 1)
             b.setTextColor(if (on) Color.WHITE else MUT)
         }
         gemModeFreeBtn?.let { b ->
             val on = isGemFree
             b.background = if (on) rounded(Color.parseColor("#0c2419"), 11, 2, Color.parseColor("#40c057")) else rounded(CARD2, 11, 1)
+            b.setTextColor(if (on) Color.WHITE else MUT)
+        }
+        gemModeAisBtn?.let { b ->
+            val on = isAis
+            b.background = if (on) rounded(Color.parseColor("#241a10"), 11, 2, Color.parseColor("#ffd28a")) else rounded(CARD2, 11, 1)
             b.setTextColor(if (on) Color.WHITE else MUT)
         }
         // سرویس عوض شد → مدل، انتخابِ ذخیره‌شدهٔ همین سرویس را میآورد
@@ -4151,12 +4182,21 @@ class MainActivity : AppCompatActivity() {
         val map = JSONObject()
         val urlVal = (firstNonEmpty(o, "manga_inp_path", "inp_path", "url") ?: "")
             .takeIf { it.isNotBlank() && !it.equals("null", true) && !it.equals("undefined", true) }
-        map.put("src", urlVal
-            ?: pickedFiles["inp_upload"] ?: "")
-        map.put("file", pickedFiles["inp_upload"] ?: "")
+        // فیلدِ آپلود در manifest با elem_id (mt_chapter_upload) ثبت میشود؛
+        // نامِ متغیر inp_upload فقط در گریديو است — هر دو را میپرسیم.
+        val upl = pickedFiles["mt_chapter_upload"]
+            ?: pickedFiles["inp_upload"]
+            ?: pickedFiles["manga_inp_upload"]
+            ?: ""
+        map.put("src", urlVal ?: upl)
+        map.put("file", upl)
         val provRaw = firstNonEmpty(o, "provider", "manga_provider") ?: "gemini"
         val gemM = firstNonEmpty(o, "manga_gemini_mode", "gemini_mode") ?: gemMode()
-        val provEff = if (provRaw == "gemini" && gemM == "gemini-free") "gemini-free" else provRaw
+        val provEff = when {
+            provRaw == "gemini" && gemM == "gemini-free" -> "gemini-free"
+            provRaw == "gemini" && gemM == "aistudio" -> "aistudio"
+            else -> provRaw
+        }
         map.put("provider", provEff)
         map.put("gemini_mode", gemM)
         map.put("custom_models", cmJson())
