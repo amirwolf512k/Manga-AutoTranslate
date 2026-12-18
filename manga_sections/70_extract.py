@@ -7827,6 +7827,93 @@ class _MangaTranslatorBody_70:
         out = cv2.resize(im, (new_w, new_h), interpolation=interp)
         return np.ascontiguousarray(out)
 
+    def _cut_boxes(self, image: np.ndarray) -> List[dict]:
+        if hasattr(type(self.det), "detect_for_cut"):
+            return self.det.detect_for_cut(image)
+        return self.det.detect(image, fast=True)
+
+    @staticmethod
+    def _cut_ink_ranges(image: np.ndarray) -> List[Tuple[int, int]]:
+        """Local fallback for missing outlines and short last lines, without OCR."""
+        h, w = image.shape[:2]
+        if h < 12 or w < 12:
+            return []
+        width = min(w, 576)
+        height = max(1, round(h * width / w))
+        if width < w:
+            image = cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA)
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+        # A local contrast edge works on dark, light and shaded bubbles alike.
+        edge = cv2.morphologyEx(gray, cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8))
+        _, edge = cv2.threshold(edge, 36, 255, cv2.THRESH_BINARY)
+        if not cv2.countNonZero(edge):
+            return []
+
+        spans = []
+        # The inside of a closed outline forms a hole in the edge map. Ignore
+        # page frames and small holes in glyphs; keep the entire balloon height.
+        contours, tree = cv2.findContours(edge, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+        if tree is not None:
+            for i in np.flatnonzero(tree[0, :, 3] >= 0):
+                c = contours[i]
+                x, y, cw, ch = cv2.boundingRect(c)
+                # Narrow, outlined display lettering encloses less ink than
+                # a balloon but can be much taller than a normal text line.
+                fill = .19 if max(cw, ch) <= width * .34 else .42
+                if (width * .07 <= cw <= width * .94 and width * .055 <= ch <= width * 1.4
+                        and .25 * cw <= ch <= 4 * cw
+                        and cv2.contourArea(c) >= fill * cw * ch):
+                    spans.append((y, y + ch))
+
+        # Thin white outlines around display type can merge into the
+        # surrounding artwork on the gradient map. Look for their interiors.
+        outlines, tree = cv2.findContours(cv2.inRange(gray, 190, 255),
+                                         cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+        if tree is not None:
+            for i in np.flatnonzero(tree[0, :, 3] >= 0):
+                c = outlines[i]
+                x, y, cw, ch = cv2.boundingRect(c)
+                if (width * .045 <= cw <= width * .32 and width * .065 <= ch <= width * .45
+                        and .3 * cw <= ch <= 4 * cw and cv2.contourArea(c) >= .2 * cw * ch):
+                    spans.append((y, y + ch))
+
+        # Link characters along each baseline. Keep short lines as well, so
+        # the space before the last word cannot masquerade as a page gutter.
+        kernel = np.ones((3, max(5, width // 55)), np.uint8)
+        rows = cv2.morphologyEx(edge, cv2.MORPH_CLOSE, kernel)
+        _, _, stats, _ = cv2.connectedComponentsWithStats(rows, connectivity=8)
+        x, y, bw, bh, area = stats[1:].T
+        lines = ((bh >= max(5, width // 90)) & (bh <= max(36, width // 8))
+                 & (bw >= np.maximum(8, bh * .8)) & (bw < width * .94)
+                 & (area > .24 * bw * bh))
+        spans.extend(zip(y[lines], (y + bh)[lines]))
+        return [(int(a) * h // height, (int(b) * h + height - 1) // height)
+                for a, b in spans]
+
+    @staticmethod
+    def _wide_gutter(strip, lo: int, hi: int, target: int) -> Optional[int]:
+        """Only skip inference for a full-width, uninterrupted blank band."""
+        radius = max(60, round(strip.shape[1] * .10))
+        start, end = max(0, lo - radius), min(len(strip), hi + radius + 1)
+        if end - start < 2 * radius + 1:
+            return None
+        band = strip[start:end]
+        gray = cv2.cvtColor(band, cv2.COLOR_BGR2GRAY) if band.ndim == 3 else band
+        # Sample every column: sampling every fourth one can miss a thin border.
+        flat = np.ptp(gray, axis=1) <= 12
+        level = gray[:, 0].astype(np.int16)
+        flat[1:] &= np.abs(np.diff(level)) <= 6
+        bounds = np.flatnonzero(np.diff(np.r_[False, flat, False])).reshape(-1, 2)
+        previous = None
+        for a, b in bounds:
+            first = max(lo, start + int(a) + radius)
+            last = min(hi, start + int(b) - radius - 1)
+            if first <= last:
+                if last >= target:
+                    return max(first, target)
+                previous = last
+        return previous
+
     def _find_safe_cut_y_smart(
         self,
         strip: np.ndarray,
@@ -7837,84 +7924,91 @@ class _MangaTranslatorBody_70:
         protected_ranges: Optional[List[Tuple[int, int]]] = None,
         spans_ready: bool = False,
     ) -> Optional[int]:
-        if strip is None or strip.size == 0 or self.det is None:
+        if strip is None or strip.size == 0:
             return None
-        try:
-            ih, iw = strip.shape[:2]
-            clearance = max(12, int(round(iw * 0.02)))
-            edge_margin = max(14, int(round(iw * 0.02)))
-            y0 = max(int(min_y), int(target_y) - int(search_radius),
-                     clearance + edge_margin)
-            y1 = min(int(max_y), int(target_y) + int(search_radius),
-                     ih - clearance - edge_margin)
-            if y1 < y0:
-                return None
-            spans: List[Tuple[int, int]] = []
-            if spans_ready:
-                for top, bottom in (protected_ranges or []):
-                    t, b = int(top), int(bottom)
-                    if b > t:
-                        spans.append((max(0, t), min(ih, b)))
-            else:
-                probe_half = max(250, int(round((y1 - y0) * 0.25)),
-                                 clearance + edge_margin)
-                wy0 = max(0, y0 - probe_half)
-                wy1 = min(ih, y1 + probe_half)
-                if wy1 - wy0 < 100:
-                    return None
-                band = strip[wy0:wy1]
-                boxes = self.det.detect(band, fast=True)
-                for box in boxes:
-                    _, by1, _, by2 = box["rect"]
-                    top = max(0, wy0 + int(by1) - edge_margin)
-                    bot = min(ih, wy0 + int(by2) + 1 + edge_margin)
-                    if bot > top:
-                        spans.append((top, bot))
-                for top, bottom in (protected_ranges or []):
-                    spans.append((max(0, int(top) - edge_margin),
-                                  min(ih, int(bottom) + 1 + edge_margin)))
-            spans.sort()
-            merged: List[Tuple[int, int]] = []
-            for top, bot in spans:
-                if merged and top <= merged[-1][1]:
-                    merged[-1] = (merged[-1][0], max(merged[-1][1], bot))
+        ih, iw = strip.shape[:2]
+        pad = max(14, round(iw * .02))
+        lo = max(int(min_y), int(target_y) - search_radius, 2 * pad)
+        hi = min(int(max_y), int(target_y) + search_radius, ih - 2 * pad)
+        if hi < lo:
+            return None
+        target = min(hi, max(lo, int(target_y)))
+        context = max(240, min(520, round(iw * .46)))
+        start = max(0, lo - context)
+        band = strip[start:min(ih, hi + context)]
+        spans = []
+        for a, b in protected_ranges or ():
+            if b > a:
+                spans.append((int(a) - pad, int(b) + pad))
+        for a, b in self._cut_ink_ranges(band):
+            spans.append((start + a - pad, start + b + pad))
+
+        # Project onto the full width. Every column must be safe. Close small
+        # gaps between padded lines, then jump to the bottom of the whole block.
+        join_gap = max(12, round(iw * .035))
+        def choose():
+            merged = []
+            for top, bottom in sorted(spans):
+                if merged and top <= merged[-1][1] + join_gap:
+                    merged[-1] = (merged[-1][0], max(merged[-1][1], bottom))
                 else:
-                    merged.append((top, bot))
+                    merged.append((top, bottom))
+            for top, bottom in merged:
+                if top > target:
+                    break
+                if target <= bottom:
+                    if bottom + 1 <= hi:
+                        return bottom + 1
+                    # Fixed seams cannot move. Never clamp back into the bubble.
+                    return top - 1 if top - 1 >= lo else None
+            return target
 
-            def _hit_text(_y: int) -> bool:
-                return any(top <= _y <= bottom for top, bottom in merged)
-
-            if y0 <= int(target_y) <= y1 and not _hit_text(int(target_y)):
-                return int(target_y)
-            pad = max(14, int(round(iw * 0.015)))
-            cands: List[int] = []
-            if merged:
-                first_top = merged[0][0] - pad
-                if y0 <= first_top <= y1:
-                    cands.append(first_top)
-                for j in range(len(merged) - 1):
-                    gap = merged[j + 1][0] - merged[j][1]
-                    if gap >= 2 * pad:
-                        mid = merged[j][1] + gap // 2
-                        if y0 <= mid <= y1:
-                            cands.append(mid)
-                last_bot = merged[-1][1] + pad
-                if y0 <= last_bot <= y1:
-                    cands.append(last_bot)
-            cands = [c for c in cands if not _hit_text(c)]
-            if cands:
-                return min(cands, key=lambda y: abs(y - target_y))
-            _t = int(target_y)
-            for _d in range(1, max(y1 - _t, _t - y0) + 1):
-                _yy = _t - _d
-                if y0 <= _yy <= y1 and not _hit_text(_yy):
-                    return _yy
-                _yy = _t + _d
-                if y0 <= _yy <= y1 and not _hit_text(_yy):
-                    return _yy
+        # If ink alone rules out this window, inference can only add
+        # constraints. Save the model call for the next candidate window.
+        if choose() is None:
             return None
+        if not spans_ready:
+            if self.det is None:
+                return None
+            for box in self._cut_boxes(band):
+                _, a, _, b = box["rect"]
+                # A detector's bubble rectangle often stops at the body
+                # rather than the tail or the tips of a shout balloon.
+                margin = pad
+                if box.get("class_id") == 0 and lo != hi:
+                    margin += min(round(iw * .10), round((b - a) * .28))
+                spans.append((start + int(a) - margin, start + int(b) + margin))
+        cut = choose()
+        detect_lines = getattr(getattr(self, "ocr", None), "det_only", None)
+        if cut is None or not callable(detect_lines):
+            return cut
+
+        # A tilted caption can escape both the bubble detector and the
+        # horizontal ink mask. Verify the proposed seam only, without running
+        # recognition, and never trust an endpoint clipped by the small crop.
+        half = max(120, round(iw * .38))
+        y0, y1 = max(0, cut - half), min(ih, cut + half)
+        crop = strip[y0:y1]
+        if iw > 576:
+            crop = cv2.resize(crop, (576, round(len(crop) * 576 / iw)),
+                              interpolation=cv2.INTER_AREA)
+        try:
+            quads = detect_lines(crop)
         except Exception:
-            return None
+            return cut
+        if quads is None:
+            return cut
+        scale = (y1 - y0) / len(crop)
+        for quad in quads:
+            ys = np.asarray(quad).reshape(-1, 2)[:, 1]
+            top = y0 + int(np.floor(ys.min() * scale)) - pad
+            bottom = y0 + int(np.ceil(ys.max() * scale)) + pad
+            if top <= y0:
+                top = lo
+            if bottom >= y1:
+                bottom = hi
+            spans.append((top, bottom))
+        return choose()
 
     def _repair_page_seams(self, image_files: List[str], work_dir: str) -> List[str]:
 
@@ -7969,12 +8063,10 @@ class _MangaTranslatorBody_70:
             preview = np.vstack([tail, head])
             seam = len(tail)
             try:
-                boxes = self.det.detect(preview)
+                crossing = self._find_safe_cut_y_smart(preview, seam, seam, seam) is None
             except Exception as exc:
                 raise RuntimeError("تشخیص متن در مرز دو تصویر ناموفق بود؛ "
                                    "برای جلوگیری از OCR متن نصفه، پردازش متوقف شد.") from exc
-            crossing = any(box["rect"][1] <= seam - 8 and box["rect"][3] >= seam + 8
-                           for box in boxes)
             if crossing:
                 image = self._normalize_page_width(image, target_w=group[0].shape[1])
                 if image.shape[1] != group[0].shape[1]:
@@ -8039,11 +8131,10 @@ class _MangaTranslatorBody_70:
                 tail, head = first[-context:], second[:context]
                 preview = np.vstack([tail, head])
                 seam_y = len(tail)
-                padding = max(14, int(round(seam_w * 0.02)))
                 try:
                     protected = [
-                        (box["rect"][1] - padding, box["rect"][3] + padding)
-                        for box in self.det.detect(preview, fast=True)
+                        (box["rect"][1], box["rect"][3])
+                        for box in self._cut_boxes(preview)
                     ]
                 except Exception as exc:
                     raise RuntimeError("بررسی مرز صفحهٔ اول ناموفق بود؛ برای جلوگیری از قطع متن "
@@ -8100,7 +8191,6 @@ class _MangaTranslatorBody_70:
         current_pages: List[np.ndarray] = []
         current_h = 0
         min_strip = max(1, int(work_h * 0.65))
-        scan_from = 0
 
         _page_spans: List[List[int]] = []
         _life = [0, 0]
@@ -8155,142 +8245,52 @@ class _MangaTranslatorBody_70:
             strip_i += 1
 
         def _cut_and_emit(final: bool = False) -> None:
-            nonlocal current_pages, current_h, current_protected, scan_from
-            if not current_pages or (not final and current_h < work_h + lookahead):
+            nonlocal current_pages, current_h, current_protected
+            if not current_pages or (not final and current_h < work_h + max(min_strip, lookahead)):
                 return
 
             strip = _stack_pages(current_pages)
             ih = int(strip.shape[0])
             _base_abs = _life[1]
             protected = list(current_protected)
-            padding = max(14, int(round(target_w * 0.02)))
-
-            def _scan_window(_top: int, _limit: int) -> List[Tuple[int, int]]:
-                _bottom = min(_limit, _top + 1680)
-                _win = strip[_top:_bottom]
-                try:
-                    _g = (cv2.cvtColor(_win, cv2.COLOR_BGR2GRAY)
-                          if _win.ndim == 3 else _win)
-                    if int(_g.min()) >= 205 or int(_g.max()) <= 35:
-                        return []
-                except Exception:
-                    pass
-                _out: List[Tuple[int, int]] = []
-                try:
-                    for box in self.det.detect(_win, fast=True):
-                        _, y1, _, y2 = box["rect"]
-                        _out.append((_top + y1 - padding, _top + y2 + padding))
-                except Exception as exc:
-                    raise RuntimeError("تشخیص detector-v4-s برای برش امن ناموفق بود؛ "
-                                       "برش اجباری انجام نشد.") from exc
-                return _out
-
-            def _find_uniform_gutter(_lo: int, _hi: int, _mid: int) -> Optional[int]:
-                try:
-                    if _hi - _lo < 96:
-                        return None
-                    _sub = strip[_lo:_hi, ::4]
-                    if _sub.size == 0:
-                        return None
-                    _g = (cv2.cvtColor(_sub, cv2.COLOR_BGR2GRAY)
-                          if _sub.ndim == 3 else _sub)
-                    _rmax = _g.max(axis=1).astype(np.int16)
-                    _rmin = _g.min(axis=1).astype(np.int16)
-                    _rmean = _g.mean(axis=1)
-                    _flat = (_rmax - _rmin) <= 16
-                    _cont = np.ones(len(_rmean), dtype=bool)
-                    _cont[1:] = np.abs(np.diff(_rmean)) <= 8.0
-                    _ok = _flat & _cont
-                    if not _ok.any():
-                        return None
-                    best_y = None
-                    best_dist = 10 ** 9
-                    _in_run = False
-                    _rs = 0
-                    for _k in range(len(_ok) + 1):
-                        _v = bool(_ok[_k]) if _k < len(_ok) else False
-                        if _v and not _in_run:
-                            _rs = _k
-                            _in_run = True
-                        elif not _v and _in_run:
-                            _in_run = False
-                            if _k - _rs >= 88:
-                                _cand = _lo + (_rs + _k) // 2
-                                if not any(t <= _cand <= b for t, b in protected):
-                                    _d = abs(_cand - _mid)
-                                    if _d < best_dist:
-                                        best_dist = _d
-                                        best_y = _cand
-                    return best_y
-                except Exception:
-                    return None
-
-            def _scan_band(_band_top: int, _band_bot: int) -> None:
-                nonlocal scan_from
-                _s_lo = max(0, _band_top - 520)
-                _s_hi = min(ih, _band_bot + 480)
-                if _s_hi <= scan_from or _s_hi - _s_lo < 100:
-                    return
-                _win_starts = list(range(max(scan_from - 520, _s_lo), _s_hi, 1160))
-                if not _win_starts:
-                    return
-                if _win_starts[-1] + 1680 < _s_hi:
-                    _win_starts.append(max(_win_starts[-1] + 1160,
-                                           _s_hi - 1680))
-                _scan_tw = 1
-                try:
-                    _sess_chk = self.det._get_fast_session() if hasattr(self.det, "_get_fast_session") else self.det.session
-                    if len(_win_starts) > 1 and not _dml_sess(_sess_chk):
-                        _scan_tw = 2 if (os.cpu_count() or 2) >= 4 else 1
-                except Exception:
-                    _scan_tw = 1
-                _scan_tw = max(1, min(_scan_tw, len(_win_starts)))
-                if _scan_tw > 1:
-                    with ThreadPoolExecutor(max_workers=_scan_tw) as _sex:
-                        for _res in _sex.map(
-                                lambda _t: _scan_window(_t, _s_hi), _win_starts):
-                            protected.extend(_res)
-                else:
-                    for _t in _win_starts:
-                        protected.extend(_scan_window(_t, _s_hi))
-                scan_from = max(scan_from, _s_hi)
-
             offset = 0
             while ih - offset >= work_h + min_strip:
-                max_cut = ih - max(min_strip, lookahead if not final else 0)
-                _band_lo = offset + max(0, int(work_h) - 1000)
-                _band_hi = offset + int(work_h)
-                _band_mid = (_band_lo + _band_hi) // 2
-                cut_y = None
-                _hi_eff = min(_band_hi, max_cut)
-                if _hi_eff >= _band_lo:
-                    _gy = _find_uniform_gutter(_band_lo, _hi_eff, _band_mid)
-                    if _gy is not None:
-                        _vlo = max(0, _gy - 480)
-                        _vhi = min(ih, _gy + 480)
-                        _vboxes = _scan_window(_vlo, _vhi)
-                        protected.extend(_vboxes)
-                        if not any(t <= _gy <= b for t, b in protected):
-                            cut_y = _gy
-                    if cut_y is None:
-                        _scan_band(_band_lo, _hi_eff)
-                        cut_y = self._find_safe_cut_y_smart(
-                            strip, _band_mid, _band_lo, _hi_eff,
-                            search_radius=max(250, (_band_hi - _band_lo) // 2),
-                            protected_ranges=protected,
-                            spans_ready=True,
-                        )
-                if cut_y is None:
-                    _fb_hi = min(_band_lo, max_cut)
-                    _fb_lo = offset + max(120, int(work_h) // 3)
-                    if _fb_hi - _fb_lo >= 200:
-                        _scan_band(_fb_lo, _fb_hi)
-                        cut_y = self._find_safe_cut_y_smart(
-                            strip, _fb_hi, _fb_lo, _fb_hi,
-                            search_radius=max(200, _fb_hi - _fb_lo),
-                            protected_ranges=protected,
-                            spans_ready=True,
-                        )
+                # The requested height is a target. Allow a short extension
+                # below it rather than forcing a split above the last line.
+                nominal = offset + work_h
+                max_cut = ih - max(work_h // 2, lookahead if not final else 0)
+                reach = min(560, max(240, round(strip.shape[1] * .6)))
+                lo = max(offset + min_strip, nominal - reach)
+                hi = min(max_cut, nominal + reach)
+                target = min(nominal, hi)
+                def checked_cut(left, right, goal, extra=0):
+                    if left > right:
+                        return None
+                    gutter = self._wide_gutter(
+                        strip, max(offset + min_strip, left - extra) if extra else left,
+                        min(max_cut, right + extra), goal)
+                    if gutter is not None and not any(
+                            t - reach // 8 <= gutter <= b + reach // 8 for t, b in protected):
+                        return gutter
+                    return self._find_safe_cut_y_smart(
+                        strip, goal, left, right, search_radius=right - left,
+                        protected_ranges=protected)
+
+                cut_y = checked_cut(lo, hi, target, min(reach * 2, work_h // 7))
+                # Search new windows when the entire band is protected.
+                # Never reuse the scan of a lower window for an earlier cut.
+                left, right = lo, hi
+                lower_limit = offset + max(120, work_h // 3)
+                upper_limit = min(max_cut, nominal + max(2 * reach, work_h // 2))
+                while cut_y is None and (left > lower_limit or right < upper_limit):
+                    if right < upper_limit:
+                        end = min(right + 2 * reach, upper_limit)
+                        cut_y = checked_cut(right, end, right)
+                        right = end
+                    if cut_y is None and left > lower_limit:
+                        start = max(left - 2 * reach, lower_limit)
+                        cut_y = checked_cut(start, left, left)
+                        left = start
                 if cut_y is None:
                     break
                 _emit_array(strip[offset:cut_y], f"برش بررسی‌شده y={cut_y}",
@@ -8300,7 +8300,6 @@ class _MangaTranslatorBody_70:
             current_h = ih - offset
             current_protected = [(max(0, top - offset), bottom - offset)
                                  for top, bottom in current_protected if bottom >= offset]
-            scan_from = max(0, scan_from - offset)
             _life[1] += offset
             while len(_page_spans) > 1 and (_page_spans[1][1] - _life[1]) <= 0:
                 _page_spans.pop(0)
@@ -8327,7 +8326,6 @@ class _MangaTranslatorBody_70:
                 if current_pages:
                     _cut_and_emit(final=True)
                     current_protected = []
-                    scan_from = 0
                     _page_spans.clear()
                     _life[0] = 0
                     _life[1] = 0

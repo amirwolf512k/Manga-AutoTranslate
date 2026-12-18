@@ -2286,7 +2286,8 @@ class RTDetrV2ONNXDetector:
         orig_size = np.array([[w0, h0]], dtype=np.int64)
         return arr, orig_size, h0, w0
 
-    def _parse_outputs(self, outputs, h0: int, w0: int, threshold: float) -> List[dict]:
+    def _parse_outputs(self, outputs, h0: int, w0: int, threshold: float,
+                       for_cut: bool = False) -> List[dict]:
         if not outputs or len(outputs) < 3:
             return []
 
@@ -2312,7 +2313,7 @@ class RTDetrV2ONNXDetector:
                 continue
             lab = int(labels[i])
             name = self.CLASS_NAMES.get(lab, "text_bubble")
-            if name == "bubble":
+            if name == "bubble" and not for_cut:
                 if conf < 0.48:
                     continue
                 name = "text_bubble"
@@ -2347,7 +2348,9 @@ class RTDetrV2ONNXDetector:
                 "shape_type": shape,
                 "mask_poly": None,
             })
-        return self._nms(raw, self.iou_thresh)
+        # OCR suppresses overlapping boxes. A cut must respect the outer
+        # bubble even when higher-confidence lines are nested inside it.
+        return raw if for_cut else self._nms(raw, self.iou_thresh)
 
     @staticmethod
     def _nms(boxes, iou_thresh: float):
@@ -2381,8 +2384,15 @@ class RTDetrV2ONNXDetector:
             pool = [b for b in pool if iou(best["rect"], b["rect"]) < iou_thresh]
         return keep[: RTDetrV2ONNXDetector.MAX_DETS]
 
+    def detect_for_cut(self, band: np.ndarray):
+        if not self._tile_has_content(band):
+            return []
+        threshold = max(.14, min(.25, self.conf_thresh * .85))
+        return self._detect_single(self._det_contrast_boost(band), threshold,
+                                   fast=True, for_cut=True)
+
     def _detect_single(self, image_bgr: np.ndarray, threshold: float,
-                       fast: bool = False):
+                       fast: bool = False, for_cut: bool = False):
         im_data, orig_size, h0, w0 = self._preprocess(image_bgr)
         if fast:
             sess = self._get_fast_session()
@@ -2396,7 +2406,7 @@ class RTDetrV2ONNXDetector:
         if in_sz is not None:
             feeds[in_sz] = orig_size
         outputs = _dml_run(sess, feeds)
-        return self._parse_outputs(outputs, h0, w0, threshold)
+        return self._parse_outputs(outputs, h0, w0, threshold, for_cut=for_cut)
 
     TILE_HEIGHT = 1800
     TILE_OVERLAP = 280

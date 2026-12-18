@@ -569,6 +569,7 @@ class _MangaTranslatorBody_85:
                     continue
                 if pts.shape[0] >= 3:
                     boxes.append(pts)
+            has_ocr = bool(polys)
             if not polys and boxes:
                 _pa = float(np.abs(getattr(r, "angle", 0.0) or 0.0))
                 if _pa < 3.0:
@@ -616,7 +617,7 @@ class _MangaTranslatorBody_85:
                          "x2": int(x2), "y2": int(y2),
                          "rx1": int(rx), "ry1": int(ry),
                          "rx2": int(rx + rw), "ry2": int(ry + rh),
-                         "polys": polys, "rid": int(getattr(r, "id", -1)),
+                         "polys": polys, "has_ocr": has_ocr, "rid": int(getattr(r, "id", -1)),
                          "kind": _kd,
                          "det_class": str(getattr(r, "det_class", "") or ""),
                          "sys_split": bool(getattr(r, "sys_split", False)),
@@ -672,6 +673,7 @@ class _MangaTranslatorBody_85:
                         cur["rx2"] = max(cur.get("rx2", nx2), j2.get("rx2", nx2))
                         cur["ry2"] = max(cur.get("ry2", ny2), j2.get("ry2", ny2))
                         cur["polys"] = cur["polys"] + list(j2["polys"])
+                        cur["has_ocr"] = cur.get("has_ocr", False) and j2.get("has_ocr", False)
                         used[k] = True
                         again = True
                         if (cur["x2"] - cur["x1"] > max_side
@@ -1064,6 +1066,36 @@ class _MangaTranslatorBody_85:
         return mask
 
     @staticmethod
+    def _cc_shaded_letters(crop, gray, core, polys):
+        """Keep pale ends, outlines and glow of shaded lettering in the LaMa mask."""
+        x, y, w, h = cv2.boundingRect(core)
+        roi = np.s_[y:y+h, x:x+w]
+        inside = core[roi] != 0
+        values = gray[roi][inside]
+        if values.size < 64 or np.mean(values >= 190) < .42:
+            return None
+        # A dark-only connected component can be just half a letter, or
+        # entirely miss a line. Test chroma inside the OCR polygons only.
+        bright = values >= 120
+        chroma = np.ptp(crop[roi][inside][bright], axis=1)
+        if np.count_nonzero(chroma > 20) < .075 * values.size:
+            return None
+        heights = [min(cv2.minAreaRect(p)[1]) for p in polys]
+        pad = int(np.clip(np.median(heights) * .19, 5, 18))
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2*pad+1, 2*pad+1))
+        mask = cv2.dilate(core, kernel)
+        # Keep unrelated dark contours (the rim in particular) out of
+        # the extra padding, including corners that overlap an OCR box.
+        n, ids, stats, _ = cv2.connectedComponentsWithStats(cv2.inRange(gray, 0, 155))
+        hits = np.bincount(ids[roi][inside], minlength=n)
+        area = stats[:, cv2.CC_STAT_AREA]
+        external = (area > 8) & (hits < .15 * area)
+        external[0] = False
+        guard = cv2.dilate(external[ids].astype(np.uint8), np.ones((5, 5), np.uint8))
+        mask[external[ids] | ((guard != 0) & (core == 0))] = 0
+        return mask
+
+    @staticmethod
     def _cc_outlined_caption(gray, core, bx):
 
 
@@ -1167,6 +1199,57 @@ class _MangaTranslatorBody_85:
         alpha = np.clip((radius - gap + 1) / max(1, radius * .36), 0, 1)
         return mask, np.clip(paper, 0, 255), alpha
 
+    @staticmethod
+    def _cc_paper_tone(crop, core):
+        """Estimate light paper only if it is consistent across the OCR area."""
+        y, x = np.nonzero(core)
+        step = max(1, len(y) // 4096)
+        pixels = crop[y[::step], x[::step]]
+        light = pixels[pixels.min(axis=1) > 175]
+        if len(light) < max(64, .45 * len(pixels)):
+            return None
+        tone = np.median(light, axis=0)
+        close = np.max(np.abs(light - tone), axis=1) <= 14
+        if close.sum() < .44 * len(pixels) or close.mean() < .68:
+            return None
+        # Reject gradients as well as dark artwork buried in a light image.
+        if np.mean(pixels.max(axis=1) < 90) < .03:
+            return None
+        for axis in (x, y):
+            coord = axis[::step]
+            half = coord < (coord.min() + coord.max()) / 2
+            for side in (half, ~half):
+                group = pixels[side]
+                paper = group[group.min(axis=1) > 175]
+                if len(paper) < max(12, .38 * len(group)):
+                    return None
+                if np.max(np.abs(np.median(paper, axis=0) - tone)) > 6:
+                    return None
+        return tone
+
+    def _cc_inpaint(self, dest, original, lama_crop, lama_msk, erase, m_tight, paper_color=None):
+        use_lama = self.use_lama and self.clean_method != "opencv"
+        cleaned = self._cc_lama_call(lama_crop, lama_msk) if use_lama else None
+        if cleaned is None:
+            cleaned = cv2.inpaint(lama_crop, lama_msk, 3, cv2.INPAINT_TELEA)
+            use_lama = False
+        if use_lama:
+            if paper_color is not None:
+                delta = cleaned[erase > 0].astype(np.float32) - paper_color
+                corrected = paper_color + delta / (1 + (delta/8)**2)
+                cleaned[erase > 0] = np.rint(corrected).clip(0, 255)
+
+            distance = cv2.distanceTransform(erase, cv2.DIST_L2, 3)
+            edge = (erase != 0) & (distance < 4.0)
+            # Feather only the outer paper. Mixing original high-contrast
+            # pixels back into the repair can restore the glyph outline.
+            edge &= m_tight == 0
+            edge &= cv2.cvtColor(cv2.absdiff(original, cleaned), cv2.COLOR_BGR2GRAY) < 24
+            weight = distance[edge, None] * 0.25
+            cleaned[edge] = np.rint(original[edge] * (1 - weight) + cleaned[edge] * weight)
+        cv2.copyTo(cleaned, erase, dest)
+        return "lama" if use_lama else "telea"
+
     def _cc_clean_job(self, out: np.ndarray, job: dict) -> str:
         try:
             H, W = out.shape[:2]
@@ -1197,7 +1280,18 @@ class _MangaTranslatorBody_85:
             all_lama = (self.use_lama and self.clean_method == "lama-manga"
                         and _gate_default_off("MANGA_LAMA_ALL"))
             outlined = self._cc_outlined_caption(gray, m_tight, bx)
-            if not outlined and job.get("det_class") in ("bubble", "text_bubble"):
+            bubble = job.get("det_class") in ("bubble", "text_bubble")
+            if bubble and job.get("has_ocr", False):
+                shaded = self._cc_shaded_letters(crop, gray, m_tight, polys)
+                if shaded is not None:
+                    left, top, right, bottom = bx
+                    shaded[:top] = shaded[bottom:] = 0
+                    shaded[:, :left] = shaded[:, right:] = 0
+                    if cv2.countNonZero(shaded) >= 12:
+                        return self._cc_inpaint(out[y1:y2, x1:x2], crop, crop,
+                                                shaded, shaded, m_tight,
+                                                self._cc_paper_tone(crop, m_tight))
+            if not outlined and bubble:
                 if (ch < cw < 500 and np.mean(gray[bx[1]:bx[3],bx[0]:bx[2]] >= 245) > .60
                         and any(abs(p[1,1]-p[0,1]) > .15*abs(p[1,0]-p[0,0]) for p in polys)):
 
@@ -1227,6 +1321,11 @@ class _MangaTranslatorBody_85:
                     a = alpha[sel, None]
                     out[y1:y2, x1:x2][sel] = np.rint(color * a + crop[sel] * (1-a))
                     return "lama" if pred is not None else "bgfill"
+            # Vertical OCR can report each column inside a balloon as
+            # free text. Use the same stroke protection on solid paper.
+            vertical = (job.get("det_class") == "text_free" and job.get("has_ocr")
+                        and all(np.ptp(p[:, 1]) > 1.6 * np.ptp(p[:, 0]) for p in polys))
+            if not outlined and (bubble or vertical):
                 plain = self._cc_plain_ink(crop, gray, m_tight)
                 if plain is not None:
                     strokes, color = plain
@@ -1236,7 +1335,12 @@ class _MangaTranslatorBody_85:
                         if all_lama:
                             prediction = self._cc_lama_call(crop, strokes)
                             if prediction is not None:
-                                out[ry1:ry2, rx1:rx2][inside] = prediction[top:bottom, left:right][inside]
+                                # On verified solid paper, tiny LaMa color
+                                # errors otherwise reproduce a shadow of the mask.
+                                patch = prediction[top:bottom, left:right][inside]
+                                delta = patch.astype(np.float32) - color
+                                corrected = color + delta / (1 + (delta / 3)**2)
+                                out[ry1:ry2, rx1:rx2][inside] = np.rint(corrected).clip(0, 255)
                                 return "lama"
                         out[ry1:ry2, rx1:rx2][inside] = color
                         return "bgfill"
@@ -1369,26 +1473,8 @@ class _MangaTranslatorBody_85:
                         lama_msk = erase
                 except Exception:
                     lama_crop = crop
-            use_lama = self.use_lama and self.clean_method != "opencv"
-            cleaned = self._cc_lama_call(lama_crop, lama_msk) if use_lama else None
-            if cleaned is None:
-                cleaned = cv2.inpaint(lama_crop, lama_msk, 3, cv2.INPAINT_TELEA)
-                use_lama = False
-            if use_lama:
-
-
-                if paper_color is not None:
-                    delta = cleaned[erase > 0].astype(np.float32) - paper_color
-                    cleaned[erase > 0] = np.rint(paper_color + delta / (1 + (delta/10)**2))
-
-                distance = cv2.distanceTransform(erase, cv2.DIST_L2, 3)
-                edge = (erase != 0) & (distance < 4.0)
-                if not stroke_only:
-                    edge &= m_tight == 0
-                weight = distance[edge, None] * 0.25
-                cleaned[edge] = np.rint(crop[edge] * (1 - weight) + cleaned[edge] * weight)
-            cv2.copyTo(cleaned, erase, out[y1:y2, x1:x2])
-            return "lama" if use_lama else "telea"
+            return self._cc_inpaint(out[y1:y2, x1:x2], crop, lama_crop, lama_msk,
+                                    erase, m_tight, paper_color)
         except Exception:
             return "skip"
 

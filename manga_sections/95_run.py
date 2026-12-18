@@ -159,7 +159,7 @@ class _MangaTranslatorBody_95:
 
     def _clean_model_signature(self):
         options = ("ALL", "CPU_SIDE", "PATCH_SIDE", "MIN_SIDE", "CPU_FAST", "NOFFT", "BACKEND")
-        return "mask4:" + ":".join(os.environ.get("MANGA_LAMA_" + k, "") for k in options)
+        return "mask5:" + ":".join(os.environ.get("MANGA_LAMA_" + k, "") for k in options)
 
     def _chapter_pipeline_sig(self, trans_sig: str) -> str:
         import hashlib as _hl
@@ -183,7 +183,11 @@ class _MangaTranslatorBody_95:
             except Exception:
                 pass
             parts = [
-                "cs1", self._ocr_cache_tag(), self._clean_model_signature(),
+                "cs2-cut-ink", self._ocr_cache_tag(), self._clean_model_signature(),
+                str(getattr(self, "stitch_max_height", 0)),
+                str(getattr(self, "stitch_short_threshold", 0)),
+                str(getattr(self, "stitch_keep_first", True)),
+                str(getattr(self, "repair_page_seams", True)),
                 str(APP_VER),
                 trans_sig or "-",
                 ",".join(sorted(str(x) for x in (
