@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.589"
+APP_VER = "1.14.590"
 
 
 
@@ -7295,8 +7295,7 @@ _MT_SOURCE_JS = r"""
         <button id="back" type="button" class="tiny">برگشت</button>
         <div class="topTitleWrap"><strong>منابع</strong></div>
         <div class="navBar"></div>
-        <button id="mobUrl" type="button" class="mobOnly tiny" title="جست‌وجو">🔍</button>
-        <button id="mobAge" type="button" class="mobOnly tiny">۱۸+</button>
+                <button id="mobAge" type="button" class="mobOnly tiny">۱۸+</button>
         <button id="closeMob" type="button" class="mobOnly tiny" aria-label="بستن">✕</button>
       </header>
       <div id="topSearch" style="display:none;gap:8px;padding:10px 14px 2px">
@@ -7509,13 +7508,10 @@ _MT_SOURCE_JS = r"""
       }
     }
     sideFoot.replaceChildren();
-    button(sideFoot,'🔍 جست‌وجو',openByUrlPrompt);
     const ageBtn=button(sideFoot,adult?'🔞 ۱۸+ روشن':'🔞 ۱۸+ خاموش',()=>{
       if(busy)return;adult=!adult;write('mtAdult',adult);sources=null;source=book=null;directory()
     },'adult'+(adult?' on':''));
-    el('#mobUrl').style.display='';
     const mobAge=el('#mobAge');mobAge.textContent=adult?'۱۸+ ✓':'۱۸+';mobAge.onclick=ageBtn.onclick;mobAge.style.display=mode==='books'?'none':'';
-    el('#mobUrl').onclick=openByUrlPrompt;
     el('#topSearchGo').onclick=submitTopSearch;
     el('#topSearchInput').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();submitTopSearch()}};
     counts();
@@ -8417,7 +8413,7 @@ _MT_SOURCE_JS = r"""
     if(!rows.length&&failures.length){failed(id,Error(failures[0]),()=>chapters(books,back),book.url||source[1]);return}
     const focus=resume?rows.findIndex(r=>r.url===resume):-1;
     rowLimit=Math.max(60,focus+10);unreadOnly=false;
-    const chapSearch=search('جست‌وجوی فصل','',()=>{rowLimit=60;showRows()},true);chapSearch.hidden=true;el('#mobUrl').style.display='none';
+    const chapSearch=search('جست‌وجوی فصل','',()=>{rowLimit=60;showRows()},true);chapSearch.hidden=true;
     const sortBtn=button(nav,chapSort==='asc'?'قدیمی‌ترین ↑':'جدیدترین ↓',()=>{
       chapSort=chapSort==='desc'?'asc':'desc';write('mtChapSort',chapSort);
       sortBtn.textContent=chapSort==='asc'?'قدیمی‌ترین ↑':'جدیدترین ↓';sortBtn.classList.toggle('on',chapSort==='asc');showRows()
