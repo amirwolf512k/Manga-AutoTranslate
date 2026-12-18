@@ -1296,8 +1296,11 @@
       const tUrl=thumbs.get(identity(source,book));
       if(tUrl)simg.src=tUrl;else photo(source,book).then(u=>{if(u&&simg.isConnected)simg.src=u}).catch(()=>{});
       const sm=add(sc,'div','','sMeta');
-      const ttl=add(sm,'h2',book.title);ttl.dir='auto';ttl.title='کپی اسم اثر';ttl.style.cursor='pointer';
-      ttl.onclick=()=>copy(book.title);
+      const ttl=add(sm,'h2',book.title);ttl.dir='auto';ttl.title='باز کردن سایت · نگه‌داشتن برای کپی اسم';ttl.style.cursor='pointer';
+      let pressTimer=null,longPressed=false;
+      ttl.onpointerdown=()=>{longPressed=false;pressTimer=setTimeout(()=>{longPressed=true;copy(book.title)},550)};
+      ttl.onpointerup=ttl.onpointerleave=()=>clearTimeout(pressTimer);
+      ttl.onclick=()=>{if(longPressed)return;if(book.url)window.open(book.url,'_blank','noopener')};
       simg.style.cursor='zoom-in';
       simg.onclick=()=>{if(!simg.src)return;const ov=add(dlg,'div','','coverZoom');const big=add(ov,'img');big.src=simg.src;ov.onclick=()=>ov.remove()};
       const cp=readCheckpoint(source,book);let pct=0;
