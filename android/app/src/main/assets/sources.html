@@ -206,7 +206,7 @@
     .chap.active{background:#112932;border-color:var(--mint);border-right-color:var(--mint)}
     .chap.read{border-right-color:#4fb39b}
     .chap.locked{border-right-color:var(--amber);background:linear-gradient(135deg,rgba(251,191,36,.07),rgba(17,23,43,.96))}
-    .chap .cGrow{flex:1 0 100%;display:flex;align-items:center;gap:9px;background:transparent;border:0;padding:3px 2px;text-align:left;font-size:14px;font-weight:700;direction:ltr}
+    .chap .cGrow{flex:1 1 100%;min-width:0;max-width:100%;display:flex;align-items:center;gap:9px;background:transparent;border:0;padding:3px 2px;text-align:left;font-size:14px;font-weight:700;direction:ltr;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-sizing:border-box}
     .chap .cGrow:before{content:'';flex:none;width:17px;height:17px;line-height:17px;text-align:center;border-radius:5px;border:1.5px solid #6b7fa3}
     .chap.locked .cGrow:before{content:'🔒';font-size:11px;border-color:rgba(251,191,36,.5);background:rgba(251,191,36,.12)}
     .chap.active .cGrow:before{content:'✓';background:var(--mint);border-color:var(--mint);color:#042420;font-weight:900}
@@ -216,7 +216,8 @@
     .chap button:not(.cGrow){flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:8px 4px;font-size:12px}
     .chap button.done{background:#153b37;color:#9ff8e6;border-color:rgba(100,234,208,.35)}
     .chap select.edition{max-width:100%;font-size:11.5px;padding:6px 8px;color:#ffb8da;border-radius:9px}
-    .groupHead{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:6px 2px 10px;border-bottom:1px solid var(--line)}
+    .groupHead{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:6px 2px 10px;border-bottom:1px solid var(--line);min-width:0;max-width:100%}
+    .groupHead b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
     .groupHead img{width:44px;height:62px;object-fit:cover;border-radius:8px}
     details{padding:10px 12px;background:#142336;border:1px solid var(--line);border-radius:12px;margin-top:6px}
     summary{cursor:pointer;font-size:12.5px;font-weight:600}
