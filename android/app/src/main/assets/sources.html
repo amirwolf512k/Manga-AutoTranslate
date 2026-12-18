@@ -390,8 +390,12 @@ function ic(n){var s=document.createElementNS('http://www.w3.org/2000/svg','svg'
 var PAL=['#e2564b','#d9772b','#b3478f','#5b6cf0','#2f9e8f','#7b5cd6','#c0396b','#3d8bd9','#4b9b4d','#a35d2f'];
 function fav(name,url){var k=0;for(var i=0;i<name.length;i++)k=(k*31+name.charCodeAt(i))>>>0;var el=h('span',{class:'fav',style:'background:'+PAL[k%PAL.length]},[name.replace(/[^A-Za-z0-9]/g,'').slice(0,2).toUpperCase()||'•']);
   if(url){var img=document.createElement('img');img.alt='';img.referrerPolicy='no-referrer';img.style.cssText='width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block';
-    img.onload=function(){el.replaceChildren(img);el.style.background='transparent'};img.onerror=function(){img.remove()};
-    try{img.src=new URL(url).origin+'/favicon.ico'}catch(e){}}
+    var host='';try{host=new URL(url).hostname}catch(e){}
+    var cands=[new URL(url).origin+'/favicon.ico','https://icons.duckduckgo.com/ip3/'+host+'.ico','https://www.google.com/s2/favicons?domain='+host+'&sz=64'];
+    var ci=0;
+    img.onload=function(){if(img.naturalWidth>1){el.replaceChildren(img);el.style.background='transparent'}else img.onerror()};
+    img.onerror=function(){ci++;if(ci<cands.length)img.src=cands[ci];else img.remove()};
+    try{img.src=cands[0]}catch(e){}}
   return el}
 function toast(t){var n=$('#toast');n.textContent=t;n.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(function(){n.classList.remove('show')},2400)}
 function openSiteInternal(url){
