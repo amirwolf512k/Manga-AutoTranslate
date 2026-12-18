@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.607"
+APP_VER = "1.14.608"
 
 
 
@@ -7786,7 +7786,28 @@ function shelf(kind){
         g.append(wrap);
       });
     }
-    vv.append(chips,g);draw();
+    var bkBar=h('div',{class:'bar'},[
+      h('button',{class:'btn sm',onclick:function(){
+        var data=JSON.stringify({bookmarks:{library:library,history2:history,pinned:pinned,adult:adult}},null,2);
+        var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));
+        a.download='manga_bookmarks.json';document.body.appendChild(a);a.click();a.remove();
+      }},['⬇️ بکاپ نشانک‌ها']),
+      h('button',{class:'btn sm',onclick:function(){
+        var inp=document.createElement('input');inp.type='file';inp.accept='.json,application/json';
+        inp.onchange=function(){var f=inp.files[0];if(!f)return;f.text().then(function(t){
+          try{var j=JSON.parse(t),bk=j.bookmarks||j;
+            if(Array.isArray(bk.library))library=bk.library;
+            else if(bk.items&&typeof bk.items==='object'){library=[];Object.keys(bk.items).forEach(function(key){var x=bk.items[key];if(x&&x.url)library.push({k:(x.sid||'')+':'+x.id,src:x.origin||['',x.url,'en',x.sid||''],c:{id:x.id,title:x.title,url:x.url,cover:x.cover||'',last:x.last||null},t:x.added||Date.now(),status:x.status||'در حال خواندن',read:x.read||null})})}
+            if(Array.isArray(bk.history2))history=bk.history2;
+            if(Array.isArray(bk.pinned))pinned=bk.pinned;
+            save('mtV2Library',library);save('mtV2History',history);save('mtPinnedSources',pinned);
+            toast(fa(library.length)+' نشانک برگشت');route();
+          }catch(e){toast('فایل بکاپ خوانده نشد')}
+        })};
+        inp.click();
+      }},['⬆️ برگرداندن بکاپ'])
+    ]);
+    vv.append(bkBar,chips,g);draw();
   }
   routeShelf();
 }
@@ -16974,11 +16995,13 @@ window.__mangaAis = {
         name = "manga_backup_" + t.slice(0, 8) + "_" + t.slice(8, 14) + ".json";
       try {
         const items = JSON.parse(localStorage.getItem("mtLibraryV2") || "{}");
+        const library = JSON.parse(localStorage.getItem("mtV2Library") || "[]");
         const pinned = JSON.parse(localStorage.getItem("mtPinnedSources") || "[]");
         const history = JSON.parse(localStorage.getItem("mtHistoryV1") || "[]");
+        const history2 = JSON.parse(localStorage.getItem("mtV2History") || "[]");
         const adult = localStorage.getItem("mtAdult") === "true";
-        if (Object.keys(items).length || pinned.length || history.length || adult) {
-          j.bookmarks = { items, pinned, history, adult };
+        if (Object.keys(items).length || library.length || pinned.length || history.length || history2.length || adult) {
+          j.bookmarks = { items, library, pinned, history, history2, adult };
         }
       } catch (e1) {}
       try {

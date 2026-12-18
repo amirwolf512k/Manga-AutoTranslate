@@ -3094,6 +3094,10 @@ class MainActivity : AppCompatActivity() {
                         val bk = JSONObject()
                         val rawLib = sObj.optString("mtLibraryV2", "")
                         if (rawLib.startsWith("{")) bk.put("items", JSONObject(rawLib))
+                        val rawLib2 = sObj.optString("mtV2Library", "")
+                        if (rawLib2.startsWith("[")) bk.put("library", org.json.JSONArray(rawLib2))
+                        val rawHist2 = sObj.optString("mtV2History", "")
+                        if (rawHist2.startsWith("[")) bk.put("history2", org.json.JSONArray(rawHist2))
                         val rawPin = sObj.optString("mtPinnedSources", "")
                         if (rawPin.startsWith("[")) bk.put("pinned", org.json.JSONArray(rawPin))
                         if (sObj.has("mtAdult")) bk.put("adult", sObj.optString("mtAdult") == "true")
@@ -3266,10 +3270,16 @@ class MainActivity : AppCompatActivity() {
                 if (bk != null) {
                     val srcObj = JSONObject()
                     bk.optJSONObject("items")?.let { srcObj.put("mtLibraryV2", it.toString()) }
+                    bk.optJSONArray("library")?.let { srcObj.put("mtV2Library", it.toString()) }
+                    bk.optJSONArray("history2")?.let { srcObj.put("mtV2History", it.toString()) }
+                    bk.optJSONArray("history")?.let { srcObj.put("mtHistoryV1", it.toString()) }
                     bk.optJSONArray("pinned")?.let { srcObj.put("mtPinnedSources", it.toString()) }
                     if (bk.has("adult")) srcObj.put("mtAdult", bk.optBoolean("adult").toString())
                     if (srcObj.length() > 0) {
-                        prefs.edit().putString("manga_sources_ls", srcObj.toString()).apply()
+                        val cur = try { JSONObject(prefs.getString("manga_sources_ls", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+                        val keys = srcObj.keys()
+                        while (keys.hasNext()) { val kk = keys.next(); cur.put(kk, srcObj.get(kk)) }
+                        prefs.edit().putString("manga_sources_ls", cur.toString()).apply()
                     }
                 }
                 val ais = payload.optJSONObject("aistudio")
@@ -3284,7 +3294,7 @@ class MainActivity : AppCompatActivity() {
                 val ls = payload.optJSONObject("localStorage")
                 if (ls != null) {
                     val srcObj = JSONObject()
-                    for (sk in listOf("mtLibraryV2", "mtPinnedSources", "mtAdult")) {
+                    for (sk in listOf("mtLibraryV2", "mtV2Library", "mtV2History", "mtHistoryV1", "mtPinnedSources", "mtAdult")) {
                         if (ls.has(sk) && !ls.isNull(sk)) {
                             val v = ls.get(sk)
                             srcObj.put(sk, if (v is String) v else v.toString())
