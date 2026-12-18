@@ -628,6 +628,56 @@
   }
 
   const jobs=[],thumbs=new Map(),meta=new Map(),chapCache=new Map(),browseCache=new Map(),pending=new Map();
+  // کشِ ماندگار (IndexedDB): جلدها ۳۰ روز، فهرستِ فصل‌ها/خلاصه ۱ ساعت — تا هر بار از سایت درخواست نرود
+  const IDB=(()=>{let dbp=null;const open=()=>dbp||(dbp=new Promise((res,rej)=>{try{const q=indexedDB.open('mtLibCache',1);q.onupgradeneeded=()=>q.result.createObjectStore('kv');q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)}catch(e){rej(e)}}));
+    const tx=(m,f)=>open().then(db=>new Promise((res,rej)=>{const t=db.transaction('kv',m),st=t.objectStore('kv'),rq=f(st);t.oncomplete=()=>res(rq&&rq.result);t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error)}));
+    return{get:(k,ttl)=>tx('readonly',st=>st.get(k)).then(v=>v&&(!ttl||Date.now()-v.t<ttl)?v.d:null).catch(()=>null),
+      set:(k,d)=>tx('readwrite',st=>st.put({t:Date.now(),d},k)).catch(()=>{})}})();
+  const COVER_TTL=30*24*3600000;
+  // کلیدِ امضای API سایت Comix: سایت هر چند وقت عوضش میکند. مثلِ افزونهٔ Tachiyomi، همین مرورگر/WebView
+  // اسکریپتِ secure سایت را (که سرور با راه‌های عادی/گوگل/پروکسی گرفته) در یک iframeِ پنهان اجرا میکند و کلید را به سرور میدهد.
+  let comixSyncing=null;
+  function comixFindKey(w){
+    let names=[];try{names=Object.getOwnPropertyNames(w)}catch(e){return null}
+    for(const n of names){let h;try{h=w[n]}catch(e){continue}
+      if(!h||typeof h!=='object')continue;let pr;try{pr=Object.getPrototypeOf(h)}catch(e){continue}
+      if(pr!==null&&pr!==w.Object.prototype&&pr!==Object.prototype)continue;
+      let ks=[];try{ks=Object.getOwnPropertyNames(h)}catch(e){continue}
+      for(const k of ks){let v;try{v=h[k]}catch(e){continue}
+        if(!v||typeof v!=='object'||typeof v.kid!=='string'||typeof v.material!=='function')continue;
+        let m;try{m=v.material()}catch(e){continue}
+        if(m&&m.length===1088){let b='';for(let i=0;i<m.length;i+=4096)b+=String.fromCharCode.apply(null,Array.from(m.slice(i,i+4096)));return{kid:v.kid,material:btoa(b)}}
+      }
+    }
+    return null
+  }
+  function comixKeySync(force){
+    if(comixSyncing)return comixSyncing;
+    comixSyncing=(async()=>{
+      try{
+        const last=+localStorage.getItem('mtComixKeyAt')||0;
+        if(!force&&Date.now()-last<6*3600000)return false;
+        localStorage.setItem('mtComixKeyAt',String(Date.now()));
+        const res=await apiOnce({op:'comix_secure',force:!!force});
+        if(!res||!res.src)return false;
+        const fr=document.createElement('iframe');fr.style.cssText='display:none;width:0;height:0;border:0';fr.setAttribute('aria-hidden','true');
+        document.body.appendChild(fr);
+        const url=URL.createObjectURL(new Blob([res.src],{type:'text/javascript'}));
+        let key=null;
+        try{
+          const w=fr.contentWindow,sc=w.document.createElement('script');sc.type='module';sc.src=url;w.document.head.appendChild(sc);
+          for(let i=0;i<60&&!key;i++){await new Promise(r=>setTimeout(r,200));key=comixFindKey(w)}
+        }finally{setTimeout(()=>{try{fr.remove()}catch(e){}URL.revokeObjectURL(url)},500)}
+        if(!key)return false;
+        if(key.kid===res.kid&&!res.stale)return false;
+        const out=await apiOnce({op:'comix_key_set',kid:key.kid,material:key.material});
+        return !!(out&&out.saved)
+      }catch(e){return false}
+      finally{setTimeout(()=>{comixSyncing=null},0)}
+    })();
+    return comixSyncing
+  }
+  setTimeout(()=>comixKeySync(false),5000);
   let working=0;
   function background(id,task){jobs.push({id,task});pump()}
   function pump(){
@@ -647,8 +697,10 @@
 
   async function photo(r,c){
     const key=identity(r,c);if(thumbs.has(key))return thumbs.get(key);
+    const stored=await IDB.get('th|'+key,COVER_TTL);
+    if(stored){remember(thumbs,key,stored,400);return stored}
     const data=await api('cover',{source:r[3],origin_name:r[0],origin_lang:r[2],manga:c.id,url:c.url});
-    if(data.cover)remember(thumbs,key,data.cover,200);
+    if(data.cover){remember(thumbs,key,data.cover,400);IDB.set('th|'+key,data.cover)}
     return data.cover
   }
   async function details(r,c,full=false,refresh=false){
@@ -660,11 +712,24 @@
       const cached=meta.get(key);
       if(!refresh&&cached&&Date.now()-cached.time<CACHE_TTL)return cached.data;
     }
+    const pk=(full?'ch|':'br|')+key;
+    if(!refresh){
+      const st=await IDB.get(pk,CACHE_TTL);
+      if(st){if(full)remember(chapCache,key,{data:st,time:Date.now()},60);else remember(meta,key,{data:st,time:Date.now()},500);return st}
+      if(!full){const stc=await IDB.get('ch|'+key,CACHE_TTL);if(stc)return{latest:stc.latest,adult:stc.adult}}
+    }
     const req=api(full?'chapters':'brief',{source:r[3],origin_name:r[0],origin_lang:r[2],manga:c.id,url:c.url,refresh});
-    const data=await req;
+    let data=await req;
+    if(data&&data.partial&&/comix/i.test(String(r[0])+' '+String(r[1]))){
+      // فهرستِ ناقصِ Comix = کلیدِ کهنه → کلیدِ تازه بساز و یک بارِ دیگر بگیر
+      if(await comixKeySync(true)){try{const again=await api(full?'chapters':'brief',{source:r[3],origin_name:r[0],origin_lang:r[2],manga:c.id,url:c.url,refresh:true});if(again&&(again.chapters?.length||0)>=(data.chapters?.length||0))data=again}catch(e){}}
+    }
     const now=Date.now();
     remember(meta,key,{data:{latest:data.latest,adult:data.adult},time:now},500);
-    if(full&&data.chapters?.length)remember(chapCache,key,{data,time:now},60);
+    if(!data.partial){
+      IDB.set('br|'+key,{latest:data.latest,adult:data.adult});
+      if(full&&data.chapters?.length){remember(chapCache,key,{data,time:now},60);IDB.set(pk,data)}
+    }else if(full){try{notify('سایت فهرستِ فصل‌ها را کامل نداد ('+fa(data.chapters?.length||0)+' فصل). کمی بعد دوباره باز کنید.')}catch(e){}}
     return data
   }
   function pathKey(u){try{return new URL(u).pathname.replace(/\/+$/,'').toLowerCase()}catch(e){return String(u||'')}}
@@ -866,10 +931,13 @@
         for(const v of states)add(state,'option',v);
         state.value=c.status;state.onchange=()=>{c.status=state.value;note('ذخیره شد.');draw()};
         button(panel,'حذف نشانک',()=>{delete library[identity(r,c)];all.splice(all.indexOf(c),1);note('نشانک حذف شد.');draw()},'rmBtn');
-        if(!pic.src)watch(panel,async()=>{
-          if(!panel.isConnected)return;
-          try{const data=await restore(r,c);if(id===epoch&&panel.isConnected&&(adult||!data.adult)){const url=await photo(r,c);if(url)pic.src=url}}catch(e){}
-        })
+        if(!pic.src){
+          IDB.get('th|'+identity(r,c),COVER_TTL).then(u=>{if(u&&!pic.src){remember(thumbs,identity(r,c),u,400);pic.src=u}});
+          watch(panel,async()=>{
+            if(!panel.isConnected||pic.src)return;
+            try{const url=await photo(r,c);if(url&&panel.isConnected)pic.src=url}catch(e){}
+          })
+        }
       }
     }
     draw();
