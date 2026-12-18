@@ -440,7 +440,7 @@ _KY_LAST_CACHE_PRUNE = 0.0
 
 
 def _ky_meta_cache_dir():
-    d = _ky_cache_root() / "meta_cache_v6"
+    d = _ky_cache_root() / "meta_cache_v7"
     d.mkdir(mode=0o700, parents=True, exist_ok=True)
     return d
 
@@ -452,7 +452,7 @@ def _ky_disk_cache_prune():
         return
     _KY_LAST_CACHE_PRUNE = now
     try:
-        for old_name in ("meta_cache_v1", "meta_cache_v2", "meta_cache_v3", "meta_cache_v4", "meta_cache_v5"):
+        for old_name in ("meta_cache_v1", "meta_cache_v2", "meta_cache_v3", "meta_cache_v4", "meta_cache_v5", "meta_cache_v6"):
             old_dir = _ky_cache_root() / old_name
             if old_dir.is_dir() and not old_dir.is_symlink():
                 _ky_shutil.rmtree(old_dir, ignore_errors=True)
@@ -2319,6 +2319,18 @@ def _generic_cms_chapters(row, mid):
             sess.close()
     if not nodes:
         nodes = soup.select("a[href*='chapter']")
+    try:
+        for a in soup.select("a[href*='all-chapters']"):
+            href_all = _ky_join(base + "/", a.get("href") or "")
+            if href_all and href_all.rstrip("/") != manga_url.rstrip("/"):
+                r_all = _ky_resilient(href_all, headers={"Referer": manga_url}, timeout=16.0, impersonate=True, expect="html")
+                if r_all:
+                    all_nodes = BeautifulSoup(r_all.text, "html.parser").select("a[href*='chapter']")
+                    if len(all_nodes) > len(nodes):
+                        nodes = all_nodes
+                break
+    except Exception:
+        pass
     # صفحه‌بندیِ فهرست فصل‌ها (Madara/Themesia): بقیهٔ صفحه‌ها را هم بگیر تا فهرست ناقص نماند
     try:
         page_links = []
@@ -3043,7 +3055,11 @@ def _ky_details(row, mid):
         mode = _KY_ENGINE_MODE.get((sid, mid))
         kind = _py_kind_for(row)
         _t0 = _ky_time.time()
-        data = _ky_details_once(row, mid, mode, kind)
+        try:
+            data = _ky_details_once(row, mid, mode, kind)
+        except Exception:
+            _ky_time.sleep(2.0)
+            data = _ky_details_once(row, mid, mode, kind)
         if _ky_chapters_incomplete(data, kind) and _ky_time.time() - _t0 < 45.0:
 
             alts = []

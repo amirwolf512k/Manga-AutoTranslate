@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.594"
+APP_VER = "1.14.595"
 
 
 
@@ -8388,7 +8388,12 @@ _MT_SOURCE_JS = r"""
     for(const work of books){
       if(id!==epoch)return;info.textContent='در حال دریافت فصل‌ها · '+work.title;
       try{
-        const data=await restore(source,work,true);if(id!==epoch)return;
+        let data=null,lastErr=null;
+        for(let attempt=0;attempt<3&&!data;attempt++){
+          try{data=await restore(source,work,true)}catch(err){lastErr=err;if(attempt<2){info.textContent='دوباره تلاش می‌کنم… · '+work.title;await new Promise(r=>setTimeout(r,2500))}}
+        }
+        if(!data)throw lastErr||Error('لود نشد');
+        if(id!==epoch)return;
         if(data.adult&&!adult){updateBook(source,work,data);failures.push('نمایش آثار ۱۸+ خاموش است.');continue}
         updateBook(source,work,data);
         if(!book.multi)photo(source,work).then(u=>{if(id===epoch&&u){const hc=topWrap.querySelector('.hCover');if(hc)hc.src=u}}).catch(()=>{});
