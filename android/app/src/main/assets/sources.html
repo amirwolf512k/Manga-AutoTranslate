@@ -435,7 +435,7 @@ var GENRES=[['action','اکشن','⚔️'],['romance','عاشقانه','💗'],[
 var GENRE_SITES=['MangaDex','Comix','MangaPill','Weeb Central'];
 function gName(k){var g=GENRES.find(function(x){return x[0]===k});return g?g[1]:k}
 function genreBar(cur,onPick,withAll){var c=h('div',{class:'chips gbar'});if(withAll)c.append(h('button',{class:'chip'+(!cur?' on':''),onclick:function(){onPick('')}},['همه']));GENRES.forEach(function(g){c.append(h('button',{class:'chip'+(cur===g[0]?' on':''),onclick:function(){onPick(g[0])}},[h('span',{class:'ge',text:g[2]}),g[1]]))});return c}
-var PREF=['MangaDex','Comix','Weeb Central','Asura Scans','MangaPill','XCOMIC'];
+var PREF=['MangaDex','Comix','Weeb Central','Asura Scans','MangaPill','XCOMIC','MangaFire','MangaGeko'];
 var pinned=store('mtPinnedSources',[]), library=store('mtV2Library',[]), history=store('mtV2History',[]);
 (function migrateOld(){
   try{
@@ -554,6 +554,15 @@ function home(){
       }).catch(function(e){row.replaceWith(failBox(e,function(){route()}))});
     });
     if(fs.length<2)v.append(qs);
+    var shownH=fs.length,allH=fs.concat(SOURCES.filter(function(r){return (r[2]==='en'||r[2]==='all')&&fs.indexOf(r)<0}));
+    var moreH=h('button',{class:'more',style:'display:block;margin:18px auto',onclick:function(){
+      allH.slice(shownH,shownH+6).forEach(function(r){
+        var sec=h('section',{class:'sec'},[h('div',{class:'secH'},[fav(r[0],r[1]),h('h2',{class:'ltr',text:r[0]}),h('span',{class:'sub',text:'پرطرفدارها'}),h('button',{class:'more',onclick:function(){go('#/src/'+r[3])}},['نمایش همه ‹'])])]);
+        var row=skeleton(7,'row');sec.append(row);v.append(sec);
+        api('browse',r,{q:'',page:1,latest:false}).then(function(d){row.replaceChildren();var cs=d.cards.filter(function(c){return adult||!c.adult});if(!cs.length){sec.remove();return}cs.slice(0,14).forEach(function(c){row.append(cardNode(r,c))})}).catch(function(){sec.remove()});
+      });shownH+=6;if(shownH>=allH.length)moreH.remove();else v.append(moreH);
+    }},['سایت‌های بیشتر ‹']);
+    v.append(moreH);
   }).catch(function(e){v.append(failBox(e,route))});
 }
 function hero(box,src,list){
@@ -738,7 +747,13 @@ function stat(b,s){return h('div',{class:'stat'},[h('b',{text:b}),h('small',{tex
 function latest(){
   setTop('تازه‌ترین فصل‌ها',{nav:'latest',adultBtn:true});var v=view();
   catalog().then(function(){
-    featuredSources().slice(0,6).forEach(function(r){
+    var shown=0,all=featuredSources().concat(SOURCES.filter(function(r){return (r[2]==='en'||r[2]==='all')&&featuredSources().indexOf(r)<0}));
+    var moreBtn=h('button',{class:'more',style:'display:block;margin:18px auto',onclick:function(){loadMore()}},['سایت‌های بیشتر ‹']);
+    function loadMore(){
+      all.slice(shown,shown+6).forEach(function(r){addSec(r)});shown+=6;
+      if(shown>=all.length)moreBtn.remove();else v.append(moreBtn);
+    }
+    function addSec(r){
       var sec=h('section',{class:'sec'},[h('div',{class:'secH'},[fav(r[0],r[1]),h('h2',{class:'ltr',text:r[0]}),h('span',{class:'sub',text:'تازه‌ترین‌ها'}),h('button',{class:'more',onclick:function(){go('#/src/'+r[3]+'/latest')}},['نمایش همه ‹'])])]);
       var row=skeleton(7,'row');sec.append(row);v.append(sec);
       var tries=0;
@@ -748,7 +763,8 @@ function latest(){
         if(!cs.length){sec.remove();return}
         cs.slice(0,14).forEach(function(c){row.append(cardNode(r,c))});
       }).catch(function(){if(++tries<2)setTimeout(attempt,2000);else row.replaceWith(failBox(Error('از '+r[0]+' لود نشد.'),route))})})();
-    });
+    }
+    loadMore();
   }).catch(function(e){v.append(failBox(e,route))});
 }
 var STATUSES=['در حال خواندن','بعداً می‌خوانم','کنار گذاشتم','تمام کردم','حذف‌شده'];
@@ -773,7 +789,7 @@ function shelf(kind){
         chips.append(h('button',{class:'chip'+(cur===st?' on':''),onclick:function(){cur=st;save('mtV2Status',cur);draw()}},[st,h('span',{style:'opacity:.55',text:fa(n)})]));
       });
       g.replaceChildren();
-      var fl=list.filter(function(x){return cur==='همه'||(x.status||'در حال خواندن')===cur});
+      var fl=list.filter(function(x){return cur==='همه'?(x.status||'در حال خواندن')!=='حذف‌شده':(x.status||'در حال خواندن')===cur});
       if(!fl.length){g.append(h('div',{class:'empty',text:'در این دسته اثری نیست.'}));return}
       fl.forEach(function(x){
         var wrap=h('div',{});
@@ -791,10 +807,16 @@ function find(q){
   catalog().then(function(){
     var ql=q.toLowerCase(),hits=SOURCES.filter(function(r){return r[0].toLowerCase().indexOf(ql)>=0||r[1].toLowerCase().indexOf(ql)>=0}).slice(0,6);
     if(hits.length){var s=h('section',{class:'sec',style:'margin-top:6px'},[h('div',{class:'secH'},[h('h2',{text:'سایت‌ها'})])]),gg=h('div',{class:'sites'});hits.forEach(function(r){gg.append(siteNode(r))});s.append(gg);v.append(s)}
-    featuredSources().slice(0,4).forEach(function(r){
-      var sec=h('section',{class:'sec'},[h('div',{class:'secH'},[fav(r[0],r[1]),h('h2',{class:'ltr',text:r[0]}),h('span',{class:'sub',text:'«'+q+'»'})])]),row=skeleton(6,'row');sec.append(row);v.append(sec);
-      api('browse',r,{q:q,page:1,latest:false}).then(function(d){row.replaceChildren();if(!d.cards.length){sec.remove();return}d.cards.slice(0,14).forEach(function(c){row.append(cardNode(r,c))})}).catch(function(){sec.remove()});
-    });
+    var shown=0,all=featuredSources().concat(SOURCES.filter(function(r){return (r[2]==='en'||r[2]==='all')&&featuredSources().indexOf(r)<0}));
+    var moreBtn=h('button',{class:'more',style:'display:block;margin:18px auto',onclick:function(){loadMore()}},['در سایت‌های بیشتر بگرد ‹']);
+    function loadMore(){
+      all.slice(shown,shown+6).forEach(function(r){
+        var sec=h('section',{class:'sec'},[h('div',{class:'secH'},[fav(r[0],r[1]),h('h2',{class:'ltr',text:r[0]}),h('span',{class:'sub',text:'«'+q+'»'})])]),row=skeleton(6,'row');sec.append(row);v.append(sec);
+        api('browse',r,{q:q,page:1,latest:false}).then(function(d){row.replaceChildren();if(!d.cards.length){sec.remove();return}d.cards.slice(0,14).forEach(function(c){row.append(cardNode(r,c))})}).catch(function(){sec.remove()});
+      });shown+=6;
+      if(shown>=all.length)moreBtn.remove();else v.append(moreBtn);
+    }
+    loadMore();
   });
 }
 
