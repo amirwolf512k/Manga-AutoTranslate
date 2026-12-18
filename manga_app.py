@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.613"
+APP_VER = "1.14.614"
 
 
 
@@ -7790,7 +7790,10 @@ function shelf(kind){
     var list=items.filter(function(x){return !shelfQ||(x.c.title||'').toLowerCase().indexOf(shelfQ)>=0||(x.src[0]||'').toLowerCase().indexOf(shelfQ)>=0});
     if(!list.length){vv.append(h('div',{class:'empty',text:shelfQ?'چیزی پیدا نشد.':(isLib?'هنوز اثری اضافه نکرده‌اید. روی + هر پوستر بزنید.':'هنوز فصلی دریافت نکرده‌اید.')}));return}
     if(!isLib){var g0=h('div',{class:'grid'});list.forEach(function(x){g0.append(cardNode(x.src,x.c,{site:1}))});vv.append(g0);return}
-    var cur=store('mtV2Status','همه');
+    var cur=store('mtV2Status','همه'),sortBy=store('mtV2Sort','newUpload');
+    var sortBar=h('div',{class:'bar'},[h('select',{class:'chip',style:'appearance:none;cursor:pointer',onchange:function(e){sortBy=e.target.value;save('mtV2Sort',sortBy);draw()}},
+      [['newUpload','جدیدترین آپلود'],['alpha','الفبا'],['newBookmark','جدیدترین نشانک'],['oldBookmark','قدیمی‌ترین نشانک']].map(function(o){
+        return h('option',{value:o[0],selected:sortBy===o[0]?true:null,text:o[1]})}))]);
     var chips=h('div',{class:'chips'}),g=h('div',{class:'grid'});
     function draw(){
       chips.replaceChildren();
@@ -7801,13 +7804,19 @@ function shelf(kind){
       g.replaceChildren();
       var fl=list.filter(function(x){return cur==='همه'?(x.status||'در حال خواندن')!=='حذف‌شده':(x.status||'در حال خواندن')===cur});
       if(!fl.length){g.append(h('div',{class:'empty',text:'در این دسته اثری نیست.'}));return}
+      fl=fl.slice().sort(function(a,b){
+        if(sortBy==='alpha')return (a.c.title||'').localeCompare(b.c.title||'');
+        if(sortBy==='newBookmark')return (b.t||0)-(a.t||0);
+        if(sortBy==='oldBookmark')return (a.t||0)-(b.t||0);
+        return ((b.c.last&&b.c.last.uploaded)||0)-((a.c.last&&a.c.last.uploaded)||0);
+      });
       fl.forEach(function(x){
         var wrap=h('div',{});
         wrap.append(cardNode(x.src,x.c,{site:1,editStatus:1}));
         g.append(wrap);
       });
     }
-    vv.append(chips,g);draw();
+    vv.append(sortBar,chips,g);draw();
   }
   routeShelf();
 }
