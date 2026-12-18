@@ -8309,7 +8309,7 @@ _MT_SOURCE_JS = r"""
       let pressTimer=null,longPressed=false;
       ttl.onpointerdown=()=>{longPressed=false;pressTimer=setTimeout(()=>{longPressed=true;copy(book.title)},550)};
       ttl.onpointerup=ttl.onpointerleave=()=>clearTimeout(pressTimer);
-      ttl.onclick=()=>{if(longPressed)return;if(book.url)window.open(book.url,'_blank','noopener')};
+      ttl.onclick=()=>{if(longPressed||!book.url)return;const tmp=document.createElement('span');const b=openSite(book.url,tmp);b.click()};
       simg.style.cursor='zoom-in';
       simg.onclick=()=>{if(!simg.src)return;const ov=add(dlg,'div','','coverZoom');const big=add(ov,'img');big.src=simg.src;ov.onclick=()=>ov.remove()};
       const cp=readCheckpoint(source,book);let pct=0;
