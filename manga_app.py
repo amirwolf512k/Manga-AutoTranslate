@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.586"
+APP_VER = "1.14.587"
 
 
 
@@ -7222,6 +7222,8 @@ _MT_SOURCE_JS = r"""
     .chap .cGrow small{margin-inline-start:auto;font-size:11.5px;color:var(--muted);font-weight:500;direction:rtl;unicode-bidi:isolate;white-space:nowrap;flex:none}
     .chap .lockTag{flex:1 0 100%;font-size:11.5px;font-weight:700;padding:5px 10px;border-radius:9px;background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.35);color:#fde68a;direction:rtl;text-align:right}
     .chap button.lockBtn{background:rgba(251,191,36,.14);border-color:rgba(251,191,36,.4);color:#fde68a;font-weight:700}
+    .progWrap{margin:2px 2px 14px}
+    .progWrap small{display:block;text-align:center;color:var(--muted);margin-top:6px;font-size:12px}
     .coverZoom{position:fixed;inset:0;z-index:99;background:#000e;display:grid;place-items:center;cursor:zoom-out}
     .coverZoom img{max-width:96vw;max-height:96vh;border-radius:16px}
     .seriesCard h2{overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%}
@@ -7456,6 +7458,7 @@ _MT_SOURCE_JS = r"""
     if(!raw)return;
     el('#topSearch').style.display='none';
     let u;try{u=new URL(raw)}catch(e){
+      if(mode==='books'||mode==='history'){query=raw;directory();return}
       const site=sources.find(r=>r[0].toLowerCase()===raw.toLowerCase())||sources.find(r=>r[0].toLowerCase().includes(raw.toLowerCase()));
       if(site){go(site,false);return}
       mode='popular';query=raw;searchWorks=true;directory();return;
@@ -7937,7 +7940,7 @@ _MT_SOURCE_JS = r"""
 
   function books(id){
     let term='',bkSort='fresh',refreshing=false;
-    search('جست‌وجو در نشانک‌ها','',v=>{term=v.toLowerCase();draw()},true);
+    term=(query||'').toLowerCase();
     const sortSel=add(nav,'select');sortSel.setAttribute('aria-label','مرتب‌سازی');
     for(const [v,lbl] of [['fresh','به‌روزرسانی جدید'],['added','جدیدترین افزوده'],['title','الفبا']])add(sortSel,'option',lbl).value=v;
     sortSel.value=bkSort;sortSel.onchange=()=>{bkSort=sortSel.value;draw()};
@@ -8009,7 +8012,7 @@ _MT_SOURCE_JS = r"""
 
   function historyView(id){
     let term='';
-    search('جست‌وجو در تاریخچه','',v=>{term=v.toLowerCase();draw()},true);
+    term=(query||'').toLowerCase();
     const clrBtn=button(nav,'🗑 پاک کردن کل تاریخچه',()=>{
       if(!visibleHistory().length)return;
       if(confirm('کل تاریخچه پاک شود؟')){clearHistory();draw()}
@@ -8300,22 +8303,11 @@ _MT_SOURCE_JS = r"""
     }
     const top=list.scrollTop;list.replaceChildren();list.className='';
     if(!book.multi&&rows.length){
-      const sc=add(list,'section','','seriesCard');
-      const simg=add(sc,'img');simg.alt='';
-      const tUrl=thumbs.get(identity(source,book));
-      if(tUrl)simg.src=tUrl;else photo(source,book).then(u=>{if(u&&simg.isConnected)simg.src=u}).catch(()=>{});
-      const sm=add(sc,'div','','sMeta');
-      const ttl=add(sm,'h2',book.title);ttl.dir='auto';ttl.title='باز کردن سایت · نگه‌داشتن برای کپی اسم';ttl.style.cursor='pointer';
-      let pressTimer=null,longPressed=false;
-      ttl.onpointerdown=()=>{longPressed=false;pressTimer=setTimeout(()=>{longPressed=true;copy(book.title)},550)};
-      ttl.onpointerup=ttl.onpointerleave=()=>clearTimeout(pressTimer);
-      ttl.onclick=()=>{if(longPressed||!book.url)return;const tmp=document.createElement('span');const b=openSite(book.url,tmp);b.click()};
-      simg.style.cursor='zoom-in';
-      simg.onclick=()=>{if(!simg.src)return;const ov=add(dlg,'div','','coverZoom');const big=add(ov,'img');big.src=simg.src;ov.onclick=()=>ov.remove()};
       const cp=readCheckpoint(source,book);let pct=0;
       if(cp){const idx=rows.findIndex(r=>r.url===cp.url);if(idx>=0)pct=Math.round(((rows.length-idx)/rows.length)*100)}
-      const pb=add(sm,'div','','progBar');add(pb,'i').style.width=pct+'%';
-      add(sm,'small',fa(pct)+'٪ خوانده شده');
+      const pw=add(list,'div','','progWrap');
+      const pb=add(pw,'div','','progBar');add(pb,'i').style.width=pct+'%';
+      add(pw,'small',fa(pct)+'٪ خوانده شده');
     }
     const shelf=add(list,'div','','shelf');
     function actions(){
@@ -8392,6 +8384,14 @@ _MT_SOURCE_JS = r"""
     if(!book.multi){
       const cov=document.createElement('img');cov.alt='';cov.className='hCover';
       const th=thumbs.get(identity(source,book));if(th)cov.src=th;topWrap.prepend(cov);
+      cov.style.cursor='zoom-in';
+      cov.onclick=()=>{if(!cov.src)return;const ov=add(dlg,'div','','coverZoom');const big=add(ov,'img');big.src=cov.src;ov.onclick=()=>ov.remove()};
+      const ttl=topWrap.querySelector('strong');
+      if(ttl){ttl.title='باز کردن سایت · نگه‌داشتن برای کپی اسم';ttl.style.cursor='pointer';
+        let pressTimer=null,longPressed=false;
+        ttl.onpointerdown=()=>{longPressed=false;pressTimer=setTimeout(()=>{longPressed=true;copy(book.title)},550)};
+        ttl.onpointerup=ttl.onpointerleave=()=>clearTimeout(pressTimer);
+        ttl.onclick=()=>{if(longPressed||!book.url)return;const tmp=document.createElement('span');openSite(book.url,tmp).click()};}
     }
     info.className='loading';rows=[];const failures=[];
     for(const work of books){
