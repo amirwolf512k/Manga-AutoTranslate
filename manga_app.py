@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.577"
+APP_VER = "1.14.578"
 
 
 
@@ -7557,7 +7557,9 @@ _MT_SOURCE_JS = r"""
     else if(op==='browse')cKey=[payload.source,payload.page||1,payload.latest?1:0,payload.q||'',adult].join('|');
     if(!refresh){
       if(op==='catalog'){const hit=cacheGet(MEM_CAT_KEY,cKey);if(hit)return hit}
-      else if(op==='browse'){const hit=browseCache.get(cKey)||(cacheGet(MEM_BROWSE_KEY,cKey));if(hit){browseCache.set(cKey,hit);return hit}}
+      else if(op==='browse'){const hit=browseCache.get(cKey)||(cacheGet(MEM_BROWSE_KEY,cKey));if(hit){browseCache.set(cKey,hit);return hit}
+        try{const bag=JSON.parse(localStorage.getItem(MEM_BROWSE_KEY)||'{}'),ent=bag&&bag[cKey];
+          if(ent&&ent.d&&Date.now()-ent.t<21600000){apiInner('browse',{...args,refresh:true}).catch(()=>{});return ent.d}}catch(e){}}
     }
     const sfKey=cacheableOps.has(op)?op+'|'+JSON.stringify(payload):'';
     if(sfKey&&!refresh&&pending.has(sfKey))return pending.get(sfKey);
@@ -7708,8 +7710,9 @@ _MT_SOURCE_JS = r"""
   function watch(node,task){node.task=task;observer.observe(node)}
   function remember(cache,key,value,limit){if(cache.size>=limit)cache.delete(cache.keys().next().value);cache.set(key,value)}
 
-  async function photo(r,c){
+  async function photo(r,c,force=false){
     const key=identity(r,c);if(thumbs.has(key))return thumbs.get(key);
+    if(!force&&c.cover&&/^https?:/.test(c.cover))return c.cover;
     const stored=await IDB.get('th|'+key,COVER_TTL);
     if(stored){remember(thumbs,key,stored,400);return stored}
     const data=await api('cover',{source:r[3],origin_name:r[0],origin_lang:r[2],manga:c.id,url:c.url});
@@ -7802,7 +7805,7 @@ _MT_SOURCE_JS = r"""
     add(b,'b',c.title).dir='auto';
     saveButton(block,r,c);
     watch(block,async()=>{
-      photo(r,c).then(src=>{if(src&&block.isConnected)img.src=src}).catch(()=>{});
+      img.referrerPolicy='no-referrer';img.onerror=()=>{img.onerror=null;photo(r,c,true).then(src=>{if(src&&block.isConnected)img.src=src}).catch(()=>{})};photo(r,c).then(src=>{if(src&&block.isConnected)img.src=src}).catch(()=>{});
       if(!c.last||(!c.last.uploaded&&!c._briefDone)){
         c._briefDone=true;
         try{

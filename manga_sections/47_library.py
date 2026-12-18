@@ -623,6 +623,8 @@ def _ky_register_card(sid, title, url, cover="", ref="", adult=False, mode="py",
         "url": url,
         "adult": bool(adult),
     }
+    if cover and cover.startswith(("http://", "https://")):
+        card["cover"] = cover
     if last:
         card["last"] = last
     global _KY_LAST_STATE_SAVE

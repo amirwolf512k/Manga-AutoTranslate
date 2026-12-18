@@ -340,6 +340,24 @@ def _fetch_proxifly_candidates():
         return list(_PROXY_CACHE["working"]) + uniq
 
 
+_ROUTE_MEM = {}
+_ROUTE_LOCK = threading.Lock()
+
+
+def _route_get(host):
+    with _ROUTE_LOCK:
+        ent = _ROUTE_MEM.get(host)
+        if ent and time.monotonic() < ent[1]:
+            return ent[0]
+    return ""
+
+
+def _route_set(host, tier):
+    if host:
+        with _ROUTE_LOCK:
+            _ROUTE_MEM[host] = (tier, time.monotonic() + 1800.0)
+
+
 def _resilient_get(url, headers=None, params=None, timeout=16.0, impersonate=True, expect="any", stopped=None):
     if params:
         from urllib.parse import urlencode
@@ -347,6 +365,8 @@ def _resilient_get(url, headers=None, params=None, timeout=16.0, impersonate=Tru
         url = url + sep + urlencode(params, doseq=True)
 
     url = _restore_goog_url(url)
+    _host = (_chapter_split(url).hostname or "").lower()
+    _route = _route_get(_host)
     hdrs = dict(headers or {})
     clean_hdrs = {k: v for k, v in hdrs.items() if k.lower() not in ("x-requested-with", "x-rt", "referer")}
     sess = _ChapterHTTP(impersonate=impersonate)
@@ -354,10 +374,13 @@ def _resilient_get(url, headers=None, params=None, timeout=16.0, impersonate=Tru
         t1_status = 0
         t1_cf = False
         try:
+            if _route in ("goog", "proxy") and expect in ("html", "any"):
+                raise RuntimeError("skip-direct")
             r = sess.get(url, headers=hdrs, timeout=timeout)
             t1_status = getattr(r, "status_code", 0) or 0
             t1_cf = _is_cf_challenge(t1_status, r.content[:6000].decode("utf-8", "ignore")) if r else False
             if _looks_valid_response(r, expect):
+                _route_set(_host, "direct")
                 return r
         except Exception:
             pass
@@ -407,6 +430,7 @@ def _resilient_get(url, headers=None, params=None, timeout=16.0, impersonate=Tru
                 try:
                     r = sess.get(g_url, headers=clean_hdrs, timeout=min(timeout, 10.0))
                     if _looks_valid_response(r, expect):
+                        _route_set(_host, "goog")
                         return r
                 except Exception:
                     pass
@@ -418,6 +442,7 @@ def _resilient_get(url, headers=None, params=None, timeout=16.0, impersonate=Tru
                 try:
                     r = sess.get(url, headers=hdrs, timeout=6.5, proxy=px)
                     if _looks_valid_response(r, expect):
+                        _route_set(_host, "proxy")
                         return r
                 except Exception:
                     with _PROXY_LOCK:
@@ -451,6 +476,7 @@ def _resilient_get(url, headers=None, params=None, timeout=16.0, impersonate=Tru
                                 if px_ok not in _PROXY_CACHE["working"]:
                                     _PROXY_CACHE["working"].insert(0, px_ok)
                                     _PROXY_CACHE["working"] = _PROXY_CACHE["working"][:8]
+                            _route_set(_host, "proxy")
                             return resp_ok
     finally:
         sess.close()
