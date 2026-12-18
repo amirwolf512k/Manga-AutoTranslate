@@ -460,9 +460,11 @@ function setTop(title,opts){
   if(opts.back)top.append(h('button',{class:'back',onclick:function(){history_back()}},[ic('back')]));
   top.append(h('h1',{text:title}));
   var inp=h('input',{type:'search',placeholder:opts.ph||'اسم اثر، لینک فصل یا اسم سایت…',dir:'auto'});
-  inp.onkeydown=function(e){if(e.key==='Enter'&&inp.value.trim())go('#/find/'+encodeURIComponent(inp.value.trim()))};
+  inp.oninput=function(){if(opts.onSearch)opts.onSearch(inp.value.trim())};
+  inp.onkeydown=function(e){if(e.key==='Enter'&&inp.value.trim()&&!opts.onSearch)go('#/find/'+encodeURIComponent(inp.value.trim()))};
   top.append(h('label',{class:'search'},[ic('search'),inp,h('kbd',{text:'/'})]));
   top.append(h('button',{class:'sBtn',onclick:function(){top.classList.toggle('searching');inp.focus()}},[ic('search')]));
+  if(opts.adultBtn)top.append(h('button',{class:'closeX',style:'width:auto;padding:0 12px;font-size:12.5px;font-weight:800;'+(adult?'color:#ffc4e0;border-color:rgba(255,142,198,.5)':''),title:'آثار ۱۸+',onclick:function(){adult=!adult;save('mtAdult',adult);memo={};buildNav();route()}},['۱۸+'+(adult?' ✓':'')]));
   top.append(h('button',{class:'closeX',title:'بستن',onclick:function(){closeApp()}},['✕']));
   root.querySelectorAll('.navI').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-r')===opts.nav)});
 }
@@ -487,7 +489,7 @@ function failBox(e,retry){return h('div',{class:'err'},[h('span',{text:e.message
 
 /* ---------- خانه ---------- */
 function home(){
-  setTop('خانه',{nav:'home'});var v=view();
+  setTop('خانه',{nav:'home',adultBtn:true});var v=view();
   var heroBox=h('div',{class:'hero'},[h('div',{class:'hIn'},[h('div',{class:'hPos'}),h('div',{class:'hTx'},[h('div',{class:'kick',text:'در حال آماده‌سازی…'})])])]);
   v.append(heroBox);
   v.append(h('section',{class:'sec'},[h('div',{class:'secH'},[h('h2',{text:'ژانرها'}),h('span',{class:'sub',text:'عاشقانه، اکشن، کمدی و…'})]),genreBar('',function(k){go('#/genre/'+k)})]));
@@ -539,7 +541,7 @@ function siteNode(r){
 
 /* ---------- سایت‌ها ---------- */
 function sites(){
-  setTop('سایت‌ها',{nav:'sites',ph:'جست‌وجو در اسم سایت…'});var v=view();
+  var sitesQ='';setTop('سایت‌ها',{nav:'sites',adultBtn:true,ph:'جست‌وجو در اسم سایت…',onSearch:function(q){sitesQ=q.toLowerCase();if(window.__mtSitesDraw)window.__mtSitesDraw(sitesQ)}});var v=view();
   catalog().then(function(){
     var langs={};SOURCES.forEach(function(r){langs[r[2]]=(langs[r[2]]||0)+1});
     var order=Object.keys(langs).sort(function(a,b){return langs[b]-langs[a]}),cur=store('mtV2Lang','en'),q='';
@@ -550,7 +552,7 @@ function sites(){
       var list=SOURCES.filter(function(r){return(cur==='all'||r[2]===cur)&&(!q||r[0].toLowerCase().indexOf(q)>=0||r[1].toLowerCase().indexOf(q)>=0)});
       cnt.textContent=fa(list.length)+' سایت';grid.replaceChildren();list.slice(0,240).forEach(function(r){grid.append(siteNode(r))});
     }
-    input.oninput=function(){q=input.value.trim().toLowerCase();draw()};
+    input.oninput=function(){q=input.value.trim().toLowerCase();draw()};window.__mtSitesDraw=function(x){q=x;input.value=x;draw()};if(sitesQ){q=sitesQ;input.value=sitesQ}
     v.append(h('div',{class:'bar'},[input]),h('div',{class:'bar'},[chips]),cnt,grid);draw();
   }).catch(function(e){v.append(failBox(e,route))});
 }
@@ -593,7 +595,7 @@ function series(sid,mid){
     var ent=cards[sid+':'+mid]||library.concat(history).map(function(x){return{src:x.src,c:x.c}}).find(function(x){return x.src[3]===sid&&String(x.c.id)===mid});
     if(!ent){go('#/src/'+sid);return}
     var r=ent.src,c=ent.c;sel.clear();
-    setTop(r[0],{back:true,nav:'',ph:'جست‌وجو…'});var v=view();
+    var chapQ='';setTop(r[0],{back:true,nav:'',ph:'جست‌وجوی فصل…',onSearch:function(q){chapQ=q.toLowerCase();if(window.__mtChapDraw)window.__mtChapDraw()}});var v=view();
     var bg=h('img',{class:'bg',alt:''}),pimg=h('img',{alt:''});cover(r,c,bg);cover(r,c,pimg);
     var stats=h('div',{class:'stats'},[stat('…','فصل'),stat(c.last?chNo(c.last):'—','آخرین فصل'),stat(c.last&&c.last.uploaded?ago(c.last.uploaded):'—','به‌روزرسانی')]);
     var inLib=library.some(function(x){return x.k===sid+':'+c.id});
@@ -613,7 +615,9 @@ function series(sid,mid){
     v.append(dock);
     function draw(){
       ordB.textContent=order==='desc'?'جدیدترین ↓':'قدیمی‌ترین ↑';
-      var arr=order==='desc'?chs:chs.slice().reverse();list.replaceChildren();
+      window.__mtChapDraw=draw;
+      var arr=(order==='desc'?chs:chs.slice().reverse()).filter(function(x){return !chapQ||String(x.name||'').toLowerCase().indexOf(chapQ)>=0||String(x.number).indexOf(chapQ)>=0});
+      list.replaceChildren();
       arr.forEach(function(x,k){
         var locked=!!x.locked,unlockTxt='';
         if(locked){unlockTxt=x.unlock_at&&x.unlock_at>Date.now()?'🔒 قفل است · '+until(x.unlock_at)+' باز می‌شود':'🔒 قفل است · برای دیدن بزن روی فصل'}
@@ -661,7 +665,7 @@ function stat(b,s){return h('div',{class:'stat'},[h('b',{text:b}),h('small',{tex
 
 /* ---------- تازه‌ها، کتابخانه، تاریخچه، جست‌وجو ---------- */
 function latest(){
-  setTop('تازه‌ترین فصل‌ها',{nav:'latest'});var v=view();
+  setTop('تازه‌ترین فصل‌ها',{nav:'latest',adultBtn:true});var v=view();
   catalog().then(function(){
     featuredSources().slice(0,6).forEach(function(r){
       var sec=h('section',{class:'sec'},[h('div',{class:'secH'},[fav(r[0],r[1]),h('h2',{class:'ltr',text:r[0]}),h('span',{class:'sub',text:'تازه‌ترین‌ها'}),h('button',{class:'more',onclick:function(){go('#/src/'+r[3]+'/latest')}},['نمایش همه ‹'])])]);
@@ -679,32 +683,40 @@ function latest(){
 var STATUSES=['در حال خواندن','بعداً می‌خوانم','کنار گذاشتم','تمام کردم'];
 function shelf(kind){
   var isLib=kind==='library',items=isLib?library:history;
-  setTop(isLib?'کتابخانه':'تاریخچه',{nav:kind});var v=view();
-  if(!items.length){v.append(h('div',{class:'empty',text:isLib?'هنوز اثری اضافه نکرده‌اید. روی + هر پوستر بزنید.':'هنوز فصلی دریافت نکرده‌اید.'}));return}
-  if(!isLib){var g0=h('div',{class:'grid'});items.forEach(function(x){g0.append(cardNode(x.src,x.c,{site:1}))});v.append(g0);return}
-  var cur=store('mtV2Status','همه');
-  var chips=h('div',{class:'chips'}),g=h('div',{class:'grid'});
-  function draw(){
-    chips.replaceChildren();
-    ['همه'].concat(STATUSES).forEach(function(st){
-      var n=st==='همه'?items.length:items.filter(function(x){return(x.status||'در حال خواندن')===st}).length;
-      chips.append(h('button',{class:'chip'+(cur===st?' on':''),onclick:function(){cur=st;save('mtV2Status',cur);draw()}},[st,h('span',{style:'opacity:.55',text:fa(n)})]));
-    });
-    g.replaceChildren();
-    var list=items.filter(function(x){return cur==='همه'||(x.status||'در حال خواندن')===cur});
-    if(!list.length){g.append(h('div',{class:'empty',text:'در این دسته اثری نیست.'}));return}
-    list.forEach(function(x){
-      var wrap=h('div',{});
-      wrap.append(cardNode(x.src,x.c,{site:1}));
-      var stB=h('button',{class:'chip',style:'width:100%;justify-content:center;margin-top:6px',onclick:function(e){
-        e.stopPropagation();
-        var i=STATUSES.indexOf(x.status||'در حال خواندن');
-        x.status=STATUSES[(i+1)%STATUSES.length];save('mtV2Library',library);draw();
-      }},[x.status||'در حال خواندن']);
-      wrap.append(stB);g.append(wrap);
-    });
+  var shelfQ='';
+  setTop(isLib?'کتابخانه':'تاریخچه',{nav:kind,ph:isLib?'جست‌وجو در نشانک‌ها…':'جست‌وجو در تاریخچه…',onSearch:function(q){shelfQ=q.toLowerCase();drawShelf()}});
+  var v=view();
+  function drawShelf(){routeShelf()}
+  function routeShelf(){
+    var vv=$('#view');vv.replaceChildren();
+    if(!isLib&&items.length)vv.append(h('div',{class:'bar'},[h('button',{class:'btn sm',onclick:function(){history=[];save('mtV2History',history);toast('تاریخچه پاک شد');route()}},['ریست تاریخچه'])]));
+    var list=items.filter(function(x){return !shelfQ||(x.c.title||'').toLowerCase().indexOf(shelfQ)>=0||(x.src[0]||'').toLowerCase().indexOf(shelfQ)>=0});
+    if(!list.length){vv.append(h('div',{class:'empty',text:shelfQ?'چیزی پیدا نشد.':(isLib?'هنوز اثری اضافه نکرده‌اید. روی + هر پوستر بزنید.':'هنوز فصلی دریافت نکرده‌اید.')}));return}
+    if(!isLib){var g0=h('div',{class:'grid'});list.forEach(function(x){g0.append(cardNode(x.src,x.c,{site:1}))});vv.append(g0);return}
+    var cur=store('mtV2Status','همه');
+    var chips=h('div',{class:'chips'}),g=h('div',{class:'grid'});
+    function draw(){
+      chips.replaceChildren();
+      ['همه'].concat(STATUSES).forEach(function(st){
+        var n=st==='همه'?list.length:list.filter(function(x){return(x.status||'در حال خواندن')===st}).length;
+        chips.append(h('button',{class:'chip'+(cur===st?' on':''),onclick:function(){cur=st;save('mtV2Status',cur);draw()}},[st,h('span',{style:'opacity:.55',text:fa(n)})]));
+      });
+      g.replaceChildren();
+      var fl=list.filter(function(x){return cur==='همه'||(x.status||'در حال خواندن')===cur});
+      if(!fl.length){g.append(h('div',{class:'empty',text:'در این دسته اثری نیست.'}));return}
+      fl.forEach(function(x){
+        var wrap=h('div',{});
+        wrap.append(cardNode(x.src,x.c,{site:1}));
+        wrap.append(h('button',{class:'chip',style:'width:100%;justify-content:center;margin-top:6px',onclick:function(e){
+          e.stopPropagation();var i=STATUSES.indexOf(x.status||'در حال خواندن');
+          x.status=STATUSES[(i+1)%STATUSES.length];save('mtV2Library',library);draw();
+        }},[x.status||'در حال خواندن']));
+        g.append(wrap);
+      });
+    }
+    vv.append(chips,g);draw();
   }
-  v.append(chips,g);draw();
+  routeShelf();
 }
 function find(q){
   setTop('جست‌وجو',{back:true,nav:''});var v=view();
