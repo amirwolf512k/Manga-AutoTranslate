@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.603"
+APP_VER = "1.14.604"
 
 
 
@@ -7139,7 +7139,7 @@ img{display:block}
 .pos:after{content:'';position:absolute;inset:auto 0 0;height:45%;background:linear-gradient(to top,rgba(8,8,12,.9),transparent);pointer-events:none}
 .card:hover .pos{transform:translateY(-4px);box-shadow:0 20px 38px rgba(0,0,0,.6),0 0 0 2px rgba(255,93,79,.6)}
 .cBadge{position:absolute;bottom:9px;inset-inline:9px;z-index:1;display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;font-weight:800}
-.cBadge b{background:var(--ac);color:#1a0704;padding:3px 9px;border-radius:999px;max-width:65%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cBadge b{background:var(--ac);color:#1a0704;padding:3px 9px;border-radius:999px;white-space:nowrap;flex:none}
 .cBadge span{color:#ddd7cf;white-space:nowrap}
 .cAdd{position:absolute;top:9px;inset-inline-start:9px;z-index:1;width:32px;height:32px;border-radius:11px;background:rgba(10,10,15,.65);backdrop-filter:blur(8px);display:grid;place-items:center;font-size:17px;color:#fff;opacity:0;transition:.15s}
 .card:hover .cAdd,.cAdd.on{opacity:1}
@@ -7756,7 +7756,7 @@ function shelf(kind){
         wrap.append(h('button',{class:'chip',style:'width:100%;justify-content:center;margin-top:6px',onclick:function(e){
           e.stopPropagation();var i=STATUSES.indexOf(x.status||'در حال خواندن');
           x.status=STATUSES[(i+1)%STATUSES.length];save('mtV2Library',library);draw();
-        }},[x.status||'در حال خواندن']));
+        }},['✎ '+(x.status||'در حال خواندن')]));
         g.append(wrap);
       });
     }
