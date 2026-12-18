@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.580"
+APP_VER = "1.14.581"
 
 
 
@@ -7210,7 +7210,7 @@ _MT_SOURCE_JS = r"""
 
     .shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(370px,100%),1fr));gap:10px 14px;align-content:start}
     .shelf article{min-width:0;content-visibility:auto;contain-intrinsic-size:110px}
-    .chap{background:var(--card);border:1px solid var(--line);border-right:3px solid transparent;border-radius:15px;padding:10px 12px;display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+    .chap{background:var(--card);border:1px solid var(--line);border-right:3px solid transparent;border-radius:15px;padding:10px 12px;display:flex;flex-wrap:wrap;align-items:center;gap:7px;max-width:100%;box-sizing:border-box}
     .chap:hover{background:var(--card2);border-color:rgba(100,234,208,.45)}
     .chap.active{background:#112932;border-color:var(--mint);border-right-color:var(--mint)}
     .chap.read{border-right-color:#4fb39b}
@@ -7222,7 +7222,7 @@ _MT_SOURCE_JS = r"""
     .chap .cGrow small{margin-inline-start:auto;font-size:11.5px;color:var(--muted);font-weight:500;direction:rtl;unicode-bidi:isolate;white-space:nowrap;flex:none}
     .chap .lockTag{flex:1 0 100%;font-size:11.5px;font-weight:700;padding:5px 10px;border-radius:9px;background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.35);color:#fde68a;direction:rtl;text-align:right}
     .chap button.lockBtn{background:rgba(251,191,36,.14);border-color:rgba(251,191,36,.4);color:#fde68a;font-weight:700}
-    .chap button:not(.cGrow){flex:1;white-space:nowrap;padding:7px 7px;font-size:12px}
+    .chap button:not(.cGrow){flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:8px 4px;font-size:12px}
     .chap button.done{background:#153b37;color:#9ff8e6;border-color:rgba(100,234,208,.35)}
     .chap select.edition{max-width:100%;font-size:11.5px;padding:6px 8px;color:#ffb8da;border-radius:9px}
     .groupHead{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:6px 2px 10px;border-bottom:1px solid var(--line)}
@@ -7948,7 +7948,8 @@ _MT_SOURCE_JS = r"""
         const enter=resume=>{source=r;chapters([c],directory,resume?c.read?.url:null)};
         const tile=button(panel,'',()=>enter(false),'workCard');
         const box=add(tile,'div','','posterBox');
-        const pic=add(box,'img');pic.alt='';pic.src=c.cover||thumbs.get(identity(r,c))||'';
+        const pic=add(box,'img');pic.alt='';pic.referrerPolicy='no-referrer';pic.src=c.cover||thumbs.get(identity(r,c))||'';
+        pic.onerror=()=>{pic.onerror=null;photo(r,c,true).then(u=>{if(u){pic.src=u;c.cover=u;note()}}).catch(()=>{})};
         if(fresh(c))add(box,'span','فصل جدید','newBadge');
         const pill=add(box,'div','','chPill');
         add(pill,'small',chapterText(c.last)||r[0]);add(pill,'time',ago(c.last?.uploaded));
@@ -8001,7 +8002,8 @@ _MT_SOURCE_JS = r"""
         const enter=resume=>{source=r;chapters([c],directory,resume?c.chapter?.url:null)};
         const tile=button(panel,'',()=>enter(false),'workCard');
         const box=add(tile,'div','','posterBox');
-        const pic=add(box,'img');pic.alt='';pic.src=c.cover||thumbs.get(identity(r,c))||'';
+        const pic=add(box,'img');pic.alt='';pic.referrerPolicy='no-referrer';pic.src=c.cover||thumbs.get(identity(r,c))||'';
+        pic.onerror=()=>{pic.onerror=null;photo(r,c,true).then(u=>{if(u)pic.src=u}).catch(()=>{})};
         const pill=add(box,'div','','chPill');add(pill,'small',r[0]);add(pill,'time',ago(c.time));
         add(tile,'b',c.title).dir='auto';
         add(panel,'small',c.chapter?'آخرین: '+chapterText(c.chapter):'بازشده','progTxt');
@@ -8352,7 +8354,6 @@ _MT_SOURCE_JS = r"""
           recordHistory(source,r.work,r);for(const n of root.querySelectorAll('.saveBtn'))n.update();showRows()
         },marked?'done':'');
         button(line,'کپی',()=>copy(r.url));
-        button(line,'افزودن',()=>{if(locked){notify('این فصل در سایت قفل است — در مرورگر داخلی قابل بررسی است.');return}put([r]);leave()});
         if(locked){
           openSite(r.url,line,'🔒 قفل · بازکردن').classList.add('lockBtn');
         }else if(!readyFiles.has(r.id))button(line,'دریافت',()=>receive([r]),'primary');
