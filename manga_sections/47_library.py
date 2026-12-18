@@ -738,6 +738,45 @@ def _md_title(attrs):
     return "Manga"
 
 
+# ---- ژانرها: کلید یکسان در برنامه → نام/شناسهٔ هر منبع ----
+_KY_GENRES = {
+    # slug: (MangaDex tag name, Comix genre id, MangaPill/WeebCentral name)
+    "action": ("Action", 6, "Action"),
+    "romance": ("Romance", 23, "Romance"),
+    "comedy": ("Comedy", 9, "Comedy"),
+    "drama": ("Drama", 11, "Drama"),
+    "fantasy": ("Fantasy", 12, "Fantasy"),
+    "adventure": ("Adventure", 7, "Adventure"),
+    "isekai": ("Isekai", 16, "Isekai"),
+    "slice-of-life": ("Slice of Life", 25, "Slice of Life"),
+    "mystery": ("Mystery", 20, "Mystery"),
+    "horror": ("Horror", 15, "Horror"),
+    "psychological": ("Psychological", 22, "Psychological"),
+    "sci-fi": ("Sci-Fi", 24, "Sci-Fi"),
+    "historical": ("Historical", 14, "Historical"),
+    "sports": ("Sports", 26, "Sports"),
+    "thriller": ("Thriller", 28, "Thriller"),
+    "tragedy": ("Tragedy", 29, "Tragedy"),
+    "martial-arts": ("Martial Arts", 30, "Martial Arts"),
+    "school": ("School Life", None, "School Life"),
+    "supernatural": ("Supernatural", None, "Supernatural"),
+}
+_KY_GENRE_KINDS = ("mangadex", "comix", "mangapill", "weebcentral")
+_KY_MD_TAGS = {}
+
+
+def _md_tag_id(name):
+    if not _KY_MD_TAGS:
+        r = _ky_resilient("https://api.mangadex.org/manga/tag", headers={"User-Agent": "MangaTranslator/1.0", "Accept": "application/json"},
+                          timeout=14.0, impersonate=False, expect="json")
+        if r:
+            for t in _ky_json.loads(r.text).get("data") or []:
+                n = ((t.get("attributes") or {}).get("name") or {}).get("en")
+                if n and t.get("id"):
+                    _KY_MD_TAGS[n.lower()] = t["id"]
+    return _KY_MD_TAGS.get(name.lower())
+
+
 def _md_browse(row, payload):
     sid, lang = row[3], row[2]
     page = payload["page"]
@@ -745,7 +784,8 @@ def _md_browse(row, payload):
     offset = (page - 1) * limit
     q = (payload.get("query") or "").strip()
 
-    if not q and payload.get("type") == "LATEST":
+    genre = _KY_GENRES.get(payload.get("genre") or "")
+    if not q and payload.get("type") == "LATEST" and not genre:
         c_params = [
             ("limit", "100"),
             ("offset", str((page - 1) * 80)),
@@ -861,6 +901,11 @@ def _md_browse(row, payload):
     params.append(("hasAvailableChapters", "true"))
     if lang and lang != "all":
         params.append(("availableTranslatedLanguage[]", lang))
+    if genre:
+        tag_id = _md_tag_id(genre[0])
+        if not tag_id:
+            raise _KYMessage("فهرست ژانرهای MangaDex دریافت نشد؛ دوباره امتحان کنید.")
+        params.append(("includedTags[]", tag_id))
     if q:
         params.append(("title", q))
         params.append(("order[relevance]", "desc"))
@@ -1010,7 +1055,8 @@ def _wc_browse(row, payload):
     limit = 24
     offset = (page - 1) * limit
     q = (payload.get("query") or "").strip()
-    is_latest = payload.get("type") == "LATEST" and not q
+    genre = _KY_GENRES.get(payload.get("genre") or "")
+    is_latest = payload.get("type") == "LATEST" and not q and not genre
 
     if is_latest:
         r_lat = _ky_resilient(
@@ -1071,6 +1117,10 @@ def _wc_browse(row, payload):
     }
     if q:
         params["text"] = q
+    if genre:
+        params["included_tag"] = genre[2]
+        if payload.get("type") == "LATEST":
+            params["sort"] = "Latest Updates"
 
     r = _ky_resilient(
         "https://weebcentral.com/search/data",
@@ -1162,9 +1212,10 @@ def _mpill_browse(row, payload):
     sid = row[3]
     q = (payload.get("query") or "").strip()
     page = payload["page"]
-    is_latest = payload.get("type") == "LATEST" and not q
-    if q:
-        url = f"https://mangapill.com/search?q={_ky_quote(q)}&page={page}"
+    genre = _KY_GENRES.get(payload.get("genre") or "")
+    is_latest = payload.get("type") == "LATEST" and not q and not genre
+    if q or genre:
+        url = f"https://mangapill.com/search?q={_ky_quote(q)}&page={page}" + (f"&genre={_ky_quote(genre[2])}" if genre else "")
     elif is_latest:
         url = "https://mangapill.com/chapters"
     else:
@@ -1561,8 +1612,14 @@ def _comix_browse(row, payload):
     seen = set()
     more = False
 
+    genre = _KY_GENRES.get(payload.get("genre") or "")
+    gq = f"&genres_in%5B%5D={genre[1]}" if genre and genre[1] else ""
+    if genre and not genre[1]:
+        return {"cards": [], "more": False, "proxy": False, "genreUnsupported": True}
     if q:
-        api_pq = f"/api/v1/manga?keyword={_ky_quote(q)}&page={page}&limit=28"
+        api_pq = f"/api/v1/manga?keyword={_ky_quote(q)}&page={page}&limit=28{gq}"
+    elif gq:
+        api_pq = f"/api/v1/manga?order%5B{'chapter_updated_at' if payload.get('type') == 'LATEST' else 'score'}%5D=desc&page={page}&limit=28{gq}"
     elif payload.get("type") == "LATEST":
         api_pq = f"/api/v1/manga?order%5Bchapter_updated_at%5D=desc&page={page}&limit=28"
     else:
@@ -1578,7 +1635,7 @@ def _comix_browse(row, payload):
                 cards.append(c)
         meta = res.get("meta") or {}
         more = int(meta.get("page") or page) < int(meta.get("lastPage") or 1)
-        if cards:
+        if cards or gq:
             return {"cards": cards[:60], "more": more, "proxy": False}
 
     r = None
@@ -2919,14 +2976,14 @@ _ky_pages = _suwayomi_pages
 
 def _ky_browse(row, payload):
     sid = row[3]
-    key = (sid, payload["type"], payload["query"] or "", payload["page"], bool(payload.get("adult")))
+    key = (sid, payload["type"], payload["query"] or "", payload["page"], bool(payload.get("adult")), payload.get("genre") or "")
     now = _ky_time.time()
     cached = _KY_BROWSE.get(key)
     if cached and now - cached[0] < _KY_CACHE_TTL_S:
         _ky_hydrate_browse(sid, cached[1])
         return cached[1]
 
-    disk_key = ["browse", sid, payload["type"], payload["query"] or "", payload["page"], bool(payload.get("adult"))]
+    disk_key = ["browse", sid, payload["type"], payload["query"] or "", payload["page"], bool(payload.get("adult"))] + ([payload["genre"]] if payload.get("genre") else [])
     disk_hit = _ky_disk_cache_get("browse", disk_key)
     if disk_hit is not None:
         ts, data = disk_hit
@@ -3353,6 +3410,13 @@ def _ky_call(req):
             "type": "SEARCH" if query else "LATEST" if req.get("latest") else "POPULAR",
             "adult": adult,
         }
+        genre = str(req.get("genre") or "").strip().lower()
+        if genre:
+            if genre not in _KY_GENRES:
+                raise _KYMessage("ژانر نامعتبر است.")
+            if _py_kind_for(row) not in _KY_GENRE_KINDS:
+                return dict(cards=[], more=False, proxy=False, genreUnsupported=True)
+            payload["genre"] = genre
         result = _ky_browse(row, payload)
         return dict(result, cards=[c for c in result["cards"] if adult or not c["adult"]])
 
