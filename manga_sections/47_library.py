@@ -26,7 +26,7 @@ import threading as _ky_thread
 import time as _ky_time
 import unicodedata as _ky_ud
 import urllib.request as _ky_http_std
-from urllib.parse import parse_qsl as _ky_qsl, quote as _ky_quote, urljoin as _ky_join, urlsplit as _ky_split
+from urllib.parse import urlencode as _ky_urlencode,  parse_qsl as _ky_qsl, quote as _ky_quote, urljoin as _ky_join, urlsplit as _ky_split
 
 _KY_STORE = "https://github.com/keiyoushi/extensions/raw/repo/index.pb"
 _KY_SERVER = "https://github.com/Suwayomi/Suwayomi-Server/releases/download/v2.4.2373/Suwayomi-Server-v2.4.2373.jar"
@@ -440,7 +440,7 @@ _KY_LAST_CACHE_PRUNE = 0.0
 
 
 def _ky_meta_cache_dir():
-    d = _ky_cache_root() / "meta_cache_v5"
+    d = _ky_cache_root() / "meta_cache_v6"
     d.mkdir(mode=0o700, parents=True, exist_ok=True)
     return d
 
@@ -452,7 +452,7 @@ def _ky_disk_cache_prune():
         return
     _KY_LAST_CACHE_PRUNE = now
     try:
-        for old_name in ("meta_cache_v1", "meta_cache_v2", "meta_cache_v3", "meta_cache_v4"):
+        for old_name in ("meta_cache_v1", "meta_cache_v2", "meta_cache_v3", "meta_cache_v4", "meta_cache_v5"):
             old_dir = _ky_cache_root() / old_name
             if old_dir.is_dir() and not old_dir.is_symlink():
                 _ky_shutil.rmtree(old_dir, ignore_errors=True)
@@ -717,6 +717,8 @@ def _py_kind_for(row):
         return "mangafire"
     if pkg.endswith(".comix") or any(d in host for d in ("comix.ws", "comix.li", "comix.st", "comix.to", "comix.name")):
         return "comix"
+    if "mangarawclub" in pkg or "mgeko.cc" in host:
+        return "mangageko"
     return "auto"
 
 
@@ -2089,6 +2091,47 @@ def _mf_chapters(row, mid):
         _res["partial"] = True
     return _res
 
+
+def _geko_browse(row, payload):
+    from bs4 import BeautifulSoup
+
+    sid, base = row[3], row[1].rstrip("/")
+    q = (payload.get("query") or "").strip()
+    params = {"page": str(payload["page"])}
+    if q:
+        params["q"] = q
+    else:
+        params["sort"] = "latest" if payload.get("type") == "LATEST" else "popular_weekly"
+    url = base + "/browse-comics/data/?" + _ky_urlencode(params)
+    r = _ky_resilient(url, headers={"Referer": base + "/browse-comics/"}, timeout=16.0, impersonate=True, expect="json")
+    data = None
+    if r is not None:
+        try:
+            data = r.json()
+        except Exception:
+            data = None
+    if not isinstance(data, dict) or "results_html" not in data:
+        raise _KYMessage("ارتباط با MangaGeko برقرار نشد.")
+    soup = BeautifulSoup(data.get("results_html") or "", "html.parser")
+    cards = []
+    seen = set()
+    for art in soup.select("article.comic-card"):
+        a = art.select_one(".comic-card__title a") or art.select_one(".comic-card__cover a")
+        if not a:
+            continue
+        href = _ky_join(base + "/", a.get("href") or "")
+        title = " ".join(a.get_text(" ", strip=True).split())
+        img = art.select_one(".comic-card__cover img")
+        if not title and img:
+            title = (img.get("alt") or "").strip()
+        if not title or "/manga/" not in href or href in seen:
+            continue
+        seen.add(href)
+        cover = (img.get("src") or "") if img else ""
+        cards.append(_ky_register_card(sid, title, href, cover))
+    return {"cards": cards, "hasNextPage": payload["page"] < int(data.get("num_pages") or 1)}
+
+
 def _generic_cms_browse(row, payload):
     from bs4 import BeautifulSoup
 
@@ -2910,6 +2953,8 @@ def _ky_browse(row, payload):
                     raise
         elif kind == "mangafire":
             result = _mf_browse(row, payload)
+        elif kind == "mangageko":
+            result = _geko_browse(row, payload)
         else:
             if _ky_is_android():
                 result = _generic_cms_browse(row, payload)
