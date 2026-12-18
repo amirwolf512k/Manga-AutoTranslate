@@ -544,10 +544,8 @@ _COMIX_DEFAULT_HOSTS = ("https://comix.ws", "https://comix.li", "https://comix.s
 _COMIX_HUB_CACHE = {"until": 0.0, "hosts": list(_COMIX_DEFAULT_HOSTS), "best": ""}
 _COMIX_KEY_LOCK = threading.RLock()
 _COMIX_KEY_STATE = {
-    "kid": "lcd",
-    "mat_b64": (
-        "/8a17ak+HNP8C0wREZ+ktN4BOUGoDd0OYf6HtPev8vw+OMvsikn8bXA1DXbms4NoHA1jC6W1qeBIUP+k45B7Ea2JOgt5TGvkvZU4wdoFTMI9iqvQE5THXvAokhTHjuMuOPlxM3BzhvFvBvHDGj1gHDNuKattN1DKMHEAIX+iy2Dqxsc2DNPMbyvNqr2VFeuV9nab2jtqX458CJQER6D+PFKUal0hzMFF39lam6sG72d6Y8x5VSpdAi6PcCiDOZ62TqLw4fZHyD+AoNwYO2CRMBICjdyth4vPfhP+O5wbuJ/00kvFxvXjp+/tguiuvzajR/1DwpvoZOub0n98Pzk53a7OV99nT4TgktUcwqV7JioCiELGQtLTJbJxQWkGxSCTO8/l+SLT/9vqWSWu22mGNu45vx54QEhoVx9TVGUrsSsnN0dNPCeGuJMp1SgwC+VJZCHl3ec9k8DliLYgZ5k9aEiJyatUcSWHpwbyYUta1Hm0hnG3OH04scqr30TH9qlfX/Hw4D5fulps6TEVCFR9V6MHCYY/8Dt+jnv769q6RNCXCxI5r/TpH0XQnne4jUZXeBVztJAlo6etsaSmmHcwgGi7EPRP4NluvdT+yd8s5SgYRouQPrrYnBd1O2ZBmehGfek/kKTW0JxbIKtDMw0vFWoFEQ6CaGDtoRQ2UbWQPRxHaYnBhTBxWkwMcxTHe6Wv+dkAOuzFmbZnK+tdY+8ol8lYbXJuIs+EikfB1RRDHpQArN9nOO4G+LLxu6CO9i5DBYfK5n53lCJrGLEYkh8wTCalUYsCv+LimVpv7uMxayXGBITJ1OZL4fkkgJE6eMUEoDopXn5r+xFailkL+HlY4+k6syD7fwqU4S5T5kvvnK1VvNW/Eae5sdZIfOJRj+Ol+2e9rUk96gBWoBLmI8rGWLoIHS/KYldrsMavK6qr/uYIJT83eMt/VFa91SENyC2HknqfP7eALhWOHSrjKa0gBlSVRsnYKM7/893g+jdtqQXDWbQZNPt08nydJYNWmRRBB94YG6kIKIC5nPlVHZplNn/vqZeC3ONf1Hl+GQljcRAknn6qyE3+cYqlkysQcpsNCPrrvsf1onZFinN/A1Tz5r54srewJ5faSaRx+k4WuyYyhEajm20S/KNsKjzqlAtnBhnMT1sH32s9egHXWPY3+mRj0XPA1zoG5Z/BC+QzVErlnG7ivx6i1okjUsSAj+vdhTTl96uhPbMbQv9Dt3twRxcbrv25N234TT4gVTpcXS9hSTFyvhvKgebNA0iFR65FkV95Tt53MsFOFS2wQn8DuA4Ib6RTRL9sRjHp52Hm/Z9zgNjcMUXILosDiystBsemfbVZMGTazuBfP4k87Kf9gV2V1N4IeDsFH4yZQhbqJ6PxW0G6bzcKFd0CtKVnltDghcfHZI/PSWYqSnvx3Gax+X8wiX+3wgv4cokSGqQWRYI="
-    ),
+    "kid": "yzp",
+    "mat_b64": "Y3CXnfyFOKea7BndfcDJHf84TBZODcU8h1prqLeGc5etzkZr/9WAwqN59i2Qz4hzcExo9YlYygJDCBKDMR+RGyLwi8giWkSnW3DhimejxniLx4D4mPEhfUhYOBPK35AGXrGSZ7LMfs0xYMgO1pvINDXN5+mG6E7k+8hBn6JeqyWAIHIMSkf03fILAmfjSYzsUy9XymJ+FBidyf1yhKxx0onw0QXH2nFnZG4MI852ZSEHTFsGStot4CjTfQLb1+KUC/jh+ls+LrfjTAp+upRPnxzxU33phb/BAUjzG5mH6d21zo5Dxn5a+A5LtOeb0YsiLD3MUwE+pRFJrQdHi7EG3df1A/S9GSfJLZbWM0jCK385oJaAv6CFqHvtx5Hm4x6hQghXVyiJ+/OznaD01+HzGGgkxi+QNL97KpId2AHrZksEHb5QZj/NedJjro0jJDN4XTuZCs04SoFCl/yli3M9kJxb/QOVtKZuL9mRvX8vd4cWnmPAReQAKTmG4MuGKg/v0vsHeEJxp9ira0o7p3DmgV23qB2gjEwQCC2V7NkCdhE7Qce9RBM1MsAg7c/NPGfiiBOW73FuXmoXTxXxUYzW4uTL/3o9yfov/D2ZCTMmAoGWq2PthrNdsjPIFB1paJ1qS9frEB10SWxjZUf14776dZo8Vdach/BpVrJgLOyOPf50tWwlcjKuWrm4XNBK7wfd8gh8PW3rfhAVPYaqBsEW8sMsOEDY2SrVuvl86DYYFPkqz+KubY8TfyJ6t9LZ/FWdLXU0i1Mr0q7xzjnz6f9H83h6eRv5ovEsFLcRlqsw1iSfzl0jOAVLZpUAunN8fPmOzJoecgaV99YU9Vq31WP07rsykR/vm+kr0t6eEd+9qSPQBOQNw4xs9yX/N8HHN5MnWAjhxInpScwX2iKrjmoZ+ymPrOqv7qS8l4HoPi2hFpGcUowEXSpOve/r1nJ/LCqtYjA3saJVL62dHh5YwRQAhcapj1k6wl//hKqBZjU+4OmRMqwmYpy+o5v09OnDyy0h5Jjx4EHgx7EG3eEmJ4QCsmvq4k46/tdq3WcSA0MJYgX3vIsieBNZXbl7jLHLud01rr87G3g29jOb3oJP00bSdYMx0ZfLji5qtokuljQi4yst7vYSS8ei6OaCwKNku6k0XxYTaWLQaM2N7zej5w2ScmSzAzpeNnZWlE5o5fcUV/GrpSNbmfS/at6a7a6xuI4ZCFiiV8NuxWSody2/UhLJHRnAsCjdq9XByRF/6IkY74KuEYiM3DXEMhbiNTmEwQF9bnljl03SwY5gxOdZB3kcnBGbQ6hjqDp2Nb7TlTDP04dji6JIA7GzQvoexZg0nGwZ9FJ4Hbu4g5snUMYQmWWxTWq5shu1a4C4wH0TT5vNuJH7XgdBOjeyZNyqwWpVhqb6mharCBwSSz7VsCiHqAhepevvcLmOp4k7XFATEoY1KXo=",
     "parsed": None,
 }
 _SHA256_K = (
@@ -562,10 +560,141 @@ _SHA256_K = (
 )
 
 
+_COMIX_SECURE_CACHE = {"until": 0.0, "data": None}
+_COMIX_KEY_REFUSALS = ("key_retired", "invalid_token")
+_COMIX_KEY_META = {"tried": 0.0, "loaded": False}
+
+
+def _comix_key_file():
+    import tempfile
+    base = os.getenv("MANGA_FILES_DIR") or tempfile.gettempdir()
+    return _ChapterPath(base) / "comix_key_v1.json"
+
+
+def _comix_set_key(kid, mat_b64, save=True):
+    import base64 as _b64
+    try:
+        mat = _b64.b64decode(mat_b64)
+    except Exception:
+        return False
+    if not kid or len(mat) != 1088:
+        return False
+    with _COMIX_KEY_LOCK:
+        changed = kid != _COMIX_KEY_STATE["kid"] or mat_b64 != _COMIX_KEY_STATE["mat_b64"]
+        _COMIX_KEY_STATE.update({"kid": kid, "mat_b64": mat_b64, "parsed": None})
+    if save and changed:
+        try:
+            _comix_key_file().write_text(json.dumps({"kid": kid, "material": mat_b64, "ts": time.time()}), encoding="utf-8")
+        except Exception:
+            pass
+    return changed
+
+
+def _comix_load_saved_key():
+    if _COMIX_KEY_META["loaded"]:
+        return
+    _COMIX_KEY_META["loaded"] = True
+    try:
+        d = json.loads(_comix_key_file().read_text(encoding="utf-8"))
+        _comix_set_key(d.get("kid"), d.get("material"), save=False)
+    except Exception:
+        pass
+
+
+def _comix_secure_source(force=False):
+    """متنِ secure-*.js سایت (که کلیدِ امضا را میسازد) را با همهٔ راه‌های ورودِ برنامه (عادی/گوگل/پروکسی) می‌گیرد.
+    خودِ برنامه (مرورگرِ UI یا Node) اجرایش میکند و کلید را برمیگرداند — بدونِ ورک‌فلو یا کارِ دستی."""
+    now = time.time()
+    if not force and _COMIX_SECURE_CACHE["data"] and now < _COMIX_SECURE_CACHE["until"]:
+        return _COMIX_SECURE_CACHE["data"]
+    for host in _comix_hosts():
+        try:
+            r = _resilient_get(host + "/", timeout=12.0, impersonate=True, expect="html")
+            m = r and re.search(r'["\']([^"\']*/dist/main-[^"\']+\.js)["\']', r.text)
+            if not m:
+                continue
+            main_url = m[1] if m[1].startswith("http") else host + "/" + m[1].lstrip("/")
+            rm = _resilient_get(main_url, timeout=14.0, impersonate=True, expect="any")
+            ms = rm and re.search(r"\./(secure-[\w-]+\.js)", rm.text)
+            if not ms:
+                continue
+            sec_url = main_url.rsplit("/", 1)[0] + "/" + ms[1]
+            rs = _resilient_get(sec_url, timeout=14.0, impersonate=True, expect="any")
+            if not rs or rs.status_code != 200 or len(rs.text) < 2000 or "vmc" not in rs.text[:400]:
+                continue
+            data = {"src": rs.text, "host": host, "secure": ms[1], "kid": _COMIX_KEY_STATE["kid"]}
+            _COMIX_SECURE_CACHE.update(until=now + 6 * 3600, data=data)
+            return data
+        except Exception:
+            continue
+    return {"src": "", "kid": _COMIX_KEY_STATE["kid"]}
+
+
+_COMIX_NODE_SHIM = (
+    "process.on('uncaughtException',()=>{});process.on('unhandledRejection',()=>{});"
+    "globalThis.window=globalThis;globalThis.self=globalThis;globalThis.top=globalThis;globalThis.parent=globalThis;"
+    "globalThis.location=new URL(%s);"
+    "Object.defineProperty(globalThis,'navigator',{value:{appCodeName:'Mozilla',appName:'Netscape',product:'Gecko',"
+    "userAgent:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',"
+    "language:'en-US',languages:['en-US','en'],platform:'Win32',hardwareConcurrency:8,webdriver:false,cookieEnabled:true,vendor:'Google Inc.'},configurable:true});"
+    "globalThis.screen={width:1920,height:1080,availWidth:1920,availHeight:1040,colorDepth:24,pixelDepth:24};"
+    "globalThis.innerWidth=1920;globalThis.innerHeight=969;globalThis.devicePixelRatio=1;"
+    "globalThis.document={cookie:'',referrer:'',readyState:'complete',documentElement:{},body:{},createElement:()=>({getContext:()=>null,style:{}}),"
+    "querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){},getElementsByTagName:()=>[]};"
+    "globalThis.addEventListener=()=>{};globalThis.localStorage={getItem:()=>null,setItem(){},removeItem(){}};"
+    "try{await import('./s.mjs')}catch(e){}"
+    "for(let i=0;i<20;i++){for(const n of Object.getOwnPropertyNames(globalThis)){let h;try{h=globalThis[n]}catch(e){continue}"
+    "if(!h||typeof h!=='object')continue;const p=Object.getPrototypeOf(h);if(p!==null&&p!==Object.prototype)continue;"
+    "for(const k of Object.getOwnPropertyNames(h)){let v;try{v=h[k]}catch(e){continue}"
+    "if(!v||typeof v!=='object'||typeof v.kid!=='string'||typeof v.material!=='function')continue;"
+    "let m;try{m=v.material()}catch(e){continue}if(m&&m.length===1088){console.log(JSON.stringify({kid:v.kid,material:Buffer.from(m).toString('base64')}));process.exit(0)}}}"
+    "await new Promise(r=>setTimeout(r,150))}process.exit(3)"
+)
+
+
+def _comix_extract_key_node():
+    """اگر Node روی سیستم باشد، همان secure-*.js را مستقیم اجرا میکند."""
+    import shutil
+    import subprocess
+    import tempfile
+    node = shutil.which("node")
+    if not node:
+        return None
+    sec = _comix_secure_source()
+    if not sec.get("src"):
+        return None
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            open(os.path.join(td, "s.mjs"), "w", encoding="utf-8").write(sec["src"])
+            open(os.path.join(td, "r.mjs"), "w", encoding="utf-8").write(_COMIX_NODE_SHIM % json.dumps(sec.get("host", "https://comix.li") + "/"))
+            out = subprocess.run([node, "r.mjs"], cwd=td, capture_output=True, text=True, timeout=30)
+            if out.returncode == 0 and out.stdout.strip():
+                return json.loads(out.stdout.strip().splitlines()[-1])
+    except Exception:
+        pass
+    return None
+
+
+def _comix_refresh_key(force=False):
+    """کلیدِ تازه با Node (اگر باشد). در غیرِ این صورت خودِ صفحهٔ برنامه (مرورگر/WebView) کلید را میسازد و با
+    op=comix_key_set میفرستد — همان کاری که افزونهٔ Tachiyomi با WebView میکند."""
+    now = time.time()
+    if not force and now - _COMIX_KEY_META["tried"] < 300:
+        return False
+    _COMIX_KEY_META["tried"] = now
+    _COMIX_KEY_META["stale"] = True
+    d = _comix_extract_key_node()
+    if d and _comix_set_key(d.get("kid"), d.get("material")):
+        _COMIX_KEY_META["stale"] = False
+        return True
+    return False
+
+
 def _comix_key_parts():
     import base64 as _b64
     import struct as _struct
 
+    _comix_load_saved_key()
     with _COMIX_KEY_LOCK:
         if _COMIX_KEY_STATE["parsed"] is None:
             mat = _b64.b64decode(_COMIX_KEY_STATE["mat_b64"])
@@ -675,6 +804,7 @@ def _comix_hosts(preferred=""):
 
 
 def _comix_api_get(path_and_query, preferred_host="", referer=None, stopped=None):
+    _key_retry = False
     for host in _comix_hosts(preferred_host):
         if stopped and stopped():
             raise InterruptedError("دریافت متوقف شد.")
@@ -688,6 +818,16 @@ def _comix_api_get(path_and_query, preferred_host="", referer=None, stopped=None
             "Referer": referer or (host + "/"),
         }
         r = _resilient_get(signed_url, headers=hdrs, timeout=14.0, impersonate=True, expect="any", stopped=stopped)
+        if r is not None and r.status_code != 200 and r.content and not _key_retry:
+            # کلیدِ امضا عوض شده؟ (key_retired / invalid_token) → کلیدِ تازه بگیر و همین درخواست را دوباره بزن
+            try:
+                ref = json.loads(r.text)
+                code = str(ref.get("code") or ref.get("error") or "")
+            except Exception:
+                code = ""
+            if code in _COMIX_KEY_REFUSALS and _comix_refresh_key(force=True):
+                _key_retry = True
+                return _comix_api_get(path_and_query, preferred_host=host, referer=referer, stopped=stopped)
         if not r or r.status_code != 200 or not r.content:
             continue
         try:
@@ -701,6 +841,8 @@ def _comix_api_get(path_and_query, preferred_host="", referer=None, stopped=None
                 return data, host
         except Exception:
             continue
+    if not _key_retry and _comix_refresh_key():
+        return _comix_api_get(path_and_query, preferred_host=preferred_host, referer=referer, stopped=stopped)
     return None, ""
 
 

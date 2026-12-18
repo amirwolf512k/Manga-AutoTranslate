@@ -431,6 +431,9 @@ _KY_META_SLOTS = _ky_thread.BoundedSemaphore(6)
 _KY_DOWNLOAD_SLOTS = _ky_thread.BoundedSemaphore(4)
 _KY_STATE_LOADED = False
 _KY_CACHE_TTL_S = 3600.0
+_KY_LAST_STATE_SAVE = 0.0
+_KY_COVER_TTL_S = 7 * 86400.0
+_KY_PARTIAL_TTL_S = 120.0
 _KY_INFLIGHT = {}
 _KY_INFLIGHT_LOCK = _ky_thread.Lock()
 _KY_LAST_CACHE_PRUNE = 0.0
@@ -456,7 +459,8 @@ def _ky_disk_cache_prune():
         d = _ky_meta_cache_dir()
         for p in d.iterdir():
             try:
-                if p.is_file() and now - p.stat().st_mtime > _KY_CACHE_TTL_S * 2:
+                lim = _KY_COVER_TTL_S if p.name.startswith("cover_") else _KY_CACHE_TTL_S * 2
+                if p.is_file() and now - p.stat().st_mtime > lim:
                     p.unlink(missing_ok=True)
             except OSError:
                 pass
@@ -464,18 +468,19 @@ def _ky_disk_cache_prune():
         pass
 
 
-def _ky_disk_cache_get(bucket, key_obj):
+def _ky_disk_cache_get(bucket, key_obj, ttl=None):
+    ttl = ttl or (_KY_COVER_TTL_S if bucket == "cover" else _KY_CACHE_TTL_S)
     try:
         h = _ky_hash.sha256(_ky_json.dumps(key_obj, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:32]
         p = _ky_meta_cache_dir() / f"{bucket}_{h}.json"
         if not p.is_file():
             return None
         age = _ky_time.time() - p.stat().st_mtime
-        if age > _KY_CACHE_TTL_S:
+        if age > ttl:
             return None
         raw = _ky_json.loads(p.read_text(encoding="utf-8"))
         ts = float(raw.get("ts") or 0)
-        if _ky_time.time() - ts > _KY_CACHE_TTL_S:
+        if _ky_time.time() - ts > ttl:
             return None
         return ts, raw.get("data")
     except Exception:
@@ -588,7 +593,7 @@ def _ky_load_state():
 def _ky_save_state():
     with _KY_LOCK:
         try:
-            items = list(_KY_KNOWN.items())[-2500:]
+            items = list(_KY_KNOWN.items())[-6000:]
             keys = {k for k, _ in items}
             payload = {
                 "known": {f"{s}|{m}": u for (s, m), u in items},
@@ -620,6 +625,12 @@ def _ky_register_card(sid, title, url, cover="", ref="", adult=False, mode="py",
     }
     if last:
         card["last"] = last
+    global _KY_LAST_STATE_SAVE
+    _now = _ky_time.time()
+    if _now - _KY_LAST_STATE_SAVE > 20.0:
+        # آدرسِ جلدها ماندگار شود تا نشانک‌ها بعد از ری‌استارت هم بدونِ رفتن به «کشف» عکس داشته باشند
+        _KY_LAST_STATE_SAVE = _now
+        _ky_thread.Thread(target=_ky_save_state, daemon=True).start()
     return card
 
 
@@ -887,6 +898,7 @@ def _md_browse(row, payload):
 
 
 def _md_chapters(row, mid):
+    _part = False
     sid, lang = row[3], row[2]
     uuid = _KY_WORK_REF.get((sid, mid))
     if not uuid:
@@ -898,7 +910,7 @@ def _md_chapters(row, mid):
     rows = []
     offset = 0
     is_adult = False
-    while offset < 5000:
+    while offset < 9900:
         params = [
             ("manga", uuid),
             ("limit", "100"),
@@ -915,7 +927,7 @@ def _md_chapters(row, mid):
         if lang and lang != "all":
             params.append(("translatedLanguage[]", lang))
         r = None
-        for _try in range(2):
+        for _try in range(4):
             r = _ky_resilient(
                 "https://api.mangadex.org/chapter",
                 params=params,
@@ -927,6 +939,7 @@ def _md_chapters(row, mid):
             if r:
                 break
         if not r:
+            _part = bool(rows)
             break
         data = _ky_json.loads(r.text)
         batch = data.get("data") or []
@@ -978,7 +991,10 @@ def _md_chapters(row, mid):
         raise _KYMessage("فصلی برای این زبان در MangaDex پیدا نشد.")
     grouped = _ky_group_chapters(rows)
     latest = max(grouped, key=lambda r: r["uploaded"], default=grouped[0])
-    return {"chapters": grouped, "latest": latest, "adult": is_adult}
+    _res = {"chapters": grouped, "latest": latest, "adult": is_adult}
+    if _part:
+        _res["partial"] = True
+    return _res
 
 
 def _wc_browse(row, payload):
@@ -1611,6 +1627,7 @@ def _comix_chapters(row, mid):
     rows = []
     seen = set()
 
+    comix_partial = False
     if hid:
         page_num = 1
         last_page = 1
@@ -1618,7 +1635,7 @@ def _comix_chapters(row, mid):
         while page_num <= last_page and page_num <= 50:
             data = None
             got_host = ""
-            for _try in range(2):
+            for _try in range(4):
                 data, got_host = ch._comix_api_get(
                     f"/api/v1/manga/{hid}/chapters?page={page_num}&limit=100&order%5Bnumber%5D=desc&v=0&w=0",
                     preferred_host=used_base,
@@ -1626,8 +1643,13 @@ def _comix_chapters(row, mid):
                 )
                 if data and isinstance(data.get("result"), dict):
                     break
+                _ky_time.sleep(0.6 * (_try + 1))
             if not data or not isinstance(data.get("result"), dict):
-                break
+                if page_num == 1:
+                    break
+                comix_partial = True
+                page_num += 1
+                continue
             used_base = got_host or used_base
             res = data["result"]
             meta = res.get("meta") or {}
@@ -1715,7 +1737,10 @@ def _comix_chapters(row, mid):
     if not rows:
         raise _KYMessage("فصلی برای این اثر در Comix پیدا نشد.")
     grouped = _ky_group_chapters(rows)
-    return {"chapters": grouped, "latest": grouped[0], "adult": False}
+    out = {"chapters": grouped, "latest": grouped[0], "adult": False}
+    if comix_partial:
+        out["partial"] = True
+    return out
 
 
 _XCOMIC_BASES = ("https://xcomic.me", "https://comik.to", "https://xcomic.net")
@@ -2000,6 +2025,7 @@ def _mf_browse(row, payload):
 
 
 def _mf_chapters(row, mid):
+    _part = False
     sid, lang = row[3], _mf_lang(row[2])
     manga_url = _KY_KNOWN[(sid, mid)]
     hid = _KY_WORK_REF.get((sid, mid))
@@ -2017,7 +2043,7 @@ def _mf_chapters(row, mid):
             [("language", lang), ("sort", "number"), ("order", "desc"), ("page", str(page)), ("limit", "200")],
         )
         r = None
-        for _try in range(2):
+        for _try in range(4):
             r = _ky_resilient(
                 cu,
                 headers={"Accept": "application/json", "Referer": manga_url},
@@ -2028,6 +2054,7 @@ def _mf_chapters(row, mid):
             if r:
                 break
         if not r:
+            _part = bool(rows)
             break
         data = _ky_json.loads(r.text)
         items = data.get("items") or []
@@ -2063,7 +2090,10 @@ def _mf_chapters(row, mid):
         raise _KYMessage("فصلی برای این زبان در MangaFire پیدا نشد.")
     grouped = _ky_group_chapters(rows)
     latest = max(grouped, key=lambda r: r.get("uploaded") or 0, default=grouped[0])
-    return {"chapters": grouped, "latest": latest, "adult": False}
+    _res = {"chapters": grouped, "latest": latest, "adult": False}
+    if _part:
+        _res["partial"] = True
+    return _res
 
 
 def _generic_cms_browse(row, payload):
@@ -2106,6 +2136,11 @@ def _generic_cms_browse(row, payload):
         "a[href*='/comic/']",
         "a[href*='/series/']",
         "a[href*='/title/']",
+        # قالب‌هایِ رایجِ دیگر (اندونزیایی/ویتنامی/اسپانیایی/پرتغالی/ترکی/عربی…)
+        "a[href*='/manhwa/']", "a[href*='/manhua/']", "a[href*='/webtoon/']", "a[href*='/webtoons/']",
+        "a[href*='/komik/']", "a[href*='/comics/']", "a[href*='/serie/']", "a[href*='/obra/']", "a[href*='/obras/']",
+        "a[href*='/truyen-tranh/']", "a[href*='/truyen/']", "a[href*='/book/']", "a[href*='/books/']",
+        "a[href*='/mangas/']", "a[href*='/seri/']", "a[href*='/detail/']", "a[href*='/read/']",
     )
     for sel in selectors:
         nodes = soup.select(sel)
@@ -2114,6 +2149,18 @@ def _generic_cms_browse(row, payload):
         for a in nodes:
             href = ch_mod._restore_goog_url(_ky_join(base + "/", a.get("href") or "").split("?")[0])
             if not _ky_public_home(href) or href.rstrip("/") == base or href in seen:
+                continue
+            # لینکِ فصل (…/manga/x/chapter-29) را به صفحهٔ خودِ اثر برگردان، وگرنه فقط یک فصل نشان داده میشود
+            href = _ky_re.sub(r"/(?:chapter|ch|episode|ep)[-_]?\d+(?:[.-]\d+)?/?$", "/", href, flags=_ky_re.I)
+            if href.rstrip("/") == base or href in seen:
+                continue
+            # لینکِ منو/دسته (…/manga/ ، /series/ ، /comic-genre/x ، /manga/random) کارتِ اثر نیست
+            _segs = [x for x in _ky_split(href).path.split("/") if x]
+            if not _segs or (len(_segs) == 1 and _segs[0].lower() in ("manga", "comic", "comics", "series", "title", "manhwa", "manhua", "webtoon", "webtoons", "list", "mangas", "project", "projects", "komik", "serie", "obra", "obras", "truyen", "truyen-tranh", "book", "books", "seri", "detail", "read")):
+                continue
+            if _segs[-1].lower() in ("random", "list", "latest", "popular", "new", "all", "page", "genres", "az-list") or any(x.lower().endswith(("-genre", "genre", "genres", "-list")) for x in _segs[:-1] + ([_segs[0]] if len(_segs) == 1 else [])):
+                continue
+            if len(_segs) >= 2 and _segs[-2].lower() == "page" and _segs[-1].isdigit():
                 continue
             if _ky_re.search(r"/(?:chapter|episode|genre|tag|login|register|wp-admin)/", href, _ky_re.I):
                 continue
@@ -2207,18 +2254,35 @@ def _generic_cms_chapters(row, mid):
     if not r:
         raise _KYMessage("صفحهٔ اثر باز نشد.")
     soup = BeautifulSoup(r.text, "html.parser")
-    nodes = soup.select(".wp-manga-chapter a, #chapterlist a, .eplister a, .chapter-list a, a[href*='chapter']")
-    if not nodes and "wp-manga" in r.text.lower():
+    nodes = soup.select(".wp-manga-chapter a, #chapterlist a, .eplister a, .chapter-list a, ul.main li a, .chapters a")
+    if "wp-manga" in r.text.lower() and len(soup.select(".wp-manga-chapter a")) < 3:
+        # Madara: فهرستِ کامل با Ajax میاید؛ دکمه‌های «اولین/آخرین فصل» را فهرست حساب نکن
         sess = _ky_http(impersonate=True)
         try:
-            r2 = sess.sess.post(manga_url.rstrip("/") + "/ajax/chapters/", headers={"Referer": manga_url, "X-Requested-With": "XMLHttpRequest"}, timeout=15.0)
-            if r2.status_code == 200:
-                soup2 = BeautifulSoup(r2.text, "html.parser")
-                nodes = soup2.select(".wp-manga-chapter a, a")
-        except Exception:
-            pass
+            ajax_nodes = []
+            try:
+                r2 = sess.sess.post(manga_url.rstrip("/") + "/ajax/chapters/", headers={"Referer": manga_url, "X-Requested-With": "XMLHttpRequest"}, timeout=15.0)
+                if r2.status_code == 200:
+                    ajax_nodes = BeautifulSoup(r2.text, "html.parser").select(".wp-manga-chapter a")
+            except Exception:
+                pass
+            if not ajax_nodes:
+                m_id = _ky_re.search(r'data-id=["\'](\d+)["\']|"manga_id"\s*:\s*"?(\d+)|postid-(\d+)', r.text)
+                pid = next((x for x in (m_id.groups() if m_id else ()) if x), "")
+                if pid:
+                    try:
+                        r3 = sess.sess.post(base + "/wp-admin/admin-ajax.php", data={"action": "manga_get_chapters", "manga": pid},
+                                            headers={"Referer": manga_url, "X-Requested-With": "XMLHttpRequest"}, timeout=15.0)
+                        if r3.status_code == 200:
+                            ajax_nodes = BeautifulSoup(r3.text, "html.parser").select(".wp-manga-chapter a")
+                    except Exception:
+                        pass
+            if len(ajax_nodes) > len(nodes):
+                nodes = ajax_nodes
         finally:
             sess.close()
+    if not nodes:
+        nodes = soup.select("a[href*='chapter']")
 
     rows = []
     seen = set()
@@ -2864,6 +2928,35 @@ def _ky_browse(row, payload):
     return _ky_singleflight(("browse",) + key, _compute)
 
 
+def _ky_chapters_incomplete(data, kind=""):
+    """فهرستِ فصلِ ناقص را تشخیص می‌دهد (صفحه‌ای از API نرسیده یا فقط اولین/آخرین فصل آمده)."""
+    if not isinstance(data, dict):
+        return False
+    if data.get("partial"):
+        return True
+    chs = data.get("chapters") or []
+    if not chs or kind == "mangadex":
+        return False
+    nums = set()
+    for c in chs:
+        for v in [c] + list(c.get("versions") or []):
+            try:
+                n = float(v.get("number"))
+                if n >= 1:
+                    nums.add(int(n))
+            except Exception:
+                pass
+    if not nums:
+        return False
+    hi, lo = max(nums), min(nums)
+    if hi > 3000:
+        return False  # شماره‌هایِ شناسه/سال، نه شمارهٔ فصل
+    if len(chs) <= 3 and hi >= 10:
+        return True
+    span = hi - lo + 1
+    return span >= 12 and len(nums) < 0.5 * span
+
+
 def _ky_details(row, mid):
     sid = row[3]
     manga_url = _KY_KNOWN.get((sid, mid), "")
@@ -2878,7 +2971,7 @@ def _ky_details(row, mid):
     disk_hit = _ky_disk_cache_get("details", disk_key)
     if disk_hit is not None:
         ts, data = disk_hit
-        if isinstance(data, dict) and "chapters" in data:
+        if isinstance(data, dict) and "chapters" in data and not _ky_chapters_incomplete(data, _py_kind_for(row)):
             _ky_hydrate_details(sid, mid, data)
             if len(_KY_INFO) >= 600:
                 _KY_INFO.pop(next(iter(_KY_INFO)), None)
@@ -2893,6 +2986,48 @@ def _ky_details(row, mid):
 
         mode = _KY_ENGINE_MODE.get((sid, mid))
         kind = _py_kind_for(row)
+        _t0 = _ky_time.time()
+        data = _ky_details_once(row, mid, mode, kind)
+        if _ky_chapters_incomplete(data, kind) and _ky_time.time() - _t0 < 45.0:
+            # یک بارِ دیگر (و در PC موتورِ افزونه‌ها) — هر کدام فصلِ بیشتری داد همان
+            alts = []
+            try:
+                alts.append(_ky_details_once(row, mid, mode, kind))
+            except Exception:
+                pass
+            if kind in ("comix", "mangafire", "asura", "mangapill", "weebcentral") and not _ky_is_android():
+                try:
+                    alts.append(_suwayomi_details(row, mid))
+                except Exception:
+                    pass
+            for alt in alts:
+                if isinstance(alt, dict) and len(alt.get("chapters") or []) > len(data.get("chapters") or []):
+                    data = alt
+        if _ky_chapters_incomplete(data, kind):
+            data["partial"] = True
+        else:
+            data.pop("partial", None)
+        if data.get("chapters"):
+            data["chapters"] = _ky_sort_chapters(data["chapters"])
+            top_ch = data["chapters"][0]
+            by_ts = max(data["chapters"], key=lambda r: r.get("uploaded") or 0)
+            data["latest"] = by_ts if (by_ts.get("uploaded") or 0) > 0 else top_ch
+        if len(_KY_INFO) >= 600:
+            _KY_INFO.pop(next(iter(_KY_INFO)), None)
+        if data.get("partial"):
+            # ناقص: فقط ۲ دقیقه در حافظه، روی دیسک نه — تا دفعهٔ بعد دوباره کامل گرفته شود
+            _KY_INFO[key] = (_ky_time.time() - _KY_CACHE_TTL_S + _KY_PARTIAL_TTL_S, data)
+        else:
+            _KY_INFO[key] = (_ky_time.time(), data)
+            if data.get("chapters"):
+                _ky_disk_cache_set("details", disk_key, data)
+        return data
+
+    return _ky_singleflight(("details", sid, manga_url or mid), _compute)
+
+
+def _ky_details_once(row, mid, mode, kind):
+    if True:
         with _KY_META_SLOTS:
             if mode == "suwayomi" and not _ky_is_android() and kind not in ("comix", "mangadex", "weebcentral", "mangapill", "asura", "mangafire"):
                 try:
@@ -2936,19 +3071,7 @@ def _ky_details(row, mid):
                     except Exception:
                         raise su_exc
 
-        if data.get("chapters"):
-            data["chapters"] = _ky_sort_chapters(data["chapters"])
-            top_ch = data["chapters"][0]
-            by_ts = max(data["chapters"], key=lambda r: r.get("uploaded") or 0)
-            data["latest"] = by_ts if (by_ts.get("uploaded") or 0) > 0 else top_ch
-        if len(_KY_INFO) >= 600:
-            _KY_INFO.pop(next(iter(_KY_INFO)), None)
-        _KY_INFO[key] = (_ky_time.time(), data)
-        if data.get("chapters"):
-            _ky_disk_cache_set("details", disk_key, data)
         return data
-
-    return _ky_singleflight(("details", sid, manga_url or mid), _compute)
 
 
 def _ky_download_chapter_py(link):
@@ -2997,7 +3120,7 @@ def _ky_fetch_cover(row, mid):
     cov_key = (sid, manga_url or str(mid))
     now = _ky_time.time()
     mem_hit = _KY_COVER_CACHE.get(cov_key)
-    if mem_hit and now - mem_hit[0] < _KY_CACHE_TTL_S:
+    if mem_hit and now - mem_hit[0] < _KY_COVER_TTL_S:
         return mem_hit[1]
     disk_hit = _ky_disk_cache_get("cover", ["cover", sid, manga_url or str(mid)])
     if disk_hit is not None:
@@ -3116,6 +3239,19 @@ def _ky_call(req):
             "proxyMode": "",
             "proxyConfigured": False,
         }
+    if op == "comix_secure":
+        _ch = _ky_chapter_reader()
+        _d = _ch._comix_secure_source(force=bool(req.get("force")))
+        return {"src": _d.get("src") or "", "kid": _ch._COMIX_KEY_STATE["kid"], "stale": bool(_ch._COMIX_KEY_META.get("stale"))}
+    if op == "comix_key_set":
+        _ch = _ky_chapter_reader()
+        changed = _ch._comix_set_key(str(req.get("kid") or "")[:16], str(req.get("material") or ""))
+        if changed:
+            _ch._COMIX_KEY_META["stale"] = False
+            # فهرست‌های ناقصِ Comix که با کلیدِ کهنه ساخته شده بودند دور ریخته شوند
+            for k in [k for k in list(_KY_INFO) if _py_kind_for(_ky_catalog().get(k[0]) or ["", "", "", "", ""]) == "comix"]:
+                _KY_INFO.pop(k, None)
+        return {"saved": bool(changed), "kid": _ch._COMIX_KEY_STATE["kid"]}
     row = _ky_catalog().get(sid)
     if not row and req.get("origin_name"):
         oname = str(req.get("origin_name") or "").strip().lower()
