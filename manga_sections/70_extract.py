@@ -1931,8 +1931,8 @@ class _MangaTranslatorBody_70:
             _ubs: List[Tuple[float, float, float, float]] = []
             quads = raw_quads_by_k[k]
             if _latin and cand[k][1].get("class_name") == "text_bubble":
-                # Packed detection can miss the top or bottom of a small
-                # balloon. Retry this crop only when the gap contains ink.
+
+
                 if quads and 80 <= ch0 <= 420 and cw0 <= 420 and self.two_pass_ocr:
                     top = min(q[:, 1].min() for q in quads)
                     bottom = max(q[:, 1].max() for q in quads)
@@ -1962,8 +1962,8 @@ class _MangaTranslatorBody_70:
                 for _ui, _ub in enumerate(_ubs):
                     overlap = _poly_ov_frac(_qp, _uqs[_ui], _bb, _ub)
                     if overlap >= 0.45:
-                        # Adjacent lines may have overlapping OCR padding.
-                        # Keep separate baselines for the text deduplicator.
+
+
                         if _latin and overlap < 0.70:
                             dy = abs((_bb[1] + _bb[3]) - (_ub[1] + _ub[3])) / 2
                             if dy > 0.55 * min(_bb[3] - _bb[1], _ub[3] - _ub[1]):
@@ -2113,8 +2113,8 @@ class _MangaTranslatorBody_70:
                                 | (cy + heights >= ch0 - 1))
                         wide, tall = widths > 0.65 * cw0, heights > 0.65 * ch0
                         if _light_balloon:
-                            # Exclude the balloon outline before measuring the
-                            # fraction of ink missed by detection (e.g. "GO!").
+
+
                             bad = edge | (wide & tall) | (areas < 4)
                         else:
                             bad = edge & ((areas > 0.04 * cw0 * ch0) | wide | tall)
@@ -2221,8 +2221,8 @@ class _MangaTranslatorBody_70:
             merged = _kept
             if not merged:
                 continue
-            # A clipped sound effect at a corner of a white balloon can
-            # otherwise be joined to the dialogue and erase the outline.
+
+
             if len(merged) >= 3 and cand[k][1].get("class_name") == "text_bubble":
                 inside, corner = [], []
                 for item in merged:
@@ -7010,7 +7010,7 @@ class _MangaTranslatorBody_70:
                 _blocks.append((_rx, _ry, _rx + _rw2, _ry + _rh2))
             except Exception:
                 continue
-        # A detector box without recognized text is still a gap.
+
         _polys: List[np.ndarray] = []
         for _rg in regions:
             try:
@@ -7248,8 +7248,8 @@ class _MangaTranslatorBody_70:
         mh = float(np.median(h))
         if mh < 10 or min(h) < .45 * mh or max(h) > 2 * mh or max(w) > 2.5 * mh:
             return None
-        # Fit a circle through the character centers and reject straight or
-        # multi-line samples before invoking the recognizer.
+
+
         u, v = x + w / 2, y + h / 2
         cx, cy, _ = np.linalg.lstsq(
             np.column_stack([2*u, 2*v, np.ones_like(u)]), u*u + v*v, rcond=None)[0]
@@ -7331,8 +7331,8 @@ class _MangaTranslatorBody_70:
         _nt_n = 0
         for _r in unique_regions:
             _t = (_r.source_text or "").strip()
-            # Keep uncertain OCR in the export, but avoid erasing decorative
-            # flourishes and small printed background details as dialogue.
+
+
             score = getattr(_r, "ocr_score", 1.0)
             free = getattr(_r, "det_class", "") == "text_free"
             if (score < .80 and _t.isascii() and
@@ -7757,8 +7757,8 @@ class _MangaTranslatorBody_70:
             hist = cv2.calcHist([gray], [0], None, [64], [0, 256]).flatten()
             if np.count_nonzero(hist > gray.size * 0.002) >= unique_thresh:
                 return False
-        # A single caption at the edge of a long white strip barely changes
-        # its global variance. Check the margins too before skipping OCR.
+
+
         full = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
         lo, hi, _, _ = cv2.minMaxLoc(full)
         return hi - lo <= 18

@@ -530,12 +530,12 @@ public class MainActivity extends Activity {
         }
     }
 
-    
-    
-    
-    
-    
-    
+
+
+
+
+
+
 
     private String aisAccountsB64() {
         org.json.JSONArray accounts = null;

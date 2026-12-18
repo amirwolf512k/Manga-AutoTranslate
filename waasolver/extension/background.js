@@ -1,6 +1,6 @@
-// background.js — service worker
-// کشفِ ایمیلِ هر حساب از صفحهٔ AI Studio با fetchِ همراهِ کوکی.
-// اگر fetch در پاپ‌آپ کوکی را ضمیمه نکرد، همین‌جا از سرویس‌ورکر دوباره تلاش می‌شود.
+
+
+
 
 const AI_URL = "https://aistudio.google.com/";
 

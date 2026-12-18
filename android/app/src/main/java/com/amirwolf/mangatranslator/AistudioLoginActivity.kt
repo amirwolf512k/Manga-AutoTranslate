@@ -23,16 +23,16 @@ import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * ورود به AI Studio داخلِ خودِ اپ + کشفِ خودکارِ همهٔ جیمیلها.
- *
- * «➕ ورود / ثبت‌نام جیمیل جدید» صفحهٔ ورود یا ساختنِ حسابِ گوگل را
- * باز میکند (با بازگشت به AI Studio). بعد از هر ورودِ تازه، سشن
- * شناسایی و «گرفتنِ همهٔ جیمیلها» خودکار اجرا میشود، تک‌تکِ
- * authuser=0..9 باز میشود، ایمیلِ هر حساب از کلیدِ "oPEP7c" داخلِ
- * HTML خوانده و کوکیهایِ کاملِ لاگین از CookieManager برده میشود؛
- * نتیجه ذخیره و خودکار به اپ برمیگردد.
- */
+
+
+
+
+
+
+
+
+
+
 class AistudioLoginActivity : Activity() {
 
     companion object {
@@ -185,8 +185,8 @@ class AistudioLoginActivity : Activity() {
                 super.onPageFinished(view, url)
                 val u = url ?: return
                 if (u.contains("accounts.google.com")) sawLoginPage = true
-                // کوکیهایِ تازهٔ لاگین گاهی هنوز به دیسک فلوش نشده‌اند؛
-                // قبل از هر خواندن، فلوش میکنیم تا «وارد نشده» نگیریم.
+
+
                 try { CookieManager.getInstance().flush() } catch (_: Exception) {}
                 maybeAutoCapture(u)
             }
@@ -361,7 +361,7 @@ class AistudioLoginActivity : Activity() {
         }, 900)
     }
 
-    /* --------------------------- account scan --------------------------- */
+
 
     private fun startScan() {
         if (scanning) return
@@ -387,8 +387,8 @@ class AistudioLoginActivity : Activity() {
         }
         ui.postDelayed({
             if (scanStop) return@postDelayed
-            // قبل از خواندنِ ایمیل، کوکیهایِ صفحهٔ تازه فلوش میشوند تا
-            // getCookie درستِ همانِ authuser را برگرداند.
+
+
             try { CookieManager.getInstance().flush() } catch (_: Exception) {}
             readEmailFromPage { email ->
                 ui.postDelayed({
@@ -430,8 +430,8 @@ class AistudioLoginActivity : Activity() {
     }
 
     private fun probeAccount(n: Int, email: String?, found: MutableList<JSONObject>) {
-        // flush قبل از getCookie — کوکیهایِ HttpOnly (SID، __Secure-1PSID و…)
-        // گاهی فقط در رمِ WebViewاند و بدونِ فلوش از RAM خوانده نمیشوند.
+
+
         try { CookieManager.getInstance().flush() } catch (_: Exception) {}
         val cookies = try {
             CookieManager.getInstance().getCookie(AI_URL) ?: ""

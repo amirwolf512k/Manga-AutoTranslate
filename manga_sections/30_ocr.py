@@ -1373,7 +1373,7 @@ class RapidOCRBackend:
             if self._small_models and not _on_android():
                 import rapidocr
                 bundled = _os.path.join(_os.path.dirname(rapidocr.__file__), "models")
-                # Prefer a complete local cache, then the matching package files.
+
                 if (_mdir and not all(_os.path.isfile(_os.path.join(_mdir, f))
                                       for f in (_det_n, _rec_n))
                         and all(_os.path.isfile(_os.path.join(bundled, f))
@@ -1562,8 +1562,8 @@ class RapidOCRBackend:
             _intra_disp = _intra
             self.ocr_threads = int(_intra)
             _ov_eng = None
-            # The small ONNX recognizer embeds its own alphabet. Use it
-            # directly instead of probing OpenVINO with a medium dictionary.
+
+
             if not _gpu_flags and (not self._small_models or os.getenv("MANGA_OV_OCR")):
                 try:
                     _ov_eng = _build_openvino_ocr_engine(

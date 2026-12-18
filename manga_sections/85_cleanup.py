@@ -969,9 +969,9 @@ class _MangaTranslatorBody_85:
     def _cc_recover_edges(gray, core, mask, protected, stats, strokes):
         area = stats[:, cv2.CC_STAT_AREA]
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
-        # At the edge of a balloon a pale JPEG bridge can connect the
-        # last letter to the drawing. Retry just those ink cores with a
-        # stricter threshold and compare against the other glyphs.
+
+
+
         if strokes.sum() >= 5:
             dark = cv2.inRange(gray, 0, 108)
             contested = (protected != 0) & (dark > 0) & (core > 0)
@@ -1003,7 +1003,7 @@ class _MangaTranslatorBody_85:
         samples = crop[cv2.bitwise_and(flat, core) != 0]
         if len(samples) < 0.60 * values.size:
             return None
-        # Reject colored or textured backgrounds even at constant luminance.
+
         sample = samples[::max(1, len(samples) // 512)]
         if sample.std(axis=0).max() > 3.0:
             return None
@@ -1014,7 +1014,7 @@ class _MangaTranslatorBody_85:
             return None
         overlap = np.bincount(labels[core != 0], minlength=n)
         area = stats[:, cv2.CC_STAT_AREA]
-        # Keep outlines and artwork crossing the text, even inside OCR boxes.
+
         strokes = (overlap >= 0.65 * area) & (area >= 2)
         strokes[0] = False
         if int(overlap[strokes].sum()) < max(10, values.size * 0.012):
@@ -1039,8 +1039,8 @@ class _MangaTranslatorBody_85:
             return None
         light = cv2.inRange(view, 220, 255)
         central = core[y:b, x:r]
-        # When OCR covers the whole line, the standard wider mask also
-        # removes glow between letters on translucent system panels.
+
+
         covered = cv2.countNonZero(cv2.bitwise_and(light, central))
         if covered < .04 * cv2.countNonZero(central) or covered >= .94 * cv2.countNonZero(light):
             return None
@@ -1058,15 +1058,15 @@ class _MangaTranslatorBody_85:
         pixels = letters[ids].astype(np.uint8) * 255
         if cv2.countNonZero(pixels) < .88 * cv2.countNonZero(light):
             return None
-        # Keep colored rules and panel edges outside the strokes.
+
         mask = np.zeros_like(gray)
         mask[y:b, x:r] = cv2.dilate(pixels, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11)))
         return mask
 
     @staticmethod
     def _cc_outlined_caption(gray, core, bx):
-        # Dense outlined captions often form a single connected component per
-        # word, touching the artwork beneath. An outline guard would keep it.
+
+
         x, y, r, b = bx
         if r - x < 440 or (r - x) < (b - y):
             return False
@@ -1087,8 +1087,8 @@ class _MangaTranslatorBody_85:
         x, y, w, h = cv2.boundingRect(core)
         if w < 40 or h < 18 or gray.size > 3000000:
             return None
-        # Estimate the local tone away from black letters. Flat balloons use
-        # the cheaper solid-fill path. Do not extrapolate across busy artwork.
+
+
         sample = gray[y:y+h:4, x:x+w:4]
         light = sample[sample > 155]
         if light.size < .46 * sample.size:
@@ -1107,7 +1107,7 @@ class _MangaTranslatorBody_85:
         radius = int(np.clip(np.median(heights) * .17, 5, 22))
         ink = take[labels].astype(np.uint8)
         gap = cv2.distanceTransform(1 - ink, cv2.DIST_L2, 5)
-        # An annulus beyond the white outline is a clean sample of the paper.
+
         ring = (gap > radius) & (gap < radius * 2 + 3)
         sy, sx = np.nonzero(ring)
         if len(sx) < 160:
@@ -1120,7 +1120,7 @@ class _MangaTranslatorBody_85:
         a = features(sx, sy)
         colors = crop[sy, sx].astype(np.float64)
         valid = colors.min(axis=1) > 148
-        # Two trimmed fits reject nearby outlines, speech tails and JPEG noise.
+
         for limit in (10, 5):
             if valid.mean() < .88:
                 return None
@@ -1131,8 +1131,8 @@ class _MangaTranslatorBody_85:
             valid = residual <= limit
         if valid.mean() < .90 or np.median(residual) > 2.8:
             return None
-        # Only accept a gradient if its extrapolation agrees with unprinted
-        # gaps inside the text as well as the surrounding paper.
+
+
         inside = (core > 0) & (gap > radius * .68)
         ty, tx = np.nonzero(inside)
         if len(tx) < 50:
@@ -1150,13 +1150,13 @@ class _MangaTranslatorBody_85:
         mask[:, :left] = mask[:, right:] = 0
         if not cv2.countNonZero(mask):
             return None
-        # Evaluate once on a small grid instead of allocating a full-page
-        # design matrix. Feather only outside the outline.
+
+
         gy, gx = np.mgrid[0:gray.shape[0]:48j, 0:gray.shape[1]:48j]
         paper = (features(gx.ravel(), gy.ravel()) @ coeff).reshape(48, 48, 3)
         paper = cv2.resize(paper.astype(np.float32), gray.shape[::-1])
-        # Interpolate the small residual between the fitted surface and the
-        # observed paper around the edge to avoid hard patch boundaries.
+
+
         paper = np.clip(paper, 0, 255)
         residual = np.clip(crop - paper, -5, 5)
         band = ((gap > radius * .75) & (guard == 0)).astype(np.float32)
@@ -1200,8 +1200,8 @@ class _MangaTranslatorBody_85:
             if not outlined and job.get("det_class") in ("bubble", "text_bubble"):
                 if (ch < cw < 500 and np.mean(gray[bx[1]:bx[3],bx[0]:bx[2]] >= 245) > .60
                         and any(abs(p[1,1]-p[0,1]) > .15*abs(p[1,0]-p[0,0]) for p in polys)):
-                    # Complete clipped slanted lines inside an otherwise white
-                    # detection. Do not include contours crossing its boundary.
+
+
                     n, ids, stats, _ = cv2.connectedComponentsWithStats(cv2.inRange(gray, 0, 190))
                     ax, ay, aw, ah, area = stats.T
                     hits = np.bincount(ids[m_tight != 0], minlength=n)
@@ -1222,7 +1222,7 @@ class _MangaTranslatorBody_85:
                     sel = mask != 0
                     color = paper[sel]
                     if pred is not None:
-                        # Keep subtle model texture, suppress invented strokes.
+
                         color += np.clip(pred[sel] - color, -4, 4) * .35
                     a = alpha[sel, None]
                     out[y1:y2, x1:x2][sel] = np.rint(color * a + crop[sel] * (1-a))
@@ -1247,8 +1247,8 @@ class _MangaTranslatorBody_85:
             _bg_sub = gray[bx[1]:bx[3], bx[0]:bx[2]]
             _bg_med = float(np.median(_bg_sub)) if _bg_sub.size else float(np.median(gray))
             if job.get("det_class") == "text_free" and _bg_med >= 245:
-                # A tilted end letter may only partially intersect the OCR quad.
-                # Include complete ink components on an otherwise blank panel.
+
+
                 lx, ty, rx, by = bx
                 sub = gray[ty:by, lx:rx]
                 if np.mean(sub >= 245) > .82:
@@ -1289,8 +1289,8 @@ class _MangaTranslatorBody_85:
                     erase = letters
                     stroke_only = True
             if not outlined and job.get("det_class") == "text_bubble" and _bg_med >= 195:
-                # Dense JPEG artifacts and colored paper can defeat flat-fill
-                # detection. Protect contours that extend beyond OCR lines.
+
+
                 n, ids, stats, _ = cv2.connectedComponentsWithStats(cv2.inRange(gray, 0, 145))
                 hits = np.bincount(ids[m_tight > 0], minlength=n)
                 area = stats[:, cv2.CC_STAT_AREA]
@@ -1301,8 +1301,8 @@ class _MangaTranslatorBody_85:
                     glyphs = ink[ids].astype(np.uint8) * 255
                     stroke_mask = cv2.dilate(glyphs, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11,11)))
                     guard = ((~ink)[ids] & (ids != 0)).astype(np.uint8)
-                    # Colored balloons often have a thick white halo around
-                    # the print. Keep the wider OCR mask for these backgrounds.
+
+
                     sample = crop[::4, ::4]
                     tone = np.median(np.ptp(sample, axis=2))
                     if tone > 9:
@@ -1317,8 +1317,8 @@ class _MangaTranslatorBody_85:
                 paper = crop[bx[1]:bx[3], bx[0]:bx[2]][_bg_sub > 195]
                 if len(paper) > .40 * _bg_sub.size and paper.std(axis=0).max() < 11:
                     paper_color = np.median(paper, axis=0)
-                    # Include disconnected dots and fine strokes of vertical
-                    # writing inside the panel. Leave crossing lines intact.
+
+
                     _, ids, stats, _ = cv2.connectedComponentsWithStats(cv2.inRange(gray, 0, 168))
                     ax, ay, aw, ah, area = stats.T
                     glyph = ((ax >= bx[0]) & (ay >= bx[1]) & (ax+aw <= bx[2])
@@ -1375,12 +1375,12 @@ class _MangaTranslatorBody_85:
                 cleaned = cv2.inpaint(lama_crop, lama_msk, 3, cv2.INPAINT_TELEA)
                 use_lama = False
             if use_lama:
-                # On uniform tinted paper the model sometimes synthesizes
-                # new dark strokes. Reject outlier colors inside the mask.
+
+
                 if paper_color is not None:
                     delta = cleaned[erase > 0].astype(np.float32) - paper_color
                     cleaned[erase > 0] = np.rint(paper_color + delta / (1 + (delta/10)**2))
-                # Soften only the outer padding. Keep glyph interiors opaque.
+
                 distance = cv2.distanceTransform(erase, cv2.DIST_L2, 3)
                 edge = (erase != 0) & (distance < 4.0)
                 if not stroke_only:
@@ -1433,8 +1433,8 @@ class _MangaTranslatorBody_85:
         _tc = time.time()
         h, w = image.shape[:2]
         jobs = self._cc_build_jobs(image, regions)
-        # Wide overlapping captions must share a mask. Separate passes can
-        # reconstruct the other line's letters from the original context.
+
+
         jobs = self._cc_merge_jobs(jobs, gap=14, max_side=max(680, min(1024, w)))
         if not jobs:
             return image.copy()
@@ -1467,7 +1467,7 @@ class _MangaTranslatorBody_85:
         _nw = max(1, min(self._cc_workers(), len(jobs)))
         if (self.use_lama and not getattr(self, "use_gpu", False)
                 and not os.environ.get("MANGA_CLEAN_JOBS")):
-            # A single ONNX run already consumes the CPU thread budget.
+
             _nw = 1
         if _nw > 1:
             _ex = ThreadPoolExecutor(max_workers=_nw)

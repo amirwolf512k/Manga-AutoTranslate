@@ -999,8 +999,8 @@ tick()
             }
         } catch (_: Exception) {}
         web.webViewClient = object : WebViewClient() {
-            
-            
+
+
             override fun shouldOverrideUrlLoading(
                 view: WebView?, request: WebResourceRequest?): Boolean {
                 val u = request?.url ?: return false
@@ -1179,8 +1179,8 @@ tick()
                 java.net.URLEncoder.encode(u, "UTF-8")
     }
 
-    
-    
+
+
     private fun fixSiteUrl(u: String): String {
         try {
             if (!u.startsWith("http")) return u
@@ -2640,9 +2640,9 @@ tick()
 
     private fun httpFetch(u: String): ByteArray? {
         directHttpBytes(u, true)?.let { return it }
-        // Tier 2: gh-proxy.com
+
         directHttpBytes("https://gh-proxy.com/$u", false)?.let { return it }
-        // Tier 3: jsDelivr (for GitHub) + wsrv.nl
+
         try {
             val uri = android.net.Uri.parse(u)
             val host = (uri.host ?: "").lowercase()
@@ -2655,7 +2655,7 @@ tick()
                 }
             }
             directHttpBytes("https://wsrv.nl/?url=" + android.net.Uri.encode(u), false)?.let { return it }
-            // Tier 4: Google Translate (.translate.goog)
+
             if (host.isNotEmpty() && !host.endsWith(".translate.goog")) {
                 val th = host.replace("-", "--").replace(".", "-") + ".translate.goog"
                 val q = if (uri.query.isNullOrEmpty()) "_x_tr_sl=en&_x_tr_tl=fa&_x_tr_hl=fa&_x_tr_pto=wapp"
@@ -2664,7 +2664,7 @@ tick()
                 directHttpBytes(gUrl, false)?.let { return it }
             }
         } catch (_: Exception) {}
-        // Tier 5: Python resilient fallback (includes Proxifly)
+
         return try {
             if (com.chaquo.python.Python.isStarted()) {
                 val ch = com.chaquo.python.Python.getInstance().getModule("manga_sections.48_chapters")

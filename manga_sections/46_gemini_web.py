@@ -31,7 +31,7 @@ _GW_RE_CODE_EXEC = re.compile(
 _GW_RE_CARD = re.compile(r"http://googleusercontent\.com/card_content/\d+\n?")
 _GW_RE_BARD_ERR = re.compile(r"BardErrorInfo\s*\[(\d+)\]")
 
-# نگاشت مدل‌ها مطابق internal/models/models.go در ikhsan3adi/gemini-web2api
+
 _GW_MODELS = {
     "gemini-3.6-flash": {
         "mode": 1, "think": 4, "header": "",

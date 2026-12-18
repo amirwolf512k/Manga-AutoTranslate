@@ -7,13 +7,13 @@ import traceback
 LOGS = []
 
 _GITHUB_RAW = ("https://raw.githubusercontent.com/"
-               "amirwolf512k/Manga-AutoTranslate/main/")
+               "amirwolf5122/Manga-AutoTranslate/main/")
 _UPDATE_FILES = ("manga.py", "manga_app.py", "manga_sections/retouch_core.py")
 
 _UPDATE_MIRRORS = (
-    "https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/",
-    "https://cdn.jsdelivr.net/gh/amirwolf512k/Manga-AutoTranslate@main/",
-    "https://gh-proxy.com/raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/",
+    "https://raw.githubusercontent.com/amirwolf5122/Manga-AutoTranslate/main/",
+    "https://cdn.jsdelivr.net/gh/amirwolf5122/Manga-AutoTranslate@main/",
+    "https://gh-proxy.com/raw.githubusercontent.com/amirwolf5122/Manga-AutoTranslate/main/",
 )
 
 def _fetch_bytes(url, timeout=20):
@@ -121,9 +121,9 @@ def _update_engine_sections(upd_dir, engine_ver, bundled_ver):
     stamp = os.path.join(upd_dir, ".ver_manga_sections")
     bundled_ver = str(bundled_ver or "0").strip()
 
-    # بخشهایِ داخلِ updates فقط وقتی فایده دارند که موتورِ دانلودشده
-    # تازهتر از موتورِ همراهِ APK باشد؛ وگرنه بخشهایِ APK بهترند و
-    # بخشِ قدیمیِ downloads نباید رویشان سایه بیندازد.
+
+
+
     if (not engine_ver or engine_ver == "0"
             or _cmp_ver(engine_ver, bundled_ver) <= 0):
         if os.path.isdir(sec_dir):
@@ -263,8 +263,8 @@ def apply_updates(files_dir):
     except Exception:
         traceback.print_exc()
 
-    # اگر فایلِ موتورِ داخلِ updates قدیمیتر از نسخهٔ همراهِ APK باشد،
-    # دیگر نباید رویِ موتورِ APK سایه بیندازد — حذفش میکنیم.
+
+
     for name in _UPDATE_FILES:
         p = os.path.join(upd_dir, name)
         if not os.path.isfile(p):
@@ -403,8 +403,8 @@ def main(files_dir=None, native_dir=None, dns_servers=None):
     except Exception:
         pass
     try:
-        # AI Studio روی اندروید: باینریِ waasolver به‌صورتِ libwaasolver.so
-        # در nativeLibraryDir همراهِ APK میآید (اجرایِ آنجا مجاز است).
+
+
         if native_dir:
             _waa = os.path.join(str(native_dir), "libwaasolver.so")
             if os.path.isfile(_waa):

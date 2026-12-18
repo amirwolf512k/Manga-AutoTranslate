@@ -1010,7 +1010,7 @@ class BalloonToneClassifier:
             band_px = int((band > 0).sum())
             if band_px < 40:
                 return False
-            # Count dark border lines around the rectangle
+
             frac = float(dark_band.sum()) / float(band_px)
             if frac >= 0.22:
                 nc, _, st, _ = cv2.connectedComponentsWithStats(dark_band, connectivity=8)
@@ -1031,8 +1031,8 @@ class BalloonToneClassifier:
         width, height = x1-x0, y1-y0
         if min(width, height) < 26:
             return None
-        # Omit ink inside OCR polygons before measuring the border. A second
-        # threshold below the paper catches light-to-grey gradients.
+
+
         white = (gray >= min(216, int(bg) - 37)).astype(np.uint8)
         _, labels, stats, _ = cv2.connectedComponentsWithStats(white, connectivity=4)
         label = labels[sy, sx]
@@ -1061,8 +1061,8 @@ class BalloonToneClassifier:
         tips = int((angles > 68).sum())
         dents = int((angles < -35).sum())
         corners = len(cv2.approxPolyDP(hull, eps, True))
-        # Disconnected radial strokes (internal monologue) and tangential
-        # dashes (whisper) can both yield a rough, almost circular interior.
+
+
         outer = cv2.dilate(shape, np.ones((9,9),np.uint8))
         ring = outer - cv2.erode(shape, np.ones((7,7),np.uint8))
         count, quadrants, balance = BalloonToneClassifier._radial_vs_tangential(
@@ -1087,8 +1087,8 @@ class BalloonToneClassifier:
             return "fear"
         if solid > .84 and dents >= 5 and tips <= 3:
             return "thought"
-        # A string of small hollow circles off the rim marks a thought.
-        # Reject dots inside the balloon and details not near one another.
+
+
         if solid >= .86 and corners >= 10:
             satellites = []
             dxs, dys, widths, heights, areas = stats.T
@@ -1096,7 +1096,7 @@ class BalloonToneClassifier:
             wide = np.maximum(widths, heights)
             candidates = ((small >= 2) & (wide <= .18*side) & (wide <= 1.7*small)
                           & (areas >= .43*widths*heights))
-            # Ignore fields of tiny dots in halftone drawings.
+
             for dx, dy, dw, dh, a in stats[candidates][:48]:
                 px, py = float(dx+dw*.5), float(dy+dh*.5)
                 dist = -cv2.pointPolygonTest(cnt, (px,py), True)
@@ -1105,8 +1105,8 @@ class BalloonToneClassifier:
                         span = np.hypot(px-ox, py-oy)
                         if not .045*side < span < .26*side or abs(od-dist) < .54*span:
                             continue
-                        # Follow the chain away from the balloon. An adjacent
-                        # balloon's dots get larger in the opposite direction.
+
+
                         near, far = (a, size) if dist < od else (size, a)
                         if near > 1.25 * far and near >= max(7, .0015*area):
                             return "thought"
@@ -1144,7 +1144,7 @@ class BalloonToneClassifier:
                 rgb = crop[:, :, :3].astype(np.float32)
                 crop = (rgb * alpha + 255.0 * (1.0 - alpha)).astype(np.uint8)
 
-            # Fast downsample for large crops (keeps all shape geometry, 10x+ faster)
+
             sc = 1.0
             max_dim = max(ch0, cw0)
             if max_dim > 192:
@@ -1221,7 +1221,7 @@ class BalloonToneClassifier:
 
             det_cls = str(getattr(region, "det_class", "") or "")
 
-            # --- 1) Dark / black / monster / dark-system / dark-narrator ---
+
             if bg_lum < 95.0:
                 fg = (gray_clean < min(145, int(round(bg_lum)) + 48)).astype(np.uint8)
                 nlab, lab, st, _ = cv2.connectedComponentsWithStats(fg, connectivity=8)
@@ -1262,7 +1262,7 @@ class BalloonToneClassifier:
                 if tone:
                     return tone
 
-            # --- 2) Light / colored bubbles: segment interior blob ---
+
             tol = 40 if sat < 22 else 52
             fg = (np.abs(gray_clean.astype(np.int16) - int(round(bg_lum))) <= tol).astype(np.uint8)
             nlab, lab, st, _ = cv2.connectedComponentsWithStats(fg, connectivity=8)
@@ -1284,7 +1284,7 @@ class BalloonToneClassifier:
             )
             touch_frac = float(perim_px) / float(max(1, 2 * (ch + cw)))
 
-            # --- 3) Open / borderless / dashed / radial-burst blobs ---
+
             if comp_area > 0.74 * float(ch * cw) or touch_frac >= 0.55:
                 if self._is_dashed_ring(gray_clean, bg_lum, ch, cw,
                                         seed_x, seed_y, None,
@@ -1296,7 +1296,7 @@ class BalloonToneClassifier:
                     return "sun_thought"
                 if det_cls == "text_free":
                     return "free_text"
-                # Check if open background actually has artwork/halftone texture vs clean white bubble
+
                 if float(np.std(bg_vals)) > 22.0:
                     return "free_text"
                 return "normal"
@@ -1313,20 +1313,20 @@ class BalloonToneClassifier:
              n_vert, n_deep, n_mod, n_micro, peri_ratio, max_rd) = feat
             tstats = self._contour_turn_stats(cnt)
 
-            # --- 4) Rectangular / Boxy family (system, letter, broadcast, square_thought, narrator) ---
+
             if rectangularity >= 0.83 and solidity >= 0.87:
-                # Warm parchment / cream letter or note
+
                 if (r_ - b_) >= 15.0 and sat >= 14.0 and r_ >= 175.0:
                     return "letter"
-                # Colored / beveled UI system window
+
                 if sat >= 22.0 or (5 <= n_vert <= 10 and rectangularity < 0.96
                                    and solidity >= 0.92 and sat >= 10.0):
                     return "system"
-                # Broadcast / electronic box (zigzag notch or stepped/jagged corners on a box)
+
                 if (1 <= n_deep <= 3 and max_rd >= 0.08
                         and tstats is not None and tstats["pos_vsharp"] >= 5):
                     return "broadcast"
-                # Double-framed, gray-shaded, or soft rounded square monologue box -> square_thought
+
                 if self._has_double_rect_frame(gray_clean, bg_lum, comp_mask, ch, cw):
                     return "square_thought"
                 if 100.0 <= bg_lum <= 228.0 and sat < 18.0:
@@ -1337,15 +1337,15 @@ class BalloonToneClassifier:
                     return "narrator"
                 return "square_thought"
 
-            # --- 5) Broadcast (non-rectangular oval/pill/box with lightning/zigzag tail) ---
+
             if (1 <= n_deep <= 3 and max_rd >= 0.11 and solidity >= 0.78
                     and n_vert <= 11
                     and tstats is not None and tstats["neg_deep"] >= 1
                     and tstats["sign_changes"] <= 10):
                 return "broadcast"
 
-            # --- 6) Spiky bursts vs Cloud thought vs Trembling fear ---
-            # High-frequency trembling border (high solidity >= 0.82, very jagged perimeter)
+
+
             if (solidity >= 0.81 and peri_ratio >= 1.30
                     and tstats is not None and tstats["sign_changes"] >= 18
                     and n_deep <= 3):
@@ -1353,7 +1353,7 @@ class BalloonToneClassifier:
 
             if (n_deep >= 4 and solidity < 0.88) or (
                     n_vert >= 13 and solidity < 0.84 and circularity < 0.65):
-                # Distinguish cloud thought (rounded lobes + inward cusps) from spiky shout!
+
                 is_cloud = False
                 if tstats is not None:
                     if (tstats["neg_cusp"] >= 4
@@ -1367,7 +1367,7 @@ class BalloonToneClassifier:
                     return "comedy_shout"
                 return "shout"
 
-            # --- 7) Scalloped / cloud thought bubble (inward cusps sharper than outward peaks, or thought dots) ---
+
             _has_dots = self._has_thought_dots(gray_clean, bg_lum, comp_mask, ch, cw)
             _cusp_dom = (
                 tstats is not None
@@ -1380,20 +1380,20 @@ class BalloonToneClassifier:
                     and (tstats is None or abs(tstats["min_ang"]) >= tstats["max_ang"] * 0.90)):
                 return "thought"
 
-            # --- 8) Trembling (fear) vs Wobbly/Melting (cry) ---
+
             if tstats is not None and peri_ratio >= 1.06 and solidity >= 0.76:
                 sc_n = tstats["sign_changes"]
-                # High-frequency jagged trembling outline -> fear
+
                 if peri_ratio >= 1.24 or sc_n >= 20 or (n_micro >= 6 and tstats["pos_sharp"] >= 12):
                     return "fear"
-                # Smoothly undulating / wavy / dripping outline -> cry
+
                 if sc_n >= 6 or n_mod >= 2 or (0.80 <= solidity <= 0.95 and circularity < 0.78):
                     return "cry"
             elif (0.80 <= solidity <= 0.95 and peri_ratio >= 1.07
                   and (n_mod >= 3 or n_micro >= 5)):
                 return "cry"
 
-            # --- 9) Sun-thought (radial lines) & Whisper (dashed outline) on closed bubble ---
+
             if solidity >= 0.82 and circularity >= 0.55:
                 if self._is_dashed_ring(gray_clean, bg_lum, ch, cw,
                                         seed_x, seed_y, comp_mask,
@@ -1404,7 +1404,7 @@ class BalloonToneClassifier:
                                       rx0_l, ry0_l, rx1_l, ry1_l):
                     return "sun_thought"
 
-            # --- 10) Thought dots around smooth bubble ---
+
             if circularity >= 0.55 and self._has_thought_dots(
                     gray_clean, bg_lum, comp_mask, ch, cw):
                 return "thought"

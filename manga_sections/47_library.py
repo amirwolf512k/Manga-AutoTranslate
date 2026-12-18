@@ -628,7 +628,7 @@ def _ky_register_card(sid, title, url, cover="", ref="", adult=False, mode="py",
     global _KY_LAST_STATE_SAVE
     _now = _ky_time.time()
     if _now - _KY_LAST_STATE_SAVE > 20.0:
-        # آدرسِ جلدها ماندگار شود تا نشانک‌ها بعد از ری‌استارت هم بدونِ رفتن به «کشف» عکس داشته باشند
+
         _KY_LAST_STATE_SAVE = _now
         _ky_thread.Thread(target=_ky_save_state, daemon=True).start()
     return card
@@ -2136,7 +2136,7 @@ def _generic_cms_browse(row, payload):
         "a[href*='/comic/']",
         "a[href*='/series/']",
         "a[href*='/title/']",
-        # قالب‌هایِ رایجِ دیگر (اندونزیایی/ویتنامی/اسپانیایی/پرتغالی/ترکی/عربی…)
+
         "a[href*='/manhwa/']", "a[href*='/manhua/']", "a[href*='/webtoon/']", "a[href*='/webtoons/']",
         "a[href*='/komik/']", "a[href*='/comics/']", "a[href*='/serie/']", "a[href*='/obra/']", "a[href*='/obras/']",
         "a[href*='/truyen-tranh/']", "a[href*='/truyen/']", "a[href*='/book/']", "a[href*='/books/']",
@@ -2150,11 +2150,11 @@ def _generic_cms_browse(row, payload):
             href = ch_mod._restore_goog_url(_ky_join(base + "/", a.get("href") or "").split("?")[0])
             if not _ky_public_home(href) or href.rstrip("/") == base or href in seen:
                 continue
-            # لینکِ فصل (…/manga/x/chapter-29) را به صفحهٔ خودِ اثر برگردان، وگرنه فقط یک فصل نشان داده میشود
+
             href = _ky_re.sub(r"/(?:chapter|ch|episode|ep)[-_]?\d+(?:[.-]\d+)?/?$", "/", href, flags=_ky_re.I)
             if href.rstrip("/") == base or href in seen:
                 continue
-            # لینکِ منو/دسته (…/manga/ ، /series/ ، /comic-genre/x ، /manga/random) کارتِ اثر نیست
+
             _segs = [x for x in _ky_split(href).path.split("/") if x]
             if not _segs or (len(_segs) == 1 and _segs[0].lower() in ("manga", "comic", "comics", "series", "title", "manhwa", "manhua", "webtoon", "webtoons", "list", "mangas", "project", "projects", "komik", "serie", "obra", "obras", "truyen", "truyen-tranh", "book", "books", "seri", "detail", "read")):
                 continue
@@ -2256,7 +2256,7 @@ def _generic_cms_chapters(row, mid):
     soup = BeautifulSoup(r.text, "html.parser")
     nodes = soup.select(".wp-manga-chapter a, #chapterlist a, .eplister a, .chapter-list a, ul.main li a, .chapters a")
     if "wp-manga" in r.text.lower() and len(soup.select(".wp-manga-chapter a")) < 3:
-        # Madara: فهرستِ کامل با Ajax میاید؛ دکمه‌های «اولین/آخرین فصل» را فهرست حساب نکن
+
         sess = _ky_http(impersonate=True)
         try:
             ajax_nodes = []
@@ -2950,7 +2950,7 @@ def _ky_chapters_incomplete(data, kind=""):
         return False
     hi, lo = max(nums), min(nums)
     if hi > 3000:
-        return False  # شماره‌هایِ شناسه/سال، نه شمارهٔ فصل
+        return False
     if len(chs) <= 3 and hi >= 10:
         return True
     span = hi - lo + 1
@@ -2989,7 +2989,7 @@ def _ky_details(row, mid):
         _t0 = _ky_time.time()
         data = _ky_details_once(row, mid, mode, kind)
         if _ky_chapters_incomplete(data, kind) and _ky_time.time() - _t0 < 45.0:
-            # یک بارِ دیگر (و در PC موتورِ افزونه‌ها) — هر کدام فصلِ بیشتری داد همان
+
             alts = []
             try:
                 alts.append(_ky_details_once(row, mid, mode, kind))
@@ -3015,7 +3015,7 @@ def _ky_details(row, mid):
         if len(_KY_INFO) >= 600:
             _KY_INFO.pop(next(iter(_KY_INFO)), None)
         if data.get("partial"):
-            # ناقص: فقط ۲ دقیقه در حافظه، روی دیسک نه — تا دفعهٔ بعد دوباره کامل گرفته شود
+
             _KY_INFO[key] = (_ky_time.time() - _KY_CACHE_TTL_S + _KY_PARTIAL_TTL_S, data)
         else:
             _KY_INFO[key] = (_ky_time.time(), data)
@@ -3248,7 +3248,7 @@ def _ky_call(req):
         changed = _ch._comix_set_key(str(req.get("kid") or "")[:16], str(req.get("material") or ""))
         if changed:
             _ch._COMIX_KEY_META["stale"] = False
-            # فهرست‌های ناقصِ Comix که با کلیدِ کهنه ساخته شده بودند دور ریخته شوند
+
             for k in [k for k in list(_KY_INFO) if _py_kind_for(_ky_catalog().get(k[0]) or ["", "", "", "", ""]) == "comix"]:
                 _KY_INFO.pop(k, None)
         return {"saved": bool(changed), "kid": _ch._COMIX_KEY_STATE["kid"]}

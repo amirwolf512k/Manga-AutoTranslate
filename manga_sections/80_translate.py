@@ -245,7 +245,7 @@ class _MangaTranslatorBody_80:
             if not hit or not (hit[0] or "").strip():
                 continue
             r.translated_text = hit[0]
-            # Reuse the words only. The same line can be whispered or shouted.
+
             n += 1
         return n
 
@@ -534,7 +534,7 @@ class _MangaTranslatorBody_80:
         except Exception:
             pass
         if not pages:
-            # نجاتِ فرمتِ جفتیِ فشرده: [["p1",[[1,"متن"],…]]] یا [[1,"متن"],…]
+
             try:
                 items = []
                 for _id, _fa in cls._MT_PARTIAL_PAIR_RE.findall(text):
@@ -563,19 +563,19 @@ class _MangaTranslatorBody_80:
                 pass
 
     def _auto_out_tokens(self, user_prompt: str) -> int:
-        # برآوردِ خروجی بر اساسِ تعدادِ واقعیِ دیالوگها (نه فقط طولِ پرامپت):
-        # هر دیالوگ در JSON خروجی ~۱۶۰ نویسهٔ فارسی + پوششِ فکرِ مدل
-        # (thinking=high) میگیرد؛ برای درخواستِ کلِ فصل باید سقفِ جدی
-        # بالا باشد وگرنه JSON بریده میشود.
+
+
+
+
         n = 0
         try:
             n = len(user_prompt or "")
         except Exception:
             n = 0
         try:
-            # JSON فشردهٔ صفحات کلیدِ "dialogues" ندارد (آرایهٔ برهنهٔ
-            # [["p1",[[1,"txt"],...]]])؛ دیالوگ‌ها را مستقیم از الگوی
-            # [N,"..." بشمار.
+
+
+
             _count = len(re.findall(r'\[\s*\d+\s*,\s*"', user_prompt or ""))
             if _count:
                 est = int(_count * 160) + 4096
@@ -584,7 +584,7 @@ class _MangaTranslatorBody_80:
                 est = int(n * 0.6) + 2048
         except Exception:
             est = int(n * 0.6) + 2048
-        # تفکرِ عمیق هم توکنِ خروجی مصرف میکند؛ سهمِ فکر را جدا بدهیم.
+
         try:
             if getattr(self, "deep_thinking", True):
                 est += 8192
@@ -596,7 +596,7 @@ class _MangaTranslatorBody_80:
             hi = int(os.environ.get("MANGA_AUTO_TOK_MAX", "98304") or 98304)
         except Exception:
             lo, hi = 8192, 98304
-        # اگر قبلاً پاسخ بریده شده، این‌بار سقف را بالاتر میبریم.
+
         try:
             _boost = int(getattr(self, "_out_tok_boost", 0) or 0)
         except Exception:
@@ -844,8 +844,8 @@ class _MangaTranslatorBody_80:
             if _mtok is None:
                 _mtok = _auto_tok
             elif _auto_tok > _mtok:
-                # سقفِ دستیِ کاربر هرگز نباید باعثِ بریدنِ JSON شود؛ اگر
-                # برآوردِ محتوای همین درخواست بالاتر است، سقف را بالا میبریم.
+
+
                 print(f"    [*] سقفِ توکنِ خروجی از {_mtok:,} به "
                       f"{_auto_tok:,} بالا رفت تا پاسخِ JSON بریده نشود.")
                 _mtok = _auto_tok
@@ -871,9 +871,9 @@ class _MangaTranslatorBody_80:
                 config_args["response_schema"] = MT_JSON_SCHEMA
             if getattr(self, "deep_thinking", True):
                 try:
-                    # برای فصل‌های بزرگ یا مداد retouch، فکرِ «high» بخشِ زیادی
-                    # از زمان/سقفِ توکن را می‌خورد؛ در این حالت فکر را low می‌کنیم
-                    # تا سرعت و ترجمه هر دو عالی بمانند.
+
+
+
                     _n_dlg = len(re.findall(
                         r'\[\s*\d+\s*,\s*"', user_prompt or ""))
                     _think = "low" if (
@@ -902,9 +902,9 @@ class _MangaTranslatorBody_80:
             config_nc = genai_types.GenerateContentConfig(**_nc_args)
         except Exception:
             config_nc = None
-        # برای استریمِ طولانیِ کل فصل، تایم‌اوتِ HTTPِ کلاینت باید بزرگ باشد؛
-        # وگرنه اولین chunk (پس از فکرِ مدل) ممکن است تایم‌اوت بخورد و
-        # استریم وسط قطع شود.
+
+
+
         _http_to = max(120.0,
                        float(timeout or 0.0 or 0.0),
                        float(getattr(self, "api_timeout", 30.0) or 30.0))
@@ -929,10 +929,10 @@ class _MangaTranslatorBody_80:
                 try:
                     _parts: list = []
                     _stream_err = None
-                    # استریمِ کاملِ همان یک درخواست؛ اگر قبل از اولین
-                    # chunk خطا خورد (شبکه/تایم‌اوت)، فقط یک بار دیگر
-                    # استریم را تکرار میکنیم — هرگز به درخواستِ
-                    # غیراستریمِ دوم نمیرویم.
+
+
+
+
                     for _stream_try in range(2):
                         _parts = []
                         try:
@@ -988,8 +988,8 @@ class _MangaTranslatorBody_80:
             _do, label=f"Gemini/{model}", timeout=timeout
         )
 
-    # AI Studio schema-enforcement ندارد (برخلاف Gemini API)؛ مدلهایِ جدید
-    # بدونِ این قراردادِ صریح، قالبهای دلخواه (بازتابِ ورودی و …) برمیگردانند.
+
+
     _AIS_OUT_CONTRACT = (
         "\r\n\r\nOUTPUT CONTRACT (MANDATORY — reply with ONE raw JSON array only, "
         "one object per input page, same order):\r\n"
@@ -1864,9 +1864,9 @@ class _MangaTranslatorBody_80:
                 return "ok"
 
     def _style_retry_bookish(self, regions) -> bool:
-        # این بازبینی یک درخواستِ اضافه برای همان فصل میفرستد و قانونِ
-        # «کل فصل در همان یک درخواست» را میشکند. پیشفرض خاموش است؛
-        # فقط با MANGA_STYLE_RETRY=1 صریح روشن میشود.
+
+
+
         try:
             _v = str(os.environ.get("MANGA_STYLE_RETRY", "0") or "0") \
                 .strip().lower()
@@ -1952,9 +1952,9 @@ class _MangaTranslatorBody_80:
 
     @staticmethod
     def _dub_review_enabled() -> bool:
-        # پیش‌فرض خاموش: بازبینیِ دوبله درخواستِ اضافهٔ بعد از ترجمه می‌فرستد
-        # و قانونِ «کل فصل در همان یک درخواست اول» را می‌شکند. فقط با
-        # MANGA_DUB_REVIEW=1 صریح روشن میشود.
+
+
+
         _v = str(os.environ.get("MANGA_DUB_REVIEW", "0") or "0").strip().lower()
         return _v in ("1", "on", "true", "yes", "always")
 
@@ -2682,9 +2682,9 @@ class _MangaTranslatorBody_80:
                         _depth = int(getattr(self, "_mega_cut_depth", 0) or 0)
                         _boost = int(getattr(self, "_out_tok_boost", 0) or 0)
                         if _boost < 3:
-                            # همهٔ مانده‌ها در همان «یک» درخواست، این‌بار با
-                            # سقفِ توکنِ بالاتر (پاسخِ قبلی بریده بود). هیچ
-                            # شکستنِ نیمه/بستهٔ کوچک در کار نیست.
+
+
+
                             print(f"    [!] پاسخ در انتهای JSON بریده شد "
                                   f"(pos={_pos}/{_txt_len}) — "
                                   f"{len(_missing_now)} دیالوگِ مانده در "
@@ -2754,8 +2754,8 @@ class _MangaTranslatorBody_80:
                         st = (getattr(r, "bubble_style", None) or "").strip()
                         extra = f" ({st})" if st else ""
                         print(f"    ← بالن[{r.id}]{extra}: {r.translated_text}")
-                # آشکارسازِ انحرافِ رجیستر: نیمهٔ اول در برابرِ نیمهٔ دومِ
-                # همان پاسخِ واحد — بدونِ هیچ درخواستِ اضافه.
+
+
                 try:
                     self._print_style_halves(regions)
                 except Exception:
@@ -2827,7 +2827,7 @@ class _MangaTranslatorBody_80:
                     _depth = int(getattr(self, "_mega_cut_depth", 0) or 0)
                     _boost = int(getattr(self, "_out_tok_boost", 0) or 0)
                     if _boost < 3:
-                        # همان «یک» درخواست، این‌بار با سقفِ توکنِ بالاتر
+
                         print(f"    [!] پاسخِ JSON درست parse نشد و هیچِ دیالوگی "
                               f"پر نشده — همان یک درخواست ({len(work_regions)} "
                               f"دیالوگ) با سقفِ توکنِ بالاتر دوباره میرود "

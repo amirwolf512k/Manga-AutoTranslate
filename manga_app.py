@@ -15,8 +15,8 @@ from typing import Optional
 APP_NAME = "مانگا مترجم"
 APP_VER = "1.14.574"
 
-# هم‌خوانِ ۲.۵بعدی (سبکِ Live2D) — مدلِ ساخته‌شده با کد (Canvas + فیزیکِ فنری)، جایگزینِ نکو-گِرلِ SVGِ قبلی.
-# یک منبع برای هر دو نمایشگرِ وب (زنده + مستقل)؛ نسخهٔ اندروید در android/app/src/main/assets/reader.html.
+
+
 _NEKO2D_JS = r"""/* Neko2D v18 — خوراکی، پروانه، برف و گلبرگ، سطح علاقه، پیژامهٔ شب — هم‌خوانِ Live2D-سبک با همان طراحیِ مرجع (شیتِ «LIVE2D MODEL DESIGN»).
    روش: خودِ تصویرِ کاراکتر روی یک مشِ ۲۸×۵۶ (WebGL) سوار شده و با «دفورمرها» مثلِ Live2D تغییرشکل می‌دهد:
    چرخشِ سه‌بعدیِ سر (پارالاکس)، پلک‌زدنِ واقعی، دهانِ متحرک، نفس، تابِ مو/دُم/گوش با فیزیکِ فنری.
@@ -1737,9 +1737,7 @@ FONT_BUNDLES = [
     ("system",       "Sahel-Bold.ttf", "پنجرهٔ سیستم/UI (دیجیتال)", [
         "https://cdn.jsdelivr.net/gh/rastikerdar/sahel-font@master/dist/Sahel-Bold.ttf",
         "https://raw.githubusercontent.com/rastikerdar/sahel-font/master/dist/Sahel-Bold.ttf",
-        "https://cdn.jsdelivr.net/gh/amirwolf512k/Manga-AutoTranslate@main/fonts/Sahel-Bold.ttf",
         "https://cdn.jsdelivr.net/gh/amirwolf5122/Manga-AutoTranslate@main/fonts/Sahel-Bold.ttf",
-        "https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/fonts/Sahel-Bold.ttf",
         "https://raw.githubusercontent.com/amirwolf5122/Manga-AutoTranslate/main/fonts/Sahel-Bold.ttf",
     ]),
     ("letter",       "Amiri-Regular.ttf", "نامه/طومار", [
@@ -1755,9 +1753,7 @@ FONT_BUNDLES = [
         "https://raw.githubusercontent.com/rastikerdar/sahel-font/master/dist/Sahel-Black.ttf",
     ]),
     ("cry",          "NotoNaskhArabic-Regular.ttf", "گریه", [
-        "https://cdn.jsdelivr.net/gh/amirwolf512k/Manga-AutoTranslate@main/fonts/NotoNaskhArabic-Regular.ttf",
         "https://cdn.jsdelivr.net/gh/amirwolf5122/Manga-AutoTranslate@main/fonts/NotoNaskhArabic-Regular.ttf",
-        "https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/fonts/NotoNaskhArabic-Regular.ttf",
         "https://raw.githubusercontent.com/amirwolf5122/Manga-AutoTranslate/main/fonts/NotoNaskhArabic-Regular.ttf",
     ]),
     ("fear",         "Sahel-Light.ttf", "ترس", [
@@ -1769,23 +1765,17 @@ FONT_BUNDLES = [
         "https://raw.githubusercontent.com/rastikerdar/vazirmatn/master/fonts/ttf/Vazirmatn-Medium.ttf",
     ]),
     ("sun_thought",  "Parastoo.ttf", "تفکر خورشیدی", [
-        "https://cdn.jsdelivr.net/gh/amirwolf512k/Manga-AutoTranslate@main/fonts/Parastoo.ttf",
         "https://cdn.jsdelivr.net/gh/amirwolf5122/Manga-AutoTranslate@main/fonts/Parastoo.ttf",
-        "https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/fonts/Parastoo.ttf",
         "https://raw.githubusercontent.com/amirwolf5122/Manga-AutoTranslate/main/fonts/Parastoo.ttf",
         "https://cdn.jsdelivr.net/gh/rastikerdar/parastoo-font@master/dist/Parastoo.ttf",
         "https://raw.githubusercontent.com/rastikerdar/parastoo-font/master/dist/Parastoo.ttf",
     ]),
     ("square_thought", "NotoNaskhArabic-Bold.ttf", "فکر مربعی", [
-        "https://cdn.jsdelivr.net/gh/amirwolf512k/Manga-AutoTranslate@main/fonts/NotoNaskhArabic-Bold.ttf",
         "https://cdn.jsdelivr.net/gh/amirwolf5122/Manga-AutoTranslate@main/fonts/NotoNaskhArabic-Bold.ttf",
-        "https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/fonts/NotoNaskhArabic-Bold.ttf",
         "https://raw.githubusercontent.com/amirwolf5122/Manga-AutoTranslate/main/fonts/NotoNaskhArabic-Bold.ttf",
     ]),
     ("black",        "Tanha.ttf", "دارک تیره", [
-        "https://cdn.jsdelivr.net/gh/amirwolf512k/Manga-AutoTranslate@main/fonts/Tanha.ttf",
         "https://cdn.jsdelivr.net/gh/amirwolf5122/Manga-AutoTranslate@main/fonts/Tanha.ttf",
-        "https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/fonts/Tanha.ttf",
         "https://raw.githubusercontent.com/amirwolf5122/Manga-AutoTranslate/main/fonts/Tanha.ttf",
         "https://cdn.jsdelivr.net/gh/rastikerdar/tanha-font@master/dist/Tanha.ttf",
         "https://raw.githubusercontent.com/rastikerdar/tanha-font@master/dist/Tanha.ttf",
@@ -1920,7 +1910,7 @@ def load_config() -> dict:
             cfg["provider"] = PROVIDER_ALIASES[p]
             p = cfg["provider"]
         if p == "aistudio":
-            # مهاجرت: aistudio دیگر گزینهٔ مستقل نیست — داخلِ Gemini (حالتِ سوم) میآید
+
             cfg["provider"] = "gemini"
             if str(cfg.get("gemini_mode") or "").strip() != "gemini-free":
                 cfg["gemini_mode"] = "aistudio"
@@ -2159,7 +2149,7 @@ def _cm_info_html(models: list, name: str) -> str:
     return "<div class='hint'>" + " — ".join(parts) + "</div>"
 
 def _aistudio_ok() -> bool:
-    # با موتور هماهنگ میمانیم (اپِ اندروید: فقط با باینریِ همراهشده)
+
     try:
         from manga import aistudio_supported
         return bool(aistudio_supported())
@@ -2186,7 +2176,7 @@ def _aistudio_ok() -> bool:
         return False
 
 def _ai_choices(models: list) -> list:
-    # aistudio دیگر گزینهٔ مستقل نیست — داخلِ Gemini (حالتِ سوم) میآید
+
     names = [n for n in _cm_names(models)
              if n not in ("auto", "gemini", "custom", "aistudio")]
     out = (["auto"] if names else []) + ["gemini"]
@@ -2239,14 +2229,14 @@ def _gemini_offline_models() -> list:
     ]
 
 def _gemini_default_models_str() -> str:
-    # مدلِ پیش‌فرضِ تکی — Gemini و AI Studio (لیستِ مدل = دکمهٔ «➕ افزودن مدل»)
+
     return "gemini-3.5-flash-lite"
 
 def _model_is_lite(name) -> bool:
     return "lite" in str(name or "").lower()
 
 def _model_default_temp(name) -> float:
-    # قاعدهٔ رجیستر: مدلِ لایت → 1.0 (گفتاری) | غیرآن → 0.7
+
     return 1.0 if _model_is_lite(name) else 0.7
 
 def _model_default_topp(_name=None) -> float:
@@ -2603,7 +2593,7 @@ def download_fonts(log=print) -> int:
     return n
 
 GITHUB_RAW_BASE = ("https://raw.githubusercontent.com/"
-                   "amirwolf512k/Manga-AutoTranslate/main/")
+                   "amirwolf5122/Manga-AutoTranslate/main/")
 UPDATE_FILES = ("manga.py", "manga_app.py", "manga_sections/retouch_core.py", "Manga.bat", "manga.sh")
 UPDATE_INTERVAL_S = 30 * 60
 UPD_DIR = os.path.join(WORK_DIR, "updates")
@@ -3443,7 +3433,7 @@ _MT_DOC_START_JS = r"""(function(){
 """
 
 
-# BEGIN GENERATED CHAPTER PICKER
+
 _MT_CHAPTER_PICKER = r"""// Shared by MV3, the desktop webview and both Android readers.
 // Only link text and public, same-origin chapter URLs are inspected.
 function mtChapterPicker(send, doc = document, download = null) {
@@ -3960,7 +3950,7 @@ if (document.readyState==='loading') document.addEventListener('DOMContentLoaded
 else attach()
 })()
 """
-# END GENERATED CHAPTER PICKER
+
 _MT_BROWSER_WIN_JS = r"""(function(){
   if (window.__mtBwBtn) return; window.__mtBwBtn = 1;
   try{
@@ -6123,10 +6113,10 @@ class _DesktopApi:
         except Exception as e:
             print(f"[!] نوشتنِ عکسِ مرورگرِ داخلی: خطا — {e}")
 
-    # v1.14.545 — اسکنِ کوکی از مرورگرهای سیستم فقط ویندوز؛ متدِ
-    # aisSystemAccounts رویِ لینوکس وجود ندارد تا دکمهٔ «به‌روزرسانی
-    # کوکی‌ها» در پنجرهٔ دسکتاپِ لینوکس نیاید (کاربر: افزونهٔ کوکی +
-    # paste). تعریفِ مشروط در پایینِ کلاس.
+
+
+
+
 
 
 if os.name == "nt":
@@ -7055,7 +7045,7 @@ _MT_BM_CODE = (
 )
 
 
-# بوکمارکلتِ کوکی‌گیرِ AI Studio — همان کاری که افزونهٔ کوکی میکند:
+
 _MT_SOURCE_JS = r"""
 (function setupSources(tries=0){
   const mount=document.getElementById('mt_source_mount');
@@ -10046,7 +10036,7 @@ _REFRESH_FAB_JS = """
 }
 """
 
-# --- مدادِ retouch: حلِ provider/model و فهرستِ مدلها (سمتِ اپ) -----------
+
 
 def _rt_models_list() -> list:
     out = []
@@ -13369,7 +13359,7 @@ window.MT_RT = (function () {
                                   elem_id="manga_api_base",
                                   visible=False,
                                   scale=3)
-            # --- لیستِ مدل‌ها (مثلِ منوی انتخاب AI) + انتخابِ مدل ---
+
             _init_map = load_model_map()
             _init_eng = _ml_engine_of(_init_prov, _init_gem_mode)
             _init_ml = list(_init_map.get(_init_eng) or [])
@@ -13385,8 +13375,8 @@ window.MT_RT = (function () {
                                       visible=not (_init_prov in ("gemini", "gemini-free") and _init_gem_mode in ("gemini-free", "aistudio")),
                                       type="password", scale=3,
                                       elem_id="manga_api_keys")
-                # ردیفِ تودرتو: منوی مدل + ✖ همیشه چسبیده به هم میمانند
-                # (در موبایل ردیفِ بیرونی میشکند ولی ✖ از کنارِ مدل جدا نمیشود)
+
+
                 with gr.Row(scale=2, elem_id="manga_model_wrap") as model_row:
                     model = gr.Dropdown(
                         choices=_init_mch, value=_init_mpick,
@@ -13402,7 +13392,7 @@ window.MT_RT = (function () {
                     TX("app.refresh_models", "↻ مدل‌ها"), variant="secondary", scale=1,
                     elem_id="manga_model_ref",
                     visible=(_init_eff in ("gemini", "aistudio")))
-            # --- لیستِ مدل‌ها: افزودنِ تکی + temperature/TopPِ دستیِ هر مدل ---
+
             ml_add_open_btn = gr.Button(
                 TX("app.ml_add", "➕ افزودن مدل"), variant="secondary", scale=1,
                 elem_id="manga_ml_add")
@@ -16060,9 +16050,9 @@ window.__mangaAis = {
             except Exception:
                 pass
 
-            # --- لیستِ مدل‌ها → رشتهٔ مدل + مشخصاتِ نمونه‌برداری (جفتی) ---
-            # لیستِ مدلها برایِ هر سرویس جداست — لیستِ سرویسِ همین
-            # اجرا خوانده میشود (برگردانِ قدیمی: لیستِ تخت)
+
+
+
             if isinstance(ml_v, dict):
                 _ml_lst = _ml_sanitize(
                     ml_v.get(_ml_engine_of(provider_v)) or [])
@@ -16372,7 +16362,7 @@ window.__mangaAis = {
                 job["live_dbg_dir"] = live_dbg_dir or None
                 job["live_files"] = []
                 job["live_run"] = _live_run_tok
-                # Kept in memory. Reader HTML receives only the opaque run id.
+
                 job["_rt_config"] = {
                     "font_by_style": reader_fonts, "active_tones": active_tones,
                     "provider": prov_s, "api_base": str(api_base_v or ""),
@@ -16472,8 +16462,8 @@ window.__mangaAis = {
             elif last in ("gemini", "gemini-free") and is_gemini_ui and last_gm != gm and last_gm == "gemini-key":
                 bank["gemini"] = {"base": "", "key": str(cur_key or ""),
                                   "model": _model_str(cur_model)}
-            # لیستِ مدلها برایِ هر سرویس جداست — انتخابِ سرویسِ قبلی
-            # در لیستِ خودش ذخیره میشود و سرویسِ تازه لیستِ خودش را میآورد
+
+
             ml_map = _ml_map_sanitize(ml_map)
             new_eng = _ml_engine_of(v, gm)
             last_eng = _ml_engine_of(last, last_gm) if last else ""
@@ -16640,7 +16630,6 @@ window.__mangaAis = {
                 js="""() => {
   try {
     const urls = [
-      'https://github.com/amirwolf512k/Manga-AutoTranslate/releases/download/models/aistudio-cookie-extension.zip',
       'https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/models/aistudio-cookie-extension.zip'
     ];
     window.open(urls[0], '_blank', 'noopener');
@@ -17007,8 +16996,8 @@ window.__mangaAis = {
                         "گرفتنِ فهرست از AI Studio ناموفق بود — %s" % str(e)[:160])
                 if not models:
                     raise gr.Error("AI Studio مدلی برنگرداند — کوکی تازه بگیر.")
-                # مدلهایِ خودتان اول بمانند؛ بعدِ آن فلش‌لایت، فلش، بقیه
-                # (مدلهایِ رایگانِ غیرفلش هم میآیند — gemma / learnlm / pro …)
+
+
                 _pref = []
                 for m in list(models):
                     ml = str(m).lower()
@@ -17121,7 +17110,7 @@ window.__mangaAis = {
         except Exception:
             pass
 
-        # --- لیستِ مدل‌ها: انتخاب / افزودن / ذخیره / حذف ---
+
         try:
             model.change(
                 _ml_on_pick,
@@ -17422,7 +17411,7 @@ window.__mangaAis = {
                     if k == "ocr_lang":
                         v = _ocr_lang_norm(v)
                     if k == "model_list":
-                        # نقشهٔ لیستِ مدلها (سه سرویس) باید dict بماند
+
                         v = _ml_map_sanitize(v if isinstance(v, dict) else {})
                     settings[k] = (v if isinstance(v, (int, float, bool,
                                                         dict, list))
@@ -17495,8 +17484,8 @@ window.__mangaAis = {
                 for i, (k, _comp) in enumerate(_BACKUP_FIELDS):
                     if k in st and st[k] is not None:
                         ups[i] = gr.update(value=st[k])
-                # نقشهٔ لیستِ مدلها: بکاپِ قدیمی ممکن است رشتهٔ repr یا
-                # لیستِ تخت باشد — به نقشهٔ سه‌گانه برمی‌گردانیم
+
+
                 try:
                     _mi = next(i for i, (k, _) in enumerate(_BACKUP_FIELDS)
                                if k == "model_list")
@@ -17858,8 +17847,8 @@ window.__mangaAis = {
             default_log = "— لاگ بعد از شروع ترجمه اینجا می‌آید —"
             still_running = False
             if not sid:
-                # بدونِ job — مقادیرِ فرم (سرویس/مدل/لیستِ مدلها/
-                # تنظیمها) همچنان بازگردانده میشوند؛ وضعیتِ کار خالی میماند
+
+
                 log = default_log
                 vis = False
                 dl = None
@@ -17979,9 +17968,9 @@ window.__mangaAis = {
                     v = "auto"
                 return gr.update(value=v)
 
-            # لیستِ مدلها برایِ هر سرویس — برگردانِ قدیمی (لیستِ تخت)
-            # به لیستِ سه‌گانهٔ سرویسها تبدیل میشود. «ml» خالی/گمشده
-            # = چیزی برایِ بازیابی نیست → وضعیتِ دیسک دست‌نخورده میماند
+
+
+
             _raw_ml = data.get("ml")
             _ml_rest = None
             if isinstance(_raw_ml, dict):
@@ -18783,7 +18772,7 @@ window.__mangaAis = {
 
         reader_url_box = gr.Textbox(value="", visible=False, elem_id="manga_reader_url")
 
-        # --- مدادِ retouch: کامپوننت‌های پنهانِ API ---
+
         rt_payload_tb = gr.Textbox(value="", visible=False,
                                    elem_id="manga_rt_payload")
         rt_result_tb = gr.Textbox(value="", visible=False,
@@ -19049,8 +19038,8 @@ window.__mangaAis = {
         except Exception:
             pass
 
-        # Each API call has one input and one output. No implicit Gradio
-        # session state is needed in the full-screen desktop reader.
+
+
         for button, name, fn in (
             (rt_open_btn, "open", _rt_open_fn_local),
             (rt_add_btn, "add", _rt_add_fn),
@@ -19364,7 +19353,7 @@ try { window.__mangaUpdateProg('', ''); } catch (e) {}
     <svg viewBox="0 0 24 24"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg>
     سازنده
   </a>
-  <a href="https://github.com/amirwolf512k/Manga-AutoTranslate" target="_blank" rel="noopener"
+  <a href="https://github.com/amirwolf5122/Manga-AutoTranslate" target="_blank" rel="noopener"
      title="سورس پروژه در گیت‌هاب">
     <img class="gh-avatar" src="data:image/png;base64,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" width="22" height="22" alt="gh" />
     سورس

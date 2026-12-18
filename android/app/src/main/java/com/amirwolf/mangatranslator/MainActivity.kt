@@ -123,8 +123,8 @@ class MainActivity : AppCompatActivity() {
     private var formReady: Boolean = false
     private val selectMaps = HashMap<String, List<Pair<String, String>>>()
 
-    // --- لیستِ مدل‌ها — برایِ هر سرویس جداست (gemini/gemini-free/aistudio/custom؛
-    // custom از اول خالی است) + انتخابِ مدل برایِ هر سرویس جدا ذخیره میشود ---
+
+
     private fun gemMode(): String {
         val m = (values["manga_gemini_mode"]
             ?: prefs.getString("manga_gemini_mode", "gemini-key"))?.toString()?.trim() ?: "gemini-key"
@@ -246,9 +246,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showModelPickDialog() {
-        // لیستِ همین سرویس — بدونِ چسباندنِ دوبارهٔ مدلهایِ پیش‌فرض:
-        // هر چه ذخیره شده همان نشان داده میشود (custom از اول خالی است).
-        // هر مدل ✖ کنارِ خودش دارد — همان یک مدل حذف میشود.
+
+
+
         val dlgRef = arrayOfNulls<AlertDialog>(1)
         val cur = currentModelPick()
         val names = mlNames().toMutableList()
@@ -1450,9 +1450,9 @@ class MainActivity : AppCompatActivity() {
                     android.util.Log.i("MangaApp", "bundled source copied: " + name)
                 }
             }
-            // بخشهایِ موتور (manga_sections) هم همراهِ APK میآیند تا اپ
-            // بدونِ دانلودِ اینترنتی کار کند؛ فقط وقتی جایگزین میشوند که
-            // نسخهٔ همراهِ APK جدیدتر از نسخهٔ رویِ دیسک باشد.
+
+
+
             try {
                 val secDst = File(upd, "manga_sections")
                 val secNames = assets.list("engine/manga_sections")
@@ -1640,7 +1640,7 @@ class MainActivity : AppCompatActivity() {
             })
             return wrap
         }
-        row.addView(pill("سازنده", R.drawable.ic_telegram, "https://t.me/amir_wolf512"),
+        row.addView(pill("سازنده", R.drawable.ic_telegram, "https:
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), 0, dp(4), 0) })
         row.addView(pill("سورس", R.drawable.ic_github,
@@ -1939,7 +1939,7 @@ class MainActivity : AppCompatActivity() {
         val items = providerItems()
         var cur = (values[id] ?: prefs.getString(id, null))?.toString()?.trim() ?: ""
         if (cur == "aistudio") {
-            // مهاجرت: aistudio دیگر گزینهٔ مستقل نیست — داخلِ Gemini (حالتِ سوم) میآید
+
             cur = "gemini"
             values["manga_gemini_mode"] = "aistudio"
             prefs.edit().putString("manga_gemini_mode", "aistudio").apply()
@@ -2038,7 +2038,7 @@ class MainActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        // حالت Gemini: کلید API یا رایگان بدون کلید (gemini-web2api)
+
         val gmOuter = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
@@ -2105,7 +2105,7 @@ class MainActivity : AppCompatActivity() {
             values["manga_gemini_mode"] = gemMode()
         }
 
-        // AI Studio — جیمیلهایِ گوشی: بدونِ افزونه، خودکار از اپ خوانده میشوند
+
         val aisBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
@@ -2130,8 +2130,8 @@ class MainActivity : AppCompatActivity() {
         }
         aisBox.addView(aisTv)
 
-        // ورودیِ دستیِ کوکی (base64) — مثلِ نسخهٔ PC؛ برای وقتی که کاربر
-        // با بوکمارکلتِ مرورگر یا افزونه، کوکی را گرفته باشد.
+
+
         val aisCookieLl = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
@@ -2182,9 +2182,9 @@ class MainActivity : AppCompatActivity() {
         fieldViews["manga_aistudio_cookie"] = aisCookieEt
         aisCookieEt.setText(prefs.getString("manga_aistudio_cookie", "") ?: "")
 
-        // کوکی فقط از افزونهٔ کروم یا «جیمیلهایِ AI Studio» داخلِ خودِ اپ —
-        // نشانکِ مرورگر کوکیهایِ HttpOnly (__Secure-1PSID) را ندارد و
-        // waasolver آن را رد میکند؛ برای همین حذف شد.
+
+
+
         val aisBmTv = TextView(this).apply {
             text = ("کوکی (base64) فقط از دو راهِ سالم: ۱) دکمهٔ «جیمیلهایِ "
                 + "AI Studio» بالای همین صفحه — داخلِ خودِ اپ وارد شو و "
@@ -2347,7 +2347,7 @@ class MainActivity : AppCompatActivity() {
             openAisLogin()
             return
         }
-        // آیتمها: [auto؟][جیمیلها…][🗑 حذفِ جیمیل…][🌐 ورود/بروزرسانی…]
+
         val labels = ArrayList<String>()
         for (i in 0 until n) {
             val o = arr.optJSONObject(i) ?: continue
@@ -2386,8 +2386,8 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    /** حذفِ تک‌تکِ جیمیلها — بعد از حذف، انتخابِ فعال اگر بود همانِ حذف‌شده،
-     *  روی اولینِ باقی‌مانده (یا auto در حالتِ چندحسابی) میافتد. */
+
+
     private fun showAisDelete(labels: ArrayList<String>) {
         if (labels.isEmpty()) return
         val marked = labels.toTypedArray()
@@ -2523,8 +2523,8 @@ class MainActivity : AppCompatActivity() {
             b.background = if (on) rounded(Color.parseColor("#241a10"), 11, 2, Color.parseColor("#ffd28a")) else rounded(CARD2, 11, 1)
             b.setTextColor(if (on) Color.WHITE else MUT)
         }
-        // سرویس عوض شد → مدل، انتخابِ ذخیره‌شدهٔ همین سرویس را میآورد
-        // (برایِ هر سرویس انتخابش جدا ذخیره میشود و ریست نمیشود)
+
+
         try {
             val eng = mlEngine()
             val pk = prefs.getString("manga_model_" + eng, null) ?: "auto"
@@ -2664,12 +2664,12 @@ class MainActivity : AppCompatActivity() {
         return fieldText("manga_aistudio_cookie", "aistudio_cookie")
     }
 
-    /** بررسیِ کوکیِ دستی: خروجیِ افزونه (base64 خامِ
-     *  {v:3,accounts:[…]} یا {accounts:[…]})، تک‌حسابیِ {authuser,cookie}
-     *  یا هدرِ خام — در همهٔ حالتها باید هم SAPISID باشد هم
-     *  __Secure-1PSID؛ کوکیهایِ HttpOnly از نشانکِ مرورگر نمیآیند و
-     *  waasolver بدونِ آنها کوکی را رد میکند؛ همان‌جا با پیامِ روشن
-     *  جلوی ثبتِ خروجیِ ناقص را میگیریم. */
+
+
+
+
+
+
     private fun aisCookieCheck(raw: String): Pair<Boolean, String> {
         val msgNo1psid = ("این خروجی کوکیِ اصلیِ لاگین (__Secure-1PSID) را "
             + "ندارد — از نشانکِ مرورگر آمده و waasolver آن را رد میکند. "
@@ -2687,7 +2687,7 @@ class MainActivity : AppCompatActivity() {
                 String(b, Charsets.UTF_8)
             }
             val o = org.json.JSONObject(txt)
-            // تک‌حسابی: {authuser, cookie:"A=1; B=2"} یا {label,cookie}
+
             if (!o.has("accounts") && o.has("cookie")) {
                 val ck = o.optString("cookie")
                 val okS = ck.contains("SAPISID=")
@@ -2722,7 +2722,7 @@ class MainActivity : AppCompatActivity() {
             }
             return Pair(false, msgNoSapisid)
         } catch (_: Exception) {
-            // شاید هدرِ خام باشد: "SID=…; SAPISID=…; __Secure-1PSID=…"
+
             val s = raw.trim()
             val okS = s.contains("SAPISID=")
             val okP = s.contains("__Secure-1PSID=")
@@ -2797,8 +2797,8 @@ class MainActivity : AppCompatActivity() {
                         Toast.LENGTH_LONG).show()
                     return@runOnUiThread
                 }
-                // فهرستِ زنده به «لیستِ مدل‌ها» اضافه میشود (بدونِ تکرار؛
-                // temp/topPِ مدلهایِ ثبتشده دست‌نخورده میماند)
+
+
                 val curList = mlLoad()
                 val have = curList.map { it.optString("model").trim() }.toMutableList()
                 for (m in list) if (m !in have) {
@@ -3218,8 +3218,8 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             cmSave(list)
-            // لیستِ مدل‌ها هم بازیابی میشود — نقشهٔ سه‌گانهٔ سرویسها
-            // (model_map) یا برگردانِ قدیمی (model_list تخت)
+
+
             try {
                 fun parseArr(a: org.json.JSONArray?): MutableList<JSONObject> {
                     val out = mutableListOf<JSONObject>()
@@ -3615,8 +3615,8 @@ class MainActivity : AppCompatActivity() {
                                     .ifBlank { "auto" }
                                 val prov = if (provRaw == "gemini" && gemMode() == "gemini-free")
                                     "gemini-free" else provRaw
-                                // aistudio کوکی را از حسابهای ثبتشده/فیلدِ
-                                // کوکی میگیرد نه از فیلدِ کلیدِ API
+
+
                                 val keyVal = when (prov) {
                                     "aistudio" -> try { aisKeysPayload() } catch (e: Exception) { "" }
                                     "gemini-free" -> ""
@@ -3731,8 +3731,8 @@ class MainActivity : AppCompatActivity() {
                     return
                 }
                 if (id.equals("manga_model", true) || id.equals("model", true)) {
-                    // مدل = منویِ «لیستِ مدل‌ها» (auto + مدلهایِ ثبتشده +
-                    // افزودنِ تکی + temp/topP دستیِ هر مدل)
+
+
                     modelLabelTv = null
                     if (lbl.isNotEmpty() && row.childCount > 0) {
                         val lastV = row.getChildAt(row.childCount - 1)
@@ -3789,7 +3789,7 @@ class MainActivity : AppCompatActivity() {
                     mrow.addView(addB, LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) })
-                    // ✖ کنارِ مدل — مدلِ انتخابیِ فعلی را از لیست حذف میکند
+
                     val delB = Button(this).apply {
                         text = "✖"
                         setTextColor(Color.parseColor("#ff7b7b")); textSize = 13f
@@ -4182,8 +4182,8 @@ class MainActivity : AppCompatActivity() {
         val map = JSONObject()
         val urlVal = (firstNonEmpty(o, "manga_inp_path", "inp_path", "url") ?: "")
             .takeIf { it.isNotBlank() && !it.equals("null", true) && !it.equals("undefined", true) }
-        // فیلدِ آپلود در manifest با elem_id (mt_chapter_upload) ثبت میشود؛
-        // نامِ متغیر inp_upload فقط در گریديو است — هر دو را میپرسیم.
+
+
         val upl = pickedFiles["mt_chapter_upload"]
             ?: pickedFiles["inp_upload"]
             ?: pickedFiles["manga_inp_upload"]
@@ -4207,7 +4207,7 @@ class MainActivity : AppCompatActivity() {
             else -> firstNonEmpty(o, "manga_api_keys", "api_keys", "keys") ?: ""
         })
         val modelPickRaw = firstNonEmpty(o, "manga_model", "model") ?: "auto"
-        // "auto" = خودش انتخاب میکند → رشتهٔ مدلهایِ ثبتشده (فال‌بک) یا خالی (پیش‌فرض)
+
         val engForCollect = when {
             provEff == "gemini-free" -> "gemini-free"
             provEff == "aistudio" -> "aistudio"
@@ -4790,14 +4790,14 @@ class MainActivity : AppCompatActivity() {
     private val viewerSliceLimit = 4096
     private val viewerSliceTail = 1024
 
-    // --- مدادِ retouch: نقشهٔ برش→صفحه برای /rt/api ---
-    // rtSliceInfo: <فایلِ برش> → (صفحهٔ کامل, y0, y1)
+
+
     private val rtSliceInfo =
         java.util.concurrent.ConcurrentHashMap<String, Triple<String, Int, Int>>()
-    // rtPageBounds: <صفحه> → همهٔ برشهایِ آن صفحه
+
     private val rtPageBounds =
         java.util.concurrent.ConcurrentHashMap<String, List<IntArray>>()
-    // rtSliceByBound: "<صفحه>#<y0>" → فایلِ برشِ آن سطر
+
     private val rtSliceByBound =
         java.util.concurrent.ConcurrentHashMap<String, String>()
 
@@ -5249,13 +5249,13 @@ class MainActivity : AppCompatActivity() {
                             java.io.ByteArrayInputStream(
                                 htmlFinal.toByteArray(Charsets.UTF_8)))
                     }
-                    // --- مدادِ retouch: /rt/api?op=… ---
+
                     if (urlStr.contains("/rt/api")) {
                         return try {
                             val u = android.net.Uri.parse(urlStr)
                             val op = u.getQueryParameter("op") ?: ""
                             if (op == "map") {
-                                // نقشهٔ مسطحِ برش→صفحه برای بروزرسانیِ نمایشگر
+
                                 val ja = org.json.JSONArray()
                                 for (i in paths.indices) {
                                     val t = paths[i]

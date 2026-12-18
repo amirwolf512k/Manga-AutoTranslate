@@ -819,7 +819,7 @@ def _comix_api_get(path_and_query, preferred_host="", referer=None, stopped=None
         }
         r = _resilient_get(signed_url, headers=hdrs, timeout=14.0, impersonate=True, expect="any", stopped=stopped)
         if r is not None and r.status_code != 200 and r.content and not _key_retry:
-            # کلیدِ امضا عوض شده؟ (key_retired / invalid_token) → کلیدِ تازه بگیر و همین درخواست را دوباره بزن
+
             try:
                 ref = json.loads(r.text)
                 code = str(ref.get("code") or ref.get("error") or "")

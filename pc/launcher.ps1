@@ -1,7 +1,7 @@
 $ExeDir = $env:MANGA_EXE_DIR
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 $env:PYTHONUTF8 = '1'
-$Repo = 'amirwolf512k/Manga-AutoTranslate'
+$Repo = 'amirwolf5122/Manga-AutoTranslate'
 if ($ExeDir -and (Test-Path (Join-Path $ExeDir 'manga_app.py'))) {
     $App = $ExeDir
 } else {
@@ -9,9 +9,9 @@ if ($ExeDir -and (Test-Path (Join-Path $ExeDir 'manga_app.py'))) {
 }
 Write-Host "[i] Manga Translator - $App"
 
-# --- app files: only the 4 the app really needs. manga.py is a
-# self-healing loader (downloads manga_sections/ itself); fonts and
-# engine deps install at runtime. No full-repo zip, ever.
+
+
+
 $mirrors = @(
     "https://raw.githubusercontent.com/$Repo/main/",
     "https://gh-proxy.com/raw.githubusercontent.com/$Repo/main/",
@@ -55,7 +55,7 @@ function Get-RemoteVer() {
 
 $needFiles = -not (Test-Path (Join-Path $App 'manga.py'))
 if (-not $needFiles) {
-    # one tiny VERSION check - download only when a new version exists
+
     $remoteVer = Get-RemoteVer
     if ($remoteVer -gt (Get-LocalVer $App)) {
         Write-Host '[i] New version available - updating app files...'
@@ -98,8 +98,8 @@ if ($needFiles) {
 
 Set-Location $App
 
-# --- pick a normal CPython (>= 3.9, NOT free-threaded 3.13t/3.14t:
-# no binary wheels -> pip tries a source build -> fails without MSVC).
+
+
 function Test-Py($exe, $pre) {
     if (-not $exe) { return $false }
     try {
@@ -154,8 +154,8 @@ if (-not $pyExe) {
     exit 1
 }
 
-# --- deps: only what the UI itself needs to start. The engine installs
-# the rest at runtime. Wheels only - never a source build (no MSVC needed).
+
+
 $null = & $pyExe @pyPre -c 'import gradio' 2>$null
 if ($LASTEXITCODE -ne 0) {
     Write-Host '[i] Installing packages - first run only...'
@@ -172,7 +172,7 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
-# --- run the app window directly (desktop mode).
+
 $null = & $pyExe @pyPre -c 'import tkinter' 2>$null
 if ($LASTEXITCODE -eq 0) {
     Write-Host '[i] Desktop mode...'

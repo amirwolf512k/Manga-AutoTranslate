@@ -284,8 +284,8 @@ def _defaults(mf):
                 if f.get("default") not in ("lama-manga", "lama-big", "opencv"):
                     f["default"] = "lama-manga"
             elif _base == "model":
-                # مدل = منویِ «لیستِ مدل‌ها» — لیستِ مدلها برایِ هر
-                # سرویس جداست (gemini/aistudio/custom؛ custom خالی)
+
+
                 cur = f.get("default")
                 cur = cur.get("default") if isinstance(cur, dict) else cur
                 if not (isinstance(cur, str) and cur.strip()):
@@ -463,15 +463,15 @@ def manifest():
                 f["label"] = "دامنهٔ API سفارشی (فقط برای custom — مثال: https://api.example.com/v1)"
             if f.get("id") in ("manga_gemini_mode", "gemini_mode",
                                "manga_aistudio_cookie", "aistudio_cookie"):
-                # اندرویدِ واقعی: کلید/رایگان و کوکیِ اختصاصی داخلِ پنلِ
-                # MainActivity هستند — فیلدهایِ جداگانهٔ manifest حذف میشوند.
+
+
                 if _android():
                     f["drop"] = True
             if f.get("id") in ("manga_ml_name", "ml_name",
                                "manga_ml_temp", "ml_temp",
                                "manga_ml_topp", "ml_topp"):
-                # در اندروید افزودنِ مدل با دکمهٔ ➕ کنارِ منوی مدل انجام
-                # میشود — فیلدهایِ ردیفِ مخفیِ وب نباید روی صفحه اصلی بیایند.
+
+
                 if _android():
                     f["drop"] = True
             if f.get("id") in ("max_tokens", "manga_max_tokens"):
@@ -669,7 +669,7 @@ def _resolve_auto_or_named(p, keys, log):
             _prov0 = "aistudio"
             p["provider"] = "aistudio"
         if _prov0 and _prov0 not in ("auto", "gemini", "gemini-free", "custom", "aistudio"):
-            # aistudio کوکیِ خودش را دارد — هیچ جابه‌جایی/تفکیک با کاما نباید انجام شود
+
             _named = getattr(manga_app, "resolve_ai_named", None)
             _r = _named(_cm, _prov0, _keys0, _mdl0) if (_named and _cm) else None
             if _r:
@@ -1245,9 +1245,9 @@ def _run(job):
         if _src1 != _src0:
             p["src"] = _src1
             _log(job, "پسوند ورودی اصلاح شد → %s" % os.path.basename(_src1))
-        # aistudio: کوکی خودش را دارد (JSON با کاما / هدر با سِمی‌کالِن /
-        # base64) — با کاما نباید شکسته شود؛ فقط کلیدهای API معمولی
-        # با کاما جدا میشوند.
+
+
+
         _prov_keys = str(p.get("provider") or "").strip().lower()
         if _prov_keys == "aistudio":
             keys = [str(p.get("keys") or "").strip()]
@@ -1290,8 +1290,8 @@ def _run(job):
             except Exception:
                 return dflt
 
-        # --- لیستِ مدل‌ها → مشخصاتِ نمونه‌برداریِ جفتی (temp/top_p per model) ---
-        # «auto» = قاعدهٔ موتور: مدلِ لایت → 1.0 (گفتاری) | غیرآن → 0.7
+
+
         _ts_spec, _ps_spec = _ml_specs(p)
 
         tee = _TeeStream(job)
@@ -1754,9 +1754,9 @@ def list_models(params_json):
         ensure_ascii=False)
 
 
-# ---------------------------------------------------------------------------
-# مدادِ retouch — نمایشگرِ اندروید (MainActivity → /rt/api → اینجا)
-# ---------------------------------------------------------------------------
+
+
+
 def _retouch_models_list():
     out = []
     try:
@@ -1869,7 +1869,7 @@ def retouch_api(op, params_json=""):
         res["models"] = bundle["cfg"].get("models") or []
         return _json.dumps(res, ensure_ascii=False)
     if op == "add":
-        # kotlin: {img, page, y0, y1, fx..fh, slices}
+
         return _json.dumps(_rc.api("add", p), ensure_ascii=False)
     if op == "model":
         v = str(p.get("v") or "").strip()

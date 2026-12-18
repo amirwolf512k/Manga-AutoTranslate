@@ -147,10 +147,10 @@ def append_hidden_id_rule(rules: str) -> str:
         return rules
     return t + "\n" + HIDDEN_ID_RULE_TEXT + "\n"
 
-# لنگرِ دنبالهٔ پرامپت — قواعدِ ترجمه دست‌نخورده میمانند (قانونِ سازنده)؛
-# این فقط چسبِ درجِ کد است که «حفظِ رجیسترِ گفتاری» را در نزدیک‌ترین نقطه به
-# شروعِ تولید (انتهای بارِ صفحات) تکرار میکند. ریشهٔ «کتابیشدنِ نیمهٔ دومِ
-# پاسخ‌های بلند» فراموشیِ موقعیتیِ دستور در دنبالهٔ تولید است، نه پرامپت.
+
+
+
+
 _MT_TAIL_GUARD = (
     "\r\n\r\nREGISTER GUARD — applies to EVERY page above, from the first "
     "to the very last: these are spoken comic dialogues, so every `fa` "

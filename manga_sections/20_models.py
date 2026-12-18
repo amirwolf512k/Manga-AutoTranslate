@@ -2433,7 +2433,7 @@ class RTDetrV2ONNXDetector:
             sub = tile_bgr[::4, ::4]
             if int(sub.max()) - int(sub.min()) > 18:
                 return True
-            # Sampling can miss thin strokes on otherwise blank pages.
+
             return int(tile_bgr.max()) - int(tile_bgr.min()) > 18
         except Exception:
             return True

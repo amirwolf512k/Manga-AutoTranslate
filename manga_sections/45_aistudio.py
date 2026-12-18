@@ -43,9 +43,7 @@ _AIS_MAX_DAEMONS = 4
 _AIS_DAEMON_SEQ = 0
 
 _WAA_ASSET_MIRRORS = (
-    "https://github.com/amirwolf512k/Manga-AutoTranslate/releases/download/models/",
     "https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/models/",
-    "https://gh-proxy.com/https://github.com/amirwolf512k/Manga-AutoTranslate/releases/download/models/",
     "https://gh-proxy.com/https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/models/",
 )
 _WAA_MIN_BYTES = 2_000_000
@@ -881,12 +879,12 @@ def _ais_tier_allows(meta: dict, tier: int) -> bool:
         return False
     access = meta.get("access") or []
     t = _ais_int(tier, 0)
-    if t in (0, 3):  # Free or Plus
+    if t in (0, 3):
         if meta.get("paid"):
             return False
         if access and all(a in (1, 3, 4) for a in access):
             return False
-    elif t == 1:  # Pro
+    elif t == 1:
         if access and all(a in (1, 4) for a in access):
             return False
     return True
@@ -2074,9 +2072,9 @@ def _ais_aes_gcm_decrypt(key: bytes, nonce: bytes, ct_tag: bytes) -> bytes:
     raise RuntimeError("کتابخانهٔ cryptography یا pycryptodome نصب نیست")
 
 
-# --- App-Bound Encryption (کروم ۱۲۷+) — روشِ AIStudio2API:
-# تزریقِ helper DLL به فرایندِ موقتِ chrome.exe تا سرویسِ Elevation
-# به نامِ خودِ کروم کلیدِ v20 را باز کند.
+
+
+
 _AIS_ELEVATORS = {
     "Chrome": ("{708860E0-F641-4611-8895-7D867DD3675B}",
                ("{1BF5208B-295F-4992-B5F4-3A9BB6494838}", 5),
@@ -2209,8 +2207,8 @@ def _ais_win_abe_chrome_key(cipher: bytes) -> bytes:
 
         si = _STARTUPINFOW()
         si.cb = ctypes.sizeof(si)
-        si.dwFlags = 0x00000001  # STARTF_USESHOWWINDOW
-        si.wShowWindow = 0       # SW_HIDE
+        si.dwFlags = 0x00000001
+        si.wShowWindow = 0
         pi = _PROCESS_INFORMATION()
 
         env = dict(os.environ)
@@ -2226,7 +2224,7 @@ def _ais_win_abe_chrome_key(cipher: bytes) -> bytes:
             "--disable-default-apps --disable-extensions --disable-sync "
             "--disable-gpu --headless=new about:blank"
         )
-        # CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW
+
         flags = 0x00000004 | 0x00000400 | 0x08000000
         if not k32.CreateProcessW(
                 chrome_exe, cmd, None, None, False, flags,
@@ -2426,9 +2424,9 @@ def _ais_chromium_keys_win(user_data: str, label: str = "") -> list:
 
 def _ais_dec_win(value: bytes, key: bytes, host_key: str = "",
                  strip_v20_hash: bool = True) -> str:
-    # v10/v11 (کلیدِ DPAPI) و v20 (کلیدِ app-bound) — هر دو
-    # AES-256-GCM با فرمتِ prefix + nonce(12) + ct + tag(16).
-    # کوکی‌های v20 در جدولِ cookies ابتدایش ۳۲ بایت sha256(host_key) دارند.
+
+
+
     if value[:3] in (b"v10", b"v11", b"v20"):
         plain = _ais_aes_gcm_decrypt(key, value[3:15], value[15:])
         if value[:3] == b"v20" and strip_v20_hash and len(plain) > 32:
@@ -2563,7 +2561,7 @@ def _ais_chromium_emails(user_data: str) -> dict:
     return out
 
 
-# --- OAuthMultilogin + DBSC (NCrypt TPM) + HPKE — روشِ AIStudio2API ---
+
 def _ais_accept_lang_header(langs: str) -> str:
     items = [x.strip() for x in str(langs or "").split(",") if x.strip()]
     if not items:
@@ -3119,8 +3117,8 @@ def aistudio_system_accounts():
         return []
     system = (platform.system() or "").lower()
     if system != "windows":
-        # v1.14.545 — اسکنِ مرورگرهای سیستم فقط ویندوز؛ لینوکس/مک
-        # با افزونهٔ کوکی + paste کار میکند (سفارشِ کاربر).
+
+
         return []
     out = []
     if system == "windows":
@@ -3157,7 +3155,7 @@ def aistudio_system_accounts():
         out += _ais_firefox_accounts()
     except Exception:
         pass
-    # مرورگرِ خودِ اپ (waasolver/Camoufox) — پروفایلِ فایرفاکسی
+
     try:
         out += _ais_own_ff_accounts()
     except Exception:

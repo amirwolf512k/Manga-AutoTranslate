@@ -186,7 +186,7 @@ def main():
     except Exception:
         pass
     args = build_arg_parser().parse_args()
-    # Keep long chapter lists out of command-line length limits (especially Windows).
+
     _url_file = os.environ.get("MANGA_JOB_URLS")
     if args.input == "mt-job-urls" and _url_file:
         with open(_url_file, encoding="utf-8") as handle:

@@ -2505,8 +2505,8 @@ class _MangaTranslatorBody_95:
                     _c3 = None
                 if _c3 is not None:
                     _c_pool.append(_c3)
-        # RapidOCR changes use_det/use_rec on every call. Never assign the
-        # same desktop CPU engine to two pages if a helper failed to load.
+
+
         if not _gpu_mode and not _on_android():
             _dev_spec = _dev_spec[:len(_c_pool)]
             self._ocr_img_parallel = len(_dev_spec) > 1

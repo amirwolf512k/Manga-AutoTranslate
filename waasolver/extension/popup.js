@@ -1,21 +1,21 @@
-// popup.js — یک دکمه: همهٔ جیمیل‌های لاگینِ مرورگر را تک‌تک پیدا می‌کند،
-// کوکی‌ها را می‌گیرد و خروجی base64 تحویل می‌دهد.
-//
-// کشفِ حساب‌ها سه لایه دارد (اولین لایه‌ای که ایمیل واقعی داد برنده است):
-//   ۱) fetch مستقیم از پاپ‌آپ (کرومِ دسکتاپ معمولاً همین‌جا کوکی ضمیمه می‌کند)
-//   ۲) fetch از سرویس‌ورکر پس‌زمینه
-//   ۳) بازکردن خودِ سایت aistudio.google.com/?authuser=N در تب و خواندن ایمیل از صفحه
-//      (مطمئن‌ترین راه برای کروم کاناریِ اندروید)
-//
-// نکتهٔ کلیدی: صفحهٔ AI Studio وقتی لاگین است، ایمیلِ حسابِ همان authuser را در
-// کلید "oPEP7c" داخل HTML اولیه می‌نویسد؛ برای authuserِ ناموجود همان حسابِ
-// پیش‌فرض (authuser 0) نشان داده می‌شود — پس با تکراری‌شدن ایمیل می‌فهمیم حسابِ
-// بعدی وجود ندارد و می‌ایستیم.
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 const AI_URL = "https://aistudio.google.com/";
 const MAX_AUTHUSER = 9;
 
-/* ------------------------------ helpers ------------------------------ */
+
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
@@ -106,7 +106,7 @@ async function tabProbe(n, onStatus) {
         return String(email).toLowerCase();
       }
     } catch (e) {
-      // صفحه هنوز آماده نیست — دوباره تلاش می‌کنیم
+
     }
     await sleep(800);
   }
@@ -114,10 +114,10 @@ async function tabProbe(n, onStatus) {
   return null;
 }
 
-/* --------------------------- account discovery ------------------------ */
+
 
 async function discoverAccounts(setStatus) {
-  // لایهٔ ۱: fetch از خود پاپ‌آپ
+
   let first = null;
   try { first = await fetchProbe(0); } catch (e) { first = null; }
   if (first) {
@@ -132,7 +132,7 @@ async function discoverAccounts(setStatus) {
     return out;
   }
 
-  // لایهٔ ۲: fetch از سرویس‌ورکر
+
   first = await swProbe(0);
   if (first) {
     const out = [{ authuser: 0, email: first }];
@@ -145,7 +145,7 @@ async function discoverAccounts(setStatus) {
     return out;
   }
 
-  // لایهٔ ۳: خودِ سایت در تب باز می‌شود و ایمیل از صفحه خوانده می‌شود
+
   setStatus("busy", "بازکردن AI Studio برای جیمیل ۱ …", "کوکی در fetch ضمیمه نشد — سایت در تب باز و از صفحه خوانده می‌شود.");
   first = await tabProbe(0, setStatus);
   if (first) {
@@ -161,7 +161,7 @@ async function discoverAccounts(setStatus) {
   return [];
 }
 
-/* ------------------------------ cookies ------------------------------- */
+
 
 async function getJar(storeId) {
   const query = storeId ? { url: AI_URL, storeId: storeId } : { url: AI_URL };
@@ -172,7 +172,7 @@ async function getJar(storeId) {
   }
 }
 
-/* ------------------------------- UI ----------------------------------- */
+
 
 function setStatus(kind, title, detail) {
   document.getElementById("statusDot").className = "dot " + kind;
@@ -209,7 +209,7 @@ function toBase64(text) {
   return btoa(bin);
 }
 
-/* ------------------------------- main --------------------------------- */
+
 
 async function grabAll(setStatus) {
   const jar = await getJar();
@@ -218,7 +218,7 @@ async function grabAll(setStatus) {
   }
   const found = await discoverAccounts(setStatus);
   if (!found.length) {
-    // هیچ لایه‌ای ایمیل نگرفت — ولی کوکیِ لاگین هست؛ یک حسابِ بدون نام ذخیره می‌شود
+
     return { accounts: [{ email: "", authuser: 0, cookies: jar }], jar: jar };
   }
   return {

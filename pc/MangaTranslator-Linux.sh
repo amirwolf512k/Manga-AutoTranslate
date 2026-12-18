@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -u
 
-REPO="amirwolf512k/Manga-AutoTranslate"
+REPO="amirwolf5122/Manga-AutoTranslate"
 SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 if [ -f "$SELF_DIR/manga_app.py" ]; then
     APP="$SELF_DIR"
@@ -30,13 +30,13 @@ if [ ! -f "$APP/manga.py" ]; then
 import os, sys, urllib.request
 app = sys.argv[1]
 mirrors = [
-    "https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/",
-    "https://gh-proxy.com/raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/",
-    "https://cdn.jsdelivr.net/gh/amirwolf512k/Manga-AutoTranslate@main/",
+    "https://raw.githubusercontent.com/amirwolf5122/Manga-AutoTranslate/main/",
+    "https://gh-proxy.com/raw.githubusercontent.com/amirwolf5122/Manga-AutoTranslate/main/",
+    "https://cdn.jsdelivr.net/gh/amirwolf5122/Manga-AutoTranslate@main/",
 ]
-# فقط ۴ فایلِ لازم برای اجرا: manga.py لودرِ خودترمیم است و
-# manga_sections/ را خودش دانلود میکند؛ فونت و بستههای موتور هم
-# موقعِ اجرا میآیند. زیپِ کاملِ ریپو دیگر لازم نیست.
+
+
+
 files = {
     "manga.py": b"APP_VER",
     "manga_app.py": b"def run_web",
@@ -89,7 +89,7 @@ if ! "$PY" -c "import gradio" >/dev/null 2>&1; then
     "$PY" -m pip install -q --prefer-binary gradio || echo "[!] gradio نصب نشد"
 fi
 if ! "$PY" -c "import cv2" >/dev/null 2>&1; then
-    # فقط wheel — بیلدِ سورس (بدونِ کامپایلر / پایتونِ free-threaded) ممنوع
+
     "$PY" -m pip install -q --only-binary=:all: opencv-python-headless pillow numpy || true
 fi
 if ! "$PY" -c "import cv2" >/dev/null 2>&1; then

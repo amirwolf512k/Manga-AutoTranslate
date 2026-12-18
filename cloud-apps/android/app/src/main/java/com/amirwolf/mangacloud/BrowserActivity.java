@@ -514,8 +514,8 @@ public class BrowserActivity extends Activity {
         } catch (Exception ignored) {}
 
         web.setWebViewClient(new WebViewClient() {
-            
-            
+
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri u = request.getUrl();
@@ -721,8 +721,8 @@ public class BrowserActivity extends Activity {
         }
     }
 
-    
-    
+
+
     private static String fixSiteUrl(String u) {
         try {
             if (u == null || !u.startsWith("http")) return u;
@@ -2606,10 +2606,10 @@ public class BrowserActivity extends Activity {
     }
 
 
-    
-    
-    
-    
+
+
+
+
 
     private void maybeCaptureAis(final WebView view, String url) {
         try {

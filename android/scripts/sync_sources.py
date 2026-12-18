@@ -27,7 +27,7 @@ for n in names:
 shutil.copy2(os.path.join(SRC_SEC, "retouch_core.py"), os.path.join(DST_SEC, "retouch_core.py"))
 print("کپی شد: manga_sections (%d فایل + retouch_core)" % len(names))
 
-# Extract _MT_SOURCE_JS from manga_app.py into android/app/src/main/assets/sources.html
+
 with open(os.path.join(ROOT, "manga_app.py"), "r", encoding="utf-8") as f:
     app_src = f.read()
 m = re.search(r'_MT_SOURCE_JS\s*=\s*r"""(.*?)"""', app_src, re.S)

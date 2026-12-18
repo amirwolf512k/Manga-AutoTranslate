@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+
 """Reader corrections. One worker per viewer, one provider call per ready batch."""
 from collections import deque
 import secrets
@@ -90,9 +90,9 @@ def _fint(v, d=0):
         return d
 
 
-# ---------------------------------------------------------------------------
-# محدودسازی ناحیه روی تصویرِ زندهٔ نمایشگر (وب: برش‌های ۲۰۰۰ پیکسلی)
-# ---------------------------------------------------------------------------
+
+
+
 def _rect_from_fractions_web(page_img, live_img, k, fx, fy, fw, fh, sliced=True):
     lh, lw = live_img.shape[:2]
     k = max(0, int(k or 0))
@@ -145,7 +145,7 @@ class _Session:
         threading.Thread(target=self._worker, daemon=True,
                          name="mt-retouch-" + token[:8]).start()
 
-    # -- مسیرها ------------------------------------------------------------
+
     def _live_dir(self):
         c = self.ctx
         if c.get("live_dir"):
@@ -212,7 +212,7 @@ class _Session:
         return "", 0
 
     def _slot_of_page(self, page_i):
-        # شمارهٔ اسلاتِ زندهٔ همین صفحه برای بروزرسانیِ live
+
         if self.ctx.get("platform") == "android":
             j = self.ctx.get("job") or {}
             imgs = list(j.get("images") or [])
@@ -221,7 +221,7 @@ class _Session:
             return 0
         return page_i + 1
 
-    # -- رویدادها ----------------------------------------------------------
+
     def _emit(self, obj):
         with self.event_lock:
             self.ev_seq += 1
@@ -235,7 +235,7 @@ class _Session:
             return {"ok": True, "off": self.ev_seq, "phase": self.phase,
                     "data": "\n".join(json.dumps(x, ensure_ascii=False) for x in rows)}
 
-    # -- موتور -------------------------------------------------------------
+
     def _engine(self):
         if self.closed:
             return None
@@ -317,8 +317,8 @@ class _Session:
         return inst
 
     def _switch_model(self, change):
-        # Only the worker can change the active engine. Never forward the old
-        # provider's key or endpoint to another provider.
+
+
         if change.get("model") == "__initial__":
             cfg = dict(self.initial_cfg)
         else:
@@ -429,7 +429,7 @@ class _Session:
             self.phase = "idle"
             self.last_busy = time.time()
 
-    # -- فاز‌ها -------------------------------------------------------------
+
     def _imread(self, path):
         m = _manga()
         try:
@@ -438,14 +438,14 @@ class _Session:
             return None
 
     def _process(self, batch):
-        # ۱) آماده‌سازی موتور
+
         self.phase = "engine"
         for it in batch:
             self._emit({"kind": "region", "rid": it["rid"],
                         "phase": "queued"})
         inst = self._engine()
 
-        # ۲) گروه‌بندی بر اساس صفحه
+
         by_page = {}
         for it in batch:
             pk = it["page_key"]
@@ -457,7 +457,7 @@ class _Session:
             if st is not None:
                 page_states.append(st)
 
-        # ۳) یک درخواستِ ترجمه برای همهٔ متنهای این نوبت
+
         all_items = []
         for st in page_states:
             for ent in st["entries"]:
@@ -467,7 +467,7 @@ class _Session:
         if all_items and not self.closed:
             self._translate_turn(inst, all_items)
 
-        # ۴) رندر و نوشتن
+
         for st in page_states:
             if self.closed:
                 return
@@ -687,8 +687,8 @@ class _Session:
                    all(str(r.translated_text or "").strip() for r in ent["regions"])]
         if not entries or self.closed:
             return
-        # A failed translation must never leave an empty balloon. Confine
-        # both inpainting and rendering to confirmed, translated rectangles.
+
+
         self.phase = "clean"
         regs = [r for ent in entries for r in ent["regions"]]
         for ent in entries:
@@ -717,7 +717,7 @@ class _Session:
             if os.path.isfile(tmp):
                 os.unlink(tmp)
 
-        # به‌روزرسانی live و برش‌های نمایشگر
+
         slot = self._slot_of_page(st["page_i"])
         live_path = st.get("live_path") or ""
         live_dir = self._live_dir()
@@ -731,8 +731,8 @@ class _Session:
             except Exception:
                 pass
 
-        # Android maps unsliced pages to themselves. Do not encode a second
-        # time as JPEG over a PNG or WebP output.
+
+
         slices = [sl for sl in (st.get("slices") or [])
                   if os.path.abspath(sl["p"]) != os.path.abspath(page_path)]
         if slices:
@@ -750,9 +750,9 @@ class _Session:
                         "page_path": str(page_path)})
 
 
-# ---------------------------------------------------------------------------
-# نوشتنِ فایلِ زندهٔ نمایشگر (هم‌قالبِ _write_live_now موتور)
-# ---------------------------------------------------------------------------
+
+
+
 def _live_write(d, slot, bgr):
     import cv2
     from PIL import Image
@@ -767,7 +767,7 @@ def _live_write(d, slot, bgr):
             out, format="JPEG", quality=80, optimize=True, progressive=True)
     except Exception:
         cv2.imwrite(out, bgr, [cv2.IMWRITE_JPEG_QUALITY, 80])
-    # Readers display the split files, not just the full live page.
+
     if bgr.shape[0] > 2000:
         _rewrite_slices([{"p": os.path.join(d, "w_%04d_%d.jpg" % (slot, 1 + y//2000)),
                           "y0": y, "y1": min(y+2000, bgr.shape[0])}
@@ -826,9 +826,9 @@ def _imwrite_fallback(path, bgr):
         pass
 
 
-# ---------------------------------------------------------------------------
-# API یکپارچه
-# ---------------------------------------------------------------------------
+
+
+
 def api(op, params):
     params = dict(params or {})
     op = str(op or "").strip()
