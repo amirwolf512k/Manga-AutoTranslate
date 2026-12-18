@@ -993,7 +993,7 @@ class _MangaTranslatorBody_85:
                         mask[(extra > 0) & (core > 0)] = 255
 
     @staticmethod
-    def _cc_plain_ink(crop, gray, core):
+    def _cc_plain_ink(crop, gray, core, coarse=False):
         """Return a stroke mask and fill color only on a nearly solid background."""
         values = gray[core != 0]
         if values.size < 32:
@@ -1003,7 +1003,8 @@ class _MangaTranslatorBody_85:
             return None
         flat = cv2.inRange(gray, max(0, level - 6), min(255, level + 6))
         samples = crop[cv2.bitwise_and(flat, core) != 0]
-        if len(samples) < 0.60 * values.size:
+        required = .50 if coarse and level >= 245 else .60
+        if len(samples) < required * values.size:
             return None
 
         sample = samples[::max(1, len(samples) // 512)]
@@ -1018,6 +1019,15 @@ class _MangaTranslatorBody_85:
         area = stats[:, cv2.CC_STAT_AREA]
 
         strokes = (overlap >= 0.65 * area) & (area >= 2)
+        # When OCR spans the entire balloon, its closed rim can also
+        # overlap most of the text rectangle. Keep enclosing contours.
+        if coarse:
+            cx, cy, cw, ch = cv2.boundingRect(core)
+            x, y, w, h = stats[:, :4].T
+            enclosing = ((x <= cx + .12*cw) & (x+w >= cx + .88*cw)
+                         & (y <= cy + .12*ch) & (y+h >= cy + .88*ch)
+                         & (area < .18*w*h))
+            strokes[enclosing] = False
         strokes[0] = False
         if int(overlap[strokes].sum()) < max(10, values.size * 0.012):
             return None
@@ -1209,6 +1219,10 @@ class _MangaTranslatorBody_85:
         if len(light) < max(64, .45 * len(pixels)):
             return None
         tone = np.median(light, axis=0)
+        # On translucent or illustrated backgrounds preserve the model's
+        # shading. White highlights alone are not evidence of solid paper.
+        if tone.max() >= 240 and np.mean(np.ptp(pixels, axis=1) > 20) > .12:
+            return None
         close = np.max(np.abs(light - tone), axis=1) <= 14
         if close.sum() < .44 * len(pixels) or close.mean() < .68:
             return None
@@ -1281,7 +1295,17 @@ class _MangaTranslatorBody_85:
                         and _gate_default_off("MANGA_LAMA_ALL"))
             outlined = self._cc_outlined_caption(gray, m_tight, bx)
             bubble = job.get("det_class") in ("bubble", "text_bubble")
-            if bubble and job.get("has_ocr", False):
+            # A single polygon that covers virtually the entire detected
+            # balloon can include its rim and the colored art beyond it.
+            coarse = False
+            if bubble and len(polys) == 1:
+                bw = job.get("rx2", rx2) - job.get("rx1", rx1)
+                bh = job.get("ry2", ry2) - job.get("ry1", ry1)
+                # Long horizontal lines and vertical columns often fill
+                # their detector box even when the rim is far away.
+                coarse = (.5 * bh <= bw <= 2 * bh
+                          and cv2.contourArea(polys[0]) >= .75 * bw * bh)
+            if bubble and job.get("has_ocr", False) and not coarse:
                 shaded = self._cc_shaded_letters(crop, gray, m_tight, polys)
                 if shaded is not None:
                     left, top, right, bottom = bx
@@ -1326,7 +1350,7 @@ class _MangaTranslatorBody_85:
             vertical = (job.get("det_class") == "text_free" and job.get("has_ocr")
                         and all(np.ptp(p[:, 1]) > 1.6 * np.ptp(p[:, 0]) for p in polys))
             if not outlined and (bubble or vertical):
-                plain = self._cc_plain_ink(crop, gray, m_tight)
+                plain = self._cc_plain_ink(crop, gray, m_tight, coarse=coarse)
                 if plain is not None:
                     strokes, color = plain
                     left, top, right, bottom = bx

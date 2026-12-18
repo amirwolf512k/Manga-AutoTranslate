@@ -118,6 +118,23 @@ class Cleanup(unittest.TestCase):
         page[:, 80:] += 30
         self.assertIsNone(MangaTranslator._cc_paper_tone(page, core))
 
+    def test_whole_bubble_ocr_preserves_small_rim_on_colored_art(self):
+        page = np.full((130, 170, 3), (170, 202, 221), np.uint8)
+        cv2.ellipse(page, (85, 65), (36, 27), 0, 0, 360, (255, 255, 255), -1)
+        cv2.ellipse(page, (85, 65), (36, 27), 0, 0, 360, (0, 0, 0), 2)
+        expected = page.copy()
+        cv2.putText(page, "YEP!", (65, 71), 0, .54, (0, 0, 0), 1)
+        polys = [np.array([[52, 41], [118, 41], [118, 89], [52, 89]], np.float32)]
+        job = dict(x1=42, y1=30, x2=128, y2=100, rx1=48, ry1=38, rx2=122, ry2=92,
+                   polys=polys, has_ocr=True, det_class="text_bubble")
+        t = object.__new__(MangaTranslator)
+        t.clean_method = "lama-manga"
+        t.use_lama = True
+        with patch.dict("os.environ", {"MANGA_LAMA_ALL": "1"}), \
+                patch.object(t, "_cc_lama_call", side_effect=lambda c, m: np.full_like(c, 255)):
+            self.assertEqual(t._cc_clean_job(page, job), "lama")
+        np.testing.assert_array_equal(page, expected)
+
     def test_tinted_lama_cannot_leave_dark_letters_on_solid_white(self):
         page = np.full((210, 380, 3), 255, np.uint8)
         cv2.putText(page, "HELLO", (81, 137), 0, 2, (0, 0, 0), 4)
