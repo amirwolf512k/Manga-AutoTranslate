@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.582"
+APP_VER = "1.14.583"
 
 
 
@@ -7222,6 +7222,10 @@ _MT_SOURCE_JS = r"""
     .chap .cGrow small{margin-inline-start:auto;font-size:11.5px;color:var(--muted);font-weight:500;direction:rtl;unicode-bidi:isolate;white-space:nowrap;flex:none}
     .chap .lockTag{flex:1 0 100%;font-size:11.5px;font-weight:700;padding:5px 10px;border-radius:9px;background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.35);color:#fde68a;direction:rtl;text-align:right}
     .chap button.lockBtn{background:rgba(251,191,36,.14);border-color:rgba(251,191,36,.4);color:#fde68a;font-weight:700}
+    .seriesCard h2{overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%}
+    .navBar{flex-wrap:wrap;min-width:0;max-width:100%}
+    .navBar>*{min-width:0;max-width:100%}
+    footer{max-width:100%;overflow:hidden;text-overflow:ellipsis}
     .chap button:not(.cGrow){flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:8px 4px;font-size:12px}
     .chap button.done{background:#153b37;color:#9ff8e6;border-color:rgba(100,234,208,.35)}
     .chap select.edition{max-width:100%;font-size:11.5px;padding:6px 8px;color:#ffb8da;border-radius:9px}
@@ -7286,7 +7290,7 @@ _MT_SOURCE_JS = r"""
         <button id="back" type="button" class="tiny">برگشت</button>
         <div class="topTitleWrap"><strong>منابع</strong></div>
         <div class="navBar"></div>
-        <button id="mobUrl" type="button" class="mobOnly tiny" title="باز کردن با لینک">🔗</button>
+        <button id="mobUrl" type="button" class="mobOnly tiny" title="جست‌وجو">🔍</button>
         <button id="mobAge" type="button" class="mobOnly tiny">۱۸+</button>
         <button id="closeMob" type="button" class="mobOnly tiny" aria-label="بستن">✕</button>
       </header>
@@ -7351,8 +7355,8 @@ _MT_SOURCE_JS = r"""
   }
   function chapterText(c){
     if(!c)return '';
-    let base=c.number!=null&&c.number>=0?'فصل '+fa(c.number):c.name;
-    if(c.number==null){const m=String(c.name||'').match(/(\d+(?:\.\d+)?)/);if(m)base='فصل '+fa(+m[1])}
+    let base=c.number!=null&&c.number>=0?fa(c.number)+'📖':c.name;
+    if(c.number==null){const m=String(c.name||'').match(/(\d+(?:\.\d+)?)/);if(m)base=fa(+m[1])+'📖'}
     return isLockedChap(c)?'🔒 '+base:base
   }
   const identity=(r,c)=>r[3]+'|'+c.url;
@@ -7436,9 +7440,13 @@ _MT_SOURCE_JS = r"""
 
   function openByUrlPrompt(){
     if(!sources){notify('لطفاً لحظه‌ای صبر کنید تا منابع بارگذاری شوند.');return}
-    const raw=(window.prompt('لینک صفحهٔ اثر در یکی از سایت‌ها (مثلاً Comix، XCOMIC، MangaFire):')||'').trim();
+    const raw=(window.prompt('لینک اثر، اسم مانهوا یا اسم سایت را بنویس:')||'').trim();
     if(!raw)return;
-    let u;try{u=new URL(raw)}catch(e){notify('لینک معتبر نیست.');return}
+    let u;try{u=new URL(raw)}catch(e){
+      const site=sources.find(r=>r[0].toLowerCase()===raw.toLowerCase())||sources.find(r=>r[0].toLowerCase().includes(raw.toLowerCase()));
+      if(site){go(site,false);return}
+      mode='popular';query=raw;searchWorks=true;directory();return;
+    }
     const host=u.hostname.replace(/^www\./,'').toLowerCase();
     const matched=sources.find(r=>{try{return new URL(r[1]).hostname.replace(/^www\./,'').toLowerCase()===host||(host.includes('comix.')&&r[0]==='Comix')||(host.includes('xcomic')&&r[0]==='XCOMIC')||(host.includes('comik.to')&&r[0]==='XCOMIC')}catch(e){return false}});
     if(!matched){notify('این سایت در کاتالوگ پیدا نشد.');return}
@@ -7484,7 +7492,7 @@ _MT_SOURCE_JS = r"""
       }
     }
     sideFoot.replaceChildren();
-    button(sideFoot,'🔗 باز کردن با لینک',openByUrlPrompt);
+    button(sideFoot,'🔍 جست‌وجو',openByUrlPrompt);
     const ageBtn=button(sideFoot,adult?'🔞 ۱۸+ روشن':'🔞 ۱۸+ خاموش',()=>{
       if(busy)return;adult=!adult;write('mtAdult',adult);sources=null;source=book=null;directory()
     },'adult'+(adult?' on':''));
@@ -7713,9 +7721,9 @@ _MT_SOURCE_JS = r"""
   function remember(cache,key,value,limit){if(cache.size>=limit)cache.delete(cache.keys().next().value);cache.set(key,value)}
 
   async function photo(r,c,force=false){
-    const key=identity(r,c);if(thumbs.has(key))return thumbs.get(key);
+    const key=identity(r,c);if(!force&&thumbs.has(key))return thumbs.get(key);
     if(!force&&c.cover&&/^https?:/.test(c.cover))return c.cover;
-    const stored=await IDB.get('th|'+key,COVER_TTL);
+    const stored=force?null:await IDB.get('th|'+key,COVER_TTL);
     if(stored){remember(thumbs,key,stored,400);return stored}
     const data=await api('cover',{source:r[3],origin_name:r[0],origin_lang:r[2],manga:c.id,url:c.url});
     if(data.cover){remember(thumbs,key,data.cover,400);IDB.set('th|'+key,data.cover)}
