@@ -537,7 +537,7 @@ _NEKO2D_JS = r"""/* Neko2D v18 — خوراکی، پروانه، برف و گل�
       if (inf.pct < lastPct - 0.06 && t > backCool && !away && !hideTill && state !== 'sleep') { backCool = t + 45000; setReact('look', 3400, 'back', 3000); }
       lastPct = inf.pct;
       lastY = inf.y; lastScrollT = t; lastInput = t; pillT = t;
-      if (react && IDLE_ACTS[react] && reactTill - t > 300) reactTill = t + 300;
+      if (react && IDLE_ACTS[react] && scrollV > 1.6 && reactTill - t > 300) reactTill = t + 300;
       updatePill(inf);
       if (state === 'sleep') wake();
     }
@@ -1024,7 +1024,7 @@ _NEKO2D_JS = r"""/* Neko2D v18 — خوراکی، پروانه، برف و گل�
       if (hideTill && t > hideTill) comeBack('back');
       if (sayTill && t > sayTill) { sayEl.classList.remove('show'); sayTill = 0; }
       if (pillT && t - pillT > 4500) pill.classList.add('dim'); else pill.classList.remove('dim');
-      if (S === 'idle' && t > nextIdleAct && t - lastInput > 3500) { idleAct(pick(['sing', 'dance', 'look', 'wave', 'sway', 'nod', 'stretch', 'box', 'scratch', 'nekopaw', 'love', 'walk', 'walk', 'jump', 'spin', 'sway', 'nod', 'look', 'nekopaw', 'wave', 'dance'])); nextIdleAct = t + rnd(8000, 15000); }
+      if (S === 'idle' && t > nextIdleAct && (t - lastInput > 3500 || (scrollV < 0.5 && t - lastScrollT > 900))) { idleAct(pick(['sing', 'dance', 'look', 'wave', 'sway', 'nod', 'stretch', 'box', 'scratch', 'nekopaw', 'love', 'walk', 'walk', 'jump', 'spin', 'sway', 'nod', 'look', 'nekopaw', 'wave', 'dance'])); nextIdleAct = t + rnd(8000, 15000); }
       // موقعِ خواندن هم خودش یه کاری می‌کند (بینِ اسکرولها، نه وسطِ اسکرولِ تند)
       if (S === 'idle' && t > nextReadAct && t - lastScrollT > 2500 && info().pct > 0.01) { idleAct(pick(['nod', 'sway', 'look', 'sing', 'nekopaw', 'stretch', 'scratch', 'wave', 'love', 'nod', 'sway', 'dance', 'spin'])); if (Math.random() < 0.45) sayK('read', 3000); nextReadAct = t + rnd(20000, 38000); nextIdleAct = t + rnd(9000, 16000); }
       if (S === 'idle' && t > nextChat) { sayK('read', 3200); nextChat = t + rnd(45000, 70000); }
@@ -1197,6 +1197,7 @@ _NEKO2D_JS = r"""/* Neko2D v18 — خوراکی، پروانه، برف و گل�
       var bd = t - blinkT, b = 0; if (bd < 170) b = bd < 80 ? bd / 80 : 1 - (bd - 80) / 90;
       T.lidL = lid >= 2 ? 2 : Math.max(lid, b); T.lidR = T.lidL;
       if (t > nextTwitch) { nextTwitch = t + rnd(3500, 9000); if (Math.random() < 0.5) spEarL.v += 0.3; else spEarR.v += 0.3; }
+      tg.ax = clamp(tg.ax, -0.62, 0.62);
       for (var k in tg) T[k] = tg[k];
     }
     function ease(dt) {
@@ -1237,7 +1238,10 @@ _NEKO2D_JS = r"""/* Neko2D v18 — خوراکی، پروانه، برف و گل�
       }
       var S = behave(dt); curS = S;
       setTargets(S, dt); ease(dt);
-      flip += clamp(facing - flip, -dt * 5.2, dt * 5.2); if (Math.abs(facing - flip) < 0.01) flip = facing;
+      if (curS !== 'walk' && curS !== 'yarn' && curS !== 'eat' && curS !== 'spin' && !held) facing = 1;
+      if (facing !== flip && (flip === 1 || flip === -1) && (facing === 1 || facing === -1)) {
+        flip = facing; P.hop -= reduced ? 0 : 12; P.sq = Math.max(P.sq, 0.45); spHairL.v += 2.5 * facing; spHairR.v += 2.5 * facing; spHem.v += 2 * facing;
+      } else { flip += clamp(facing - flip, -dt * 9, dt * 9); if (Math.abs(facing - flip) < 0.02) flip = facing; }
       showBack = Math.cos(turnA) < 0;
       var dh = P.hop - lastHop; lastHop = P.hop; if (Math.abs(dh) > 0.05) shoveAll(0, -dh);
       var da = P.ax - lastAx; lastAx = P.ax; spHairL.v -= da * 16; spHairR.v -= da * 16; spLockL.v -= da * 11; spLockR.v -= da * 11; spBang.v -= da * 5;
