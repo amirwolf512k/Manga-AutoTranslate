@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.592"
+APP_VER = "1.14.593"
 
 
 
@@ -7069,7 +7069,7 @@ _MT_SOURCE_JS = r"""
     #saved{background:linear-gradient(135deg,#3b1d45,#26122e);color:#ffc2e0;font-weight:700;white-space:nowrap;border:1px solid rgba(255,142,198,.3);border-radius:14px;padding:12px 18px}
     #saved:hover{border-color:rgba(255,142,198,.65)}
 
-    dialog{margin:0;inset:0;padding:0;width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;border:0;border-radius:0;background:radial-gradient(circle at 80% 0%,rgba(92,38,130,.24),transparent 42%),radial-gradient(circle at 10% 100%,rgba(20,104,116,.18),transparent 42%),var(--bg);color:var(--text);overflow:hidden}
+    dialog{margin:0;inset:0;padding:0;width:100%;max-width:100vw;overflow-x:hidden;height:100vh;height:100dvh;max-width:none;max-height:none;border:0;border-radius:0;background:radial-gradient(circle at 80% 0%,rgba(92,38,130,.24),transparent 42%),radial-gradient(circle at 10% 100%,rgba(20,104,116,.18),transparent 42%),var(--bg);color:var(--text);overflow:hidden}
     dialog[open]{display:grid;grid-template-columns:238px minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr) auto;grid-template-areas:"side top" "side warn" "side info" "side main" "side foot"}
     dialog::backdrop{background:rgba(2,4,10,.9)}
     .shellSide{grid-area:side;background:rgba(10,14,27,.94);border-left:1px solid var(--line);display:flex;flex-direction:column;padding:16px 12px;gap:14px;overflow-y:auto}
@@ -7114,7 +7114,7 @@ _MT_SOURCE_JS = r"""
     @keyframes spin{to{transform:rotate(360deg)}}
     @keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
 
-    main{grid-area:main;overflow-y:auto;overscroll-behavior:contain;padding:16px 24px 36px;scrollbar-color:#354368 transparent}
+    main{grid-area:main;overflow-y:auto;overflow-x:hidden;min-width:0;max-width:100%;box-sizing:border-box;overscroll-behavior:contain;padding:16px 24px 36px;scrollbar-color:#354368 transparent}
     footer{grid-area:foot;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:11px 24px;background:rgba(10,14,27,.95);backdrop-filter:blur(14px);border-top:1px solid var(--line)}
     footer:empty,[hidden]{display:none!important}
     .grow{flex:1;min-width:0}
@@ -7276,7 +7276,9 @@ _MT_SOURCE_JS = r"""
       .seriesCard{padding:12px;gap:12px}
       .seriesCard img{width:64px}
       .seriesCard h2{font-size:15.5px}
-      .shelf{grid-template-columns:1fr}
+      .shelf{grid-template-columns:minmax(0,1fr)}
+      .shelf>*{min-width:0;max-width:100%}
+      .chap{width:100%}
     }
     </style>
     <div class="launch"><button id="start" type="button"><span>منابع و فصل‌ها</span><small>انتخاب سایت، جست‌وجو، تاریخچه و دریافت فصل‌ها</small><span>‹</span></button><button id="saved" type="button">نشانک‌ها</button></div>
