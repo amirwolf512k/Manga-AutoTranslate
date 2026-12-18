@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.593"
+APP_VER = "1.14.594"
 
 
 
@@ -7069,7 +7069,8 @@ _MT_SOURCE_JS = r"""
     #saved{background:linear-gradient(135deg,#3b1d45,#26122e);color:#ffc2e0;font-weight:700;white-space:nowrap;border:1px solid rgba(255,142,198,.3);border-radius:14px;padding:12px 18px}
     #saved:hover{border-color:rgba(255,142,198,.65)}
 
-    dialog{margin:0;inset:0;padding:0;width:100%;max-width:100vw;overflow-x:hidden;height:100vh;height:100dvh;max-width:none;max-height:none;border:0;border-radius:0;background:radial-gradient(circle at 80% 0%,rgba(92,38,130,.24),transparent 42%),radial-gradient(circle at 10% 100%,rgba(20,104,116,.18),transparent 42%),var(--bg);color:var(--text);overflow:hidden}
+    dialog{margin:0;inset:0;padding:0;width:100%;max-width:100vw;overflow-x:hidden;height:100vh;height:100dvh;max-height:100dvh;box-sizing:border-box;border:0;border-radius:0;background:radial-gradient(circle at 80% 0%,rgba(92,38,130,.24),transparent 42%),radial-gradient(circle at 10% 100%,rgba(20,104,116,.18),transparent 42%),var(--bg);color:var(--text);overflow:hidden}
+    dialog *{box-sizing:border-box}
     dialog[open]{display:grid;grid-template-columns:238px minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr) auto;grid-template-areas:"side top" "side warn" "side info" "side main" "side foot"}
     dialog::backdrop{background:rgba(2,4,10,.9)}
     .shellSide{grid-area:side;background:rgba(10,14,27,.94);border-left:1px solid var(--line);display:flex;flex-direction:column;padding:16px 12px;gap:14px;overflow-y:auto}
@@ -7249,7 +7250,7 @@ _MT_SOURCE_JS = r"""
     #toast:empty{display:none}
 
     @media(max-width:820px){
-      dialog[open]{grid-template-columns:1fr;grid-template-rows:auto auto auto minmax(0,1fr) auto auto;grid-template-areas:"top" "warn" "info" "main" "foot" "dock"}
+      dialog[open]{grid-template-columns:minmax(0,1fr);width:100%;max-width:100vw;grid-template-rows:auto auto auto minmax(0,1fr) auto auto;grid-template-areas:"top" "warn" "info" "main" "foot" "dock"}
       .shellSide{display:none}
       .mobOnly{display:inline-flex}
       .shellTop{padding:9px 12px;gap:8px}
