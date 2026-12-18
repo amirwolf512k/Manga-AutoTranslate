@@ -440,7 +440,7 @@ _KY_LAST_CACHE_PRUNE = 0.0
 
 
 def _ky_meta_cache_dir():
-    d = _ky_cache_root() / "meta_cache_v4"
+    d = _ky_cache_root() / "meta_cache_v5"
     d.mkdir(mode=0o700, parents=True, exist_ok=True)
     return d
 
@@ -452,7 +452,7 @@ def _ky_disk_cache_prune():
         return
     _KY_LAST_CACHE_PRUNE = now
     try:
-        for old_name in ("meta_cache_v1", "meta_cache_v2", "meta_cache_v3"):
+        for old_name in ("meta_cache_v1", "meta_cache_v2", "meta_cache_v3", "meta_cache_v4"):
             old_dir = _ky_cache_root() / old_name
             if old_dir.is_dir() and not old_dir.is_symlink():
                 _ky_shutil.rmtree(old_dir, ignore_errors=True)
@@ -854,6 +854,7 @@ def _md_browse(row, payload):
     ]
     if payload.get("adult"):
         params.extend([("contentRating[]", "erotica"), ("contentRating[]", "pornographic")])
+    params.append(("hasAvailableChapters", "true"))
     if lang and lang != "all":
         params.append(("availableTranslatedLanguage[]", lang))
     if q:
@@ -1986,20 +1987,12 @@ def _mf_browse(row, payload):
         params.append(("order[chapter_updated_at]", "desc"))
     else:
         params.append(("order[views_30d]", "desc"))
-    url = ch._mf_signed_url("/api/titles", params)
-    r = _ky_resilient(
-        url,
-        headers={"Accept": "application/json", "Referer": "https://mangafire.to/"},
-        timeout=16.0,
-        impersonate=True,
-        expect="json",
-    )
-    if not r:
+    data = ch._mf_api("/api/v2/titles", params)
+    if not data:
         raise _KYMessage("ارتباط با MangaFire برقرار نشد.")
-    data = _ky_json.loads(r.text)
     cards = []
-    for item in data.get("items") or []:
-        hid = str(item.get("hid") or "")
+    for item in data.get("data") or []:
+        hid = str(item.get("id") or "")
         slug = str(item.get("slug") or "")
         title = str(item.get("title") or "")
         if not hid or not title:
@@ -2008,8 +2001,8 @@ def _mf_browse(row, payload):
         poster = item.get("poster") or {}
         cover = poster.get("medium") or poster.get("large") or poster.get("small") or ""
         last = None
-        lc = item.get("latestChapter")
-        up = _ky_parse_ts(item.get("chapterUpdatedAt") or "")
+        lc = item.get("latest_chapter") or item.get("latestChapter")
+        up = _ky_parse_ts(item.get("chapter_updated_at") or item.get("chapterUpdatedAt") or "")
         if lc is not None:
             try:
                 num = float(lc)
@@ -2020,9 +2013,9 @@ def _mf_browse(row, payload):
         elif up > 0:
             last = {"name": "فصل‌ها", "number": None, "url": link, "uploaded": up}
         cards.append(_ky_register_card(sid, title, link, cover=cover, ref=hid, mode="py", last=last))
-    has_next = bool((data.get("meta") or {}).get("hasNext"))
+    meta = data.get("meta") or {}
+    has_next = bool(meta.get("has_more") or meta.get("hasNext") or page < int(meta.get("last_page") or 1))
     return {"cards": cards, "more": has_next, "proxy": False}
-
 
 def _mf_chapters(row, mid):
     _part = False
@@ -2037,27 +2030,23 @@ def _mf_chapters(row, mid):
     ch_mod = _ky_chapter_reader()
     rows = []
     page = 1
-    while page <= 15:
-        cu = ch_mod._mf_signed_url(
-            f"/api/titles/{hid}/chapters",
-            [("language", lang), ("sort", "number"), ("order", "desc"), ("page", str(page)), ("limit", "200")],
-        )
-        r = None
-        for _try in range(4):
-            r = _ky_resilient(
-                cu,
-                headers={"Accept": "application/json", "Referer": manga_url},
-                timeout=16.0,
-                impersonate=True,
-                expect="json",
-            )
-            if r:
+    while page <= 40:
+        data = None
+        for _try in range(3):
+            try:
+                data = ch_mod._mf_api(
+                    f"/api/v2/titles/{hid}/chapters",
+                    [("language", lang), ("order", "desc"), ("page", str(page)), ("limit", "200"), ("with_total", "1")],
+                    referer=manga_url,
+                )
+            except Exception:
+                data = None
+            if data:
                 break
-        if not r:
+        if not data:
             _part = bool(rows)
             break
-        data = _ky_json.loads(r.text)
-        items = data.get("items") or []
+        items = data.get("data") or []
         for item in items:
             cid_api = item.get("id")
             if not cid_api:
@@ -2068,8 +2057,7 @@ def _mf_chapters(row, mid):
             label = f"Chapter {num_str}" if num_str else (cname or "Chapter")
             if num_str and cname:
                 label = f"Chapter {num_str}: {cname}"
-            slug_part = manga_url.rstrip("/").rsplit("/", 1)[-1]
-            ch_url = f"https://mangafire.to/read/{slug_part}/{lang}/chapter-{num_str or cid_api}?cid={cid_api}"
+            ch_url = f"https://mangafire.to/chapter/{cid_api}"
             cid = _ky_stable_id(ch_url)
             _KY_CHAPTERS[(sid, mid, cid)] = ch_url
             rows.append(
@@ -2078,23 +2066,26 @@ def _mf_chapters(row, mid):
                     "name": label[:240],
                     "url": ch_url,
                     "number": float(num) if num is not None else None,
-                    "uploaded": _ky_parse_ts(item.get("createdAt")),
+                    "uploaded": _ky_parse_ts(item.get("created_at") or item.get("createdAt")),
                     "scanlator": str(item.get("type") or "")[:60],
                 }
             )
         meta = data.get("meta") or {}
-        if not items or page >= int(meta.get("lastPage") or 1):
+        last_page = int(meta.get("last_page") or meta.get("lastPage") or 1)
+        if not items or page >= last_page:
             break
+        if page == 40 and last_page > 40:
+            _part = True
         page += 1
     if not rows:
         raise _KYMessage("فصلی برای این زبان در MangaFire پیدا نشد.")
     grouped = _ky_group_chapters(rows)
-    latest = max(grouped, key=lambda r: r.get("uploaded") or 0, default=grouped[0])
+    numbered = [r for r in grouped if isinstance(r.get("number"), (int, float))]
+    latest = max(numbered, key=lambda r: r["number"]) if numbered else grouped[0]
     _res = {"chapters": grouped, "latest": latest, "adult": False}
     if _part:
         _res["partial"] = True
     return _res
-
 
 def _generic_cms_browse(row, payload):
     from bs4 import BeautifulSoup
@@ -2283,6 +2274,24 @@ def _generic_cms_chapters(row, mid):
             sess.close()
     if not nodes:
         nodes = soup.select("a[href*='chapter']")
+    # صفحه‌بندیِ فهرست فصل‌ها (Madara/Themesia): بقیهٔ صفحه‌ها را هم بگیر تا فهرست ناقص نماند
+    try:
+        page_links = []
+        for a in soup.select(".pagination a, .wp-pagenavi a, nav.navigation a, .page-numbers a, a.page-numbers"):
+            href = _ky_join(base + "/", a.get("href") or "")
+            if href and href.rstrip("/") != manga_url.rstrip("/") and href not in page_links and _ky_public_home(href):
+                page_links.append(href)
+        for href in page_links[:12]:
+            r_pg = _ky_resilient(href, headers={"Referer": manga_url}, timeout=14.0, impersonate=True, expect="html")
+            if not r_pg:
+                continue
+            pg_nodes = BeautifulSoup(r_pg.text, "html.parser").select(
+                ".wp-manga-chapter a, #chapterlist a, .eplister a, .chapter-list a, ul.main li a, .chapters a"
+            )
+            if pg_nodes:
+                nodes = list(nodes) + list(pg_nodes)
+    except Exception:
+        pass
 
     rows = []
     seen = set()
@@ -3009,9 +3018,11 @@ def _ky_details(row, mid):
             data.pop("partial", None)
         if data.get("chapters"):
             data["chapters"] = _ky_sort_chapters(data["chapters"])
-            top_ch = data["chapters"][0]
-            by_ts = max(data["chapters"], key=lambda r: r.get("uploaded") or 0)
-            data["latest"] = by_ts if (by_ts.get("uploaded") or 0) > 0 else top_ch
+            numbered = [r for r in data["chapters"] if isinstance(r.get("number"), (int, float))]
+            if numbered:
+                data["latest"] = max(numbered, key=lambda r: (r["number"], r.get("uploaded") or 0))
+            else:
+                data["latest"] = max(data["chapters"], key=lambda r: r.get("uploaded") or 0)
         if len(_KY_INFO) >= 600:
             _KY_INFO.pop(next(iter(_KY_INFO)), None)
         if data.get("partial"):

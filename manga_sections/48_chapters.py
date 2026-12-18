@@ -540,6 +540,87 @@ def _mf_signed_url(path: str, params=None) -> str:
     return f"https://mangafire.to{path}?{q}"
 
 
+_MF_SIGN_KEY = bytes.fromhex("094a0f89c9824dc1c39867de5ad376c0173f4f48554d3bed808732de70132e96")
+_MF_DATA_KEY = bytes.fromhex("b60ceae8b003f9d2e44e28cd96bc90b041c675b05a2062bbad46032ee2783ec7")
+
+
+def _mf_b36(n):
+    digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+    out = ""
+    while n:
+        n, r = divmod(n, 36)
+        out = digits[r] + out
+    return out or "0"
+
+
+def _mf_v2_url(path, params=None):
+    """MangaFire API v2: vrf = utl.{base36(epoch//600)}.{b64url(HMAC-SHA256)[:16]}"""
+    import base64 as _b64
+    import hashlib as _hl
+    import hmac as _hm
+    import time as _t
+    from urllib.parse import urlencode
+
+    params = list(params or [])
+    query = urlencode(params)
+    target = path + (("?" + query) if query else "")
+    period = _mf_b36(int(_t.time()) // 600)
+    mac = _hm.new(_MF_SIGN_KEY, f"{period}\n{target}".encode(), _hl.sha256).digest()
+    vrf = "utl." + period + "." + _b64.urlsafe_b64encode(mac).decode()[:16]
+    sep = "&" if query else "?"
+    return f"https://mangafire.to{path}?{query}{sep}vrf={vrf}" if query else f"https://mangafire.to{path}?vrf={vrf}"
+
+
+def _mf_decrypt(raw):
+    """x-enc:1 body = 12B IV + AES-256-GCM(raw-deflate JSON)."""
+    import zlib
+
+    iv, body = raw[:12], raw[12:]
+    plain = None
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        plain = AESGCM(_MF_DATA_KEY).decrypt(iv, body, None)
+    except Exception:
+        for mod in ("Cryptodome.Cipher.AES", "Crypto.Cipher.AES"):
+            try:
+                import importlib
+
+                AES = importlib.import_module(mod)
+                cipher = AES.new(_MF_DATA_KEY, AES.MODE_GCM, nonce=iv)
+                plain = cipher.decrypt_and_verify(body[:-16], body[-16:])
+                break
+            except Exception:
+                continue
+    if plain is None:
+        raise ValueError("رمزگشایی پاسخ MangaFire ممکن نشد.")
+    return zlib.decompress(plain, -15)
+
+
+def _mf_api(path, params=None, referer="https://mangafire.to/", stopped=None):
+    """GET MangaFire v2 with normal -> google-translate -> proxy fallback chain."""
+    url = _mf_v2_url(path, params)
+    r = _resilient_get(
+        url,
+        headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest", "Referer": referer},
+        timeout=16.0,
+        impersonate=True,
+        expect="any",
+        stopped=stopped,
+    )
+    if not r:
+        return None
+    raw = r.content or b""
+    enc = ""
+    try:
+        enc = str(r.headers.get("x-enc") or "")
+    except Exception:
+        pass
+    if enc == "1":
+        raw = _mf_decrypt(raw)
+    return json.loads(raw.decode("utf-8"))
+
+
 _COMIX_DEFAULT_HOSTS = ("https://comix.ws", "https://comix.li", "https://comix.st", "https://comix.to")
 _COMIX_HUB_CACHE = {"until": 0.0, "hosts": list(_COMIX_DEFAULT_HOSTS), "best": ""}
 _COMIX_KEY_LOCK = threading.RLock()
@@ -924,41 +1005,42 @@ def _extract_mangafire(url, stopped=None):
     host = (_chapter_split(url).hostname or "").lower()
     if "mangafire.to" not in host:
         return None
-    m_cid = re.search(r"[?&]cid=(\d+)", url)
-    if not m_cid:
-        m_cid = re.search(r"/(\d+)-chapter-", url)
-    cid = m_cid[1] if m_cid else ""
+    cid = ""
+    m = re.search(r"[?&]cid=([A-Za-z0-9]+)", url) or re.search(r"/chapter/([A-Za-z0-9]+)", url)
+    if m:
+        cid = m[1]
     if not cid:
         m_rd = re.search(r"/read/([a-zA-Z0-9]+)(?:-[^/]+)?/([^/]+)/chapter-([0-9]+(?:\.[0-9]+)?)", url)
         if m_rd:
             hid, lang, num = m_rd.groups()
-            cu = _mf_signed_url(
-                f"/api/titles/{hid}/chapters",
-                [("language", lang), ("sort", "number"), ("order", "desc"), ("page", "1"), ("limit", "200")],
-            )
-            rc = _resilient_get(cu, headers={"Accept": "application/json", "Referer": "https://mangafire.to/"}, timeout=16.0, impersonate=True, expect="json", stopped=stopped)
-            if rc:
-                for it in json.loads(rc.text).get("items") or []:
-                    if str(it.get("number")) == num or str(float(it.get("number") or -1)) == str(float(num)):
-                        cid = str(it.get("id") or "")
-                        break
+            page = 1
+            while page <= 15 and not cid:
+                data = _mf_api(
+                    f"/api/v2/titles/{hid}/chapters",
+                    [("language", lang), ("order", "desc"), ("page", str(page)), ("limit", "200"), ("with_total", "1")],
+                    stopped=stopped,
+                )
+                if not data:
+                    break
+                for it in data.get("data") or []:
+                    try:
+                        if float(it.get("number")) == float(num):
+                            cid = str(it.get("id") or "")
+                            break
+                    except Exception:
+                        continue
+                meta = data.get("meta") or {}
+                if page >= int(meta.get("last_page") or 1):
+                    break
+                page += 1
     if not cid:
         return None
-    pu = _mf_signed_url(f"/api/chapters/{cid}")
-    r = _resilient_get(
-        pu,
-        headers={"Accept": "application/json", "Referer": "https://mangafire.to/"},
-        timeout=16.0,
-        impersonate=True,
-        expect="json",
-        stopped=stopped,
-    )
-    if not r:
+    data = _mf_api(f"/api/v2/chapters/{cid}", [("x", "1")], stopped=stopped)
+    if not data:
         return None
-    pages = json.loads(r.text).get("data", {}).get("pages") or []
-    urls = _clean_urls([p.get("url") for p in pages if isinstance(p, dict)], "https://mangafire.to/")
+    pages = ((data.get("data") or {}).get("pages") or {}).get("items") or []
+    urls = _clean_urls([pg.get("url") for pg in pages if isinstance(pg, dict)], "https://mangafire.to/")
     return (urls, {"Referer": "https://mangafire.to/"}) if urls else None
-
 
 def _extract_mangadex(url, stopped=None):
     m = re.fullmatch(

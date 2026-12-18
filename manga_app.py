@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.574"
+APP_VER = "1.14.577"
 
 
 
@@ -7376,7 +7376,7 @@ _MT_SOURCE_JS = r"""
     if(!r||!c||!c.url)return;
     const key=identity(r,c);
     const prev=historyList.find(x=>x.key===key);
-    const entry={key,sid:r[3],id:c.id,title:c.title,url:c.url,origin:r.slice(0,5),adult:!!(c.adult||r[4]==='NSFW'),chapter:ch?{name:ch.name,url:ch.url,number:ch.number}:(prev?.chapter||null),last:c.last||prev?.last||null,time:Date.now()};
+    const entry={key,sid:r[3],id:c.id,title:c.title,url:c.url,origin:r.slice(0,5),adult:!!(c.adult||r[4]==='NSFW'),chapter:ch?{name:ch.name,url:ch.url,number:ch.number}:(prev?.chapter||null),last:c.last||prev?.last||null,cover:thumbs.get(key)||c.cover||prev?.cover||'',time:Date.now()};
     historyList=[entry,...historyList.filter(x=>x.key!==key)].slice(0,150);
     saveHistory();
   }
@@ -7389,8 +7389,9 @@ _MT_SOURCE_JS = r"""
   function save(r,c){
     const key=identity(r,c);
     if(!library[key]){
-      library[key]={sid:r[3],id:c.id,title:c.title,url:c.url,origin:r.slice(0,5),status:states[0],added:Date.now(),adult:c.adult||r[4]==='NSFW',last:c.last||null,seen:c.last?.url||'',read:null};
+      library[key]={sid:r[3],id:c.id,title:c.title,url:c.url,origin:r.slice(0,5),status:states[0],added:Date.now(),adult:c.adult||r[4]==='NSFW',last:c.last||null,seen:c.last?.url||'',read:null,cover:thumbs.get(key)||c.cover||''};
       note('به نشانک‌ها اضافه شد.');
+      if(!library[key].cover)photo(r,c).then(u=>{const row=library[key];if(u&&row&&!row.cover){row.cover=u;note()}}).catch(()=>{});
     }
     return library[key]
   }
@@ -7545,6 +7546,9 @@ _MT_SOURCE_JS = r"""
   }
   const cacheableOps=new Set(['catalog','browse','brief','chapters','cover']);
   async function api(op,args={}){
+    return Promise.race([apiInner(op,args),new Promise((_,rej)=>setTimeout(()=>rej(Error('پاسخ منبع خیلی طول کشید؛ دوباره تلاش کنید.')),120000))])
+  }
+  async function apiInner(op,args={}){
     const payload={op,adult,source:source?.[3],origin_name:source?.[0],origin_lang:source?.[2],manga:book?.id,manga_url:book?.url,...args};
     const refresh=!!args.refresh;
     delete payload.refresh;
@@ -7747,7 +7751,7 @@ _MT_SOURCE_JS = r"""
       if(String(err.message).includes('۱۸+')||String(err.message).includes('سنی'))throw err;
       const result=await api('browse',{source:r[3],origin_name:r[0],origin_lang:r[2],q:c.title||'',page:1});
       const tp=pathKey(c.url),tt=String(c.title||'').trim().toLowerCase();
-      const found=result.cards.find(x=>x.url===c.url)||result.cards.find(x=>tp&&pathKey(x.url)===tp)||result.cards.find(x=>String(x.title||'').trim().toLowerCase()===tt)||result.cards.find(x=>tt&&String(x.title||'').toLowerCase().includes(tt));
+      const found=result.cards.find(x=>x.url===c.url)||result.cards.find(x=>c.id!=null&&x.id===c.id&&tp&&pathKey(x.url)===tp)||result.cards.find(x=>tp&&pathKey(x.url)===tp&&tt&&String(x.title||'').trim().toLowerCase()===tt);
       if(!found)throw err;
       const oldKey=identity(r,c),existing=library[oldKey];
       c.id=found.id;if(found.url)c.url=found.url;
@@ -7755,6 +7759,7 @@ _MT_SOURCE_JS = r"""
       if(existing){
         if(oldKey!==newKey)delete library[oldKey];
         existing.id=c.id;existing.url=c.url;existing.sid=r[3];existing.origin=r.slice(0,5);
+        const oldThumb=thumbs.get(oldKey);if(oldThumb&&!thumbs.has(newKey)){thumbs.set(newKey,oldThumb);IDB.set('th|'+newKey,oldThumb);if(!existing.cover)existing.cover=oldThumb}
         library[newKey]=existing;note();
       }
       return details(r,c,full,true)
@@ -7797,6 +7802,7 @@ _MT_SOURCE_JS = r"""
     add(b,'b',c.title).dir='auto';
     saveButton(block,r,c);
     watch(block,async()=>{
+      photo(r,c).then(src=>{if(src&&block.isConnected)img.src=src}).catch(()=>{});
       if(!c.last||(!c.last.uploaded&&!c._briefDone)){
         c._briefDone=true;
         try{
@@ -7807,7 +7813,6 @@ _MT_SOURCE_JS = r"""
           if(onUpdate)onUpdate(block,c)
         }catch(e){if(!c.last)label.textContent='فصل‌ها';const em=String(e?.message||'');if(!adult&&(em.includes('۱۸+')||em.includes('سنی'))){block.remove();return}}
       }
-      if(id===epoch){const src=await photo(r,c);if(src)img.src=src}
     });
     return block
   }
@@ -7899,7 +7904,7 @@ _MT_SOURCE_JS = r"""
     sortSel.value=bkSort;sortSel.onchange=()=>{bkSort=sortSel.value;draw()};
     const refBtn=button(nav,'↻ بررسی فصل جدید',()=>{
       if(refreshing)return;refreshing=true;refBtn.disabled=true;next=0;
-      Promise.all([worker(),worker()]).then(()=>{refreshing=false;if(id===epoch){refBtn.disabled=false;notify('نشانک‌ها بررسی شدند.')}})
+      Promise.all([worker(true),worker(true)]).then(()=>{refreshing=false;if(id===epoch){refBtn.disabled=false;notify('نشانک‌ها بررسی شدند.')}})
     },'chip');
     const chipBar=add(list,'div','','chipStrip');
     const pillRow=[];
@@ -7925,11 +7930,11 @@ _MT_SOURCE_JS = r"""
       info.textContent=visible.length?fa(visible.length)+' نشانک · به‌روزرسانی‌ها در ابتدا':'برای ذخیره، + روی جلد اثر را بزنید.';
       for(const c of visible){
         const r=resolveBookSource(c);if(!r||(!adult&&(c.adult||r[4]==='NSFW')))continue;
-        const panel=add(grid,'article','','libCard');
+        const panel=add(grid,'article','','libCard');panel.record=c;
         const enter=resume=>{source=r;chapters([c],directory,resume?c.read?.url:null)};
         const tile=button(panel,'',()=>enter(false),'workCard');
         const box=add(tile,'div','','posterBox');
-        const pic=add(box,'img');pic.alt='';if(thumbs.has(identity(r,c)))pic.src=thumbs.get(identity(r,c));
+        const pic=add(box,'img');pic.alt='';pic.src=c.cover||thumbs.get(identity(r,c))||'';
         if(fresh(c))add(box,'span','فصل جدید','newBadge');
         const pill=add(box,'div','','chPill');
         add(pill,'small',chapterText(c.last)||r[0]);add(pill,'time',ago(c.last?.uploaded));
@@ -7944,18 +7949,19 @@ _MT_SOURCE_JS = r"""
           IDB.get('th|'+identity(r,c),COVER_TTL).then(u=>{if(u&&!pic.src){remember(thumbs,identity(r,c),u,400);pic.src=u}});
           watch(panel,async()=>{
             if(!panel.isConnected||pic.src)return;
-            try{const url=await photo(r,c);if(url&&panel.isConnected)pic.src=url}catch(e){}
+            try{const url=await photo(r,c);if(url){if(panel.isConnected)pic.src=url;if(!c.cover){c.cover=url;note()}}}catch(e){}
           })
         }
       }
     }
     draw();
     let next=0;const queue=all.slice();
-    async function worker(){
+    async function worker(force=false){
       while(next<queue.length&&id===epoch){
         const c=queue[next++],r=resolveBookSource(c);
         if(!r||!lookup(r,c)||c.status===states[4]||(!adult&&r[4]==='NSFW'))continue;
-        try{const data=await restore(r,c);if(id!==epoch)return;if(!lookup(r,c))continue;const old=c.last?.url;updateBook(r,c,data);if(old!==c.last?.url||(data.adult&&!adult))draw()}catch(e){}
+        if(!force&&c.checkedAt&&Date.now()-c.checkedAt<1800000)continue;
+        try{const data=await restore(r,c);if(id!==epoch)return;if(!lookup(r,c))continue;const old=c.last?.url;c.checkedAt=Date.now();updateBook(r,c,data);note();if(data.adult&&!adult)draw();else if(old!==c.last?.url){const panel=[...grid.children].find(n=>n.record===c);if(panel){const sm=panel.querySelector('.chPill small');if(sm)sm.textContent=chapterText(c.last)||r[0];const box=panel.querySelector('.posterBox');if(box&&fresh(c)&&!box.querySelector('.newBadge'))add(box,'span','فصل جدید','newBadge')}else draw()}}catch(e){c.checkedAt=Date.now()}
       }
     }
     worker();worker();
@@ -7981,7 +7987,7 @@ _MT_SOURCE_JS = r"""
         const enter=resume=>{source=r;chapters([c],directory,resume?c.chapter?.url:null)};
         const tile=button(panel,'',()=>enter(false),'workCard');
         const box=add(tile,'div','','posterBox');
-        const pic=add(box,'img');pic.alt='';if(thumbs.has(identity(r,c)))pic.src=thumbs.get(identity(r,c));
+        const pic=add(box,'img');pic.alt='';pic.src=c.cover||thumbs.get(identity(r,c))||'';
         const pill=add(box,'div','','chPill');add(pill,'small',r[0]);add(pill,'time',ago(c.time));
         add(tile,'b',c.title).dir='auto';
         add(panel,'small',c.chapter?'آخرین: '+chapterText(c.chapter):'بازشده','progTxt');
@@ -8075,7 +8081,7 @@ _MT_SOURCE_JS = r"""
         const drawSites=n=>{
           for(const [,opts] of matches.slice(shown,shown+n)){
             const row=opts[0],card=add(sgrid,'div','','siteRow');
-            const mb=button(card,'',()=>go(row,true),'sMain');
+            const mb=button(card,'',()=>go(row,mode==='latest'),'sMain');
             siteIcon(mb,row);add(mb,'span',row[0],'sName');
             if(rank.includes(row[0]))add(mb,'small','سریع','pillTag fast');
             else if(row[6]==='cf')add(mb,'small','کلودفلر','pillTag cf');
