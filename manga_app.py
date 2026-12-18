@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.597"
+APP_VER = "1.14.598"
 
 
 
@@ -7104,6 +7104,7 @@ img{display:block}
 .mobTop,.tabs{display:none}
 
 /* ---- اجزای مشترک ---- */
+.btn svg{width:16px;height:16px;flex:none}
 .btn{height:42px;padding:0 20px;border-radius:999px;font-weight:800;font-size:14px;display:inline-flex;align-items:center;gap:8px;background:var(--s2);border:1px solid var(--ln2);white-space:nowrap}
 .btn:hover{background:var(--s3)}
 .btn.pri{background:linear-gradient(135deg,var(--ac),var(--ac2));color:#1a0704;border:0;box-shadow:0 8px 24px rgba(255,93,79,.3)}
