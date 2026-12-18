@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.590"
+APP_VER = "1.14.591"
 
 
 
@@ -8285,20 +8285,6 @@ _MT_SOURCE_JS = r"""
     }
     if(chapSort==='asc')matches=[...matches].reverse();
     const openMatches=()=>matches.filter(r=>!isLockedChap(r));
-    const n10=el('.navBar .next10');
-    if(n10){
-      n10.disabled=!openMatches().length;
-      n10.onclick=()=>{
-        const ru=readCheckpoint(source,book)?.url;
-        let pool=matches;
-        if(ru){const i=matches.findIndex(r=>r.url===ru);if(i>=0)pool=chapSort==='asc'?matches.slice(i+1,i+15):matches.slice(Math.max(0,i-14),i)}
-        else pool=chapSort==='asc'?matches.slice(0,14):matches.slice(-14);
-        pool=pool.filter(r=>!isLockedChap(r)).slice(0,10);
-        if(!pool.length)pool=openMatches().slice(0,10);
-        for(const r of pool){if(chosen.size>=MAX_CH){notify('حداکثر '+fa(MAX_CH)+' فصل قابل انتخاب است.');break}chosen.set(r.id,r)}
-        showRows()
-      };
-    }
     const top=list.scrollTop;list.replaceChildren();list.className='';
     const shelf=add(list,'div','','shelf');
     function actions(){
@@ -8418,7 +8404,12 @@ _MT_SOURCE_JS = r"""
       chapSort=chapSort==='desc'?'asc':'desc';write('mtChapSort',chapSort);
       sortBtn.textContent=chapSort==='asc'?'قدیمی‌ترین ↑':'جدیدترین ↓';sortBtn.classList.toggle('on',chapSort==='asc');showRows()
     },'chip'+(chapSort==='asc'?' on':''));
-    button(nav,'۱۰ فصل بعدی',()=>{},'next10 chip');
+    if(!book.multi)button(nav,'تا جای خواندم',()=>{
+      const cp=readCheckpoint(source,book);
+      if(!cp){notify('هنوز جایی ثبت نشده.');return}
+      const idx=(chapSort==='asc'?[...rows].reverse():rows).findIndex(r=>r.url===cp.url);
+      if(idx>=0){rowLimit=Math.max(rowLimit,idx+15);showRows();requestAnimationFrame(()=>el('.chap.read')?.scrollIntoView({block:'center'}))}
+    },'chip');
     if(!book.multi){
       const hasRead=!!readCheckpoint(source,book);
       const rstBtn=button(nav,'ریست خوانده‌شده',()=>{
