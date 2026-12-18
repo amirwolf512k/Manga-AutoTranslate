@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.587"
+APP_VER = "1.14.588"
 
 
 
@@ -7222,7 +7222,7 @@ _MT_SOURCE_JS = r"""
     .chap .cGrow small{margin-inline-start:auto;font-size:11.5px;color:var(--muted);font-weight:500;direction:rtl;unicode-bidi:isolate;white-space:nowrap;flex:none}
     .chap .lockTag{flex:1 0 100%;font-size:11.5px;font-weight:700;padding:5px 10px;border-radius:9px;background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.35);color:#fde68a;direction:rtl;text-align:right}
     .chap button.lockBtn{background:rgba(251,191,36,.14);border-color:rgba(251,191,36,.4);color:#fde68a;font-weight:700}
-    .progWrap{margin:2px 2px 14px}
+    .progWrap{position:sticky;bottom:0;z-index:5;background:#0a0f1ef2;padding:10px 6px 8px;margin:14px 2px 2px;border-top:1px solid var(--line)}
     .progWrap small{display:block;text-align:center;color:var(--muted);margin-top:6px;font-size:12px}
     .coverZoom{position:fixed;inset:0;z-index:99;background:#000e;display:grid;place-items:center;cursor:zoom-out}
     .coverZoom img{max-width:96vw;max-height:96vh;border-radius:16px}
@@ -7512,6 +7512,7 @@ _MT_SOURCE_JS = r"""
     const ageBtn=button(sideFoot,adult?'🔞 ۱۸+ روشن':'🔞 ۱۸+ خاموش',()=>{
       if(busy)return;adult=!adult;write('mtAdult',adult);sources=null;source=book=null;directory()
     },'adult'+(adult?' on':''));
+    el('#mobUrl').style.display='';
     const mobAge=el('#mobAge');mobAge.textContent=adult?'۱۸+ ✓':'۱۸+';mobAge.onclick=ageBtn.onclick;mobAge.style.display=mode==='books'?'none':'';
     el('#mobUrl').onclick=openByUrlPrompt;
     el('#topSearchGo').onclick=submitTopSearch;
@@ -8302,13 +8303,6 @@ _MT_SOURCE_JS = r"""
       };
     }
     const top=list.scrollTop;list.replaceChildren();list.className='';
-    if(!book.multi&&rows.length){
-      const cp=readCheckpoint(source,book);let pct=0;
-      if(cp){const idx=rows.findIndex(r=>r.url===cp.url);if(idx>=0)pct=Math.round(((rows.length-idx)/rows.length)*100)}
-      const pw=add(list,'div','','progWrap');
-      const pb=add(pw,'div','','progBar');add(pb,'i').style.width=pct+'%';
-      add(pw,'small',fa(pct)+'٪ خوانده شده');
-    }
     const shelf=add(list,'div','','shelf');
     function actions(){
       foot.replaceChildren();
@@ -8374,7 +8368,15 @@ _MT_SOURCE_JS = r"""
         watch(more,()=>{if(more.isConnected)more.click()})
       }
     }
-    observer?.disconnect();onScreen(epoch);draw(0);list.scrollTop=top;actions()
+    observer?.disconnect();onScreen(epoch);draw(0);
+    if(!book.multi&&rows.length){
+      const cp=readCheckpoint(source,book);let pct=0;
+      if(cp){const idx=rows.findIndex(r=>r.url===cp.url);if(idx>=0)pct=Math.round(((rows.length-idx)/rows.length)*100)}
+      const pw=add(list,'div','','progWrap');
+      const pb=add(pw,'div','','progBar');add(pb,'i').style.width=pct+'%';
+      add(pw,'small',fa(pct)+'٪ خوانده شده');
+    }
+    list.scrollTop=top;actions()
   }
 
   async function chapters(books,back=()=>browse(true),resume=null){
@@ -8413,7 +8415,7 @@ _MT_SOURCE_JS = r"""
     if(!rows.length&&failures.length){failed(id,Error(failures[0]),()=>chapters(books,back),book.url||source[1]);return}
     const focus=resume?rows.findIndex(r=>r.url===resume):-1;
     rowLimit=Math.max(60,focus+10);unreadOnly=false;
-    search('جست‌وجوی فصل','',()=>{rowLimit=60;showRows()},true);
+    const chapSearch=search('جست‌وجوی فصل','',()=>{rowLimit=60;showRows()},true);chapSearch.hidden=true;el('#mobUrl').style.display='none';
     const sortBtn=button(nav,chapSort==='asc'?'قدیمی‌ترین ↑':'جدیدترین ↓',()=>{
       chapSort=chapSort==='desc'?'asc':'desc';write('mtChapSort',chapSort);
       sortBtn.textContent=chapSort==='asc'?'قدیمی‌ترین ↑':'جدیدترین ↓';sortBtn.classList.toggle('on',chapSort==='asc');showRows()
