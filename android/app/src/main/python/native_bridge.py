@@ -254,6 +254,10 @@ def list_models(params_json):
     import bridge
     return bridge.list_models(params_json)
 
+def library_call(payload_json):
+    import bridge
+    return bridge.library_call(payload_json)
+
 def status():
     try:
         import launcher

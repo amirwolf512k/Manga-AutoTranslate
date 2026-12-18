@@ -52,7 +52,10 @@ object SourceDirectory {
             .setNegativeButton("بستن", null)
             .setNeutralButton("فهرست آفلاین") { _, _ -> offline(activity, open, fill) }
             .show()
-        dialog.window?.setLayout(-1, -1)
+        dialog.window?.apply {
+            setLayout(-1, -1)
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF0A0C16.toInt()))
+        }
         dialog.setOnDismissListener {
             destroyed.set(true)
             web.stopLoading()
