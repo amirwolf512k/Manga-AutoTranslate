@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.591"
+APP_VER = "1.14.592"
 
 
 
@@ -7295,7 +7295,8 @@ _MT_SOURCE_JS = r"""
         <button id="back" type="button" class="tiny">برگشت</button>
         <div class="topTitleWrap"><strong>منابع</strong></div>
         <div class="navBar"></div>
-                <button id="mobAge" type="button" class="mobOnly tiny">۱۸+</button>
+                <button id="mobUrl" type="button" class="mobOnly tiny" title="جست‌وجو">🔍</button>
+        <button id="mobAge" type="button" class="mobOnly tiny">۱۸+</button>
         <button id="closeMob" type="button" class="mobOnly tiny" aria-label="بستن">✕</button>
       </header>
       <div id="topSearch" style="display:none;gap:8px;padding:10px 14px 2px">
@@ -7512,6 +7513,7 @@ _MT_SOURCE_JS = r"""
       if(busy)return;adult=!adult;write('mtAdult',adult);sources=null;source=book=null;directory()
     },'adult'+(adult?' on':''));
     const mobAge=el('#mobAge');mobAge.textContent=adult?'۱۸+ ✓':'۱۸+';mobAge.onclick=ageBtn.onclick;mobAge.style.display=mode==='books'?'none':'';
+    el('#mobUrl').onclick=openByUrlPrompt;
     el('#topSearchGo').onclick=submitTopSearch;
     el('#topSearchInput').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();submitTopSearch()}};
     counts();
