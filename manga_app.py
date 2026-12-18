@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.608"
+APP_VER = "1.14.609"
 
 
 
@@ -7468,9 +7468,13 @@ var pinned=store('mtPinnedSources',[]), library=store('mtV2Library',[]), history
 function catalog(){if(SOURCES)return Promise.resolve(SOURCES);return api('catalog').then(function(d){SOURCES=d.sources;SOURCES.forEach(function(r){srcById[r[3]]=r});return SOURCES})}
 function featuredSources(){var out=[];PREF.forEach(function(n){var r=SOURCES.find(function(x){return x[0]===n&&(x[2]==='en'||x[2]==='all')})||SOURCES.find(function(x){return x[0]===n});if(r)out.push(r)});pinned.forEach(function(id){var r=srcById[id];if(r&&out.indexOf(r)<0)out.unshift(r)});return out}
 function cover(src,c,img,box){
+  img.loading='lazy';img.decoding='async';
   function set(u){if(!u)return;img.onload=function(){img.classList.add('ok');box&&box.classList.remove('sk')};img.src=u}
   img.referrerPolicy='no-referrer';
-  img.onerror=function(){img.onerror=null;api('cover',src,{manga:c.id,url:c.url,manga_url:c.url}).then(function(d){set(d.cover)}).catch(function(){})};
+  img.onerror=function(){img.onerror=null;api('cover',src,{manga:c.id,url:c.url,manga_url:c.url}).then(function(d){
+    if(d.cover&&d.cover.indexOf('data:')!==0){c.cover=d.cover;
+      var li=library.find(function(x){return x.k===src[3]+':'+c.id});if(li){li.c.cover=d.cover;save('mtV2Library',library)}}
+    set(d.cover)}).catch(function(){})};
   if(c.cover)set(c.cover);else img.onerror();
 }
 
