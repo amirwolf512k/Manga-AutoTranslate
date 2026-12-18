@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.588"
+APP_VER = "1.14.589"
 
 
 
@@ -7095,8 +7095,9 @@ _MT_SOURCE_JS = r"""
     .sideFoot .adult.on{background:rgba(255,142,198,.18);border-color:rgba(255,142,198,.5);color:#ffc4e0}
 
     .shellTop{grid-area:top;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 24px;background:rgba(9,13,25,.82);backdrop-filter:blur(16px);border-bottom:1px solid var(--line);z-index:5}
-    .topTitleWrap{display:flex;align-items:center;gap:10px;min-width:0}
-    .topTitleWrap strong{font-size:18px;font-weight:800;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
+    .topTitleWrap{display:flex;align-items:center;gap:10px;min-width:0;flex:1;overflow:hidden}
+    .topTitleWrap strong{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+    .topTitleWrap strong{font-size:18px;font-weight:800;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
     .topTitleWrap img.hCover{width:32px;height:46px;object-fit:cover;border-radius:7px;border:1px solid var(--line)}
     .navBar{display:flex;align-items:center;gap:8px;flex:1;flex-wrap:wrap;min-width:220px}
     .navBar input[type=search]{flex:1;min-width:170px;background:#070a14;border:1px solid #283556;padding:8px 13px;border-radius:11px}
@@ -8391,7 +8392,8 @@ _MT_SOURCE_JS = r"""
       const ttl=topWrap.querySelector('strong');
       if(ttl){ttl.title='باز کردن سایت · نگه‌داشتن برای کپی اسم';ttl.style.cursor='pointer';
         let pressTimer=null,longPressed=false;
-        ttl.onpointerdown=()=>{longPressed=false;pressTimer=setTimeout(()=>{longPressed=true;copy(book.title)},550)};
+        ttl.oncontextmenu=e=>e.preventDefault();
+        ttl.onpointerdown=e=>{e.preventDefault();longPressed=false;pressTimer=setTimeout(()=>{longPressed=true;copy(book.title)},550)};
         ttl.onpointerup=ttl.onpointerleave=()=>clearTimeout(pressTimer);
         ttl.onclick=()=>{if(longPressed||!book.url)return;const tmp=document.createElement('span');openSite(book.url,tmp).click()};}
     }
