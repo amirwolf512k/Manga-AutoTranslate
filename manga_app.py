@@ -7751,7 +7751,17 @@ _MT_SOURCE_JS = r"""
   }
   function pathKey(u){try{return new URL(u).pathname.replace(/\/+$/,'').toLowerCase()}catch(e){return String(u||'')}}
   async function restore(r,c,full=false){
-    try{return await details(r,c,full)}catch(err){
+    try{
+      const words=String(c.title||'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(w=>w.length>2);
+      const path=pathKey(c.url);
+      if(words.length>=3&&path&&words.filter(w=>path.includes(w)).length/words.length<0.4){
+        const result=await api('browse',{source:r[3],origin_name:r[0],origin_lang:r[2],q:c.title||'',page:1});
+        const tt=String(c.title||'').trim().toLowerCase();
+        const found=result.cards.find(x=>String(x.title||'').trim().toLowerCase()===tt&&x.url&&x.url!==c.url);
+        if(found){const oldKey=identity(r,c),existing=library[oldKey];c.id=found.id;c.url=found.url;const newKey=identity(r,c);
+          if(existing){if(oldKey!==newKey)delete library[oldKey];existing.id=c.id;existing.url=c.url;existing.sid=r[3];existing.origin=r.slice(0,5);library[newKey]=existing;note()}}
+      }
+      return await details(r,c,full)}catch(err){
       if(String(err.message).includes('۱۸+')||String(err.message).includes('سنی'))throw err;
       const result=await api('browse',{source:r[3],origin_name:r[0],origin_lang:r[2],q:c.title||'',page:1});
       const tp=pathKey(c.url),tt=String(c.title||'').trim().toLowerCase();
