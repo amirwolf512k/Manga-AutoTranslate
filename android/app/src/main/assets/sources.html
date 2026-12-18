@@ -162,10 +162,10 @@
     .posterBox img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .22s ease}
     .work:hover .posterBox img{transform:scale(1.04)}
     .posterBox img:not([src]){background:linear-gradient(110deg,#161d31 30%,#232e4d 50%,#161d31 70%);background-size:220% 100%;animation:shimmer 1.4s infinite linear}
-    .chPill{position:absolute;bottom:7px;left:7px;right:7px;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:6px;pointer-events:none}
-    .chPill small{background:rgba(7,10,20,.85);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.14);color:#ffd2e8;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .chPill{position:absolute;bottom:7px;left:7px;right:7px;z-index:1;display:flex;align-items:flex-end;justify-content:space-between;gap:4px;pointer-events:none;direction:rtl}
+    .chPill small{background:rgba(7,10,20,.88);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.14);color:#ffd2e8;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;flex:none;max-width:62%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .chPill small.locked{color:#fde68a;border-color:rgba(251,191,36,.42)}
-    .chPill time{font-size:10.5px;color:#cbd5e1;direction:rtl;unicode-bidi:isolate}
+    .chPill time{font-size:10px;color:#e2e8f0;direction:rtl;unicode-bidi:isolate;flex:none;white-space:nowrap;background:rgba(7,10,20,.72);padding:2px 6px;border-radius:999px}
     .workCard b{font-size:13px;font-weight:700;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;color:#eef2ff}
     .grid .workCard b{margin:2px 10px 0}
     .saveBtn{position:absolute;top:7px;right:7px;z-index:2;width:31px;height:31px;padding:0;border-radius:50%;display:grid;place-items:center;font-size:18px;background:rgba(8,11,22,.82);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.28);color:#fff}
@@ -341,7 +341,8 @@
   }
   function chapterText(c){
     if(!c)return '';
-    const base=c.number!=null&&c.number>=0?'فصل '+fa(c.number):c.name;
+    let base=c.number!=null&&c.number>=0?'فصل '+fa(c.number):c.name;
+    if(c.number==null){const m=String(c.name||'').match(/(\d+(?:\.\d+)?)/);if(m)base='فصل '+fa(+m[1])}
     return isLockedChap(c)?'🔒 '+base:base
   }
   const identity=(r,c)=>r[3]+'|'+c.url;
