@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.583"
+APP_VER = "1.14.584"
 
 
 
@@ -7294,6 +7294,10 @@ _MT_SOURCE_JS = r"""
         <button id="mobAge" type="button" class="mobOnly tiny">۱۸+</button>
         <button id="closeMob" type="button" class="mobOnly tiny" aria-label="بستن">✕</button>
       </header>
+      <div id="topSearch" style="display:none;gap:8px;padding:10px 14px 2px">
+        <input id="topSearchInput" type="search" dir="auto" placeholder="لینک، اسم مانهوا یا اسم سایت" style="flex:1;min-width:0">
+        <button id="topSearchGo" type="button" class="primary">جست‌وجو</button>
+      </div>
       <div id="langWarn" role="alert"></div>
       <div id="info" role="status"></div>
       <main></main>
@@ -7439,9 +7443,16 @@ _MT_SOURCE_JS = r"""
   }
 
   function openByUrlPrompt(){
+    const bar=el('#topSearch'),input=el('#topSearchInput');
+    const open=bar.style.display==='none';
+    bar.style.display=open?'flex':'none';
+    if(open)input.focus();
+  }
+  function submitTopSearch(){
     if(!sources){notify('لطفاً لحظه‌ای صبر کنید تا منابع بارگذاری شوند.');return}
-    const raw=(window.prompt('لینک اثر، اسم مانهوا یا اسم سایت را بنویس:')||'').trim();
+    const raw=el('#topSearchInput').value.trim();
     if(!raw)return;
+    el('#topSearch').style.display='none';
     let u;try{u=new URL(raw)}catch(e){
       const site=sources.find(r=>r[0].toLowerCase()===raw.toLowerCase())||sources.find(r=>r[0].toLowerCase().includes(raw.toLowerCase()));
       if(site){go(site,false);return}
@@ -7498,6 +7509,8 @@ _MT_SOURCE_JS = r"""
     },'adult'+(adult?' on':''));
     const mobAge=el('#mobAge');mobAge.textContent=adult?'۱۸+ ✓':'۱۸+';mobAge.onclick=ageBtn.onclick;
     el('#mobUrl').onclick=openByUrlPrompt;
+    el('#topSearchGo').onclick=submitTopSearch;
+    el('#topSearchInput').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();submitTopSearch()}};
     counts();
   }
 
@@ -7862,6 +7875,7 @@ _MT_SOURCE_JS = r"""
       button(ctrl,'‹',()=>slide(index-1,-1)).setAttribute('aria-label','قبلی');
       add(ctrl,'small',fa(index+1)+' از '+fa(slides.length));
       button(ctrl,'›',()=>slide(index+1,1)).setAttribute('aria-label','بعدی');
+      pic.referrerPolicy='no-referrer';pic.onerror=()=>{pic.onerror=null;photo(r,c,true).then(url=>{if(url&&key===view)pic.src=bg.src=url}).catch(()=>{})};
       photo(r,c).then(url=>{if(key===view&&id===epoch&&url)pic.src=bg.src=url}).catch(()=>{});
       details(r,c).then(data=>{
         if(key!==view||id!==epoch)return;
@@ -8039,11 +8053,7 @@ _MT_SOURCE_JS = r"""
     if(mode==='books'){books(id);return}
     if(mode==='history'){historyView(id);return}
 
-    const field=search('نام سایت، مانگا یا مانهوا',query,()=>{},true);field.maxLength=150;
-    function submit(){clearTimeout(timer);query=field.value.trim();searchWorks=!!query;render()}
-    const titles=button(nav,'جست‌وجوی آثار',submit,'primary');
-    field.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();submit()}};
-    field.oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>{if(id===epoch){query=field.value.trim();searchWorks=false;render()}},240)};
+    function submit(){searchWorks=false;query='';render()}
     const lang=add(nav,'select');lang.setAttribute('aria-label','زبان');
     for(const code of new Set(['','en','ko','ja','zh','fa',...sources.map(r=>r[2]).sort()])){
       add(lang,'option',({'':'همهٔ زبان‌ها',fa:'فارسی',en:'انگلیسی',ko:'کره‌ای',ja:'ژاپنی',zh:'چینی',all:'چندزبانه'})[code]||code.toUpperCase()).value=code
@@ -8076,10 +8086,9 @@ _MT_SOURCE_JS = r"""
       const sites=sorted.filter(([key])=>key.toLowerCase().includes(query.toLowerCase()));
       const title=searchWorks?query:'';
       const matches=title?sorted:sites;
-      titles.textContent=title?'جست‌وجوی دوباره':'جست‌وجوی آثار';
       info.replaceChildren();
-      if(title){add(info,'span','نتایج «'+title+'» · ');button(info,'پاک کردن',()=>{field.value='';submit()},'tiny')}
-      else if(query){if(!sites.length)add(info,'span','سایتی با این نام پیدا نشد. ');button(info,'جست‌وجوی «'+query+'» در آثار',submit,'tiny')}
+      if(title){add(info,'span','نتایج «'+title+'» · ');button(info,'پاک کردن',submit,'tiny')}
+      else if(query){if(!sites.length)add(info,'span','سایتی با این نام پیدا نشد. ');button(info,'جست‌وجوی «'+query+'» در آثار',()=>{searchWorks=true;render()},'tiny')}
       foot.replaceChildren();el('.jumpMenu')?.remove();
       if(chosen.size)cartFooter(()=>render());
       if(!matches.length)return;
