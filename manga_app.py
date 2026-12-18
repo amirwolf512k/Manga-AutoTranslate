@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.614"
+APP_VER = "1.14.615"
 
 
 
@@ -7716,6 +7716,10 @@ function series(sid,mid){
         var readRec={url:lastOk.url,number:lastOk.number,name:lastOk.name};
         history=history.filter(function(x){return!(x.src[3]===sid&&String(x.c.id)===mid)});history.unshift({src:r,c:c,t:Date.now(),read:readRec});save('mtV2History',history.slice(0,40));
         var li=library.find(function(x){return x.k===sid+':'+c.id});if(li){li.read=readRec;save('mtV2Library',library)}
+        window.__mtReadUrl=readRec.url;
+        var progEl=v.querySelector('.progLine');
+        if(progEl&&chs.length)progEl.textContent='تا فصل '+chNo(readRec)+' خوانده‌ای · '+fa(Math.round(((chs.findIndex(function(x){return x.url===readRec.url})>=0?(chs.length-chs.findIndex(function(x){return x.url===readRec.url}))/chs.length:1)*100)))+'٪';
+        firstB.textContent='ادامه · فصل '+chNo(readRec);
         ok.forEach(function(x){sel.delete(x.id)});draw();
         toast(fa(ok.length)+' فصل آماده شد'+(bad?' · خطا در '+fa(bad):''));
         try{if(!(window.__mtFillLinks&&window.__mtFillLinks(links)))throw Error('کادر لینک پیدا نشد.')}catch(e){toast(e.message);return}
