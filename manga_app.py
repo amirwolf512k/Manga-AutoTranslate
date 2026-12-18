@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.610"
+APP_VER = "1.14.611"
 
 
 
@@ -7521,10 +7521,10 @@ function cardNode(src,c,opts){
       var menu=h('div',{class:'stMenu',style:'position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.55);display:grid;place-items:center',onclick:function(ev){if(ev.target===menu)menu.remove()}});
       var card=h('div',{style:'background:var(--s2);border:1px solid var(--ln2);border-radius:18px;padding:16px;width:min(300px,86vw);display:flex;flex-direction:column;gap:8px'});
       card.append(h('b',{text:'کجا بذارمش؟',style:'margin-bottom:4px'}));
-      STATUSES.concat(['حذف‌شده']).forEach(function(st){
+      STATUSES.forEach(function(st){
         card.append(h('button',{class:'btn',style:'justify-content:center'+((libItem.status||'در حال خواندن')===st?';border-color:var(--ac);color:var(--ac)':''),onclick:function(){
           menu.remove();
-          if(st==='حذف‌شده'){library=library.filter(function(x){return x.k!==libItem.k});toast('از نشانک حذف شد')}
+          if(st==='حذف‌شده'){libItem.status=st;toast('رفت توی حذف‌شده‌ها')}
           else{libItem.status=st;toast(st)}
           save('mtV2Library',library);route();
         }},[st]));
@@ -7760,7 +7760,7 @@ function latest(){
     });
   }).catch(function(e){v.append(failBox(e,route))});
 }
-var STATUSES=['در حال خواندن','بعداً می‌خوانم','کنار گذاشتم','تمام کردم'];
+var STATUSES=['در حال خواندن','بعداً می‌خوانم','کنار گذاشتم','تمام کردم','حذف‌شده'];
 function shelf(kind){
   var isLib=kind==='library',items=isLib?library:history;
   var shelfQ='';
