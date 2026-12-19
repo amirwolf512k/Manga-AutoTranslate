@@ -980,9 +980,84 @@ class _MangaTranslatorBody_95:
                                 _vmap[f] for f in _pl["files"]
                                 if f in _vmap]
 
+        # Fixed-height strips: blind cut at target, short pages combined
+        # until target reached. Phone 4000, otherwise 8000.
+        try:
+            _strip_h = 4000 if _on_android() else 8000
+            _strip_dir = os.path.join(cache_dir, f"strips{_strip_h}")
+            os.makedirs(_strip_dir, exist_ok=True)
+            def _make_strips(files, tag):
+                out, buf, buf_h, width = [], [], 0, None
+                # Widths within 100px count as one (800 ~ 900): cluster
+                # them to the most common width so strips are uniform.
+                _widths = []
+                for _f in files:
+                    try:
+                        with Image.open(_f) as _pim:
+                            _widths.append(int(_pim.size[0]))
+                    except Exception:
+                        _widths.append(0)
+                _clusters = []
+                for _w in sorted({w for w in _widths if w > 0}):
+                    if _clusters and _w - _clusters[-1][0] <= 100:
+                        _clusters[-1].append(_w)
+                    else:
+                        _clusters.append([_w])
+                _common = {}
+                for _cl in _clusters:
+                    _best = max(_cl, key=lambda w: _widths.count(w))
+                    for _w in _cl:
+                        _common[_w] = _best
+                def _emit(rows, h):
+                    im = rows[0] if len(rows) == 1 else np.concatenate(rows, axis=0)
+                    path = os.path.join(_strip_dir, f"{tag}_{len(out):04d}.jpg")
+                    self._write_image(im[:h], path, quality=96)
+                    out.append(path)
+                for f in files:
+                    im = self._imread_any(f)
+                    if im is None:
+                        continue
+                    _tw = _common.get(im.shape[1], im.shape[1])
+                    if width is not None and _tw != width and buf_h:
+                        _emit(buf, buf_h); buf, buf_h = [], 0
+                    width = _tw
+                    if im.shape[1] != width:
+                        im = cv2.resize(im, (width, max(1, round(
+                            im.shape[0] * width / im.shape[1]))))
+                    y = 0
+                    while y < im.shape[0]:
+                        take = min(_strip_h - buf_h, im.shape[0] - y)
+                        buf.append(im[y:y + take]); buf_h += take; y += take
+                        if buf_h >= _strip_h:
+                            _emit(buf, _strip_h); buf, buf_h = [], 0
+                if buf_h:
+                    _emit(buf, buf_h)
+                return out
+            _new_files = []
+            _planned = [pl for pl in _ch_plan
+                        if pl.get("kind") == "new" and pl.get("files")]
+            if _planned:
+                _orig_planned = {f for pl in _planned for f in pl["files"]}
+                _seen = set()
+                for _ci, _pl in enumerate(_planned):
+                    _strips = _make_strips(_pl["files"], f"ch{_ci}")
+                    _pl["files"] = _strips
+                    _new_files.extend(_strips); _seen.update(_strips)
+                _rest = [f for f in image_files if f not in _orig_planned]
+                if _rest:
+                    _new_files.extend(_make_strips(_rest, "rest"))
+            else:
+                _new_files = _make_strips(image_files, "all")
+            if _new_files:
+                print(f"[*] نوار ثابت {_strip_h}px: "
+                      f"{len(image_files)} صفحه → {len(_new_files)} نوار")
+                image_files = _new_files
+        except Exception as _se:
+            print(f"[!] برش نوار ثابت نشد، ادامه با صفحه‌ها: {_se}")
+
         _live_total_write(len(image_files))
-        starts = {p["files"][0] for p in _ch_plan
-                  if p.get("kind") == "new" and p.get("files")}
+        # Blind fixed cuts: no boundary/balloon checking between strips.
+        starts = set(image_files)
         _index = {f: i for i, f in enumerate(image_files)}
         _heights = {}
 
