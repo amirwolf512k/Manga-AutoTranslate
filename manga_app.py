@@ -2220,6 +2220,7 @@ def _gemini_offline_models() -> list:
     except Exception:
         pass
     return [
+        "gemini-helium",
         "gemini-3.5-flash-lite",
         "gemini-3.1-flash-lite",
         "gemini-4-hydrogen",
@@ -2243,6 +2244,7 @@ def _model_default_topp(_name=None) -> float:
     return 0.9
 
 _ML_DEFAULT_MODELS = [
+    "gemini-helium",
     "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
     "gemini-4-hydrogen",
@@ -6034,9 +6036,6 @@ class _DesktopApi:
             print(f"[!] دانلودِ مرورگرِ داخلی: خطا — {e}")
 
     def onDlChunk(self, idx, total, seq, nchunks, chunk):
-        """v1.14.556 — انتقالِ تکه‌ای (96KB) از جاوااسکریپت: رشتهٔ بزرگِ
-        dataURL در یک فراخوانیِ پلِ pywebview روی WebKitGTK (لینوکس)
-        هنگ/کرش میداد. تکهها اینجا جمع و مثلِ onDlOne نوشته میشوند."""
         try:
             idx = int(idx or 0)
             total = int(total or 0)
@@ -6121,8 +6120,6 @@ class _DesktopApi:
 
 if os.name == "nt":
     def _desktop_ais_system_accounts(self):
-        """دکمهٔ «به‌روزرسانی کوکی‌ها» (فقط دسکتاپِ ویندوز) — اسکنِ
-        کوکیِ لاگینِ گوگل از مرورگرهای همین سیستم."""
         import json as _j
         try:
             from manga import aistudio_system_accounts
@@ -9498,7 +9495,6 @@ def _rt_model_extra(model: str):
 
 
 def _rt_resolve_ai(cfg: dict):
-    """حلِ provider/model/keys برای سشنِ مداد — سریع و بدون پرسشِ شبکه."""
     cfg = cfg or {}
     prov = _effective_provider(cfg.get("prov"), cfg.get("gem_mode"))
     keys = str(cfg.get("keys") or "").strip()
@@ -16272,7 +16268,6 @@ window.__mangaAis = {
             pass
 
         def _ml_merge(ml_lst, fetched_names):
-            """مدلهایِ تازه را به لیستِ مدل‌ها میافزاید (موجودها اول)."""
             out = [dict(x) for x in (ml_lst or [])]
             have = _ml_names(out)
             for n in (fetched_names or []):
@@ -16283,7 +16278,6 @@ window.__mangaAis = {
             return out
 
         def _ml_f(v):
-            """متنِ کادرِ عدد → float یا None (خودکار)."""
             s = str(v or "").strip()
             if not s or s.lower() in ("auto", "none", "null", "-"):
                 return None
@@ -16293,8 +16287,6 @@ window.__mangaAis = {
                 return None
 
         def _ml_on_pick(pick, prov, m, gem_mode="gemini-key"):
-            """انتخابِ مدل → ذخیرهٔ انتخابش برایِ همین سرویس +
-            باز شدنِ ردیفِ ویرایشِ temp/topPِ همان مدل."""
             nm = str(pick or "").strip()
             eng = _ml_engine_of(prov, gem_mode)
             m = _ml_map_sanitize(m)
@@ -16323,7 +16315,6 @@ window.__mangaAis = {
                     json.dumps(m, ensure_ascii=False))
 
         def _ml_open(pick, prov, m, gem_mode="gemini-key"):
-            """دکمهٔ «➕ افزودن مدل» → ردیفِ افزودنِ مدلِ تازه."""
             nm = str(pick or "").strip()
             eng = _ml_engine_of(prov, gem_mode)
             lst = list((m or {}).get(eng) or [])
@@ -16343,8 +16334,6 @@ window.__mangaAis = {
                     gr.update(value=""), gr.update(value=""))
 
         def _ml_save(name, temp, topp, prov, m, pick, gem_mode="gemini-key"):
-            """ذخیرهٔ مدل + temp/topP در لیستِ همین سرویس
-            (ویرایشِ همان نام = جایگزینی)."""
             nm = str(name or "").strip()
             if not nm:
                 raise gr.Error("نامِ مدل خالی است — نامِ مدل را بنویس")
@@ -16369,7 +16358,6 @@ window.__mangaAis = {
                     gr.update(value=str(p)))
 
         def _ml_del(pick, prov, m, gem_mode="gemini-key"):
-            """حذفِ مدلِ انتخابی از لیستِ همین سرویس."""
             nm = str(pick or "").strip()
             eng = _ml_engine_of(prov, gem_mode)
             m = _ml_map_sanitize(m)
