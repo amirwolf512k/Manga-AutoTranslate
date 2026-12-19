@@ -37,6 +37,10 @@ _GW_MODELS = {
         "mode": 1, "think": 4, "header": "",
         "desc": "مدل متعادل و سریع رایگان (Gemini 3.6 Flash)",
     },
+    "gemini-helium": {
+        "mode": 1, "think": 4, "header": "",
+        "desc": "Gemini Helium",
+    },
     "gemini-4-hydrogen": {
         "mode": 1, "think": 4, "header": "56fdd199312815e2",
         "desc": "نسل جدید و قوی برای دیالوگ و ساختار (Gemini 4 Hydrogen)",
@@ -73,6 +77,7 @@ _GW_MODELS = {
 
 _GW_ALIASES = {
     "hydrogen": "gemini-4-hydrogen",
+    "helium": "gemini-helium",
     "gemini-3.5-flash-lite": "gemini-flash-lite",
     "gemini-3.1-flash-lite": "gemini-flash-lite",
     "gemini-flash-lite-latest": "gemini-flash-lite",
@@ -81,6 +86,7 @@ _GW_ALIASES = {
 }
 
 GEMINI_FREE_MODELS = [
+    "gemini-helium",
     "gemini-3.6-flash",
     "gemini-4-hydrogen",
     "gemini-3.8-flash",

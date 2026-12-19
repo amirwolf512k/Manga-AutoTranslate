@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.618"
+APP_VER = "1.14.619"
 
 
 
@@ -2254,6 +2254,7 @@ _ML_DEFAULT_MODELS = [
 ]
 
 _ML_FREE_DEFAULT_MODELS = [
+    "gemini-helium",
     "gemini-3.6-flash",
     "gemini-4-hydrogen",
     "gemini-3.8-flash",

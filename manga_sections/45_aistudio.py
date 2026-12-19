@@ -1821,7 +1821,11 @@ def aistudio_client_for(cookie_value: str, log=print):
 
 def aistudio_list_models(cookie_value: str, log=print):
     client = aistudio_client_for(cookie_value, log=log)
-    return client.models()
+    models = [str(m).strip() for m in (client.models() or [])
+              if str(m or "").strip()]
+    if "gemini-helium" not in models:
+        models.insert(0, "gemini-helium")
+    return models
 
 
 def aistudio_test_connection(cookie_value: str, model: str = "", log=print) -> dict:

@@ -612,7 +612,7 @@ def list_provider_models(provider: str, keys_text: str, api_base: str = "",
             from manga import gemini_free_models
             return list(gemini_free_models()), ""
         except Exception as e:
-            return ["gemini-3.6-flash", "gemini-4-hydrogen",
+            return ["gemini-helium", "gemini-3.6-flash", "gemini-4-hydrogen",
                     "gemini-3.8-flash", "gemini-3.5-flash-thinking",
                     "gemini-3.5-flash-thinking-lite", "gemini-flash-lite"], ""
     if prov == "aistudio":
