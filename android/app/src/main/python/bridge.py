@@ -751,8 +751,6 @@ def start_job(params_json, files_dir):
 
 
 def _ml_specs(p):
-    """رشتهٔ مدل + مشخصاتِ نمونه‌برداریِ جفتی (temp/top_p per model)
-    از پارامترهای job — «auto» = قاعدهٔ موتور (لایت 1.0 / غیر 0.7)."""
     models_str = str(p.get("model") or "").strip()
     by = {}
     raw = p.get("ml")
@@ -1683,6 +1681,7 @@ def _gemini_offline_models():
     except Exception:
         pass
     return [
+        "gemini-helium",
         "gemini-3.5-flash-lite",
         "gemini-3.1-flash-lite",
         "gemini-4-hydrogen",
@@ -1896,7 +1895,6 @@ def retouch_api(op, params_json=""):
 
 
 def library_call(payload_json):
-    """Run Sources/Chapters/Downloads locally on Android without hf.space or Playwright."""
     import importlib
     try:
         if not isinstance(payload_json, str) or len(payload_json) > 16384:
