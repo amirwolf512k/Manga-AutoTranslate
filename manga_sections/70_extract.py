@@ -7317,6 +7317,68 @@ class _MangaTranslatorBody_70:
                           rect=(x0, y0, x1-x0, y1-y0), kind="dialogue",
                           ocr_polys=[poly], det_class="text_free")
 
+    def _retry_outline_ocr(self, image, region):
+        """Reread a short tilted caption only when a bright outline encloses ink."""
+        rec = getattr(self.ocr, "rec_only", None)
+        x, y, w, h = map(int, region.rect)
+        if not callable(rec) or min(x, y) < 0 or not (30 <= h < w <= 520):
+            return
+        crop = image[y:y+h, x:x+w]
+        if crop.shape[:2] != (h, w):
+            return
+        gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+        if np.mean(gray < 110) < .4 or np.mean(gray > 215) < .14:
+            return
+        core = self._cc_polys_mask(h, w, region.ocr_polys, x, y, grow=2)
+        if self._cc_outlined_words(gray, core, (0, 0, w, h)) is None:
+            return
+        contours, _ = cv2.findContours(cv2.inRange(gray, 190, 255),
+                                       cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        inside = cv2.drawContours(np.zeros_like(gray), contours, -1, 255, -1)
+        page = crop.copy()
+        page[inside == 0] = 255
+        angle = float(region.angle)
+        # Look for a real valley between two rows after deskewing. A single
+        # detected polygon can otherwise return only the second line.
+        best = None
+        for deg in (angle, angle - 3, angle + 3):
+            mat = cv2.getRotationMatrix2D((w/2, h/2), deg, 1)
+            flat = cv2.warpAffine(page, mat, (w, h), borderValue=(255, 255, 255))
+            ink = np.count_nonzero(flat[:, :, 1] < 110, axis=1)
+            cut = h//3 + int(ink[h//3:2*h//3].argmin())
+            peak = min(ink[:cut].max(), ink[cut:].max())
+            if peak > .1*w and ink[cut] <= .05*peak:
+                value = float(ink[cut]) / peak
+                if best is None or value < best[0]:
+                    best = value, flat, cut
+            if deg == angle:
+                single = flat
+        if best is None and getattr(region, "ocr_score", 1.) >= .80:
+            return
+        if best is None:
+            chunks = [single]
+        else:
+            _, flat, cut = best
+            # Leave a white margin at the split for the recognizer.
+            chunks = [cv2.copyMakeBorder(part, 4, 4, 0, 0, cv2.BORDER_CONSTANT,
+                                         value=(255, 255, 255))
+                      for part in np.split(flat, [cut])]
+        words = [rec(part) for part in chunks]
+        if any(not item or item[1] < .80 or not source_has_letters(item[0]) for item in words):
+            return
+        lines = [str(item[0]).strip() for item in words]
+        def norm(s):
+            return re.sub('[^a-z]', '', s.lower())
+        original = norm(region.source_text)
+        if len(original) < 2 or original not in [norm(line) for line in lines]:
+            return
+        if any(score < .86 and (len(words) == 1 or norm(line) != original)
+               for line, score in words):
+            return
+        region.source_text = ' '.join(lines)
+        region.ocr_score = min(float(item[1]) for item in words)
+        region.line_texts = lines
+
     def extract_regions_phase(self, image: np.ndarray,
                               pre_boxes: Optional[list] = None
             ) -> Tuple[List[TextRegion], Optional[np.ndarray], dict]:
@@ -7365,6 +7427,10 @@ class _MangaTranslatorBody_70:
 
         _nt_n = 0
         for _r in unique_regions:
+            if (_r.kind == "dialogue" and _r.source_text and _r.source_text.isascii()
+                    and len(_r.source_text) <= 30 and abs(_r.angle or 0) >= 4
+                    and len(getattr(_r, "ocr_polys", None) or []) == 1):
+                self._retry_outline_ocr(image, _r)
             _t = (_r.source_text or "").strip()
 
 

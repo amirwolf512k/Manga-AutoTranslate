@@ -153,13 +153,13 @@ class _MangaTranslatorBody_95:
         return max(0, min(200, _n))
 
     def _ocr_cache_tag(self):
-        return "ocr3:%s:%s:%s:%s" % (
+        return "ocr4:%s:%s:%s:%s" % (
             self.det is not None, getattr(self.ocr, "_small_models", False),
             _pc_det_medium(), os.environ.get("MANGA_PAGE_DET_RESCUE", "auto"))
 
     def _clean_model_signature(self):
         options = ("ALL", "CPU_SIDE", "PATCH_SIDE", "MIN_SIDE", "CPU_FAST", "NOFFT", "BACKEND")
-        return "mask7:" + ":".join(os.environ.get("MANGA_LAMA_" + k, "") for k in options)
+        return "mask8:" + ":".join(os.environ.get("MANGA_LAMA_" + k, "") for k in options)
 
     def _chapter_pipeline_sig(self, trans_sig: str) -> str:
         import hashlib as _hl

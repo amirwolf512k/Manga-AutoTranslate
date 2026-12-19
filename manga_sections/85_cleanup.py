@@ -618,6 +618,7 @@ class _MangaTranslatorBody_85:
                          "rx1": int(rx), "ry1": int(ry),
                          "rx2": int(rx + rw), "ry2": int(ry + rh),
                          "polys": polys, "has_ocr": has_ocr, "rid": int(getattr(r, "id", -1)),
+                         "tilted": abs(getattr(r, "angle", 0) or 0) >= 4,
                          "kind": _kd,
                          "det_class": str(getattr(r, "det_class", "") or ""),
                          "sys_split": bool(getattr(r, "sys_split", False)),
@@ -993,6 +994,97 @@ class _MangaTranslatorBody_85:
                         mask[(extra > 0) & (core > 0)] = 255
 
     @staticmethod
+    def _cc_bubble_paper(crop, gray, core, bx):
+        """Cover the glow as well as the strokes when surrounded by plain paper."""
+        x, y, w, h = cv2.boundingRect(core)
+        l, t, r, b = bx
+        if w < 38 or h < 14 or min(x-l, y-t, r-x-w, b-y-h) < 9:
+            return None
+        # Sample beyond any shadow, not between letters. Reject rims crossing
+        # the ring and text boxes touching illustrations or other balloons.
+        inside = gray[y:y+h:3, x:x+w:3]
+        dark = np.mean(inside < 85) > .55
+        pad = 17 if dark else 9
+        if min(x-l, y-t, r-x-w, b-y-h) < pad:
+            return None
+        mask = cv2.dilate(core, np.ones((2*pad+1,)*2, np.uint8))
+        outer = cv2.dilate(mask, np.ones((11, 11), np.uint8))
+        ring = crop[cv2.subtract(outer, mask) != 0]
+        if len(ring) < 128:
+            return None
+        if dark:
+            if ring.max() > 30 or np.mean(ring <= 5) < .95 or np.mean(inside > 190) < .035:
+                return None
+            color = np.median(ring[::4], axis=0)
+        else:
+            if ring.min() < 206 or np.mean(inside < 150) < .035:
+                return None
+            color = np.median(ring[::4], axis=0)
+            if np.max(np.abs(ring[::3] - color)) > 5:
+                return None
+        return mask, np.rint(color).astype(np.uint8)
+
+    @staticmethod
+    def _cc_outlined_words(gray, core, bx):
+        """Recover white-bordered words clipped by a slanted OCR polygon."""
+        l, t, r, b = bx
+        light = cv2.inRange(gray, 210, 255)
+        n, ids, stats, _ = cv2.connectedComponentsWithStats(light)
+        hits = np.bincount(ids[core != 0], minlength=n)
+        x, y, w, h, area = stats.T
+        keep = ((hits >= .15*area) & (area >= 16) & (x >= l) & (y >= t)
+                & (x+w <= r) & (y+h <= b) & (h <= b-t-4))
+        keep[0] = False
+        if hits[keep].sum() < .12 * cv2.countNonZero(core):
+            return None
+        # The bright outline encloses dark strokes. Filling only its external
+        # contours avoids masking the art between words.
+        contours, _ = cv2.findContours(keep[ids].astype(np.uint8),
+                                       cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        mask = cv2.drawContours(np.zeros_like(core), contours, -1, 255, -1)
+        holes = cv2.countNonZero(cv2.bitwise_and(mask, cv2.inRange(gray, 0, 95)))
+        if holes < .15 * cv2.countNonZero(mask):
+            return None
+        return cv2.dilate(mask, np.ones((9, 9), np.uint8))
+
+    @staticmethod
+    def _cc_translucent_paper(crop, gray, core, bx):
+        """Estimate bright translucent paper from the margins of each text row."""
+        l, t, r, b = bx
+        x, y, w, h = cv2.boundingRect(core)
+        if w < 90 or h < 30 or min(x-l, y-t, r-x-w, b-y-h) < 14:
+            return None
+        view = gray[y:y+h:3, x:x+w:3]
+        if np.mean(view >= 205) < .56 or np.mean(view >= 251) < .13:
+            return None
+        mask = cv2.dilate(core, np.ones((11, 11), np.uint8))
+        yy = np.flatnonzero(mask.any(axis=1))
+        start = mask[yy].argmax(axis=1)
+        end = mask.shape[1] - 1 - mask[yy, ::-1].argmax(axis=1)
+        offsets = np.arange(2, 9)
+        left = crop[yy[:, None], start[:, None]-offsets]
+        right = crop[yy[:, None], end[:, None]+offsets]
+        if min(left.min(), right.min()) < 185:
+            return None
+        a = np.median(left, axis=1).astype(np.float32)
+        z = np.median(right, axis=1).astype(np.float32)
+        if np.max(np.abs(a-z)) > 29 or np.ptp(np.vstack((a,z)), axis=0).max() < 10:
+            return None
+        # Only use this for a light outline on a darker, low-chroma field.
+        if max(np.ptp(a, axis=1).max(), np.ptp(z, axis=1).max()) > 12:
+            return None
+        rows = (a.mean(axis=1)+z.mean(axis=1)) < 490
+        if rows.sum() < 12:
+            return None
+        letters = gray[yy[rows]][core[yy[rows]] != 0]
+        if not letters.size or np.mean(letters > 251) < .075:
+            return None
+        ring = cv2.subtract(cv2.dilate(mask, np.ones((9, 9), np.uint8)), mask)
+        if gray[ring != 0].min() < 180:
+            return None
+        return mask, yy, start, end, a, z
+
+    @staticmethod
     def _cc_plain_ink(crop, gray, core, coarse=False):
         """Return a stroke mask and fill color only on a nearly solid background."""
         values = gray[core != 0]
@@ -1199,7 +1291,11 @@ class _MangaTranslatorBody_85:
         diff = np.abs(np.clip(features(tx, ty) @ coeff, 0, 255) - crop[ty, tx])
         if np.mean(diff.max(axis=1) < 8) < .88:
             return None
-        guard = cv2.dilate(((labels != 0) & ~take[labels]).astype(np.uint8),
+        # Isolated 1–2 px dots on brush lettering are not rim segments.
+        # Let the existing stroke radius cover them only inside the OCR core.
+        protected = ~take & ~((area <= 2) & (counts == area))
+        protected[0] = False
+        guard = cv2.dilate(protected[labels].astype(np.uint8),
                            np.ones((5, 5), np.uint8))
         # On white JPEGs the fitted surface can dip a few levels near
         # letters. Check the actual paper and the fitted values together.
@@ -1334,6 +1430,45 @@ class _MangaTranslatorBody_85:
                 # their detector box even when the rim is far away.
                 coarse = (.5 * bh <= bw <= 2 * bh
                           and cv2.contourArea(polys[0]) >= .75 * bw * bh)
+            if job.get("has_ocr") and not coarse:
+                if bubble:
+                    solid = self._cc_bubble_paper(crop, gray, m_tight, bx)
+                    if solid is not None:
+                        erase, color = solid
+                        if all_lama:
+                            # Validate the predicted patch against the known paper.
+                            pred = self._cc_lama_call(crop, erase)
+                            if pred is not None:
+                                sel = erase != 0
+                                out[y1:y2, x1:x2][sel] = np.clip(
+                                    pred[sel], color.astype(int)-1, color.astype(int)+1)
+                                return "lama"
+                        out[y1:y2, x1:x2][erase != 0] = color
+                        return "bgfill"
+                    if len(polys) > 1:
+                        paper = self._cc_translucent_paper(crop, gray, m_tight, bx)
+                        if paper is not None:
+                            mask, rows, start, end, a, z = paper
+                            dest = out[y1:y2, x1:x2]
+                            method = self._cc_inpaint(dest, crop, crop, mask, mask, m_tight)
+                            iy, ix = np.nonzero(mask)
+                            k = np.searchsorted(rows, iy)
+                            weight = ((ix-start[k]) / np.maximum(1, end[k]-start[k]))[:, None]
+                            base = a[k] + weight * (z[k]-a[k])
+                            # Preserve faint texture but prevent the model from
+                            # reconstructing outlines or breaking a panel line.
+                            dest[iy, ix] = np.rint(base + np.clip(dest[iy, ix]-base, -4, 4)*.35)
+                            return method
+                # Upright white titles may contain dark counters and colored
+                # glow. They still need the full shadow mask below.
+                if (job.get("tilted") and len(polys) == 1 and job.get("bg_med", 255) < 115
+                        and np.mean(gray[m_tight != 0] > 215) > .14):
+                    words = self._cc_outlined_words(gray, m_tight, bx)
+                    if words is not None:
+                        words[:bx[1]] = words[bx[3]:] = 0
+                        words[:, :bx[0]] = words[:, bx[2]:] = 0
+                        return self._cc_inpaint(out[y1:y2, x1:x2], crop, crop,
+                                                words, words, m_tight)
             if bubble and job.get("has_ocr", False) and not coarse:
                 shaded = self._cc_shaded_letters(crop, gray, m_tight, polys)
                 if shaded is not None:

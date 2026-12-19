@@ -99,6 +99,65 @@ class PageBoundaries(unittest.TestCase):
 
 
 class Cleanup(unittest.TestCase):
+    def test_halo_fills_only_inside_verified_paper(self):
+        for paper, ink, glow in ((255, 65, 195), (0, 255, 38)):
+            page = np.full((200, 370, 3), paper, np.uint8)
+            cv2.rectangle(page, (12, 12), (358, 188), (ink,)*3, 3)
+            expected = page.copy()
+            cv2.putText(page, "TEST", (83, 120), 0, 2.2, (glow,)*3, 17)
+            cv2.putText(page, "TEST", (83, 120), 0, 2.2, (ink,)*3, 5)
+            job = dict(x1=10, y1=10, x2=360, y2=191, has_ocr=True,
+                       det_class="text_bubble",
+                       polys=[np.array([[75, 66], [260, 66], [260, 130], [75, 130]], np.float32)])
+            t = object.__new__(MangaTranslator)
+            t.clean_method, t.use_lama = "lama-manga", True
+            with patch.dict("os.environ", {"MANGA_LAMA_ALL": "1"}), \
+                    patch.object(t, "_cc_lama_call", return_value=np.full_like(page, 123)) as lama:
+                self.assertEqual(t._cc_clean_job(page, job), "lama")
+                lama.assert_called_once()
+            self.assertLessEqual(cv2.absdiff(page, expected).max(), 1)
+
+    def test_paper_guard_rejects_crossing_rim(self):
+        page = np.full((160, 310, 3), 255, np.uint8)
+        page[18:140, 100:120] = 0
+        core = np.zeros(page.shape[:2], np.uint8)
+        core[50:115, 45:240] = 255
+        self.assertIsNone(MangaTranslator._cc_bubble_paper(
+            page, page[:, :, 0], core, (0, 0, 310, 160)))
+
+    def test_outline_extends_outside_recognized_line(self):
+        gray = np.full((140, 300), 35, np.uint8)
+        strokes = np.zeros_like(gray)
+        cv2.putText(strokes, "HELLO", (35, 93), 0, 2, 255, 5)
+        gray[cv2.dilate(strokes, np.ones((11, 11), np.uint8)) > 90] = 255
+        gray[strokes > 90] = 0
+        core = np.zeros_like(gray)
+        core[65:109, 28:255] = 255
+        gray[:, 278:] = 255
+        m = MangaTranslator._cc_outlined_words(gray, core, (0, 0, 300, 140))
+        self.assertIsNotNone(m)
+        self.assertTrue((m[gray == 0] == 255).all())
+        self.assertFalse(m[:, 270:].any())
+
+    def test_translucent_panel_divider_is_continuous(self):
+        page = np.full((240, 430, 3), 231, np.uint8)
+        page[125:] = 255
+        page[117:125] = 208
+        expected = page.copy()
+        polys = []
+        for y in (77, 121, 165):
+            strokes = np.zeros(page.shape[:2], np.uint8)
+            cv2.putText(strokes, "WORDS", (118, y), 0, 1.4, 255, 4)
+            page[cv2.dilate(strokes, np.ones((9, 9), np.uint8)) > 90] = 255
+            page[strokes > 90] = 0
+            polys.append(np.array([[110,y-38],[295,y-38],[295,y+7],[110,y+7]],np.float32))
+        job = dict(x1=0, y1=0, x2=430, y2=240, has_ocr=True, det_class="text_bubble", polys=polys)
+        t = object.__new__(MangaTranslator)
+        t.clean_method, t.use_lama = "lama-manga", True
+        with patch.object(t, "_cc_lama_call", return_value=np.full_like(page, 253)):
+            self.assertEqual(t._cc_clean_job(page, job), "lama")
+        self.assertLessEqual(cv2.absdiff(page, expected).max(), 2)
+
     def test_mottled_prediction_on_paper_but_not_gradient(self):
         paper = np.full((120, 160, 3), (194, 208, 214), np.uint8)
         core = np.zeros(paper.shape[:2], np.uint8)
