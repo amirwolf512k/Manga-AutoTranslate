@@ -1414,15 +1414,6 @@ def _run(job):
                     translate_retranslate=bool(p.get("retranslate")),
                 )
 
-                if (getattr(manga, "_on_android", lambda: False)()
-                        and getattr(tr, "det", None) is not None
-                        and str(os.environ.get(
-                            "MANGA_STITCH_ANDROID", "")).strip() == "1"):
-                    tr.stitch_max_height = 4000
-                    tr.stitch_explicit = True
-                else:
-                    tr.stitch_max_height = 0
-                    tr.stitch_explicit = False
                 tr.batch_workers = _i("batchw", 3)
                 if _glos_path:
                     try:

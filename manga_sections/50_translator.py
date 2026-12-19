@@ -503,10 +503,6 @@ class MangaTranslator:
         translation_top_p: float = 0.9,
         two_pass_ocr: bool = True,
         max_output_width: Optional[int] = None,
-        stitch_max_height: int = 0,
-        stitch_short_threshold: int = 0,
-        stitch_keep_first: bool = True,
-        stitch_explicit: bool = False,
         debug: bool = False,
         fake_translate: bool = False,
         clean_only: bool = False,
@@ -721,11 +717,6 @@ class MangaTranslator:
                 "1", "true", "yes"):
             self.two_pass_ocr = False
         self.max_output_width = max_output_width
-        self.stitch_max_height = int(stitch_max_height) if stitch_max_height else 0
-        self.stitch_short_threshold = int(stitch_short_threshold) if stitch_short_threshold else 0
-        self.stitch_keep_first = bool(stitch_keep_first)
-        self.stitch_explicit = bool(stitch_explicit)
-        self._independent_pages = False
         self._extraction_done = True
         self.repair_page_seams = bool(repair_page_seams)
         self.debug = bool(debug)
@@ -1156,8 +1147,9 @@ class MangaTranslator:
         except Exception:
             pass
         try:
-            threading.Thread(target=_warm, daemon=True,
-                             name="lama-preload").start()
+            self._lama_warm_thread = threading.Thread(
+                target=_warm, daemon=True, name="lama-preload")
+            self._lama_warm_thread.start()
         except Exception:
             self._lama_preload_started = False
 

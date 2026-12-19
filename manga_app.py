@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.615"
+APP_VER = "1.14.617"
 
 
 
@@ -11420,7 +11420,7 @@ window.MT_RT = (function () {
   function paintBoxes(){
     qlayer.replaceChildren();
     if(!s.on || !s.boxes.length)return;
-    for(const b of s.boxes){
+    for(const b of s.boxes.flatMap(sel=>sel.parts)){
       if(!b.im || !document.contains(b.im))continue;
       const r=b.im.getBoundingClientRect();
       if(!r.width || !r.height)continue;
@@ -11540,7 +11540,7 @@ window.MT_RT = (function () {
   function move(e){
     const d=s.draw;
     if(!d||d.id!==e.pointerId)return;
-    const x=Math.min(d.r.right,Math.max(d.r.left,e.clientX)),y=Math.min(d.r.bottom,Math.max(d.r.top,e.clientY));
+    const x=Math.min(d.r.right,Math.max(d.r.left,e.clientX)),y=Math.min(innerHeight,Math.max(0,e.clientY));
     d.left=Math.min(x,d.x);d.top=Math.min(y,d.y);d.w=Math.abs(x-d.x);d.h=Math.abs(y-d.y);
     Object.assign(box.style,{left:d.left+'px',top:d.top+'px',width:d.w+'px',height:d.h+'px'});box.hidden=false;
   }
@@ -11549,12 +11549,22 @@ window.MT_RT = (function () {
     if(!s.draw||s.draw.id!==e.pointerId)return;
     move(e); const d=s.draw; s.draw=null;
     if(d.w<12 || d.h<10)return cancel();
-    const area={fx:(d.left-d.r.left)/d.r.width,fy:(d.top-d.r.top)/d.r.height,fw:d.w/d.r.width,fh:d.h/d.r.height};
-    if(android){
-      for(const key of Object.keys(area)) area[key]=Math.round(area[key]*10000);
-      area.i=indexOfImage(d.im);
-    } else Object.assign(area,slot(d.im));
-    s.sel={im:d.im,area};
+    // One gesture can span multiple page files or WebView display slices.
+    const parts=[];
+    for(const im of images()){
+      const r=im.getBoundingClientRect();
+      const left=Math.max(d.left,r.left), top=Math.max(d.top,r.top);
+      const w=Math.min(d.left+d.w,r.right)-left, h=Math.min(d.top+d.h,r.bottom)-top;
+      if(w<=0 || h<=0)continue;
+      const area={fx:(left-r.left)/r.width,fy:(top-r.top)/r.height,fw:w/r.width,fh:h/r.height};
+      if(android){
+        for(const key of Object.keys(area)) area[key]=Math.round(area[key]*10000);
+        area.i=indexOfImage(im);
+      } else Object.assign(area,slot(im));
+      parts.push({im,area});
+    }
+    if(!parts.length)return cancel();
+    s.sel={parts};
     const right=d.left+d.w+6, bottom=d.top+d.h+6;
     acts.style.left=Math.max(5,Math.min(innerWidth-154,right<=innerWidth-154?right:d.left+d.w-148))+'px';
     acts.style.top=Math.max(5,Math.min(innerHeight-51,right<=innerWidth-154?d.top:bottom<innerHeight-51?bottom:d.top-50))+'px';
@@ -11571,8 +11581,8 @@ window.MT_RT = (function () {
   };
   async function submitAll(){
     if(!s.token)return;
-    const items=s.boxes.map(b=>b.area);
-    if(s.sel) items.push(s.sel.area);
+    const selections=s.sel ? [...s.boxes,s.sel] : s.boxes;
+    const items=selections.flatMap((sel,group)=>sel.parts.map(p=>({...p.area,group})));
     if(!items.length)return;
     drawing(false);
     try{
@@ -14124,7 +14134,7 @@ window.__mangaAis = {
                     _newest_out = ""
                 if _newest_out:
                     search_dirs.append(_newest_out)
-            cache_debug = os.path.join(_cache_dir_for(out_v), "debug_safe_v3")
+            cache_debug = os.path.join(_cache_dir_for(out_v), "debug_pages_v4")
             if not os.path.isdir(cache_debug):
                 cache_debug = os.path.join(_cache_dir_for(out_v), "debug")
 
@@ -15280,7 +15290,6 @@ window.__mangaAis = {
             up_files = [u for u in up_files if u and os.path.isfile(u)]
             src = (inp_path_v or "").strip()
             multi_base = ""
-            _batch_no_stitch = False
             if up_files:
                 if len(up_files) == 1:
                     try:
@@ -15311,7 +15320,6 @@ window.__mangaAis = {
                     _bf_sorted = sorted(os.listdir(batch_dir))
                     src = ",".join(
                         os.path.join(batch_dir, _bn) for _bn in _bf_sorted)
-                    _batch_no_stitch = True
                     _mb = smart_output_base(_up_sorted[0]) or "batch"
                     multi_base = re.sub(r'[\\/:*?"<>|]+', "_", _mb)[:60] \
                         + f"_{len(up_files)}files"
@@ -15636,8 +15644,6 @@ window.__mangaAis = {
                 _dv_v = "auto"
             if _dv_v != "auto":
                 cmd += ["--device", _dv_v]
-            if _batch_no_stitch:
-                cmd += ["--stitch-max-height", "0"]
             if not two_pass_v:
                 cmd += ["--no-two-pass-ocr"]
             if fake_test_v:

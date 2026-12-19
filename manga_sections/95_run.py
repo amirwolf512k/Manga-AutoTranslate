@@ -159,7 +159,7 @@ class _MangaTranslatorBody_95:
 
     def _clean_model_signature(self):
         options = ("ALL", "CPU_SIDE", "PATCH_SIDE", "MIN_SIDE", "CPU_FAST", "NOFFT", "BACKEND")
-        return "mask6:" + ":".join(os.environ.get("MANGA_LAMA_" + k, "") for k in options)
+        return "mask7:" + ":".join(os.environ.get("MANGA_LAMA_" + k, "") for k in options)
 
     def _chapter_pipeline_sig(self, trans_sig: str) -> str:
         import hashlib as _hl
@@ -183,11 +183,8 @@ class _MangaTranslatorBody_95:
             except Exception:
                 pass
             parts = [
-                "cs2-cut-ink", self._ocr_cache_tag(), self._clean_model_signature(),
-                str(getattr(self, "stitch_max_height", 0)),
-                str(getattr(self, "stitch_short_threshold", 0)),
-                str(getattr(self, "stitch_keep_first", True)),
-                str(getattr(self, "repair_page_seams", True)),
+                "original-page-edges-v1", self._ocr_cache_tag(), self._clean_model_signature(),
+                str(self.repair_page_seams),
                 str(APP_VER),
                 trans_sig or "-",
                 ",".join(sorted(str(x) for x in (
@@ -329,12 +326,7 @@ class _MangaTranslatorBody_95:
                   resume: bool = True, clean_old: bool = True) -> None:
         self._extraction_done = False
         _set_extract_phase(True)
-        self._independent_pages = False
         _t_run = time.time()
-        try:
-            self.preload_lama_async()
-        except Exception:
-            pass
         if clean_old:
             self._cleanup_previous_artifacts(output_path, keep_outputs=False)
 
@@ -400,7 +392,7 @@ class _MangaTranslatorBody_95:
             except Exception:
                 return False
 
-        cache_tag = "_safe_v3" if (self.stitch_max_height > 0 or getattr(self, "repair_page_seams", True)) else ""
+        cache_tag = "_pages_v4"
         def _clean_style_tag() -> str:
             import hashlib as _hl
             try:
@@ -467,7 +459,7 @@ class _MangaTranslatorBody_95:
             _gc_root = os.path.dirname(os.path.abspath(output_path))
             _cur_cache = os.path.abspath(cache_dir)
             for _nm in os.listdir(_gc_root):
-                if _nm.endswith(".cache"):
+                if clean_old and _nm.endswith(".cache"):
                     _p = os.path.abspath(os.path.join(_gc_root, _nm))
                     if _p != _cur_cache and os.path.isdir(_p):
                         shutil.rmtree(_p, ignore_errors=True)
@@ -506,7 +498,6 @@ class _MangaTranslatorBody_95:
             _loc = [_local_img(p) for p in _parts]
             if _parts and all(_loc):
                 _local_fix_files = _loc
-                self._independent_pages = True
 
         if _local_fix_files is not None:
             image_files = _local_fix_files
@@ -582,11 +573,8 @@ class _MangaTranslatorBody_95:
                           "داخلی» باز کن و «استخراج با دانلود» را بزن.",
                           file=sys.stderr)
                     return
-                self._independent_pages = True
             elif all_direct:
                 print(f"[*] {len(urls)} تصویر مستقیم — دانلود یک‌جا به عنوان صفحاتِ مستقل...")
-                self._independent_pages = True
-                self._links_as_pages = True
                 os.makedirs(src_dir, exist_ok=True)
                 image_files = []
                 headers = {
@@ -840,7 +828,6 @@ class _MangaTranslatorBody_95:
                     return
                 if image_files:
                     image_files.sort(key=MangaTranslator._natural_sort_key)
-                self._independent_pages = True
                 _n_from_store = sum(len(_p.get("pages") or [])
                                     for _p in _ch_plan
                                     if _p.get("kind") == "store")
@@ -849,53 +836,6 @@ class _MangaTranslatorBody_95:
                          if _n_from_store else "")
                       + " → شروعِ استخراج/پاکسازی/ترجمه…")
 
-                _merged_covers = 0
-                _merged_any = True
-                while _merged_any:
-                    _merged_any = False
-                    _i_m = 0
-                    while _i_m < len(_ch_plan):
-                        _p_m = _ch_plan[_i_m]
-                        if (_p_m.get("kind") == "new"
-                                and len(_p_m.get("files") or []) == 1
-                                and _i_m + 1 < len(_ch_plan)):
-                            _nxt_m = _ch_plan[_i_m + 1]
-                            if (_nxt_m.get("kind") == "new"
-                                    and len(_nxt_m.get("files") or []) > 1):
-                                _nxt_m["files"] = (list(_p_m["files"])
-                                                   + list(_nxt_m["files"]))
-                                _nxt_m["extra_head"] = (
-                                    list(_p_m["files"])
-                                    + list(_nxt_m.get("extra_head") or []))
-                                _nxt_m["no_store"] = True
-                                _ch_plan.pop(_i_m)
-                                _merged_covers += 1
-                                _merged_any = True
-                                continue
-                        _i_m += 1
-                    _i_m = len(_ch_plan) - 1
-                    while _i_m >= 0:
-                        _p_m = _ch_plan[_i_m]
-                        if (_p_m.get("kind") == "new"
-                                and len(_p_m.get("files") or []) == 1
-                                and _i_m > 0):
-                            _prv_m = _ch_plan[_i_m - 1]
-                            if (_prv_m.get("kind") == "new"
-                                    and len(_prv_m.get("files") or []) > 1):
-                                _prv_m["files"] = (
-                                    list(_prv_m["files"])
-                                    + list(_p_m["files"]))
-                                _prv_m.setdefault("extra_tail", []).extend(
-                                    _p_m["files"])
-                                _prv_m["no_store"] = True
-                                _ch_plan.pop(_i_m)
-                                _merged_covers += 1
-                                _merged_any = True
-                        _i_m -= 1
-                if _merged_covers:
-                    print(f"[*] {_merged_covers} لینکِ تک‌تصویری (کاور/تیتراژ) "
-                          f"به فصلِ مجاور چسبید → برشِ امن مثلِ حالتِ "
-                          f"تک‌لینک فعال می‌شود.")
         elif input_path.lower().endswith(".zip"):
             print(f"[*] استخراج فایل zip: {input_path}")
             image_files = self._extract_zip(input_path, src_dir)
@@ -908,14 +848,6 @@ class _MangaTranslatorBody_95:
                  if os.path.splitext(f)[1].lower() in IMAGE_EXTS),
                 key=MangaTranslator._natural_sort_key,
             )
-            try:
-                if len(image_files) > 1 \
-                        and not getattr(self, "stitch_explicit", False):
-                    self._independent_pages = True
-                    print(f"[*] پوشهٔ {len(image_files)} عکس → صفحاتِ مستقل "
-                          f"(هر صفحه مثلِ حالتِ تکی؛ بدون چسباندن/ریسایزِ گروهی)")
-            except Exception:
-                pass
         elif os.path.isfile(input_path) and os.path.splitext(input_path)[1].lower() in IMAGE_EXTS:
             image_files = [input_path]
         else:
@@ -963,14 +895,7 @@ class _MangaTranslatorBody_95:
                 widths.append(_w_hdr)
                 valid_files.append(f)
             if valid_files:
-                _indep_keep_w = (
-                    (getattr(self, "_independent_pages", False)
-                     and int(getattr(self, "stitch_max_height", 0) or 0) <= 0)
-                    or bool(getattr(self, "_links_as_pages", False)))
-                if _indep_keep_w:
-                    wmap = {i: widths[i] for i in range(len(valid_files))}
-                else:
-                    wmap = self._cluster_widths(widths, abs_tol=180, rel_tol=0.18)
+                wmap = dict(enumerate(widths))
                 cap = self.max_output_width if self.max_output_width and self.max_output_width > 0 else 0
                 if cap:
                     for i in list(wmap.keys()):
@@ -1055,69 +980,33 @@ class _MangaTranslatorBody_95:
                                 _vmap[f] for f in _pl["files"]
                                 if f in _vmap]
 
-        _indep_no_stitch = (
-            (getattr(self, "_independent_pages", False)
-             and int(getattr(self, "stitch_max_height", 0) or 0) <= 0
-             and not getattr(self, "stitch_explicit", False))
-            or (bool(getattr(self, "_links_as_pages", False))
-                and not getattr(self, "stitch_explicit", False)))
-        if _ch_plan:
-            _n_multi_ch = sum(
-                1 for _p in _ch_plan
-                if _p.get("kind") == "new" and len(_p.get("files") or []) > 1)
-            _n_new_ch = sum(
-                1 for _p in _ch_plan if _p.get("kind") == "new")
-            if (_n_multi_ch >= 2 or _n_new_ch >= 2) and not (
-                    int(getattr(self, "stitch_max_height", 0) or 0) > 0):
-                _indep_no_stitch = True
-        if _indep_no_stitch and len(image_files) > 1:
-            print(f"[*] حالت صفحات مستقل: {len(image_files)} صفحه هرکدام جدا مثل حالت تکی "
-                  f"پردازش می‌شوند — بدون چسباندن/برشِ نوار (ریسایزِ گروهی هم نیست).")
-        if (len(image_files) > 1 and not _indep_no_stitch
-                and (self.stitch_max_height > 0 or getattr(self, "repair_page_seams", True))):
-            stitch_dir = os.path.join(cache_dir, "stitched")
-            image_files = self._stitch_pages_for_efficiency(image_files, stitch_dir)
+        _live_total_write(len(image_files))
+        starts = {p["files"][0] for p in _ch_plan
+                  if p.get("kind") == "new" and p.get("files")}
+        _index = {f: i for i, f in enumerate(image_files)}
+        _heights = {}
 
-        if _ch_plan and image_files:
-            _strip_map = getattr(self, "_stitch_src_map", None) or {}
-            if _strip_map:
-                _strips_of_src: Dict[str, List[str]] = {}
-                for _spth, _srcs in _strip_map.items():
-                    for _sf in _srcs:
-                        _strips_of_src.setdefault(_sf, []).append(_spth)
-                _strip_owners: Dict[str, int] = {}
-                for _pl in _ch_plan:
-                    if _pl.get("kind") != "new" or not _pl.get("files"):
-                        continue
-                    _nf_ch: List[str] = []
-                    for _fs_ch in _pl["files"]:
-                        for _st_ch in _strips_of_src.get(_fs_ch, []):
-                            if _st_ch not in _nf_ch:
-                                _nf_ch.append(_st_ch)
-                    if _nf_ch:
-                        _pl["files"] = _nf_ch
-                    for _st_ch in _nf_ch:
-                        _strip_owners[_st_ch] = _strip_owners.get(_st_ch, 0) + 1
-                _n_shared_ch = 0
-                for _pl in _ch_plan:
-                    if _pl.get("kind") == "new" and any(
-                            _strip_owners.get(_st_ch, 0) > 1
-                            for _st_ch in (_pl.get("files") or [])):
-                        _pl["no_store"] = True
-                        _n_shared_ch += 1
-                if _n_shared_ch:
-                    print(f"[*] {_n_shared_ch} فصل نوارِ مشترک با فصلِ مجاور "
-                          f"دارد → در انبارِ فصلها ذخیره نمیشوند "
-                          f"(خروجی و ترتیب درست است).")
-            _new_ents = [_pl for _pl in _ch_plan
-                         if _pl.get("kind") == "new" and _pl.get("files")]
-            if len(_new_ents) == 1:
-                _new_ents[0]["files"] = list(image_files)
+        def _read_source(path):
+            im = self._imread_any(path)
+            i = _index.get(path)
+            if im is None or i not in _edges:
+                return im
+            _heights[i] = len(im)
+            other = self._imread_any(image_files[i+1])
+            bottom = max(b for _, _, _, b in _edges[i])
+            depth = max(bottom, min(480, round(im.shape[1]*.45)))
+            return np.concatenate((im, other[:depth]), axis=0)
 
-        try:
-            _live_total_write(len(image_files))
-        except Exception:
-            pass
+        def _original(i, im):
+            if i not in _heights or im is None:
+                return im
+            h = _heights[i]
+            view = im[:h]
+            if isinstance(view, _DebugPageVis):
+                view.ovl = getattr(im, "ovl", None)
+                if getattr(im, "base", None) is not None:
+                    view.base = im.base[:h]
+            return view
 
         extract_dir = os.path.join(cache_dir, "extract")
 
@@ -1137,7 +1026,9 @@ class _MangaTranslatorBody_95:
                     getattr(self, "det_confidence", 0.16) or 0.16)).encode())
                 h.update(("twopass=%d\n" % (
                     1 if getattr(self, "two_pass_ocr", True) else 0)).encode())
-                for f in sorted(files, key=lambda x: os.path.basename(x).lower()):
+                h.update(repr((self.repair_page_seams, [i for i,f in enumerate(files)
+                                                       if f in starts])).encode())
+                for f in files:
                     try:
                         st = os.stat(f)
                         h.update(("%s|%d|" % (
@@ -1154,6 +1045,27 @@ class _MangaTranslatorBody_95:
                 return ""
 
         _fp_new = _files_fingerprint(image_files)
+        # Cache the geometry with the ordered input, never a finished translation.
+        _geometry = os.path.join(cache_dir, "boundaries.json")
+        _edges = None
+        if resume and _fp_new and os.path.isfile(_geometry):
+            try:
+                with open(_geometry, encoding="utf-8") as fh:
+                    data = json.load(fh)
+                if data["fp"] == _fp_new:
+                    _edges = {int(i): rects for i, rects in data["edges"].items()}
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        if _edges is None:
+            _start_scan = time.monotonic()
+            _edges = self._boundary_context(image_files, starts)
+            print(f"[TIME] boundaries={time.monotonic()-_start_scan:.2f}s")
+            try:
+                with open(_geometry, "w", encoding="utf-8") as fh:
+                    json.dump({"fp": _fp_new, "edges": _edges}, fh)
+            except OSError:
+                pass
+        print(f"[*] {len(image_files)} صفحهٔ مستقل، {len(_edges)} مرز با متن یا حباب")
         _fp_path = os.path.join(cache_dir, "input.json")
         _fp_old = ""
         try:
@@ -1168,7 +1080,7 @@ class _MangaTranslatorBody_95:
             try:
                 for _n in os.listdir(cache_dir):
                     if (_n == "out" or _n.startswith("out_")
-                            or _n.startswith("clean")):
+                            or _n.startswith(("clean", "edges_"))):
                         shutil.rmtree(os.path.join(cache_dir, _n),
                                       ignore_errors=True)
             except Exception:
@@ -1367,7 +1279,7 @@ class _MangaTranslatorBody_95:
                     _v = _vis.view(_DebugPageVis)
                     _v.ovl = _ovl
                     _v.base = _base
-                    _live_dump(_v, dbg=True, slot=page_i + 1)
+                    _live_dump(_original(page_i, _v), dbg=True, slot=page_i + 1)
                     return
                 _src = _src_of_page.get(page_i)
                 _img = None
@@ -1385,12 +1297,63 @@ class _MangaTranslatorBody_95:
                 _v.ovl = {"size": [int(_w), int(_h)],
                           "det": [], "pdet": [], "rec": []}
                 _v.base = _img
-                _live_dump(_v, dbg=True, slot=page_i + 1)
+                _live_dump(_original(page_i, _v), dbg=True, slot=page_i + 1)
             except Exception:
                 pass
 
+        # Either page may finish first. Keep the unmodified lower-page render
+        # and the continuation independently, including during retries.
+        _edge_lock = threading.Lock()
+        _edge_dir = os.path.join(cache_dir, "edges_" + os.path.basename(out_dir))
+        _edge_bases = {}
+        _edge_ready = set()
+
+        def _edge_file(i, kind):
+            return os.path.join(_edge_dir, f"{i:04d}-{kind}.png")
+
+        def _store_edge(i, kind, pixels):
+            # Internal pixels must not go through output scaling or lossy encoding.
+            ok, data = cv2.imencode(".png", pixels, [cv2.IMWRITE_PNG_COMPRESSION, 1])
+            if not ok:
+                raise IOError("ذخیرهٔ لبهٔ تصویر انجام نشد")
+            data.tofile(_edge_file(i, kind))
+
+        def _write_page(i, arr, path, final=True):
+            if i not in _edges and i-1 not in _edges:
+                return self._write_image(arr, path, final=final)
+            os.makedirs(_edge_dir, exist_ok=True)
+            with _edge_lock:
+                def apply(j, base):
+                    if j-1 in _edge_ready:
+                        patch = self._imread_any(_edge_file(j-1, "tail"))
+                        if patch is not None:
+                            for x, _, right, bottom in _edges[j-1]:
+                                base[:bottom, x:right] = patch[:bottom, x:right]
+                    return base
+
+                base = _original(i, arr).copy()
+                if i-1 in _edges and final:
+                    _store_edge(i, "base", base)
+                    _edge_bases[i] = path
+                if i in _edges:
+                    tail = arr[_heights[i]:]
+                    if final:
+                        _store_edge(i, "tail", tail)
+                        _edge_ready.add(i)
+                        if i+1 in _edge_bases:
+                            dest = _edge_bases[i+1]
+                            next_base = self._imread_any(_edge_file(i+1, "base"))
+                            if next_base is not None:
+                                self._write_image(apply(i+1, next_base), dest, final=True)
+                                _live_page_dump(dest, key=dest, slot=i+2)
+                self._write_image(apply(i, base), path, final=final)
+
         def _out_page_truly_complete(page_i: int, out_file: str) -> bool:
             if not (resume and os.path.isfile(out_file)):
+                return False
+            if page_i in _edges and not os.path.isfile(_edge_file(page_i, "tail")):
+                return False
+            if page_i-1 in _edges and not os.path.isfile(_edge_file(page_i, "base")):
                 return False
             if getattr(self, "clean_only", False) or getattr(self, "fake_translate", False):
                 return True
@@ -1434,6 +1397,10 @@ class _MangaTranslatorBody_95:
                             and not os.path.isfile(_dbg_file_of(out_file)))
             if resume and os.path.isfile(out_file) and not _dbg_pending:
                 if _out_page_truly_complete(page_i, out_file):
+                    if page_i in _edges:
+                        _edge_ready.add(page_i)
+                    if page_i-1 in _edges:
+                        _edge_bases[page_i] = out_file
                     processed_files.append(out_file)
                     _page_status[page_i] = "done"
                     skipped += 1
@@ -1455,8 +1422,11 @@ class _MangaTranslatorBody_95:
         if skipped:
             print(f"[*] {skipped} صفحه از کش (resume).")
 
+        # Short jobs often finish with flat fills before native model startup.
+        # These use lazy loading only if a region actually needs LaMa.
         try:
-            self.preload_lama_async()
+            if len(pending) > 3:
+                self.preload_lama_async()
         except Exception:
             pass
         try:
@@ -1472,7 +1442,7 @@ class _MangaTranslatorBody_95:
             try:
                 if resume and os.path.isfile(os.path.join(extract_dir, f"page_{_pi:04d}.json")):
                     return None
-                _im = MangaTranslator._imread_any(_pf)
+                _im = _read_source(_pf)
                 if _im is None or self._is_mostly_blank(_im):
                     return (_im, None)
                 _bx = self.det.detect(_im) if self.det is not None else None
@@ -1498,10 +1468,6 @@ class _MangaTranslatorBody_95:
                         image, _pre_boxes = _pf_res
                 except Exception:
                     image, _pre_boxes = None, None
-            if _pre_boxes is None:
-                _sb_map = getattr(self, "_stitch_boxes", None)
-                if isinstance(_sb_map, dict) and f in _sb_map:
-                    _pre_boxes = _sb_map.pop(f, None)
             if _det_ahead_pool["p"] is not None:
                 _cur_pos = _pos_of_page.get(page_i, -1)
                 _nxt_pos = _cur_pos + 1
@@ -1529,7 +1495,7 @@ class _MangaTranslatorBody_95:
                     with open(_ex_cache, encoding="utf-8") as _fh:
                         _cdata = json.load(_fh)
                     if int(_cdata.get("src_size") or -2) == _ex_size:
-                        image = MangaTranslator._imread_any(f)
+                        image = _read_source(f)
                         if image is not None:
                             regions = [
                                 MangaTranslator._region_from_cache(d)
@@ -1580,22 +1546,19 @@ class _MangaTranslatorBody_95:
                             return page_i, out_file, image, regions, _dbg
                 except Exception:
                     pass
-            if image is None:
-                _sm_map = getattr(self, "_stitch_mem", None)
-                if isinstance(_sm_map, dict):
-                    image = _sm_map.pop(f, None)
             try:
-                image = MangaTranslator._imread_any(f) if image is None else image
+                image = _read_source(f) if image is None else image
                 if image is None:
                     raise ValueError(f"تصویر قابل خواندن نیست: {f}")
                 basename = os.path.basename(f)
                 if self._is_mostly_blank(image):
-                    print(f"[!] رد شد (صفحه خالی): {basename}")
-                    _page_status[page_i] = "blank"
-                    return page_i, out_file, None, None, None
+                    return page_i, out_file, image, [], None
                 print(f"[*] {basename}")
                 regions, dbg, page_ctx = self.extract_regions_phase(
                     image, pre_boxes=_pre_boxes)
+                regions = self._edge_owner(
+                    regions, _heights.get(page_i, len(image)),
+                    _edges.get(page_i-1, []), _edges.get(page_i, []))
                 _ctx_put(page_i, page_ctx)
                 try:
                     _ovl_w = getattr(dbg, "ovl", None)
@@ -1696,7 +1659,7 @@ class _MangaTranslatorBody_95:
             if isinstance(v, np.ndarray):
                 return v
             try:
-                return MangaTranslator._imread_any(str(v))
+                return _read_source(str(v))
             except Exception:
                 return None
 
@@ -1845,11 +1808,12 @@ class _MangaTranslatorBody_95:
                     return
                 if not regions:
                     try:
-                        self._write_image(image, out_file, final=True)
-                        _live_page_dump(out_file, key=out_file,
-                                        slot=page_i + 1)
-                    except Exception:
-                        pass
+                        _write_page(page_i, image, out_file, final=True)
+                        _live_page_dump(out_file, key=out_file, slot=page_i + 1)
+                    except Exception as exc:
+                        print(f"[!] ذخیرهٔ صفحهٔ {page_i+1} ناموفق: {exc}")
+                        _page_status[page_i] = "failed"
+                        return
                     try:
                         _live_dbg_from_files(page_i, out_file)
                     except Exception:
@@ -1885,14 +1849,14 @@ class _MangaTranslatorBody_95:
                 _dbg_view_now = dbg_out if isinstance(dbg_out, np.ndarray) \
                     else _dbg_view(dbg_out, image)
                 try:
-                    self._write_image(result, out_file, final=True)
+                    _write_page(page_i, result, out_file, final=True)
                     results_by_i[page_i] = (out_file, True,
                                             _dbg_spill(dbg_out, page_i))
                     _page_status[page_i] = "done" if not _has_missing else "partial"
                     _done_page_mark(page_i, not _has_missing)
                     _live_page_dump(out_file, key=out_file, slot=page_i + 1)
                     if self.debug and _dbg_view_now is not None:
-                        _live_dump(_dbg_view_now, dbg=True, slot=page_i + 1)
+                        _live_dump(_original(page_i, _dbg_view_now), dbg=True, slot=page_i + 1)
                     elif self.debug:
                         try:
                             _live_dbg_from_files(page_i, out_file)
@@ -1976,7 +1940,7 @@ class _MangaTranslatorBody_95:
                     os.makedirs(_preview_dir, exist_ok=True)
                     _prev_file = os.path.join(
                         _preview_dir, os.path.basename(out_file))
-                    self._write_image(result, _prev_file)
+                    _write_page(page_i, result, _prev_file, final=False)
                     _live_page_dump(_prev_file, key=out_file, slot=page_i + 1)
                     _prev_counts[page_i] = n_tr
                     del result
@@ -2407,7 +2371,7 @@ class _MangaTranslatorBody_95:
                 extracted_map[page_i] = (out_file, image, None, regions, dbg)
                 if getattr(self, "debug", False) and dbg is not None:
                     try:
-                        _live_dump(dbg, dbg=True, slot=page_i + 1)
+                        _live_dump(_original(page_i, dbg), dbg=True, slot=page_i + 1)
                     except Exception:
                         pass
                 try:
@@ -2684,7 +2648,7 @@ class _MangaTranslatorBody_95:
             _f = _src_of_page.get(page_i)
             if not _f or not os.path.isfile(_f):
                 return
-            _img = MangaTranslator._imread_any(_f)
+            _img = _read_source(_f)
             if _img is None:
                 return
             try:
@@ -2694,7 +2658,7 @@ class _MangaTranslatorBody_95:
                     precleaned=None, final=True,
                     det_quads=_pctxr.get("quads"),
                     page_boxes=_pctxr.get("boxes"))
-                self._write_image(_res, _of, final=True)
+                _write_page(page_i, _res, _of, final=True)
                 _still_miss = any(
                     getattr(_r, "kind", "") == "dialogue"
                     and (_r.source_text or "").strip()
@@ -2831,13 +2795,13 @@ class _MangaTranslatorBody_95:
                 continue
             if result is True:
                 processed_files.append(out_file)
-                _page_status[page_i] = "done"
+                _page_status.setdefault(page_i, "done")
             else:
-                self._write_image(result, out_file, final=True)
+                _write_page(page_i, result, out_file, final=True)
                 _live_page_dump(out_file, key=out_file,
                                 slot=page_i + 1)
                 processed_files.append(out_file)
-                _page_status[page_i] = "done"
+                _page_status.setdefault(page_i, "done")
             results_by_i[page_i] = (out_file, None, None)
             if self.debug and dbg is not None:
                 try:
@@ -2847,7 +2811,7 @@ class _MangaTranslatorBody_95:
                     dbg = dbg if isinstance(dbg, np.ndarray) else None
                 if dbg is not None:
                     try:
-                        _live_dump(dbg, dbg=True, slot=page_i + 1)
+                        _live_dump(_original(page_i, dbg), dbg=True, slot=page_i + 1)
                     except Exception:
                         pass
             if self.debug and dbg is not None:
@@ -2858,7 +2822,7 @@ class _MangaTranslatorBody_95:
                     dbg_ext = ".jpg"
                 dbg_name = os.path.splitext(os.path.basename(out_file))[0] + "_debug" + dbg_ext
                 dbg_path = os.path.join(debug_dir, dbg_name)
-                self._write_image(dbg, dbg_path)
+                self._write_image(_original(page_i, dbg), dbg_path)
                 debug_files.append(dbg_path)
                 print(f"  [*] DEBUG صفحه ذخیره شد: {dbg_path}")
                 try:
@@ -2868,7 +2832,7 @@ class _MangaTranslatorBody_95:
                         _base_name = (os.path.splitext(
                             os.path.basename(out_file))[0]
                             + "_base" + dbg_ext)
-                        self._write_image(_bs,
+                        self._write_image(_original(page_i, _bs),
                                           os.path.join(debug_dir,
                                                        _base_name))
                         import json as _json
@@ -2878,6 +2842,8 @@ class _MangaTranslatorBody_95:
                 except Exception:
                     pass
 
+        # Completed pages from a resumed run can precede earlier pending ones.
+        processed_files.sort(key=MangaTranslator._natural_sort_key)
         if _ch_plan:
             if os.environ.get("MANGA_DEBUG_CHSTORE"):
                 print(f"[CHSTORE-DBG] plan={len(_ch_plan)} "

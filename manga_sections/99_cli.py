@@ -81,24 +81,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
                         "اضافی را خودش فیلتر می‌کند)")
     p.add_argument("--max-chunk-height", type=int, default=3500,
                    help="حداکثر ارتفاع هر تکه OCR داخل یک تصویر (پیکسل)")
-    p.add_argument("--stitch-max-height", type=int, default=None,
-                   help="پیش‌فرضِ خودکار: ۸۰۰۰ برای ورودیِ فصل/آرشیو/zip؛ ورودیِ چند-لینکِ مستقیم اصلاً برش نمی‌خورد "
-                        "(هر صفحه مثل حالتِ تکی). ۰ = بدون برش مجدد ارتفاع (ترمیم مرز متن همچنان فعال است). "
-                        "عدد دیگر = هدف تقریبی ارتفاع نوار؛ برای حفظ متن و حباب ممکن است خروجی بلندتر شود")
     p.add_argument("--no-seam-repair", action="store_true",
-                   help="با ارتفاع برش ۰، ترمیم خودکار متن مشترک بین دو تصویر را هم خاموش کن (ممکن است متن نصف شود)")
-    p.add_argument("--stitch-short-threshold", type=int, default=0,
-                   help="تنظیم قدیمی: اگر از --stitch-max-height بزرگ‌تر باشد، "
-                        "هدف ارتفاع را افزایش می‌دهد؛ معمولاً ۰ بگذارید")
-    p.add_argument("--no-stitch-keep-first", action="store_true",
-                   help="صفحهٔ اول را هم داخل نوارها بگذار (پیش‌فرض: فقط اگر مرز آن امن باشد جدا می‌ماند)")
+                   help="خواندن متن مشترک در لبهٔ تصاویر پیاپی را غیرفعال کن")
     p.add_argument("--img-format", choices=["webp", "png", "jpg"], default="jpg",
                    help="فرمت صفحات خروجی (پیش‌فرض jpg — حجم کمتر، کیفیت مشابه)")
     p.add_argument("--quality", type=int, default=90,
                    help="کیفیت JPEG/WebP (پیش‌فرض ۹۰). با encode بهینه حجم کمتر می‌شود بدون افت محسوس")
     p.add_argument("--max-width", type=int, default=0,
-                   help="سقف سخت عرض خروجی (۰=خاموش). عرض‌های نزدیک خودکار یکی می‌شوند "
-                        "(مثلاً 700/800/900→800، 1700/1800/1900→1800)")
+                   help="سقف عرض خروجی (۰ برای حفظ اندازهٔ اصلی)")
     p.add_argument("--min-confidence", type=float, default=0.12)
     p.add_argument("--workers", type=int, default=3,
                    help="تعداد worker موازی OCR/ترجمه (پیش‌فرض ۳)")
@@ -329,11 +319,6 @@ def main():
         translation_temperature=args.temperature,
         translation_top_p=getattr(args, "top_p", "auto"),
         max_output_width=(args.max_width or None),
-        stitch_max_height=(8000 if getattr(args, "stitch_max_height", None) is None
-                           else int(args.stitch_max_height)),
-        stitch_short_threshold=args.stitch_short_threshold,
-        stitch_keep_first=not args.no_stitch_keep_first,
-        stitch_explicit=(getattr(args, "stitch_max_height", None) is not None),
         repair_page_seams=not bool(getattr(args, "no_seam_repair", False)),
         debug=bool(getattr(args, "debug", False)),
         fake_translate=bool(getattr(args, "fake_translate", False)),
@@ -443,6 +428,10 @@ def main():
             clean_old=not args.keep_old,
         )
     finally:
+        # ONNX Runtime must finish creating its native session before CLI exit.
+        warm = getattr(translator, "_lama_warm_thread", None)
+        if warm is not None and warm.is_alive():
+            warm.join()
         try:
             _live_seq_flush()
         except Exception:

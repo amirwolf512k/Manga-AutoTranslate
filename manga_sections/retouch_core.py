@@ -447,7 +447,11 @@ class _Session:
 
 
         by_page = {}
+        spanning = []
         for it in batch:
+            if it.get("parts"):
+                spanning.append(it)
+                continue
             pk = it["page_key"]
             by_page.setdefault(pk, []).append(it)
 
@@ -457,6 +461,13 @@ class _Session:
             if st is not None:
                 page_states.append(st)
 
+
+        for it in spanning:
+            try:
+                page_states.append(self._selection_state(inst, it))
+            except Exception as exc:
+                self._emit({"kind": "region", "rid": it["rid"], "phase": "error",
+                            "msg": str(exc)[:160]})
 
         all_items = []
         for st in page_states:
@@ -478,6 +489,45 @@ class _Session:
                     self._emit({"kind": "region", "rid": ent["rid"],
                                 "phase": "error", "msg": str(e)[:160]})
                 self._emit({"kind": "error", "msg": str(e)[:200]})
+
+    def _selection_state(self, inst, item):
+        """Read only the selected pixels, in display order, as one OCR crop."""
+        rid = item["rid"]
+        self._emit({"kind": "region", "rid": rid, "phase": "ocr"})
+        crops, offsets = [], []
+        width = height = 0
+        for part in item["parts"]:
+            img = self._imread(part["page_path"])
+            if img is None:
+                raise ValueError("تصویر صفحه در دسترس نیست")
+            rect = part.get("rect")
+            if rect is None:
+                live = self._imread(part["live_path"])
+                if live is None:
+                    raise ValueError("تصویر زنده در دسترس نیست")
+                rect, _ = _rect_from_fractions_web(
+                    img, live, part["k"], part["fx"], part["fy"],
+                    part["fw"], part["fh"], part["sliced"])
+            x, y, r, b = rect
+            width = width or r-x
+            h = max(1, round((b-y)*width/(r-x)))
+            if (height+h)*width > 16000000:
+                raise ValueError("ناحیهٔ کوچک‌تری انتخاب کنید")
+            crop = img[y:b, x:r]
+            if r-x != width:
+                crop = _cv2().resize(crop, (width, h))
+            crops.append(crop.copy())
+            offsets.append((part, rect, height, height+h))
+            height += h
+        canvas = _np().concatenate(crops, axis=0)
+        rect = (0, 0, width, height)
+        regs = self._ocr_region(inst, canvas, rect, one_balloon=True)
+        if not regs:
+            raise ValueError("متنی در این ناحیه پیدا نشد")
+        self._emit({"kind": "region", "rid": rid, "phase": "translating",
+                    "src": "\n".join(r.source_text for r in regs)})
+        return {"img": canvas, "offsets": offsets,
+                "entries": [{"rid": rid, "rect": rect, "regions": regs}]}
 
     def _page_ocr_clean(self, inst, items):
         first = items[0]
@@ -527,7 +577,7 @@ class _Session:
                 "live_path": live_path, "img": img, "entries": entries,
                 "slices": first.get("slices") or []}
 
-    def _ocr_region(self, inst, img, rect):
+    def _ocr_region(self, inst, img, rect, one_balloon=False):
         m = _manga()
         try:
             h, w = img.shape[:2]
@@ -547,7 +597,7 @@ class _Session:
         if not ltexts or len(ltexts) != len(polys):
             ltexts = [text] + [""] * (len(polys) - 1)
             blks = []
-        if not blks or len(blks) != len(polys):
+        if one_balloon or not blks or len(blks) != len(polys):
             blks = [0] * len(polys)
         groups = {}
         for i, b in enumerate(blks):
@@ -705,6 +755,27 @@ class _Session:
             rids.append(ent["rid"])
         if self.closed:
             return
+        if "offsets" in st:
+            # Reload after earlier selections so each patch preserves the rest.
+            pages = {}
+            for part, rect, start, end in st["offsets"]:
+                path = part["page_path"]
+                if path not in pages:
+                    pages[path] = (part, self._imread(path))
+                page = pages[path][1]
+                x, y, r, b = rect
+                patch = rendered[start:end]
+                if patch.shape[:2] != (b-y, r-x):
+                    patch = _cv2().resize(patch, (r-x, b-y))
+                page[y:b, x:r] = patch
+            for part, page in pages.values():
+                self._store_page(inst, part, page)
+        else:
+            self._store_page(inst, st, rendered)
+        for rid in rids:
+            self._emit({"kind": "region", "rid": rid, "phase": "rendered"})
+
+    def _store_page(self, inst, st, rendered):
         page_path = st["page_path"]
         base, ext = os.path.splitext(page_path)
         tmp = base + ".rt-" + self.token[:8] + ext
@@ -742,8 +813,6 @@ class _Session:
                 src_img = rendered
             _rewrite_slices(slices, src_img)
 
-        for rid in rids:
-            self._emit({"kind": "region", "rid": rid, "phase": "rendered"})
         if slot > 0 or self.ctx.get("platform") == "android":
             self._emit({"kind": "page", "slot": slot,
                         "page": st["page_i"],
@@ -933,14 +1002,17 @@ def _api_add(sess, params):
         except Exception:
             raw_items = None
     if isinstance(raw_items, list) and raw_items:
-        built = []
-        for sub in raw_items:
+        groups = {}
+        for idx, sub in enumerate(raw_items):
             if not isinstance(sub, dict):
                 continue
             try:
-                built.append(_normalize_add_item(sess, sub, platform))
+                key = ("group", _fint(sub["group"], idx)) if "group" in sub else ("item", idx)
+                groups.setdefault(key, []).append(_normalize_add_item(sess, sub, platform))
             except ValueError as e:
                 return {"ok": False, "error": str(e)}
+        built = [parts[0] if len(parts) == 1 else dict(parts[0], parts=parts)
+                 for parts in groups.values()]
         if not built:
             return {"ok": False, "error": "هیچ ناحیه‌ای انتخاب نشده است"}
         rids = sess.add_batch(built, flush=True)

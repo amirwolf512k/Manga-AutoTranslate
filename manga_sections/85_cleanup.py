@@ -1005,7 +1005,16 @@ class _MangaTranslatorBody_85:
         samples = crop[cv2.bitwise_and(flat, core) != 0]
         required = .50 if coarse and level >= 245 else .60
         if len(samples) < required * values.size:
-            return None
+            # Compression and antialiasing can tint most pixels inside a
+            # tight line polygon. Confirm solid white *outside* that line.
+            if level < 231 or np.mean(values >= 230) < .55:
+                return None
+            ring = (cv2.dilate(core, np.ones((21, 21), np.uint8)) != 0) & (core == 0)
+            paper = crop[ring]
+            if len(paper) < 100 or np.mean(paper.min(axis=1) >= 252) < .94:
+                return None
+            samples = paper[paper.min(axis=1) >= 252]
+            level = 255
 
         sample = samples[::max(1, len(samples) // 512)]
         if sample.std(axis=0).max() > 3.0:
@@ -1032,8 +1041,14 @@ class _MangaTranslatorBody_85:
         if int(overlap[strokes].sum()) < max(10, values.size * 0.012):
             return None
         mask = strokes[labels].astype(np.uint8) * 255
+        # JPEG ringing extends beyond the dark stroke. On verified pure
+        # paper include faint pixels up to one compression block farther out.
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
         mask = cv2.dilate(mask, kernel)
+        if color.min() >= 253 or color.max() <= 2:
+            halo = cv2.dilate(mask, np.ones((17, 17), np.uint8))
+            near_paper = gray >= 225 if level >= 231 else gray <= 30
+            mask[(halo != 0) & near_paper] = 255
         protected = (~strokes)[labels] & (labels != 0)
         if protected.any():
             mask[cv2.dilate(protected.astype(np.uint8), np.ones((3, 3), np.uint8)) != 0] = 0
@@ -1186,6 +1201,13 @@ class _MangaTranslatorBody_85:
             return None
         guard = cv2.dilate(((labels != 0) & ~take[labels]).astype(np.uint8),
                            np.ones((5, 5), np.uint8))
+        # On white JPEGs the fitted surface can dip a few levels near
+        # letters. Check the actual paper and the fitted values together.
+        white = (np.mean(colors.min(axis=1) >= 250) >= .90
+                 and np.median(colors.min(axis=1)) >= 254
+                 and np.min(features(tx, ty) @ coeff) >= 249)
+        if white:
+            radius = max(radius, 12)
         mask = ((gap <= radius) & (guard == 0)).astype(np.uint8) * 255
         left, top, right, bottom = bx
         mask[:top] = mask[bottom:] = 0
@@ -1193,6 +1215,13 @@ class _MangaTranslatorBody_85:
         if not cv2.countNonZero(mask):
             return None
 
+
+        if white:
+            # Solid backgrounds have no texture to feather back into the
+            # repaired area. Keep the rim guard, including the balloon tail.
+            paper = np.broadcast_to(np.median(colors[valid], axis=0).astype(np.float32),
+                                    crop.shape)
+            return mask, paper, np.ones_like(gap)
 
         gy, gx = np.mgrid[0:gray.shape[0]:48j, 0:gray.shape[1]:48j]
         paper = (features(gx.ravel(), gy.ravel()) @ coeff).reshape(48, 48, 3)
@@ -1341,7 +1370,8 @@ class _MangaTranslatorBody_85:
                     color = paper[sel]
                     if pred is not None:
 
-                        color += np.clip(pred[sel] - color, -4, 4) * .35
+                        if color.min() < 250:
+                            color += np.clip(pred[sel] - color, -4, 4) * .35
                     a = alpha[sel, None]
                     out[y1:y2, x1:x2][sel] = np.rint(color * a + crop[sel] * (1-a))
                     return "lama" if pred is not None else "bgfill"

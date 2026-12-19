@@ -7769,38 +7769,6 @@ class _MangaTranslatorBody_70:
         return (low.startswith("http://") or low.startswith("https://")
                 or low.startswith("data:image/"))
 
-    @staticmethod
-    def _cluster_widths(widths: List[int], abs_tol: int = 180, rel_tol: float = 0.18) -> Dict[int, int]:
-        if not widths:
-            return {}
-        indexed = sorted(enumerate(widths), key=lambda t: t[1])
-        clusters: List[List[Tuple[int, int]]] = []
-        for idx, w in indexed:
-            if not clusters:
-                clusters.append([(idx, w)])
-                continue
-            cur = clusters[-1]
-            vals = [x[1] for x in cur]
-            med = int(np.median(vals))
-
-            last_w = cur[-1][1]
-            tol = max(abs_tol, int(med * rel_tol), int(last_w * rel_tol))
-            if abs(w - med) <= tol or abs(w - last_w) <= tol:
-                cur.append((idx, w))
-            else:
-                clusters.append([(idx, w)])
-        mapping: Dict[int, int] = {}
-        for cur in clusters:
-            vals = [x[1] for x in cur]
-            med = float(np.median(vals))
-
-            target = int(round(med / 100.0) * 100)
-            if target < 1:
-                target = max(1, int(round(med)))
-            for idx, _ in cur:
-                mapping[idx] = target
-        return mapping
-
     def _normalize_page_width(self, im: np.ndarray, target_w: Optional[int] = None) -> np.ndarray:
         if im is None or im.size == 0:
             return im
@@ -7827,536 +7795,161 @@ class _MangaTranslatorBody_70:
         out = cv2.resize(im, (new_w, new_h), interpolation=interp)
         return np.ascontiguousarray(out)
 
-    def _cut_boxes(self, image: np.ndarray) -> List[dict]:
-        if hasattr(type(self.det), "detect_for_cut"):
-            return self.det.detect_for_cut(image)
-        return self.det.detect(image, fast=True)
-
     @staticmethod
-    def _cut_ink_ranges(image: np.ndarray) -> List[Tuple[int, int]]:
-        """Local fallback for missing outlines and short last lines, without OCR."""
-        h, w = image.shape[:2]
-        if h < 12 or w < 12:
-            return []
-        width = min(w, 576)
-        height = max(1, round(h * width / w))
-        if width < w:
-            image = cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA)
-        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
-        # A local contrast edge works on dark, light and shaded bubbles alike.
-        edge = cv2.morphologyEx(gray, cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8))
-        _, edge = cv2.threshold(edge, 36, 255, cv2.THRESH_BINARY)
-        if not cv2.countNonZero(edge):
-            return []
-
-        spans = []
-        # The inside of a closed outline forms a hole in the edge map. Ignore
-        # page frames and small holes in glyphs; keep the entire balloon height.
-        contours, tree = cv2.findContours(edge, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
-        if tree is not None:
-            for i in np.flatnonzero(tree[0, :, 3] >= 0):
-                c = contours[i]
-                x, y, cw, ch = cv2.boundingRect(c)
-                # Narrow, outlined display lettering encloses less ink than
-                # a balloon but can be much taller than a normal text line.
-                fill = .19 if max(cw, ch) <= width * .34 else .42
-                if (width * .07 <= cw <= width * .94 and width * .055 <= ch <= width * 1.4
-                        and .25 * cw <= ch <= 4 * cw
-                        and cv2.contourArea(c) >= fill * cw * ch):
-                    spans.append((y, y + ch))
-
-        # Thin white outlines around display type can merge into the
-        # surrounding artwork on the gradient map. Look for their interiors.
-        outlines, tree = cv2.findContours(cv2.inRange(gray, 190, 255),
-                                         cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
-        if tree is not None:
-            for i in np.flatnonzero(tree[0, :, 3] >= 0):
-                c = outlines[i]
-                x, y, cw, ch = cv2.boundingRect(c)
-                if (width * .045 <= cw <= width * .32 and width * .065 <= ch <= width * .45
-                        and .3 * cw <= ch <= 4 * cw and cv2.contourArea(c) >= .2 * cw * ch):
-                    spans.append((y, y + ch))
-
-        # Link characters along each baseline. Keep short lines as well, so
-        # the space before the last word cannot masquerade as a page gutter.
-        kernel = np.ones((3, max(5, width // 55)), np.uint8)
-        rows = cv2.morphologyEx(edge, cv2.MORPH_CLOSE, kernel)
-        _, _, stats, _ = cv2.connectedComponentsWithStats(rows, connectivity=8)
-        x, y, bw, bh, area = stats[1:].T
-        lines = ((bh >= max(5, width // 90)) & (bh <= max(36, width // 8))
-                 & (bw >= np.maximum(8, bh * .8)) & (bw < width * .94)
-                 & (area > .24 * bw * bh))
-        spans.extend(zip(y[lines], (y + bh)[lines]))
-        return [(int(a) * h // height, (int(b) * h + height - 1) // height)
-                for a, b in spans]
-
-    @staticmethod
-    def _wide_gutter(strip, lo: int, hi: int, target: int) -> Optional[int]:
-        """Only skip inference for a full-width, uninterrupted blank band."""
-        radius = max(60, round(strip.shape[1] * .10))
-        start, end = max(0, lo - radius), min(len(strip), hi + radius + 1)
-        if end - start < 2 * radius + 1:
-            return None
-        band = strip[start:end]
-        gray = cv2.cvtColor(band, cv2.COLOR_BGR2GRAY) if band.ndim == 3 else band
-        # Sample every column: sampling every fourth one can miss a thin border.
-        flat = np.ptp(gray, axis=1) <= 12
-        level = gray[:, 0].astype(np.int16)
-        flat[1:] &= np.abs(np.diff(level)) <= 6
-        bounds = np.flatnonzero(np.diff(np.r_[False, flat, False])).reshape(-1, 2)
-        previous = None
-        for a, b in bounds:
-            first = max(lo, start + int(a) + radius)
-            last = min(hi, start + int(b) - radius - 1)
-            if first <= last:
-                if last >= target:
-                    return max(first, target)
-                previous = last
-        return previous
-
-    def _find_safe_cut_y_smart(
-        self,
-        strip: np.ndarray,
-        target_y: int,
-        min_y: int,
-        max_y: int,
-        search_radius: int = 900,
-        protected_ranges: Optional[List[Tuple[int, int]]] = None,
-        spans_ready: bool = False,
-    ) -> Optional[int]:
-        if strip is None or strip.size == 0:
-            return None
-        ih, iw = strip.shape[:2]
-        pad = max(14, round(iw * .02))
-        lo = max(int(min_y), int(target_y) - search_radius, 2 * pad)
-        hi = min(int(max_y), int(target_y) + search_radius, ih - 2 * pad)
-        if hi < lo:
-            return None
-        target = min(hi, max(lo, int(target_y)))
-        context = max(240, min(520, round(iw * .46)))
-        start = max(0, lo - context)
-        band = strip[start:min(ih, hi + context)]
-        spans = []
-        for a, b in protected_ranges or ():
-            if b > a:
-                spans.append((int(a) - pad, int(b) + pad))
-        for a, b in self._cut_ink_ranges(band):
-            spans.append((start + a - pad, start + b + pad))
-
-        # Project onto the full width. Every column must be safe. Close small
-        # gaps between padded lines, then jump to the bottom of the whole block.
-        join_gap = max(12, round(iw * .035))
-        def choose():
-            merged = []
-            for top, bottom in sorted(spans):
-                if merged and top <= merged[-1][1] + join_gap:
-                    merged[-1] = (merged[-1][0], max(merged[-1][1], bottom))
-                else:
-                    merged.append((top, bottom))
-            for top, bottom in merged:
-                if top > target:
-                    break
-                if target <= bottom:
-                    if bottom + 1 <= hi:
-                        return bottom + 1
-                    # Fixed seams cannot move. Never clamp back into the bubble.
-                    return top - 1 if top - 1 >= lo else None
-            return target
-
-        # If ink alone rules out this window, inference can only add
-        # constraints. Save the model call for the next candidate window.
-        if choose() is None:
-            return None
-        if not spans_ready:
-            if self.det is None:
-                return None
-            for box in self._cut_boxes(band):
-                _, a, _, b = box["rect"]
-                # A detector's bubble rectangle often stops at the body
-                # rather than the tail or the tips of a shout balloon.
-                margin = pad
-                if box.get("class_id") == 0 and lo != hi:
-                    margin += min(round(iw * .10), round((b - a) * .28))
-                spans.append((start + int(a) - margin, start + int(b) + margin))
-        cut = choose()
-        detect_lines = getattr(getattr(self, "ocr", None), "det_only", None)
-        if cut is None or not callable(detect_lines):
-            return cut
-
-        # A tilted caption can escape both the bubble detector and the
-        # horizontal ink mask. Verify the proposed seam only, without running
-        # recognition, and never trust an endpoint clipped by the small crop.
-        half = max(120, round(iw * .38))
-        y0, y1 = max(0, cut - half), min(ih, cut + half)
-        crop = strip[y0:y1]
-        if iw > 576:
-            crop = cv2.resize(crop, (576, round(len(crop) * 576 / iw)),
-                              interpolation=cv2.INTER_AREA)
-        try:
-            quads = detect_lines(crop)
-        except Exception:
-            return cut
-        if quads is None:
-            return cut
-        scale = (y1 - y0) / len(crop)
-        for quad in quads:
-            ys = np.asarray(quad).reshape(-1, 2)[:, 1]
-            top = y0 + int(np.floor(ys.min() * scale)) - pad
-            bottom = y0 + int(np.ceil(ys.max() * scale)) + pad
-            if top <= y0:
-                top = lo
-            if bottom >= y1:
-                bottom = hi
-            spans.append((top, bottom))
-        return choose()
-
-    def _repair_page_seams(self, image_files: List[str], work_dir: str) -> List[str]:
-
-        if len(image_files) < 2 or not getattr(self, "repair_page_seams", True):
-            return image_files
-        if self.det is None:
-            print("[!] ترمیم مرز متن انجام نشد: مدل تشخیص حباب در دسترس نیست.")
-            return image_files
-
-        os.makedirs(work_dir, exist_ok=True)
-        result: List[str] = []
-        group: List[np.ndarray] = []
-        group_path = image_files[0]
-        group_height = 0
-        joined_count = 0
-
-        def emit_group() -> None:
-            if len(group) == 1:
-                result.append(group_path)
-                return
-
-            width = group[0].shape[1]
-            scale = (self.max_output_width / float(width)
-                     if self.max_output_width else 1.0)
-            fmt = (getattr(self, "img_format", None) or "webp").lstrip(".").lower()
-            limit = {"webp": 16383, "jpg": 65500, "jpeg": 65500}.get(fmt)
-            if limit and max(round(width * scale), round(group_height * scale)) > limit:
-                raise RuntimeError("تصاویرِ دارای متن مشترک برای فرمت خروجی بیش از حد بلند شدند؛ "
-                                   "--stitch-max-height 3600 یا --img-format png را انتخاب کنید. "
-                                   "از وسط متن برش زده نشد.")
-            path = os.path.join(work_dir, f"joined_{len(result) + 1:03d}.png")
-            if not cv2.imwrite(path, np.vstack(group)):
-                raise RuntimeError(f"ذخیرهٔ تصاویر متصل‌شده ناموفق بود: {path}")
-            result.append(path)
-
-        for path in image_files:
-            image = MangaTranslator._imread_any(path)
-            if image is None:
-                raise RuntimeError(f"خواندن تصویر برای ترمیم مرز متن ناموفق بود: {path}")
-            if not group:
-                group = [image]
-                group_height = len(image)
+    def _possible_boundary(tail, head):
+        """Cheap glyph test before running the detector on a boundary."""
+        w = head.shape[1]
+        radius = min(len(tail), len(head), max(48, w//7))
+        strip = np.concatenate((tail[-radius:], head[:radius]), axis=0)
+        gray = cv2.cvtColor(strip, cv2.COLOR_BGR2GRAY)
+        seam = max(1, round(400*radius/w))
+        small = cv2.resize(gray, (400, 2*seam), interpolation=cv2.INTER_AREA)
+        if int(small.max()) - int(small.min()) < 36:
+            return False
+        for bw in (cv2.inRange(small, 0, 124), cv2.inRange(small, 155, 255)):
+            _, _, stats, _ = cv2.connectedComponentsWithStats(bw, connectivity=8)
+            x, y, width, h, area = stats[1:].T
+            keep = ((width <= 50) & (h >= 4) & (h <= 45) &
+                    (area >= 6) & (area < 650) & (width <= h*4))
+            x, y, h = x[keep], y[keep]-seam, h[keep]
+            near = (y < 20) & (y+h > -20)
+            if not ((y[near] < 4).any() and ((y+h)[near] > -4).any()):
                 continue
-            previous = group[-1]
-            width = min(previous.shape[1], image.shape[1])
-            if self.max_output_width and self.max_output_width > 0:
-                width = min(width, self.max_output_width)
-            left = self._normalize_page_width(previous, target_w=width)
-            right = self._normalize_page_width(image, target_w=width)
-            context = max(320, int(round(width * 0.75)))
-            tail, head = left[-context:], right[:context]
-            preview = np.vstack([tail, head])
-            seam = len(tail)
-            try:
-                crossing = self._find_safe_cut_y_smart(preview, seam, seam, seam) is None
-            except Exception as exc:
-                raise RuntimeError("تشخیص متن در مرز دو تصویر ناموفق بود؛ "
-                                   "برای جلوگیری از OCR متن نصفه، پردازش متوقف شد.") from exc
-            if crossing:
-                image = self._normalize_page_width(image, target_w=group[0].shape[1])
-                if image.shape[1] != group[0].shape[1]:
-                    raise RuntimeError("عرض تصاویر متصل‌شده یکسان نیست؛ ابتدا عرض ورودی‌ها را یکسان کنید.")
-                if group_height + len(image) > 32000:
-                    raise RuntimeError("زنجیرهٔ تصاویر دارای متن مشترک بیش از حد بلند شد؛ "
-                                       "--stitch-max-height 3600 را فعال کنید.")
-                group.append(image)
-                group_height += len(image)
-                joined_count += 1
-                print(f"[*] متن/حباب روی مرز {os.path.basename(path)} ادامه دارد؛ "
-                      "دو بخش پیش از OCR متصل شدند.")
-            else:
-                emit_group()
-                group, group_path, group_height = [image], path, len(image)
-        emit_group()
-        if joined_count:
-            print(f"[*] ترمیم خودکار مرز متن: {len(image_files)} تصویر → {len(result)} تصویر؛ "
-                  "بدون برش مجدد ارتفاع.")
+            for left, top, size in zip(x[near], y[near], h[near]):
+                row = near & (np.abs(y-top) < 4) & (np.abs(h-size) < 4) & (np.abs(x-left) < 90)
+                count = np.count_nonzero(row)
+                if count >= 5 or (count >= 3 and top < 0 < top+size and size >= 8):
+                    return True
+                # A word below a line, or a vertical column of similar glyphs.
+                if count >= 2 and np.any(near & (np.abs(x-left) < 26)
+                                        & (np.abs(h-size) < 3) & (y*top < 0)):
+                    return True
+        return False
+
+    @staticmethod
+    def _plain_boundary(band, edge):
+        """Use an enclosed plain balloon directly when its ink spans the edge."""
+        w = band.shape[1]
+        scale = 480/w
+        gray = cv2.cvtColor(band, cv2.COLOR_BGR2GRAY)
+        small = cv2.resize(gray, (480, max(1, round(len(band)*scale))),
+                           interpolation=cv2.INTER_AREA)
+        seam = round(edge*scale)
+        rects = []
+        for mask in (cv2.inRange(small, 202, 255), cv2.inRange(small, 0, 52)):
+            contours, tree = cv2.findContours(mask, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+            if tree is None:
+                continue
+            for i in np.flatnonzero(tree[0, :, 3] < 0):
+                x, y, a, h = cv2.boundingRect(contours[i])
+                if not (a > 75 and h > 45 and y < seam-3 and y+h > seam+3
+                        and x > 0 and x+a < 480 and y > 0 and y+h < len(small)
+                        and cv2.contourArea(contours[i]) > .48*a*h):
+                    continue
+                k = tree[0, i, 2]
+                lines = []
+                while k >= 0:
+                    _, v, c, d = cv2.boundingRect(contours[k])
+                    if 5 <= d <= 48 and 2 <= c <= 5*d:
+                        lines.append((v, v+d))
+                    k = tree[0, k, 0]
+                if (len(lines) >= 5 and min(t for t, _ in lines) < seam
+                        and max(b for _, b in lines) > seam):
+                    rects.append({"rect": tuple(round(v/scale) for v in (x,y,x+a,y+h))})
+        return rects
+
+    def _boundary_context(self, files, starts):
+        """Map a page to the small part of the next page needed for OCR.
+
+        No new pages or cut positions. Only the upper page owns the dialogue
+        at the boundary. Rectangles use xyxy, with y=0 at the boundary.
+        """
+        if not self.repair_page_seams or len(files) < 2 or self.det is None:
+            return {}
+        result = {}
+        tail = None
+        for i, path in enumerate(files):
+            _raise_if_stop()
+            image = self._imread_any(path)
+            if image is None:
+                tail = None
+                continue
+            h, w = image.shape[:2]
+            depth = max(96, min(640, round(w * .6)))
+            if (tail is not None and path not in starts and tail.shape[1] == w
+                    and self._possible_boundary(tail, image)):
+                edge = len(tail)
+                band = np.concatenate((tail, image[:depth]), axis=0)
+                try:
+                    detect = getattr(self.det, "detect_boundary", None)
+                    boxes = self._plain_boundary(band, edge)
+                    if not boxes:
+                        boxes = detect(band) if detect else self.det.detect(band, fast=True)
+                except JobCancelled:
+                    raise
+                except Exception as exc:
+                    print(f"[!] بررسی مرز {i}/{i+1}: {exc}")
+                    boxes = []
+                rects = []
+                for box in boxes:
+                    x, y, right, bottom = map(int, box["rect"])
+                    if y >= edge - 2 or bottom <= edge + 2:
+                        continue
+                    if right - x > .95*w and bottom - y > .93*len(band):
+                        continue
+                    pad = max(6, w // 48)
+                    rects.append((max(0, x-pad), y-edge-pad, min(w, right+pad),
+                                  min(h, bottom-edge+pad)))
+                if rects:
+                    result[i-1] = rects
+            tail = image[-depth:].copy()
         return result
 
-    def _stitch_pages_for_efficiency(self, image_files: List[str], work_dir: str) -> List[str]:
+    @staticmethod
+    def _edge_owner(regions, height, incoming, outgoing=()):
+        """Assign a shared balloon to one page, even if OCR split its lines."""
+        if not incoming and not outgoing:
+            return regions
 
-        self._stitch_src_map: Dict[str, List[str]] = {}
-        self._stitch_mem: Dict[str, np.ndarray] = {}
-        if not image_files:
-            return image_files
-        if self.stitch_max_height <= 0:
-            return self._repair_page_seams(image_files, work_dir)
+        def inside(r, box, origin):
+            x, y, w, h = r.rect
+            left, top, right, bottom = box
+            overlap = min(right, x+w) - max(x, left)
+            return (overlap > .55*w and
+                    min(y+h, origin+bottom) - max(y, origin+top) > .55*h)
 
-        work_h = int(self.stitch_max_height)
-
-        soft_h = int(getattr(self, "stitch_short_threshold", 0) or 0)
-        if soft_h > work_h:
-            work_h = soft_h
-        lookahead = max(512, min(2000, work_h // 2))
-
-        os.makedirs(work_dir, exist_ok=True)
-        result: List[str] = []
-        start_idx = 0
-
-        if self.det is None:
-            print("[!] مدل حباب در دسترس نیست. OCR روی صفحات اصلی بدون برش اجرا می‌شود.")
-            return image_files
-
-        keep_first = bool(self.stitch_keep_first)
-        current_protected: List[Tuple[int, int]] = []
-        if keep_first and len(image_files) > 1:
-
-            first = MangaTranslator._imread_any(image_files[0])
-            second = MangaTranslator._imread_any(image_files[1])
-            if first is None or second is None:
-                print("[!] خواندن دو تصویر اول برای بررسیِ مرز امن نشد؛ "
-                      "صفحهٔ اول جدا نگه داشته می‌شود و ادامه می‌دهیم.")
-            else:
-                seam_w = min(first.shape[1], second.shape[1])
-                if self.max_output_width and self.max_output_width > 0:
-                    seam_w = min(seam_w, self.max_output_width)
-                first = self._normalize_page_width(first, target_w=seam_w)
-                second = self._normalize_page_width(second, target_w=seam_w)
-                context = max(320, int(round(seam_w * 0.75)))
-                tail, head = first[-context:], second[:context]
-                preview = np.vstack([tail, head])
-                seam_y = len(tail)
-                try:
-                    protected = [
-                        (box["rect"][1], box["rect"][3])
-                        for box in self._cut_boxes(preview)
-                    ]
-                except Exception as exc:
-                    raise RuntimeError("بررسی مرز صفحهٔ اول ناموفق بود؛ برای جلوگیری از قطع متن "
-                                       "صفحه جدا نشد.") from exc
-                keep_first = self._find_safe_cut_y_smart(
-                    preview, seam_y, seam_y, seam_y, protected_ranges=protected,
-                    spans_ready=True,
-                ) is not None
-                if not keep_first:
-                    current_protected = [
-                        (top + len(first) - seam_y, bottom + len(first) - seam_y)
-                        for top, bottom in protected
-                    ]
-                    print("[*] مرز صفحهٔ اول امن نیست؛ برای حفظ متنِ ادامه‌دار به صفحهٔ بعد چسبانده می‌شود.")
-                del first, second, tail, head, preview
-
-        if keep_first:
-            ext_s = "." + (getattr(self, "img_format", None) or "webp").lstrip(".")
-            if ext_s == ".jpeg":
-                ext_s = ".jpg"
-            first_out = os.path.join(work_dir, f"strip_000_cover{ext_s}")
-            shutil.copy2(image_files[0], first_out)
-            result.append(first_out)
-            self._stitch_src_map[first_out] = [image_files[0]]
-            start_idx = 1
-            if start_idx >= len(image_files):
-                return result
-
-        sample_widths = []
-        for f in image_files[start_idx:start_idx + min(8, len(image_files) - start_idx)]:
-            _w_hdr = 0
-            try:
-                with Image.open(f) as _pim:
-                    _w_hdr = int(_pim.size[0])
-            except Exception:
-                _w_hdr = 0
-            if _w_hdr <= 0:
-                im = MangaTranslator._imread_any(f)
-                if im is None:
-                    raise RuntimeError(f"خواندن تصویر ناموفق بود؛ صفحه حذف نشد: {f}")
-                _w_hdr = int(im.shape[1])
-            sample_widths.append(_w_hdr)
-        sample_widths.sort()
-        target_w = sample_widths[len(sample_widths) // 2]
-        if current_protected:
-
-            scale = target_w / float(seam_w)
-            current_protected = [
-                (int(np.floor(top * scale)) - 2, int(np.ceil(bottom * scale)) + 2)
-                for top, bottom in current_protected
-            ]
-
-        strip_i = 0
-        current_pages: List[np.ndarray] = []
-        current_h = 0
-        min_strip = max(1, int(work_h * 0.65))
-
-        _page_spans: List[List[int]] = []
-        _life = [0, 0]
-        print(
-            f"[*] چسباندن streaming + برش امن: هدف={work_h}px | "
-            f"نگاه به جلو={lookahead}px | ارتفاع هدف است، نه برش اجباری"
-        )
-
-        def _stack_pages(pages: List[np.ndarray]) -> np.ndarray:
-            return np.vstack(pages) if len(pages) > 1 else pages[0]
-
-        _write_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="stitch-wr")
-        _write_futs: list = []
-
-        def _emit_array(arr: np.ndarray, label: str = "",
-                        y_abs: Optional[Tuple[int, int]] = None) -> None:
-            nonlocal strip_i
-            if arr is None or arr.size == 0:
-                return
-            ext_s = ".png" if arr.shape[0] > 65000 else ".jpg"
-            out_path = os.path.join(work_dir, f"strip_{strip_i + 1:03d}{ext_s}")
-            scale = (self.max_output_width / float(arr.shape[1])
-                     if getattr(self, "max_output_width", 0) else 1.0)
-            encoded_size = [max(1, int(round(d * scale))) for d in arr.shape[:2]]
-            _out_ext = "." + (getattr(self, "img_format", None) or "webp").lstrip(".").lower()
-            if _out_ext == ".jpeg":
-                _out_ext = ".jpg"
-            codec_limit = {".webp": 16383, ".jpg": 65500}.get(_out_ext)
-            if codec_limit and max(encoded_size) > codec_limit:
-                raise RuntimeError("نوار امن برای این فرمت بیش از حد بزرگ است؛ "
-                                   "با --img-format png دوباره اجرا کنید. "
-                                   "برای رعایت محدودیت فرمت از وسط متن برش زده نشد.")
-            _arr_cp = arr.copy()
-            if len(self._stitch_mem) < 10:
-                self._stitch_mem[out_path] = _arr_cp
-            _write_futs.append(_write_pool.submit(
-                self._write_image, _arr_cp, out_path, False, 96))
-            result.append(out_path)
-            _srcs_out: List[str] = []
-            if y_abs is not None:
-                _ya0, _ya1 = y_abs
-                for _j in range(len(_page_spans)):
-                    _s0 = _page_spans[_j][1]
-                    _s1 = (_page_spans[_j + 1][1]
-                           if _j + 1 < len(_page_spans) else _life[0])
-                    if _s0 < _ya1 and _s1 > _ya0:
-                        _spth = image_files[_page_spans[_j][0]]
-                        if _spth not in _srcs_out:
-                            _srcs_out.append(_spth)
-            self._stitch_src_map[out_path] = _srcs_out
-            print(f"    [+] نوار {strip_i + 1}: {label} ({arr.shape[0]}px)")
-            strip_i += 1
-
-        def _cut_and_emit(final: bool = False) -> None:
-            nonlocal current_pages, current_h, current_protected
-            if not current_pages or (not final and current_h < work_h + max(min_strip, lookahead)):
-                return
-
-            strip = _stack_pages(current_pages)
-            ih = int(strip.shape[0])
-            _base_abs = _life[1]
-            protected = list(current_protected)
-            offset = 0
-            while ih - offset >= work_h + min_strip:
-                # The requested height is a target. Allow a short extension
-                # below it rather than forcing a split above the last line.
-                nominal = offset + work_h
-                max_cut = ih - max(work_h // 2, lookahead if not final else 0)
-                reach = min(560, max(240, round(strip.shape[1] * .6)))
-                lo = max(offset + min_strip, nominal - reach)
-                hi = min(max_cut, nominal + reach)
-                target = min(nominal, hi)
-                def checked_cut(left, right, goal, extra=0):
-                    if left > right:
-                        return None
-                    gutter = self._wide_gutter(
-                        strip, max(offset + min_strip, left - extra) if extra else left,
-                        min(max_cut, right + extra), goal)
-                    if gutter is not None and not any(
-                            t - reach // 8 <= gutter <= b + reach // 8 for t, b in protected):
-                        return gutter
-                    return self._find_safe_cut_y_smart(
-                        strip, goal, left, right, search_radius=right - left,
-                        protected_ranges=protected)
-
-                cut_y = checked_cut(lo, hi, target, min(reach * 2, work_h // 7))
-                # Search new windows when the entire band is protected.
-                # Never reuse the scan of a lower window for an earlier cut.
-                left, right = lo, hi
-                lower_limit = offset + max(120, work_h // 3)
-                upper_limit = min(max_cut, nominal + max(2 * reach, work_h // 2))
-                while cut_y is None and (left > lower_limit or right < upper_limit):
-                    if right < upper_limit:
-                        end = min(right + 2 * reach, upper_limit)
-                        cut_y = checked_cut(right, end, right)
-                        right = end
-                    if cut_y is None and left > lower_limit:
-                        start = max(left - 2 * reach, lower_limit)
-                        cut_y = checked_cut(start, left, left)
-                        left = start
-                if cut_y is None:
-                    break
-                _emit_array(strip[offset:cut_y], f"برش بررسی‌شده y={cut_y}",
-                            y_abs=(_base_abs + offset, _base_abs + cut_y))
-                offset = cut_y
-
-            current_h = ih - offset
-            current_protected = [(max(0, top - offset), bottom - offset)
-                                 for top, bottom in current_protected if bottom >= offset]
-            _life[1] += offset
-            while len(_page_spans) > 1 and (_page_spans[1][1] - _life[1]) <= 0:
-                _page_spans.pop(0)
-            if final:
-                label = ("پایان فصل" if current_h <= work_h + min_strip
-                         else "بزرگ‌تر از هدف: محل برش امن پیدا نشد")
-                _emit_array(strip[offset:], label,
-                            y_abs=(_base_abs + offset, _base_abs + ih))
-                current_pages, current_h = [], 0
-            else:
-
-                current_pages = [strip[offset:].copy()]
-                if current_h > max(32000, work_h * 8):
-                    raise RuntimeError("نوار بدون محل برش امن بیش از حد بلند شد؛ "
-                                       "برای جلوگیری از قطع متن، پردازش متوقف شد.")
-
-        for _abs_i, f in enumerate(image_files[start_idx:], start=start_idx):
-            im = MangaTranslator._imread_any(f)
-            if im is None:
-                raise RuntimeError(f"خواندن تصویر ناموفق بود؛ صفحه حذف نشد: {f}")
-            h, w = im.shape[:2]
-            if (target_w > 0
-                    and abs(w - target_w) > max(180, int(target_w * 0.18))):
-                if current_pages:
-                    _cut_and_emit(final=True)
-                    current_protected = []
-                    _page_spans.clear()
-                    _life[0] = 0
-                    _life[1] = 0
-                print(f"[*] عرضِ {w}px با گروهِ {target_w}px فرق دارد → "
-                      f"نوارِ جدا؛ استخراجِ دقیقاً تک-حالتی (بدونِ له‌شدن)")
-                target_w = w
-            if w != target_w and target_w > 0:
-
-                new_h = max(1, int(round(h * (target_w / float(w)))))
-                interp = cv2.INTER_AREA if target_w < w else cv2.INTER_CUBIC
-                im = cv2.resize(im, (target_w, new_h), interpolation=interp)
-                h, w = im.shape[:2]
-            current_pages.append(im)
-            _page_spans.append([_abs_i, _life[0]])
-            _life[0] += h
-            current_h += h
-            _cut_and_emit()
-
-        _cut_and_emit(final=True)
-        try:
-            for _wf in _write_futs:
-                _wf.result()
-        finally:
-            try:
-                _write_pool.shutdown(wait=True)
-            except Exception:
-                pass
-
-        print(
-            f"[*] چسباندن صفحات: {len(image_files)} صفحه → {len(result)} نوار "
-            f"(هدف={work_h}px / نگاه به جلو={lookahead}px"
-            f"{'، صفحهٔ اول جدا (مرز امن)' if keep_first else ''})"
-        )
-        return result if result else image_files
+        owned = [r for r in regions if not any(inside(r, b, 0) for b in incoming)]
+        continuation = set()
+        for box in outgoing:
+            candidates = [r for r in owned if r.kind == "dialogue" and inside(r, box, height)]
+            continuation.update(map(id, candidates))
+            # Connected balloons can share a single detected outline. Only
+            # join adjacent lines within a column that actually spans the seam.
+            runs = []
+            for r in sorted(candidates, key=lambda r: r.rect[1]):
+                x, y, w, h = r.rect
+                for run in reversed(runs):
+                    a, b, aw, ah = run[-1].rect
+                    if (min(x+w, a+aw) - max(x, a) >= .5*min(w, aw)
+                            and -.4*min(h, ah) <= y-b-ah <= 1.25*min(h, ah)):
+                        run.append(r)
+                        break
+                else:
+                    runs.append([r])
+            for parts in runs:
+                if len(parts) < 2 or parts[0].rect[1] >= height:
+                    continue
+                bottom = max(r.rect[1]+r.rect[3] for r in parts)
+                if bottom <= height:
+                    continue
+                first = parts[0]
+                x = min(r.rect[0] for r in parts)
+                y = first.rect[1]
+                right = max(r.rect[0]+r.rect[2] for r in parts)
+                first.source_text = " ".join(r.source_text.strip() for r in parts)
+                first.rect = (x, y, right-x, bottom-y)
+                first.boxes = [poly for r in parts for poly in r.boxes]
+                first.ocr_polys = [poly for r in parts for poly in r.ocr_polys]
+                removed = {id(r) for r in parts[1:]}
+                owned = [r for r in owned if id(r) not in removed]
+        return [r for r in owned if r.rect[1] < height or id(r) in continuation]

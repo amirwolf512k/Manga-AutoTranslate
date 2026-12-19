@@ -5339,7 +5339,8 @@ class MainActivity : AppCompatActivity() {
                                                 itObj.optDouble("fw", 0.0) / 10000.0,
                                                 itObj.optDouble("fh", 0.0) / 10000.0
                                             )
-                                            if (built != null) outArr.put(built)
+                                            if (built == null) throw IllegalArgumentException("صفحهٔ انتخاب‌شده پیدا نشد")
+                                            outArr.put(built.put("group", itObj.optInt("group", idx)))
                                         }
                                         pj.put("items", outArr)
                                     } else {

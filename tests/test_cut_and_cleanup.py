@@ -21,89 +21,81 @@ def dialogue(rim=True):
     return page
 
 
-class SafeCut(unittest.TestCase):
+class PageBoundaries(unittest.TestCase):
     def setUp(self):
         self.tr = object.__new__(MangaTranslator)
-        self.tr.det = SimpleNamespace(detect=lambda image, fast: [])
-        self.tr.ocr = None
+        self.tr.repair_page_seams = True
+        self.tr.det = SimpleNamespace(detect_boundary=lambda band: [
+            {"rect": (170, 270, 550, 595)}, {"rect": (300, 10, 410, 40)}])
 
-    def test_between_second_and_last_line(self):
-        for rim in (True, False):
-            page = dialogue(rim)
-            for image in (page, 255 - page):
-                with self.subTest(outline=rim, bg=int(image[0, 0, 0])):
-                    y = self.tr._find_safe_cut_y_smart(image, 920, 660, 1190)
-                    self.assertGreater(y, 1058 if rim else 965)
-                    self.assertLessEqual(y, 1190)
-
-    def test_join_nearby_lines_across_columns(self):
-        page = np.full((1500, 720, 3), 255, np.uint8)
-        spans = [(920, 965), (810, 840), (875, 900), (979, 1050)]
-        cut = self.tr._find_safe_cut_y_smart(page, 910, 600, 1170, protected_ranges=spans)
-        self.assertGreater(cut, 1050)
-        self.assertIsNone(self.tr._find_safe_cut_y_smart(
-            page, 910, 900, 920, protected_ranges=spans))
-
-    def test_fixed_seam_never_splits_balloon(self):
-        self.assertIsNone(self.tr._find_safe_cut_y_smart(dialogue(), 920, 920, 920))
-
-    def test_gutter_checks_every_column(self):
+    def test_preserves_inputs_and_finds_last_line(self):
         page = dialogue()
-        self.assertEqual(self.tr._wide_gutter(page, 300, 450, 366), 366)
-        page[:, 7] = 0
-        self.assertIsNone(self.tr._wide_gutter(page, 300, 450, 366))
+        for seam in (890, 920, 946):
+            with self.subTest(seam=seam), tempfile.TemporaryDirectory() as folder:
+                files = [str(Path(folder)/name) for name in ("a.png", "b.png")]
+                for f, img in zip(files, (page[:seam], page[seam:])):
+                    self.assertTrue(cv2.imwrite(f, img))
+                edges = self.tr._boundary_context(files, set())
+                self.assertEqual(len(edges[0]), 1)
+                self.assertGreaterEqual(edges[0][0][3], 958-seam)
+                self.assertEqual(len(list(Path(folder).iterdir())), 2)
+                for f, img in zip(files, (page[:seam], page[seam:])):
+                    np.testing.assert_array_equal(cv2.imread(f), img)
+                self.assertEqual(self.tr._boundary_context(files, {files[1]}), {})
+                self.tr.repair_page_seams = False
+                self.assertEqual(self.tr._boundary_context(files, set()), {})
+                self.tr.repair_page_seams = True
 
-    def test_no_inference_inside_already_protected_window(self):
-        page = dialogue()
-        with patch.object(self.tr, "_cut_boxes", side_effect=AssertionError):
-            self.assertIsNone(self.tr._find_safe_cut_y_smart(
-                page, 920, 820, 960, protected_ranges=[(710, 1050)]))
+    def test_empty_edges_skip_detector(self):
+        white = np.full((300, 720, 3), 255, np.uint8)
+        with patch.object(self.tr, "_imread_any", return_value=white), \
+                patch.object(self.tr.det, "detect_boundary", side_effect=AssertionError) as detect:
+            self.assertEqual(self.tr._boundary_context(["a", "b"], set()), {})
+            detect.assert_not_called()
 
-    def test_repair_joins_original_pages_split_before_last_word(self):
-        self.tr.max_output_width = 0
-        self.tr.img_format = "png"
-        page = dialogue()
-        with tempfile.TemporaryDirectory() as folder:
-            files = [str(Path(folder) / name) for name in ('a.png', 'b.png')]
-            for filename, image in zip(files, (page[:920], page[920:])):
-                self.assertTrue(cv2.imwrite(filename, image))
-            result = self.tr._repair_page_seams(files, folder)
-            self.assertEqual(len(result), 1)
-            np.testing.assert_array_equal(cv2.imread(result[0]), page)
+    def test_fragment_only_suppressed_inside_previous_balloon(self):
+        regs = [SimpleNamespace(rect=r) for r in (
+            (92, 0, 100, 50), (330, 0, 100, 50), (95, 183, 120, 45),
+            (90, 900, 110, 150), (110, 1010, 140, 50))]
+        self.assertEqual(self.tr._edge_owner(regs, 1000, [(80, 0, 260, 110)]), regs[1:4])
 
-    def test_detector_keeps_low_confidence_outer_rim_for_cuts_only(self):
+    def test_two_ocr_blocks_in_one_balloon_and_an_unrelated_neighbor(self):
+        def region(text, rect):
+            return SimpleNamespace(kind="dialogue", source_text=text, rect=rect,
+                                   boxes=[text], ocr_polys=[text])
+
+        upper = region("Hi Good?", (40, 840, 130, 72))
+        lower = region("Bye", (77, 948, 60, 32))
+        other = region("Wait!", (480, 950, 100, 40))
+        shared = [(20, -100, 200, 80)]
+        first = self.tr._edge_owner([upper, lower, other], 920, [], shared)
+        self.assertEqual([r.source_text for r in first], ["Hi Good? Bye"])
+        self.assertEqual(first[0].ocr_polys, ["Hi Good?", "Bye"])
+        self.assertEqual(first[0].rect, (40, 840, 130, 140))
+        below = [region("Bye", (77, 28, 60, 32)), region("Wait!", (480, 30, 100, 40))]
+        second = self.tr._edge_owner(below, 900, shared)
+        self.assertEqual([r.source_text for r in second], ["Wait!"])
+
+    def test_cut_through_the_last_line_of_touching_balloons(self):
+        def line(text, rect):
+            return SimpleNamespace(rect=rect, kind="dialogue", source_text=text,
+                                   boxes=[], ocr_polys=[])
+        regions = [line("Wait!", (142, 965, 252, 118)),
+                   line("Hi", (319, 1174, 303, 32)),
+                   line("Good?", (317, 1200, 308, 31)),
+                   line("Bye", (353, 1225, 238, 35))]
+        first = self.tr._edge_owner(regions, 1242, [], [(97, -372, 679, 145)])
+        self.assertEqual([r.source_text for r in first], ["Wait!", "Hi Good? Bye"])
+
+    def test_detector_keeps_low_confidence_outer_rim_for_boundaries_only(self):
         detector = object.__new__(RTDetrV2ONNXDetector)
         detector.iou_thresh = .5
         raw = [np.array([[0, 1]]), np.array([[[40, 20, 360, 410], [60, 40, 340, 376]]]),
                np.array([[.26, .95]])]
         normal = detector._parse_outputs(raw, 500, 400, .15)
-        guard = detector._parse_outputs(raw, 500, 400, .15, for_cut=True)
+        guard = detector._parse_outputs(raw, 500, 400, .15, include_outlines=True)
         self.assertEqual([x['class_id'] for x in normal], [1])
         self.assertEqual([x['class_id'] for x in guard], [0, 1])
-
-    def test_detector_only_guard_and_clipped_quad(self):
-        page = np.full((1500, 480, 3), 255, np.uint8)
-        self.tr.ocr = SimpleNamespace(det_only=lambda crop: [
-            [[20, 153], [210, 170], [210, len(crop)-1], [20, len(crop)-10]]])
-        self.assertIsNone(self.tr._find_safe_cut_y_smart(page, 630, 630, 740))
-
-    def test_stream_preserves_every_row_even_when_page_boundary_is_unsafe(self):
-        page = dialogue()
-        t = self.tr
-        t.stitch_max_height = 920
-        t.stitch_keep_first = True
-        t.max_output_width = 0
-        t.img_format = "png"
-        t._write_image = lambda *args: None
-        with tempfile.TemporaryDirectory() as folder:
-            files = [str(Path(folder) / name) for name in ('a.png', 'b.png')]
-            for filename, image in zip(files, (page[:920], page[920:])):
-                self.assertTrue(cv2.imwrite(filename, image))
-            paths = t._stitch_pages_for_efficiency(files, folder)
-            strips = [t._stitch_mem[path] for path in paths]
-            self.assertGreater(len(strips), 1)
-            self.assertGreater(len(strips[0]), 1058)
-            np.testing.assert_array_equal(np.vstack(strips), page)
 
 
 class Cleanup(unittest.TestCase):
@@ -133,6 +125,25 @@ class Cleanup(unittest.TestCase):
         with patch.dict("os.environ", {"MANGA_LAMA_ALL": "1"}), \
                 patch.object(t, "_cc_lama_call", side_effect=lambda c, m: np.full_like(c, 255)):
             self.assertEqual(t._cc_clean_job(page, job), "lama")
+        np.testing.assert_array_equal(page, expected)
+
+    def test_white_compression_halo_disappears_without_erasing_outline(self):
+        page = np.full((200, 320, 3), 255, np.uint8)
+        cv2.ellipse(page, (160, 100), (148, 88), 0, 0, 360, (0, 0, 0), 3)
+        expected = page.copy()
+        cv2.putText(page, "HELLO", (67, 124), 0, 1.8, (0, 0, 0), 4)
+        band = cv2.dilate(255-page[:, :, 0], np.ones((17,17), np.uint8))
+        faint = (band > 0) & (page[:, :, 0] == 255)
+        faint[:72] = faint[130:] = False
+        faint[:, :60] = faint[:, 270:] = False
+        page[faint] = 241
+        job = dict(x1=42, y1=40, x2=276, y2=160,
+                   polys=[np.array([[61, 70], [264, 70], [264, 133], [61, 133]], np.float32)],
+                   has_ocr=True, det_class="text_bubble")
+        t = object.__new__(MangaTranslator)
+        t.clean_method = "lama-manga"
+        t.use_lama = True
+        t._cc_clean_job(page, job)
         np.testing.assert_array_equal(page, expected)
 
     def test_tinted_lama_cannot_leave_dark_letters_on_solid_white(self):
