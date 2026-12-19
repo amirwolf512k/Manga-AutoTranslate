@@ -1872,7 +1872,7 @@ def aistudio_test_connection(cookie_value: str, model: str = "", log=print) -> d
             if req_m:
                 cands.append(req_m)
             else:
-                for cand in (_AIS_DEFAULT_MODEL, "gemini-3.1-flash-lite",
+                for cand in ("gemini-helium", _AIS_DEFAULT_MODEL, "gemini-3.1-flash-lite",
                              "gemini-4-hydrogen", "gemini-3.8-flash",
                              "gemini-flash-lite-latest", "gemini-flash-latest"):
                     if cand in ms and cand not in cands:
@@ -2116,7 +2116,6 @@ def _ais_find_chrome_exe_win() -> str:
 
 
 def _ais_win_abe_chrome_key(cipher: bytes) -> bytes:
-    """بازکردنِ کلیدِ APPB کروم با تزریقِ abe_helper به فرایندِ موقتِ chrome.exe."""
     if sys.maxsize <= 2 ** 32:
         raise OSError("تزریقِ v20 فقط روی پایتون ۶۴بیتی پشتیبانی می‌شود")
     chrome_exe = _ais_find_chrome_exe_win()
@@ -2277,7 +2276,6 @@ def _ais_win_abe_chrome_key(cipher: bytes) -> bytes:
 
 
 def _ais_win_com_elevator(clsid_str, iid_str, slot, cipher):
-    """APPB ciphertext → بایتها، با فراخوانیِ COM به سرویسِ Elevation."""
     import ctypes
     from ctypes import wintypes
     import uuid as _uuid
@@ -2372,7 +2370,6 @@ def _ais_win_com_elevator(clsid_str, iid_str, slot, cipher):
 
 
 def _ais_chromium_keys_win(user_data: str, label: str = "") -> list:
-    """کلیدهای کوکی ویندوز: app-bound (v20، کروم ۱۲۷+) و DPAPI (قدیمی)."""
     import base64 as _b64
     p = os.path.join(user_data, "Local State")
     with open(p, "r", encoding="utf-8") as f:
@@ -2441,7 +2438,6 @@ def _ais_dec_win(value: bytes, key: bytes, host_key: str = "",
 
 
 def _ais_copy_sqlite(src: str, dst: str) -> bool:
-    """کپیِ امنِ فایلِ SQLite (حتی اگر مرورگر باز باشد)."""
     import shutil as _sh
     if not os.path.isfile(src):
         return False
@@ -2514,7 +2510,6 @@ def _ais_chromium_dbs(user_data: str) -> list:
 
 
 def _ais_chromium_profile_meta(pdir: str) -> tuple:
-    """بازگرداندنِ ([(gaia, email), ...], accept_language) از Preferences."""
     prefs = os.path.join(pdir, "Preferences")
     accounts = []
     langs = ""
@@ -2839,8 +2834,6 @@ def _ais_multilogin_cookies(gaia_id: str, refresh_token: str,
 
 
 def _ais_win_webdata_accounts(label: str, user_data: str, keys: list) -> tuple:
-    """استخراجِ تمامِ جیمیلهایِ هر پروفایل از Web Data + OAuthMultilogin.
-    خروجی: (accounts_list, covered_profiles_set)."""
     import sqlite3
     import tempfile
     from concurrent.futures import ThreadPoolExecutor
@@ -3017,7 +3010,6 @@ def _ais_browser_accounts(label: str, user_data: str, keys: list,
 
 
 def _ais_ff_scan_profile(label: str, pdir: str) -> list:
-    """یک پروفایلِ فایرفاکسی (کوکیها plaintext در cookies.sqlite)."""
     import sqlite3
     import tempfile
     db = os.path.join(pdir, "cookies.sqlite")
@@ -3054,8 +3046,6 @@ def _ais_ff_scan_profile(label: str, pdir: str) -> list:
 
 
 def _ais_own_ff_accounts() -> list:
-    """مرورگرِ خودِ اپ (waasolver/Camoufox — پروفایلِ فایرفاکسی):
-    اگر با دکمهٔ «ورود به AI Studio» وارد شدهای، کوکی همانجاست."""
     import glob as _glob
     base = os.environ.get("MANGA_AISTUDIO_HOME") or os.path.join(
         os.path.expanduser("~"), ".cache", "manga_waasolver")
@@ -3109,10 +3099,6 @@ def _ais_firefox_accounts() -> list:
 
 
 def aistudio_system_accounts():
-    """کوکیِ لاگینِ گوگل را از مرورگرهای همین سیستم بیرون میکشد —
-    روشِ AIStudio2API: تزریقِ helper به chrome.exe + Web Data (تمامِ جیمیلهای
-    هر پروفایل با OAuthMultilogin) + فال‌بکِ جدولِ Cookies (v10/v20) + فایرفاکس.
-    خروجی: [{label, authuser, cookie}]. فقط ویندوز."""
     if _ais_is_android():
         return []
     system = (platform.system() or "").lower()
@@ -3380,11 +3366,6 @@ def _ais_cdp_wait_login(cdp, timeout=1800.0, log=print):
 
 
 def aistudio_browser_login(log=print, url: str = "") -> list:
-    """حالتِ مرورگر رویِ PC — مثلِ گوشی: پنجرهٔ مرورگرِ خودِ سیستم با
-    پروفایلِ جدا باز میشود؛ کاربر با جیمیلِ موجودِ دیگر وارد میشود
-    (ثبتنام از خودِ صفحهٔ گوگل ممکن است)؛ بعد از ورود، همهٔ حسابها با
-    اسکنِ authuser=0..9 برداشته میشوند و مرورگر خودکار بسته میشود.
-    (روشِ CDP مثل AIStudio2API)"""
     if _ais_is_android():
         raise RuntimeError("این قابلیت فقط رویِ PC است.")
     bins = _ais_browser_binaries()

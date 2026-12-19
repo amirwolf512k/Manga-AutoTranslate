@@ -417,6 +417,7 @@ def source_has_letters(text: str) -> bool:
     return True
 
 GEMINI_FLASH_MODELS_OFFLINE = [
+    "gemini-helium",
     "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
     "gemini-4-hydrogen",
@@ -807,7 +808,6 @@ class BalloonToneClassifier:
 
     @staticmethod
     def _contour_turn_stats(cnt):
-        """Fast vectorized turning-angle & radial oscillation signature."""
         try:
             pts = cnt.reshape(-1, 2).astype(np.float32)
             m = len(pts)
@@ -875,7 +875,6 @@ class BalloonToneClassifier:
     def _radial_vs_tangential(gray_clean: np.ndarray, thr: int,
                               mask: np.ndarray, sx: int, sy: int,
                               min_a: int, max_a: int) -> Tuple[int, int, int]:
-        """Count components, quadrant spread, and radial-vs-tangential dominance."""
         dark = ((gray_clean < thr) & (mask > 0)).astype(np.uint8)
         if int(dark.sum()) < 20:
             return 0, 0, 0
@@ -1026,7 +1025,6 @@ class BalloonToneClassifier:
 
     @staticmethod
     def _outline_style(gray, bg, sx, sy, bounds):
-        """Use the balloon silhouette, independently of the dialogue content."""
         x0, y0, x1, y1 = bounds
         width, height = x1-x0, y1-y0
         if min(width, height) < 26:

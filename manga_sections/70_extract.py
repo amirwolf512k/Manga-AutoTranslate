@@ -1620,7 +1620,6 @@ class _MangaTranslatorBody_70:
 
     @staticmethod
     def _split_merged_lines(crop, quad):
-        """Separate horizontal lines joined by the detector in a light balloon."""
         x, y, w, h = cv2.boundingRect(np.asarray(quad, np.float32))
         if h < 32 or w < h or w > 6 * h:
             return [quad]
@@ -5404,6 +5403,27 @@ class _MangaTranslatorBody_70:
         def _area(a):
             return max(0.0, a[2] - a[0]) * max(0.0, a[3] - a[1])
 
+        def _ink_xyxy(r):
+            try:
+                polys = getattr(r, "ocr_polys", None) or []
+                if not polys:
+                    return None
+                xs = []
+                ys = []
+                for p in polys:
+                    arr = np.asarray(p, dtype=np.float32).reshape(-1, 2)
+                    if arr.size == 0:
+                        continue
+                    xs.append(float(arr[:, 0].min()))
+                    xs.append(float(arr[:, 0].max()))
+                    ys.append(float(arr[:, 1].min()))
+                    ys.append(float(arr[:, 1].max()))
+                if not xs or not ys:
+                    return None
+                return (min(xs), min(ys), max(xs), max(ys))
+            except Exception:
+                return None
+
         def _axis_near(ba, bb):
             try:
                 ix = max(0.0, min(ba[2], bb[2]) - max(ba[0], bb[0]))
@@ -5434,18 +5454,18 @@ class _MangaTranslatorBody_70:
                 npol = len(getattr(r, "ocr_polys", None) or [])
             except Exception:
                 npol = 0
-            infos.append((r, n, _xyxy(r), _area(_xyxy(r)), npol))
+            infos.append((r, n, _xyxy(r), _area(_xyxy(r)), npol, _ink_xyxy(r)))
         if len(infos) < 2:
             return regions
 
         drop_ids: set = set()
         n_eq = n_sub = n_frag = 0
         for i in range(len(infos)):
-            ra, na, ba, aa, pa = infos[i]
+            ra, na, ba, aa, pa, ia = infos[i]
             if id(ra) in drop_ids:
                 continue
             for j in range(i + 1, len(infos)):
-                rb, nb, bb, ab, pb = infos[j]
+                rb, nb, bb, ab, pb, ib = infos[j]
                 if id(rb) in drop_ids:
                     continue
                 if getattr(rb, "kind", "") != getattr(ra, "kind", ""):
@@ -5466,14 +5486,24 @@ class _MangaTranslatorBody_70:
                 ov_min = inter / amin
                 cont_ba = inter / (ab or 1.0)
                 cont_ab = inter / (aa or 1.0)
+                _ink_ov = None
+                if ia is not None and ib is not None:
+                    _i_min = min(_area(ia), _area(ib)) or 1.0
+                    _ink_ov = _inter(ia, ib) / _i_min
                 _kill = None
-                _same_txt = (na == nb) or (
+                _exact_txt = (na == nb) or (
                     len(na) >= 6 and len(nb) >= 6
                     and sorted(na) == sorted(nb))
+                _same_txt = _exact_txt
                 if not _same_txt and len(na) >= 6 and len(nb) >= 6:
                     _same_txt = _sim(na, nb) >= 0.62
                 if _same_txt:
-                    if ov_min >= 0.18 or max(cont_ba, cont_ab) >= 0.45:
+                    _eq_geom_ok = (
+                        (_ink_ov >= 0.15)
+                        if (not _exact_txt and _ink_ov is not None)
+                        else (ov_min >= 0.18 or max(cont_ba, cont_ab) >= 0.45)
+                    )
+                    if _eq_geom_ok:
                         _kill = ra if (pa, aa) <= (pb, ab) else rb
                         n_eq += 1
                 elif nb in na and cont_ba >= 0.60:
@@ -5483,15 +5513,21 @@ class _MangaTranslatorBody_70:
                     _kill = ra
                     n_sub += 1
                 if _kill is None and min(len(na), len(nb)) >= 5 \
-                        and abs(len(na) - len(nb)) >= 2 \
-                        and (ov_min >= 0.18 or _axis_near(ba, bb)):
-                    short_i, long_i = (i, j) if len(na) <= len(nb) else (j, i)
-                    ns = infos[short_i][1]
-                    nl = infos[long_i][1]
-                    if len(ns) >= 5 and len(nl) >= 8 \
-                            and _fuzzy_sub(ns, nl) >= 0.74:
-                        _kill = infos[short_i][0]
-                        n_frag += 1
+                        and abs(len(na) - len(nb)) >= 2:
+                    if _ink_ov is not None:
+                        _frag_geom_ok = _ink_ov >= 0.15
+                        _frag_thr = 0.74
+                    else:
+                        _frag_geom_ok = ov_min >= 0.18
+                        _frag_thr = 0.85
+                    if _frag_geom_ok:
+                        short_i, long_i = (i, j) if len(na) <= len(nb) else (j, i)
+                        ns = infos[short_i][1]
+                        nl = infos[long_i][1]
+                        if len(ns) >= 5 and len(nl) >= 8 \
+                                and _fuzzy_sub(ns, nl) >= _frag_thr:
+                            _kill = infos[short_i][0]
+                            n_frag += 1
                 if _kill is not None:
                     drop_ids.add(id(_kill))
         if not drop_ids:
@@ -7236,7 +7272,6 @@ class _MangaTranslatorBody_70:
         return out
 
     def _isolated_arc(self, image):
-        """Rectify one curved caption on a blank page before line recognition."""
         rec = getattr(self.ocr, "rec_only", None)
         if not callable(rec) or np.mean(image[::6, ::6, 1] < 242) > .05:
             return None
@@ -7797,7 +7832,6 @@ class _MangaTranslatorBody_70:
 
     @staticmethod
     def _possible_boundary(tail, head):
-        """Cheap glyph test before running the detector on a boundary."""
         w = head.shape[1]
         radius = min(len(tail), len(head), max(48, w//7))
         strip = np.concatenate((tail[-radius:], head[:radius]), axis=0)
@@ -7820,7 +7854,6 @@ class _MangaTranslatorBody_70:
                 count = np.count_nonzero(row)
                 if count >= 5 or (count >= 3 and top < 0 < top+size and size >= 8):
                     return True
-                # A word below a line, or a vertical column of similar glyphs.
                 if count >= 2 and np.any(near & (np.abs(x-left) < 26)
                                         & (np.abs(h-size) < 3) & (y*top < 0)):
                     return True
@@ -7828,7 +7861,6 @@ class _MangaTranslatorBody_70:
 
     @staticmethod
     def _plain_boundary(band, edge):
-        """Use an enclosed plain balloon directly when its ink spans the edge."""
         w = band.shape[1]
         scale = 480/w
         gray = cv2.cvtColor(band, cv2.COLOR_BGR2GRAY)
@@ -7859,11 +7891,6 @@ class _MangaTranslatorBody_70:
         return rects
 
     def _boundary_context(self, files, starts):
-        """Map a page to the small part of the next page needed for OCR.
-
-        No new pages or cut positions. Only the upper page owns the dialogue
-        at the boundary. Rectangles use xyxy, with y=0 at the boundary.
-        """
         if not self.repair_page_seams or len(files) < 2 or self.det is None:
             return {}
         result = {}
@@ -7907,7 +7934,6 @@ class _MangaTranslatorBody_70:
 
     @staticmethod
     def _edge_owner(regions, height, incoming, outgoing=()):
-        """Assign a shared balloon to one page, even if OCR split its lines."""
         if not incoming and not outgoing:
             return regions
 
@@ -7923,8 +7949,6 @@ class _MangaTranslatorBody_70:
         for box in outgoing:
             candidates = [r for r in owned if r.kind == "dialogue" and inside(r, box, height)]
             continuation.update(map(id, candidates))
-            # Connected balloons can share a single detected outline. Only
-            # join adjacent lines within a column that actually spans the seam.
             runs = []
             for r in sorted(candidates, key=lambda r: r.rect[1]):
                 x, y, w, h = r.rect
