@@ -124,7 +124,6 @@ class MainActivity : AppCompatActivity() {
     private val selectMaps = HashMap<String, List<Pair<String, String>>>()
 
 
-
     private fun gemMode(): String {
         val m = (values["manga_gemini_mode"]
             ?: prefs.getString("manga_gemini_mode", "gemini-key"))?.toString()?.trim() ?: "gemini-key"
@@ -143,6 +142,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun mlDefaults(): List<JSONObject> = listOf(
+        "gemini-helium",
         "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
         "gemini-4-hydrogen", "gemini-3.8-flash",
         "gemini-flash-lite-latest", "gemini-flash-latest"
@@ -246,7 +246,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showModelPickDialog() {
-
 
 
         val dlgRef = arrayOfNulls<AlertDialog>(1)
@@ -1452,7 +1451,6 @@ class MainActivity : AppCompatActivity() {
             }
 
 
-
             try {
                 val secDst = File(upd, "manga_sections")
                 val secNames = assets.list("engine/manga_sections")
@@ -2131,7 +2129,6 @@ class MainActivity : AppCompatActivity() {
         aisBox.addView(aisTv)
 
 
-
         val aisCookieLl = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
@@ -2181,8 +2178,6 @@ class MainActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
         fieldViews["manga_aistudio_cookie"] = aisCookieEt
         aisCookieEt.setText(prefs.getString("manga_aistudio_cookie", "") ?: "")
-
-
 
 
         val aisBmTv = TextView(this).apply {
@@ -2385,7 +2380,6 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("بی‌خیال", null)
             .show()
     }
-
 
 
     private fun showAisDelete(labels: ArrayList<String>) {
@@ -2663,11 +2657,6 @@ class MainActivity : AppCompatActivity() {
         }
         return fieldText("manga_aistudio_cookie", "aistudio_cookie")
     }
-
-
-
-
-
 
 
     private fun aisCookieCheck(raw: String): Pair<Boolean, String> {
@@ -4799,7 +4788,6 @@ class MainActivity : AppCompatActivity() {
     private val viewerSliceH = 3072
     private val viewerSliceLimit = 4096
     private val viewerSliceTail = 1024
-
 
 
     private val rtSliceInfo =
