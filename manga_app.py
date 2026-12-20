@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.620"
+APP_VER = "1.14.621"
 
 
 
@@ -7542,11 +7542,13 @@ function openSeries(src,c){cards[src[3]+':'+c.id]={src:src,c:c};var li=library.f
 var libRefreshing=false;
 function refreshLibrary(onChange){
   if(libRefreshing||!library.length)return;
-  var now=Date.now(),TTL=30*60*1000;
+  var now=Date.now(),TTL=60*60*1000;
   var due=library.filter(function(x){return x&&x.src&&x.c&&(x.status||'در حال خواندن')!=='حذف‌شده'&&(!x.checkedAt||now-x.checkedAt>TTL)});
   if(!due.length)return;
   due.sort(function(a,b){return (a.checkedAt||0)-(b.checkedAt||0)});
-  due=due.slice(0,60);
+  var seen={},uniq=[];
+  due.forEach(function(x){var key=x.k||((x.src&&x.src[3])+':'+x.c.id);if(seen[key]){seen[key].push(x)}else{seen[key]=[x];uniq.push(x)}});
+  due=uniq.slice(0,60);
   libRefreshing=true;
   var i=0,changed=0,notifyT=null;
   function notify(){if(!onChange)return;clearTimeout(notifyT);notifyT=setTimeout(function(){onChange(changed)},700)}
@@ -7564,6 +7566,7 @@ function refreshLibrary(onChange){
         var diff=!prev||prev.number!==nl.number||(prev.uploaded||0)!==(nl.uploaded||0)||prev.name!==nl.name;
         if(diff){item.c.last=nl;changed++;if(isNew)item.newAt=Date.now();notify()}
       }
+      (seen[item.k||((item.src&&item.src[3])+':'+item.c.id)]||[]).forEach(function(x){if(x!==item){x.checkedAt=item.checkedAt;if(item.c.last)x.c.last=item.c.last;if(item.newAt)x.newAt=item.newAt}});
       save('mtV2Library',library);
     }).catch(function(){
       item.checkedAt=Date.now()-TTL+5*60*1000;
