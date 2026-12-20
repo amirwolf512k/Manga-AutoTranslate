@@ -262,7 +262,7 @@ class _Session:
         font = str(cfg.get("font") or "").strip() or None
         temp = cfg.get("temperature")
         top_p = cfg.get("top_p")
-        key = (prov, base or "", keys, model, str(temp), str(top_p))
+        key = (prov, base or "", keys, model, str(temp), str(top_p), tuple(langs), cfg.get("ocr_engine"))
         if key != self.eng_key and getattr(self, "_eng_building", None) is None:
             self._eng_building = key
         try:
@@ -272,7 +272,7 @@ class _Session:
                 model_name=model or None,
                 api_base=base,
                 font_path=font,
-                ocr_langs=langs,
+                ocr_langs=langs, ocr_engine=cfg.get("ocr_engine", "default"),
                 gpu=False, device_pref="cpu", clean_method="lama-manga",
                 reading_order=str(cfg.get("reading_order") or "rtl"),
                 retouch_mode=True,

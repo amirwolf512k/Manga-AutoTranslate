@@ -526,7 +526,10 @@ class _MangaTranslatorBody_70:
                 return _cc[_ck]
         except Exception:
             pass
-        _rv = self._ocr_crop_run(image_bgr, rect, block_rects)
+        if getattr(self, "_ocr_backend_name", "") == "hybrid":
+            _rv = self.ocr.regions(image_bgr, [rect])[0]
+        else:
+            _rv = self._ocr_crop_run(image_bgr, rect, block_rects)
         try:
             if page_cache is not None:
                 if len(page_cache) < 512:
@@ -4864,7 +4867,9 @@ class _MangaTranslatorBody_70:
                         except Exception:
                             pass
                 _split_engs = _pool[:3]
-            if _batch_page:
+            if getattr(self, "_ocr_backend_name", "") == "hybrid":
+                ocr_results = self.ocr.regions(image, _all_rects)
+            elif _batch_page:
                 ocr_results = self._extract_page_3stage_batched(
                     image, cand, _block_all, page_cache=page_cache)
             elif len(_split_engs) >= 2:

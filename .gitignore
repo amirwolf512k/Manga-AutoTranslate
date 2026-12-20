@@ -1,5 +1,6 @@
 det_models/
 rapidocr_models/
+hybrid_models/
 workspace/
 paddle_models/
 *.pt

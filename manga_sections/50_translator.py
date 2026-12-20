@@ -521,6 +521,7 @@ class MangaTranslator:
         glossary_path: Optional[str] = None,
         story_brief: bool = False,
         retouch_mode: bool = False,
+        ocr_engine: str = "default",
     ):
         self.retouch_mode = bool(retouch_mode)
         self.fake_translate = bool(fake_translate)
@@ -889,8 +890,20 @@ class MangaTranslator:
         except Exception:
             pass
 
-        use_paddle = _HAS_PADDLE and avail_ram >= 6.0
-        if _HAS_PADDLE and not use_paddle:
+        if ocr_engine == "hybrid":
+            _hl = {"en":"en","korean":"ko","ch":"zh","japan":"ja"}.get(main_lang)
+            if not _hl or "multi" in _langs_n or len(set(_langs_n) & {"zh","ko","ja"}) > 1:
+                print("[!] استخراج ترکیبی به یک زبان اصلی نیاز دارد. موتور پیش‌فرض فعال شد.")
+            else:
+                try:
+                    _folder = _hybrid_models(_model_cache_dir("hybrid_models"), _hl)
+                    self.ocr = _build_hybrid_ocr(_hl, _folder)
+                    self._ocr_backend_name = "hybrid"
+                    print(f"[+] Hybrid OCR ({_hl}) — OCRia Nano by LlamaIndex")
+                except Exception as exc:
+                    print(f"[!] Hybrid OCR ({exc}) — بازگشت به موتور پیش‌فرض")
+        use_paddle = self.ocr is None and _HAS_PADDLE and avail_ram >= 6.0
+        if self.ocr is None and _HAS_PADDLE and not use_paddle:
             print(f"[*] RAM آزاد کم است ({avail_ram:.1f} GB) → PaddleOCR سنگین لود نمی‌شود؛ RapidOCR سبک استفاده می‌شود.")
 
         if use_paddle:
@@ -999,7 +1012,7 @@ class MangaTranslator:
                     conf_thresh=self.det_confidence,
                     iou_thresh=0.45,
                     threads=max(1, int(self.max_workers or 2)),
-                    multi_scale=(self._ocr_backend_name == "rapidocr"),
+                    multi_scale=(self._ocr_backend_name in ("rapidocr", "hybrid")),
                 )
             except Exception as e:
                 print(f"[!] RT-DETR لود نشد ({e}). در صورت پشتیبانی موتور، OCR صفحه اجرا می‌شود.")

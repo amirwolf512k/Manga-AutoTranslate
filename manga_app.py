@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.621"
+APP_VER = "1.14.622"
 
 
 
@@ -13614,6 +13614,11 @@ window.__mangaAis = {
             cm_remote_flag = gr.Textbox(
                 value="", visible=True, elem_id="manga_remote_flag",
                 elem_classes=["manga-hide-channel"], container=False)
+            ocr_engine = gr.Radio(
+                choices=[("پیش‌فرض", "default"), ("استخراج ترکیبی (OCRia Nano)", "hybrid")],
+                value="hybrid" if cfg.get("ocr_engine") == "hybrid" else "default",
+                label="روش استخراج متن", elem_id="manga_ocr_engine",
+                info="ترکیبی برای یک زبان اصلی است. مدل‌ها در اولین استفاده دانلود می‌شوند.")
             ocr_lang = gr.CheckboxGroup(
                 choices=[
                     ("ژاپنی", "ja"),
@@ -15246,7 +15251,7 @@ window.__mangaAis = {
                 return gr.update(value=f"خطا در تست: {e}", visible=True)
 
         def run_translation(sid, sid_box_v, inp_path_v, upload, provider_v, api_keys_v, model_v,
-                            ocr_lang_v,
+                            ocr_lang_v, ocr_engine_v,
                             out_fmt_v, quality_v, font_up,
                             workers_v, bubbles_v, timeout_v,
                             batchw_v, maxre_v, reqdelay_v, ml_v, readord_v,
@@ -15671,6 +15676,8 @@ window.__mangaAis = {
             klist = [k.strip() for k in (api_keys_v or "").replace(";", ",").split(",") if k.strip()]
             if klist:
                 cmd += ["--api-key", ",".join(klist)]
+            if ocr_engine_v == "hybrid":
+                cmd += ["--ocr-engine", "hybrid"]
             if ocr_lang_v and str(ocr_lang_v).strip() and str(ocr_lang_v).strip() != "en":
                 cmd += ["--ocr-lang"] + [p for p in str(ocr_lang_v).split() if p]
             if _mstr:
@@ -15839,6 +15846,7 @@ window.__mangaAis = {
                     "provider": prov_s, "api_base": str(api_base_v or ""),
                     "model": (_model_str(_mstr) or _model_str(model_v)).split(",")[0],
                     "api_key": str(api_keys_v or ""), "font": str(font_v or ""),
+                    "ocr_engine": ocr_engine_v,
                     "ocr_langs": str(ocr_lang_v or "en").split(),
                     "reading_order": str(readord_v or "rtl"),
                     "prompt_mode": sanitize_prompt_mode(prompt_mode_v),
@@ -16850,7 +16858,7 @@ window.__mangaAis = {
             ("provider", provider), ("gemini_mode", gemini_mode),
             ("api_base", api_base),
             ("api_keys", api_keys), ("model", model),
-            ("ocr_lang", ocr_lang), ("out_fmt", out_fmt),
+            ("ocr_lang", ocr_lang), ("ocr_engine", ocr_engine), ("out_fmt", out_fmt),
             ("quality", quality), ("workers", workers),
             ("bubbles", bubbles), ("timeout", timeout),
             ("batchw", batchw), ("maxre", maxre),
@@ -17149,7 +17157,7 @@ window.__mangaAis = {
 
         _click_kw = dict(
             inputs=[session_id, sid_box, inp_path, inp_upload, provider, api_keys, model,
-                    ocr_lang,
+                    ocr_lang, ocr_engine,
                     out_fmt, quality, font_upload,
                     workers, bubbles, timeout,
                     batchw, maxre, reqdelay, model_list_state, readord,

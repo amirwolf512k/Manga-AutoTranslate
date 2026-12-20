@@ -2,9 +2,30 @@ name: Mirror OCR models
 
 on:
   workflow_dispatch:
+    inputs:
+      hybrid_only:
+        description: "Only update Hybrid OCR assets"
+        type: boolean
+        default: false
 
 jobs:
+  hybrid:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and verify Hybrid OCR models, dictionaries and licenses
+        run: python3 .github/ocr/fetch.py hybrid
+      - name: Publish verified Hybrid OCR files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view models >/dev/null 2>&1 || gh release create models --title "OCR Models (mirror)" --notes "OCR models and licenses"
+          gh release upload models hybrid/hybrid-v1-* --clobber
+
   fetch:
+    if: ${{ !inputs.hybrid_only }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

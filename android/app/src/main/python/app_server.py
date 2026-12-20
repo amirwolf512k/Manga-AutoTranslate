@@ -70,6 +70,7 @@ PAGE = """<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
   <input id="cmodel" type="text" placeholder="مدل (ها) — چند مدل با کاما = فال‌بکِ خودکار؛ مثال: gpt-4o-mini,deepseek-chat" style="width:100%%;margin-top:8px;background:#08080a;color:#e8e6e1;border:1px solid #1f1f24;border-radius:10px;padding:12px">
  </div>
  <div style="margin-top:10px;font-size:.85rem;color:#97948c">زبان متن مانگا (OCR):</div>
+ <label>روش استخراج متن <select id="ocr_engine"><option value="default">پیش‌فرض</option><option value="hybrid">استخراج ترکیبی (OCRia Nano)</option></select></label>
  <div id="langs" style="display:flex;flex-wrap:wrap">%(langs)s</div>
 </div>
 
@@ -108,6 +109,7 @@ async function start(){
   fd.append('keys', document.getElementById('keys').value);
   fd.append('api_base', document.getElementById('api_base').value);
   fd.append('model', document.getElementById('cmodel').value);
+  fd.append('ocr_engine', document.getElementById('ocr_engine').value);
   const lang=document.querySelector('input[name=ocr_lang]:checked');
   fd.append('ocr_lang', lang? lang.value : 'en');
   fd.append('fmt', document.getElementById('fmt').value);
@@ -199,7 +201,7 @@ def _run_job(sid, cfg):
                 model_name=cfg["model"] or None,
                 api_base=cfg["api_base"] or None,
                 font_path=manga.find_font() or "Vazirmatn-Bold.ttf",
-                ocr_langs=cfg["langs"], debug=cfg["debug"], gpu=False,
+                ocr_langs=cfg["langs"], ocr_engine=cfg["ocr_engine"], debug=cfg["debug"], gpu=False,
                 fake_translate=cfg["fake"], no_resume=True,
             )
             tr.process()
@@ -301,6 +303,7 @@ class Handler(BaseHTTPRequestHandler):
             "keys": ",".join(k for k in (fields.get("keys") or "").split(",") if k.strip()),
             "model": str(fields.get("model") or "").strip(),
             "api_base": manga.normalize_api_base(str(fields.get("api_base") or "")),
+            "ocr_engine": fields.get("ocr_engine", "default"),
             "langs": [x for x in (fields.get("ocr_lang") or "en").split()],
             "debug": fields.get("debug") == "true",
             "fake": fields.get("fake") == "true",
