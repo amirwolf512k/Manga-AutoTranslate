@@ -504,6 +504,8 @@ function cardNode(src,c,opts){
   if(c.last){
     var badgeKids=[h('b',{text:'فصل '+chNo(c.last)}),h('span',{text:ago(c.last.uploaded)})];
     if(libItem&&libItem.read)badgeKids.unshift(h('b',{style:'background:#22c55e;color:#04160a',text:'خوانده '+chNo(libItem.read)}));
+    var unread=libItem&&c.last&&c.last.number!=null&&((libItem.read&&libItem.read.number!=null&&c.last.number>libItem.read.number)||(!libItem.read&&libItem.newAt&&Date.now()-libItem.newAt<7*864e5));
+    if(unread)badgeKids.unshift(h('b',{style:'background:#f43f5e;color:#fff',text:'جدید'}));
     box.append(h('div',{class:'cBadge'},badgeKids));
   }
   if(opts.editStatus&&libItem){
@@ -527,8 +529,43 @@ function cardNode(src,c,opts){
   var n=h('div',{class:'card',onclick:function(){openSeries(src,c)}},[box,h('div',{class:'cT',text:c.title}),opts.site?h('div',{class:'cS'},[src[0]]):null]);
   cover(src,c,img,box);return n;
 }
-function toggleLib(src,c){var k=src[3]+':'+c.id,i=library.findIndex(function(x){return x.k===k});if(i>=0){library.splice(i,1);toast('از کتابخانه برداشته شد')}else{library.unshift({k:k,src:src,c:c,t:Date.now()});toast('به کتابخانه اضافه شد')}save('mtV2Library',library)}
-function openSeries(src,c){cards[src[3]+':'+c.id]={src:src,c:c};go('#/series/'+src[3]+'/'+encodeURIComponent(c.id))}
+function toggleLib(src,c){var k=src[3]+':'+c.id,i=library.findIndex(function(x){return x.k===k});if(i>=0){library.splice(i,1);toast('از کتابخانه برداشته شد')}else{library.unshift({k:k,src:src,c:c,t:Date.now(),status:'در حال خواندن',checkedAt:Date.now()});toast('به کتابخانه اضافه شد')}save('mtV2Library',library)}
+function openSeries(src,c){cards[src[3]+':'+c.id]={src:src,c:c};var li=library.find(function(x){return x.k===src[3]+':'+c.id});if(li&&li.newAt){li.newAt=0;save('mtV2Library',library)}go('#/series/'+src[3]+'/'+encodeURIComponent(c.id))}
+/* ---------- به‌روزرسانی نشانک‌ها در پس‌زمینه ---------- */
+var libRefreshing=false;
+function refreshLibrary(onChange){
+  if(libRefreshing||!library.length)return;
+  var now=Date.now(),TTL=30*60*1000;
+  var due=library.filter(function(x){return x&&x.src&&x.c&&(x.status||'در حال خواندن')!=='حذف‌شده'&&(!x.checkedAt||now-x.checkedAt>TTL)});
+  if(!due.length)return;
+  due.sort(function(a,b){return (a.checkedAt||0)-(b.checkedAt||0)});
+  due=due.slice(0,60);
+  libRefreshing=true;
+  var i=0,changed=0,notifyT=null;
+  function notify(){if(!onChange)return;clearTimeout(notifyT);notifyT=setTimeout(function(){onChange(changed)},700)}
+  function worker(){
+    if(i>=due.length)return Promise.resolve();
+    var item=due[i++];
+    var prev=item.c.last||null;
+    return api('brief',item.src,{manga:item.c.id,manga_url:item.c.url,chk:Math.floor(Date.now()/TTL)}).then(function(d){
+      if(d&&d.adult&&!d.latest)return;
+      item.checkedAt=Date.now();
+      var lt=d&&d.latest;
+      if(lt&&(lt.number!=null||lt.name)){
+        var nl={name:lt.name||'',number:lt.number!=null?lt.number:null,uploaded:lt.uploaded||0,url:lt.url||''};
+        var isNew=prev&&nl.number!=null&&prev.number!=null&&nl.number>prev.number;
+        var diff=!prev||prev.number!==nl.number||(prev.uploaded||0)!==(nl.uploaded||0)||prev.name!==nl.name;
+        if(diff){item.c.last=nl;changed++;if(isNew)item.newAt=Date.now();notify()}
+      }
+      save('mtV2Library',library);
+    }).catch(function(){
+      item.checkedAt=Date.now()-TTL+5*60*1000;
+      save('mtV2Library',library);
+    }).then(worker);
+  }
+  var ws=[];for(var w=0;w<Math.min(4,due.length);w++)ws.push(worker());
+  Promise.all(ws).then(function(){libRefreshing=false;if(changed)notify()},function(){libRefreshing=false});
+}
 function skeleton(n,cls){var g=h('div',{class:cls||'grid'});for(var i=0;i<n;i++)g.append(h('div',{class:'card'},[h('div',{class:'pos sk'}),h('div',{class:'cT',text:' '})]));return g}
 function failBox(e,retry){return h('div',{class:'err'},[h('span',{text:e.message||String(e)}),h('button',{class:'btn sm',onclick:retry,text:'تلاش دوباره'})])}
 
@@ -721,7 +758,9 @@ function series(sid,mid){
       step();
     }
     api('chapters',r,{manga:c.id,manga_url:c.url}).then(function(d){
-      chs=d.chapters||[];stats.firstChild.firstChild.textContent=fa(chs.length);
+      chs=d.chapters||[];
+      var li0=library.find(function(x){return x.k===sid+':'+c.id});
+      if(li0&&d.latest){li0.c.last={name:d.latest.name||'',number:d.latest.number!=null?d.latest.number:null,uploaded:d.latest.uploaded||0,url:d.latest.url||''};li0.checkedAt=Date.now();save('mtV2Library',library)}stats.firstChild.firstChild.textContent=fa(chs.length);
       if(!chs.length){list.replaceWith(h('div',{class:'empty',text:'فصلی پیدا نشد.'}));return}
       firstB.disabled=false;
       var libItem=library.find(function(x){return x.k===sid+':'+c.id});
@@ -803,7 +842,7 @@ function shelf(kind){
         if(sortBy==='alpha')return (a.c.title||'').localeCompare(b.c.title||'');
         if(sortBy==='newBookmark')return (b.t||0)-(a.t||0);
         if(sortBy==='oldBookmark')return (a.t||0)-(b.t||0);
-        return ((b.c.last&&b.c.last.uploaded)||0)-((a.c.last&&a.c.last.uploaded)||0);
+        return Math.max((b.c.last&&b.c.last.uploaded)||0,b.newAt||0)-Math.max((a.c.last&&a.c.last.uploaded)||0,a.newAt||0);
       });
       fl.forEach(function(x){
         var wrap=h('div',{});
@@ -814,6 +853,7 @@ function shelf(kind){
     vv.append(sortBar,chips,g);draw();
   }
   routeShelf();
+  if(isLib)refreshLibrary(function(){if(curHash==='#/library')routeShelf()});
 }
 function find(q){
   setTop('جست‌وجو',{back:true,nav:''});var v=view();
@@ -865,7 +905,7 @@ function route(){
 }
 document.addEventListener('keydown',function(e){if(e.key==='/'&&dlg.open&&!(root.activeElement&&root.activeElement.tagName==='INPUT')){var i=$('.search input');if(i){e.preventDefault();i.focus()}}});
 var started=false;
-function openApp(){if(!started){started=true;buildNav();route()}if(!dlg.open){try{dlg.showModal()}catch(e){dlg.setAttribute('open','')}}}
+function openApp(){if(!started){started=true;buildNav();route();refreshLibrary(function(){if(curHash==='#/library')route()})}if(!dlg.open){try{dlg.showModal()}catch(e){dlg.setAttribute('open','')}}}
 function closeApp(){if(busy)return;if(native&&window.MtAndroid){if(window.MtAndroid.closeDialog)window.MtAndroid.closeDialog();return}dlg.close()}
 dlg.addEventListener('cancel',function(e){if(busy)e.preventDefault()});
 $('#start').onclick=openApp;
