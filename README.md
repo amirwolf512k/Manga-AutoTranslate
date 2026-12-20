@@ -190,22 +190,3 @@ python manga_app.py --cli      # CLI تعاملی
 
 </div>
 
----
-
-<div align="center">
-
-**MIT** — آزاد برای استفادهٔ شخصی و غیرتجاری · حقوقِ مانگا/مانهوا متعلق به ناشر و خالقِ اثر است؛ این ابزار فقط برای مطالعهٔ شخصی است.
-
-**توسعه‌دهنده:** [amirwolf5122](https://github.com/amirwolf5122) · **تلگرام:** [@Amir_wolf512](https://t.me/Amir_wolf512)
-
-</div>
-
-### استخراج ترکیبی (Hybrid OCR)
-
-در «روش استخراج متن» گزینهٔ «استخراج ترکیبی» را انتخاب کنید. برای هر اجرا یک زبان اصلی (انگلیسی، چینی، کره‌ای یا ژاپنی) انتخاب کنید. در حالت چند زبان آسیایی یا اگر بارگذاری مدل ممکن نباشد، برنامه با اعلام در گزارش به موتور قبلی برمی‌گردد. نمونهٔ گزینه‌های خط فرمان `--ocr-engine hybrid --ocr-lang ko` است.
-
-تشخیص حباب با RT-DETR خود برنامه، جداسازی خطوط با OpenCV و خواندن متن روی CPU انجام می‌شود. وزن‌ها و واژه‌نامه‌های موردنیاز در اولین استفاده در `hybrid_models` ذخیره و با SHA-256 بررسی می‌شوند. اجرای `fetch_models.yml` با گزینهٔ `hybrid_only` فقط فایل‌های این موتور را در انتشار `models` به‌روز می‌کند.
-
-- [OCRia Nano 1.5.1](https://huggingface.co/llamaindex/OCRia-nano) از LlamaIndex بدون تغییر استفاده می‌شود. استفاده و توزیع آن تابع [مجوز مدل و محدودیت‌های پیوست A](.github/ocr/OCRia-LICENSE.txt) است.
-- [Tiny Manga OCR Base](https://huggingface.co/tinylens/tiny-manga-ocr-base) برای ژاپنی و [CnOCR](https://github.com/breezedeus/CnOCR) برای چینی استفاده می‌شوند. فایل‌های مجوز در [پوشهٔ مدل‌ها](.github/ocr) هستند.
-- برای تطبیق شکل حروف کره‌ای از نمونه‌های Nanum Pen Script و Noto Sans/Serif CJK با مجوز OFL استفاده می‌شود.
