@@ -11,7 +11,7 @@ _HYBRID_FILES = {
         "https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/.github/ocr/Nanum-OFL.txt",
     ),
     "Noto-OFL.txt": (
-        "ko",
+        "ko zh",
         "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
         "https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/.github/ocr/Noto-OFL.txt",
     ),
@@ -65,6 +65,16 @@ _HYBRID_FILES = {
         "98c4d195af6f9926c96ee0d7c87f5d0dea77f9b868ffb5cba79a616fc5483cc8",
         "https://huggingface.co/llamaindex/OCRia-nano/resolve/main/rec_latin.onnx",
     ),
+    "Mozc-LICENSE.txt": (
+        "ja",
+        "60d4b0129152163feb73eb3879aef39b3a5f0ac6656561b20407a5b9c17f03cf",
+        "https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/.github/ocr/Mozc-LICENSE.txt",
+    ),
+    "ja-compounds.txt": (
+        "ja",
+        "0155f2314c7c2e0462939d4fbdec50f247426795928e5360ae9ffa62e93a5df0",
+        "https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/.github/ocr/ja-compounds.txt",
+    ),
     "vocab.json": (
         "ja",
         "edee83dd448425ef4de06704e0bc4e18ee8970a502a4b3a0913bd6e7085dc951",
@@ -74,6 +84,11 @@ _HYBRID_FILES = {
         "zh",
         "ceb1c66c063f6ba9fb2aec89ff2531443d3a77374806e66f5cf4cafefcd8090c",
         "https://raw.githubusercontent.com/breezedeus/CnOCR/master/cnocr/label_cn.txt",
+    ),
+    "han.npz": (
+        "zh",
+        "ec6e35064f6d2883e6b0114116b86268c13990f9e7ad15b078b046d02032a9a2",
+        "https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/main/.github/ocr/han.npz",
     ),
     "cn.onnx": (
         "zh",

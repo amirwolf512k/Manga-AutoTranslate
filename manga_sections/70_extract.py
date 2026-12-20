@@ -4672,6 +4672,11 @@ class _MangaTranslatorBody_70:
         if self.det is None:
             return [], []
         boxes = list(pre_boxes) if pre_boxes is not None else self.det.detect(image)
+        caption = None
+        if not boxes and getattr(self, "_ocr_backend_name", "") == "hybrid":
+            caption = self.ocr.missed_column(image)
+            if caption:
+                boxes = [caption]
         if not boxes:
             return [], []
         n0 = len(boxes)
@@ -4870,7 +4875,13 @@ class _MangaTranslatorBody_70:
                             pass
                 _split_engs = _pool[:3]
             if getattr(self, "_ocr_backend_name", "") == "hybrid":
-                ocr_results = self.ocr.regions(image, _all_rects)
+                if caption and _all_rects == [tuple(caption["rect"])]:
+                    x, y, r, btm = _all_rects[0]
+                    poly = np.float32([[x, y], [r, y], [r, btm], [x, btm]])
+                    text = caption["caption"]
+                    ocr_results = [(text, [poly], [0.0], [text], [0])]
+                else:
+                    ocr_results = self.ocr.regions(image, _all_rects)
             elif _batch_page:
                 ocr_results = self._extract_page_3stage_batched(
                     image, cand, _block_all, page_cache=page_cache)

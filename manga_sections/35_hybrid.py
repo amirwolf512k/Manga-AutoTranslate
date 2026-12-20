@@ -46,7 +46,21 @@ def _build_hybrid_ocr(language, model_root, threads=2):
             cost = cost / max(n - 1, 1) + 0.35 * (size / h - 0.72) ** 2
             if best is None or cost < best[0]:
                 best = (cost, cuts, size)
-        _, cuts, size = best
+        loss, cuts, size = best
+        # A dense typeface can have less whitespace between glyphs than between
+        # strokes of one glyph. Keep a regular pitch when valley cuts drift.
+        if (
+            len(cuts) >= 4
+            and loss > 0.25
+            and 0.68 * h < size < 0.92 * h
+            and any(
+                abs(cut - start - i * size) > 0.18 * size
+                for i, cut in enumerate(cuts[1:-1], 1)
+            )
+        ):
+            cuts = (
+                [0] + [round(start + i * size) for i in range(1, len(cuts) - 1)] + [w]
+            )
         out = []
         for p, q in zip(cuts, cuts[1:]):
             yy, xx = np.where(binary[:, p:q])
@@ -320,6 +334,40 @@ def _build_hybrid_ocr(language, model_root, threads=2):
         ]
         if not groups:
             return fallback
+        if lang == "zh" and vert and len(groups) > 1:
+            # Thin left/right radicals must not become separate columns.
+            widest = max(v - u for u, v in groups)
+            joined = []
+            for u, v in groups:
+                if joined:
+                    start, last = joined[-1]
+                    if (
+                        u - last <= max(2, 0.13 * widest)
+                        and min(v - u, last - start) < 0.47 * widest
+                        and v - start <= 1.7 * widest
+                    ):
+                        joined[-1] = (start, v)
+                        continue
+                joined.append((u, v))
+            groups = joined
+        if lang == "ko" and len(groups) > 1:
+            # One Hangul syllable can have several unconnected horizontal strokes.
+            # Rejoin only small fragments of short rows, leaving full lines alone.
+            joined = []
+            for u, v in groups:
+                if joined:
+                    top, last = joined[-1]
+                    cols = np.flatnonzero(b[top:v].any(0))
+                    if (
+                        u - last <= max(1, 0.17 * hs)
+                        and v - top <= max(3.6 * hs, 0.36 * h)
+                        and np.ptp(cols) <= max(4 * hs, 2 * (v - top))
+                        and min(v - u, last - top) <= 1.25 * hs
+                    ):
+                        joined[-1] = (top, v)
+                        continue
+                joined.append((u, v))
+            groups = joined
         ht = max(v - u for u, v in groups)
         out = []
         for u, v in groups:
@@ -367,6 +415,12 @@ def _build_hybrid_ocr(language, model_root, threads=2):
 
                 self.horizontal = Native("zh", folder, threads)
                 self.horizontal.ja_rows = True
+                lexicon = folder / "ja-compounds.txt"
+                self.compounds = (
+                    frozenset(lexicon.read_text(encoding="utf-8").splitlines())
+                    if lexicon.exists()
+                    else frozenset()
+                )
                 self.enc = session("encoder_quantized.onnx")
                 self.dec = session("decoder_quantized.onnx")
                 self.v = json.loads((folder / "vocab.json").read_text(encoding="utf-8"))
@@ -457,8 +511,57 @@ def _build_hybrid_ocr(language, model_root, threads=2):
                 )
             return result
 
+        def check_compound(self, chars, at, alternative):
+            # Consider only words crossing the ambiguous kanji. Do not edit names
+            # or choose between two plausible dictionary readings.
+            def known(c):
+                for size in (3, 4):
+                    for left in range(
+                        max(0, at - size + 1), min(at + 1, len(chars) - size + 1)
+                    ):
+                        word = chars[left:at] + [c] + chars[at + 1 : left + size]
+                        if "".join(word) in self.compounds:
+                            return True
+                return False
+
+            if known(alternative) and not known(chars[at]):
+                chars[at] = alternative
+
+        @staticmethod
+        def repeated_latin(crop, text):
+            letters = [c for c in text if c.isalnum()]
+            if not (3 <= len(letters) <= 5 and all(c.isascii() for c in letters)):
+                return text
+            first = letters[0]
+            if (
+                not first.isalpha()
+                or letters.count(first) != len(letters) - 1
+                or not any(c.isdigit() for c in letters)
+            ):
+                return text
+            gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+            h, w = gray.shape
+            margin = round(min(h, w) * 0.17)
+            if margin < 3 or max(h, w) > 640:
+                return text
+            inner = gray[margin:-margin, margin:-margin].copy()
+            _, labels, stats, _ = cv2.connectedComponentsWithStats(
+                (inner < 140).astype("uint8")
+            )
+            x, y, a, b, _ = stats.T
+            keep = (
+                (x > 0) & (y > 0) & (x + a < inner.shape[1]) & (y + b < inner.shape[0])
+            )
+            inner[~keep[labels]] = 255
+            run = repeated(inner)
+            if run and run[1] == len(letters):
+                return "".join(first if c.isdigit() else c for c in text)
+            return text
+
         def japanese(self, crop):
             text, confidence = self.decode_ja(crop)
+            if confidence < 0.7 and len(text) > 2:
+                text = self.repeated_latin(crop, text)
             # Isolated slashes/backticks from a panel edge are not dialogue.
             if text in ("\\", "`") and crop.shape[0] > 1.5 * crop.shape[1]:
                 return ""
@@ -515,6 +618,8 @@ def _build_hybrid_ocr(language, model_root, threads=2):
             )[0]
             ids = [2]
             scores = []
+            chars = []
+            ambiguous = []
             for j in range(63):
                 out = self.dec.run(
                     None, {"memory": memory, "input_ids": np.int64([ids])}
@@ -524,9 +629,27 @@ def _build_hybrid_ocr(language, model_root, threads=2):
                     break
                 ids.append(t)
                 scores.append(float(1 / np.exp(out - out[t]).sum()))
-            return "".join(self.v[x] for x in ids if x >= 15), (
-                sum(scores) / len(scores) if scores else 0.0
-            )
+                if t >= 15:
+                    char = self.v[t]
+                    if (
+                        self.compounds
+                        and scores[-1] < 0.58
+                        and len(char) == 1
+                        and "一" <= char <= "鿿"
+                    ):
+                        other = int(np.argpartition(out, -2)[-2])
+                        candidate = self.v[other]
+                        if (
+                            other >= 15
+                            and len(candidate) == 1
+                            and "一" <= candidate <= "鿿"
+                            and out[t] - out[other] < 0.45
+                        ):
+                            ambiguous.append((len(chars), candidate))
+                    chars.append(char)
+            for at, candidate in ambiguous:
+                self.check_compound(chars, at, candidate)
+            return "".join(chars), (sum(scores) / len(scores) if scores else 0.0)
 
         def recognize(self, lines):
             out = self._batch(lines)
@@ -854,8 +977,12 @@ def _build_hybrid_ocr(language, model_root, threads=2):
             self.features = a.reshape(len(a), -1)
             self.norm = (self.features**2).sum(1)
 
-        def detect(self, s):
-            d = [r for r in self.data(s) if r[5] > 0.84]
+        def detect(self, s, candidates=None):
+            d = [
+                r
+                for r in (self.data(s) if candidates is None else candidates)
+                if r[5] > 0.84
+            ]
             if not d:
                 return
             em, y0 = np.median([r[6:8] for r in d], axis=0)
@@ -972,11 +1099,11 @@ def _build_hybrid_ocr(language, model_root, threads=2):
                 out.append((best[1], x, v, best[0]))
             return out
 
-        def one(self, s):
+        def one(self, s, candidates=None):
             h, w = s.shape
             if h < 10 or h > 200 or w < 6 or w > 1200 or w > 36 * h:
                 return []
-            ini = self.detect(s)
+            ini = self.detect(s, candidates)
             if not ini:
                 return []
             em, y0, n = ini
@@ -992,7 +1119,7 @@ def _build_hybrid_ocr(language, model_root, threads=2):
             self.chars = g["labels"]
             self.by_char = {c: i for i, c in enumerate(self.chars)}
 
-        def read(self, line, text):
+        def read(self, line, text, confidence):
             pos = [i for i, c in enumerate(text) if "가" <= c <= "힣"]
             if not 3 <= len(pos) <= 45:
                 return text
@@ -1045,12 +1172,30 @@ def _build_hybrid_ocr(language, model_root, threads=2):
             ) < 0.55 * len(pos):
                 return text
             res = list(text)
-            for i, j, q in zip(pos, ix, conf):
+            for k, (i, j, q) in enumerate(zip(pos, ix, conf)):
                 prev = self.by_char.get(text[i])
+                if prev is None or prev == j:
+                    continue
+                advantage = q - scores[k, prev]
+                # Low-resolution glyphs need both a clear lead over the runner-up
+                # and a large gain over the neural prediction.
+                margin = q - np.partition(scores[k], -2)[-2]
+                if margin < 0.01:
+                    continue
                 if (
                     q > 0.82
-                    and prev is not None
-                    and q - scores[pos.index(i), prev] > 0.095
+                    and advantage > 0.095
+                    or q > 0.95
+                    and advantage > 0.06
+                    or q > 0.70
+                    and advantage > 0.12
+                    and margin > 0.07
+                    or confidence < 0.95
+                    and q > 0.92
+                    and margin > 0.04
+                    and len(pos) >= 6
+                    and sum(self.chars[idx] != text[at] for at, idx in zip(pos, ix))
+                    == 1
                 ):
                     res[i] = self.chars[j]
             return "".join(res)
@@ -1094,6 +1239,47 @@ def _build_hybrid_ocr(language, model_root, threads=2):
             dots,
         )
 
+    def leading_dots(line):
+        h, w = line.shape
+        mask = line < 140
+        xs = np.flatnonzero(mask.any(0))
+        parts = np.split(xs, np.flatnonzero(np.diff(xs) > 1) + 1)
+        if len(parts) < 4:
+            return False
+        centers = []
+        for part in parts[:3]:
+            ys = np.flatnonzero(mask[:, part].any(1))
+            if max(len(part), np.ptp(ys) + 1) > 0.16 * h:
+                return False
+            centers.append(ys.mean())
+        return (
+            np.ptp(centers) < h * 0.09
+            and np.ptp(np.diff([x.mean() for x in parts[:3]])) < 0.1 * h
+        )
+
+    def aligned_glyphs(matches):
+        # Match isolated glyphs independently of the line decoder, keeping a single
+        # baseline and em size. Reject overlapping alternative segmentations.
+        keep = []
+        for row in sorted(matches, key=lambda r: -r[5]):
+            x, y, w, h, c, q, em, base = row
+            if q < 0.78:
+                break
+            if any(
+                min(x + w, a + width) - max(x, a) > 0.18 * min(width, w)
+                for a, _, width, *_ in keep
+            ):
+                continue
+            keep.append(row)
+        if not keep:
+            return []
+        em, base = np.median([r[6:8] for r in keep], axis=0)
+        return [
+            r
+            for r in sorted(keep)
+            if abs(r[6] - em) < 0.18 * em and abs(r[7] - base) < 0.17 * em
+        ]
+
     def revise(text, score, seq):
         raw = seq
         seq = [q for q in seq if q[3] > 0.855]
@@ -1126,6 +1312,9 @@ def _build_hybrid_ocr(language, model_root, threads=2):
             return text, score
         if not len(pos) and len(seq) < 2:
             return text, score
+        return format_glyphs(text, pos, seq), confidence
+
+    def format_glyphs(text, pos, seq):
         chunks = []
         p = 0
         for c, x, a, q in seq:
@@ -1135,7 +1324,7 @@ def _build_hybrid_ocr(language, model_root, threads=2):
             p = x + a
         pre = text[: pos[0]] if pos else ""
         post = text[pos[-1] + 1 :] if pos else text
-        return pre + "".join(chunks) + post, confidence
+        return pre + "".join(chunks) + post
 
     class Hybrid(FastOCR):
         def __init__(self, l, folder, threads=2):
@@ -1144,6 +1333,10 @@ def _build_hybrid_ocr(language, model_root, threads=2):
                 opt = rt.SessionOptions()
                 opt.intra_op_num_threads = threads
                 opt.add_session_config_entry("session.intra_op.allow_spinning", "0")
+                self.han = None
+                if (folder / "han.npz").exists():
+                    with np.load(folder / "han.npz") as f:
+                        self.han = f["patterns"].reshape(-1, 64)
                 self.cn = rt.InferenceSession(
                     str(model_root / "cn.onnx"),
                     sess_options=opt,
@@ -1176,6 +1369,361 @@ def _build_hybrid_ocr(language, model_root, threads=2):
             return "".join(self.v[ids[i]] for i in ix).replace(
                 "<space>", " "
             ).strip(), float((1 / probs.sum(-1)).mean())
+
+        @staticmethod
+        def ink_variant(line, tilt, thin):
+            h, w = line.shape
+            scaled = cv2.resize(line, (3 * w, 3 * h), interpolation=cv2.INTER_CUBIC)
+            if tilt:
+                scaled = cv2.warpAffine(
+                    scaled,
+                    np.float32([[1, tilt, 0], [0, 1, 0]]),
+                    (3 * w + round(3 * h * tilt), 3 * h),
+                    borderValue=255,
+                )
+            if thin:
+                v = max(2, round(3 * h * thin))
+                scaled = cv2.dilate(
+                    scaled, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (v, v))
+                )
+            return cv2.resize(
+                scaled, (round(w + h * tilt), h), interpolation=cv2.INTER_AREA
+            )
+
+        def verify_english(self, lines, out):
+            # Two wider views help distinguish tightly spaced Latin strokes.
+            # Do not rewrite standalone numbers, units, punctuation or spacing.
+            idx = [
+                i
+                for i, (text, q) in enumerate(out)
+                if 0.65 < q < 0.96
+                and len(text) >= 5
+                and text.isascii()
+                and 12 <= lines[i].shape[0] <= 90
+                and lines[i].shape[1] < 650
+            ]
+            if not idx:
+                return out
+            variants = self._batch(
+                [
+                    cv2.resize(
+                        lines[i], None, fx=f, fy=1, interpolation=cv2.INTER_CUBIC
+                    )
+                    for i in idx
+                    for f in (1.3, 1.5)
+                ]
+            )
+            for i, (a, qa), (b, qb) in zip(idx, variants[::2], variants[1::2]):
+                text, q = out[i]
+                a = a.replace(" ", "")
+                if (
+                    a != b.replace(" ", "")
+                    or min(qa, qb) < 0.9
+                    or min(qa, qb) < q - 0.03
+                ):
+                    continue
+                pos = [j for j, c in enumerate(text) if c != " "]
+                if len(a) != len(pos):
+                    continue
+                edits = [(j, c) for j, c in zip(pos, a) if text[j] != c]
+                if len(edits) != 1:
+                    continue
+                j, c = edits[0]
+                if not c.isalpha() or not text[j].isalnum():
+                    continue
+                if text[j].isdigit():
+                    if not (
+                        0 < j < len(text) - 1
+                        and text[j - 1].isalpha()
+                        and text[j + 1].isalpha()
+                    ):
+                        continue
+                elif max(qa, qb) < q + 0.015 and q > 0.94:
+                    continue
+                out[i] = (text[:j] + c + text[j + 1 :], min(qa, qb))
+            return out
+
+        def verify_korean(self, line, s, q, seq, matches):
+            h, w = line.shape
+            if s[:1].isdigit() and q < 0.9 and leading_dots(line):
+                s = "…" + s[1:].lstrip(" .…")
+            current = revise(s, q, seq)
+            letters = [j for j, c in enumerate(s) if c.isalnum()]
+            if not letters or any(not "가" <= s[j] <= "힣" for j in letters):
+                return current
+            n = len(letters)
+            if q > 0.95 or not 12 <= h <= 128 or w >= 650 or n > 20:
+                return current
+            glyphs = aligned_glyphs(matches)
+            # A missing glyph can shift the entire line by one. Verify the extra
+            # position on a thinner variant before changing character count.
+            if n >= 3 and len(seq) in (n + 1, n + 2) and len(glyphs) >= 2:
+                core = [r for r in seq if r[3] > 0.76]
+                if len(core) == n + 1 and np.mean([r[3] for r in core]) > 0.84:
+                    for tilt in (0.0, 0.16):
+                        thin = self.ink_variant(line, tilt, 0.037)
+                        alt = self.pen.one(thin)
+                        if len(alt) != len(core) or min(r[3] for r in alt) < 0.79:
+                            continue
+                        text = "".join(r[0] for r in alt)
+                        if (
+                            sum(a[0] != b[0] for a, b in zip(core, alt)) > 1
+                            or sum(r[3] > 0.88 for r in alt) < len(alt) * 0.55
+                        ):
+                            continue
+                        if not all(
+                            any(
+                                row[4] == b[0] and row[5] > 0.75
+                                for row in matches + self.pen.data(thin)
+                            )
+                            for a, b in zip(core, alt)
+                            if a[0] != b[0]
+                        ):
+                            continue
+                        # Align across a single deletion rather than voting by index.
+                        observed = "".join(s[j] for j in letters)
+                        agreement = max(
+                            sum(
+                                a == b
+                                for a, b in zip(observed, text[:k] + text[k + 1 :])
+                            )
+                            for k in range(n + 1)
+                        )
+                        if agreement >= max(2, n - 2):
+                            return format_glyphs(s, letters, alt), float(
+                                np.mean([r[3] for r in alt])
+                            )
+            if (
+                q < 0.82
+                and n >= 3
+                and (len(glyphs) != n or min(r[5] for r in glyphs) < 0.85)
+            ):
+                # Correct oblique handwriting; thin bold strokes only on the retry.
+                for width in (0.0, 0.037):
+                    b = self.ink_variant(line, 0.16, width)
+                    candidate = aligned_glyphs(self.pen.data(b))
+                    if (
+                        len(candidate) == n
+                        and min(r[5] for r in candidate) > 0.85
+                        and np.mean([r[5] for r in candidate]) > 0.89
+                    ):
+                        glyphs = candidate
+                        break
+            if len(glyphs) == n and n >= 2:
+                conf = np.mean([r[5] for r in glyphs])
+                if conf > 0.89 and min(r[5] for r in glyphs) > 0.85:
+                    result = list(s)
+                    for k, (j, r) in enumerate(zip(letters, glyphs)):
+                        if (
+                            r[5] > 0.9
+                            or q < 0.82
+                            or (len(seq) == n and seq[k][0] == r[4])
+                        ):
+                            result[j] = r[4]
+                    return "".join(result), float(conf)
+                if len(seq) == n and min(r[5] for r in glyphs) > 0.78 and conf > 0.88:
+                    # Independent checks on each side of an uncertain interior glyph.
+                    result = list(s)
+                    for k, (j, r) in enumerate(zip(letters, glyphs)):
+                        if r[4] == seq[k][0] and seq[k][3] > 0.89:
+                            result[j] = r[4]
+                        elif (
+                            0 < k < n - 1
+                            and seq[k][3] < 0.82
+                            and r[5] > 0.78
+                            and min(glyphs[k - 1][5], glyphs[k + 1][5]) > 0.89
+                        ):
+                            result[j] = r[4]
+                    return "".join(result), float(conf)
+            if (
+                n >= 4
+                and len(seq) == n - 1
+                and min(r[3] for r in seq) > 0.87
+                and q < 0.91
+            ):
+                expected = "".join(r[0] for r in seq)
+                for j in letters:
+                    shorter = s[:j] + s[j + 1 :]
+                    if "".join(c for c in shorter if c.isalnum()) == expected:
+                        return shorter, q
+            return current
+
+        def vertical_han(self, line, s, q, t, c):
+            """Check uncertain reflowed columns against printed Han shapes."""
+            h, w = line.shape
+            pitch = round(h * 0.92) - round(h * 0.08)
+            if self.han is None or h < 16 or w % pitch or not 1 <= w // pitch <= 18:
+                return
+            kana = any("ぁ" <= a <= "ヿ" for a in s)
+            if not kana and (
+                (s == t and (w != pitch or c > 0.75)) or (q > 0.95 and c > 0.91)
+            ):
+                return
+            cells = []
+            marks = {}
+            for i, a in enumerate(np.hsplit(line, w // pitch)):
+                x, y, b, d = cv2.boundingRect((a < 155).astype("uint8"))
+                if not b or not d:
+                    return
+                if b < 0.32 * h and d > 0.5 * h:
+                    # Wavy line rotated out of vertical typesetting.
+                    if (
+                        kana
+                        and b >= 0.12 * h
+                        and cv2.connectedComponents((a < 155).astype("uint8"))[0] == 2
+                    ):
+                        marks[i] = "～"
+                    elif t.endswith(("！", "!")) and i == w // pitch - 1:
+                        marks[i] = t[-1]
+                    else:
+                        return
+                elif (
+                    max(b, d) < 0.43 * h
+                    and i == w // pitch - 1
+                    and kana
+                    and i - 1 in marks
+                ):
+                    marks[i] = ""
+                elif min(b, d) < 0.44 * h:
+                    return
+                else:
+                    cells.append(
+                        cv2.resize(
+                            255 - a[y : y + d, x : x + b],
+                            (16, 16),
+                            interpolation=cv2.INTER_AREA,
+                        )
+                    )
+            if not cells:
+                return
+            inputs = feature(np.float32(cells))
+            # Two-bit Noto serif/sans glyphs. Decode in chunks to limit phone RAM.
+            shifts = np.arange(0, 8, 2, dtype=np.uint8)
+            scores = []
+            for start in range(0, len(self.han), 2048):
+                packed = self.han[start : start + 2048]
+                part = (packed[:, :, None] >> shifts) & 3
+                scores.append(inputs @ feature(part.astype("f")).T)
+            sims = np.hstack(scores).reshape(len(cells), 2, -1).max(1)
+            ids = sims.argmax(1)
+            best = sims[np.arange(len(ids)), ids]
+            gaps = best - np.partition(sims, -2, axis=1)[:, -2]
+            text = "".join(chr(0x4E00 + j) for j in ids)
+            if len(text) == 1:
+                if best[0] < 0.65 or gaps[0] < 0.12 or q > 0.95:
+                    return
+                if not all(
+                    self.chinese(
+                        cv2.resize(
+                            line, None, fx=scale, fy=1, interpolation=cv2.INTER_CUBIC
+                        )
+                    )[0]
+                    == text
+                    for scale in (0.8, 1.2)
+                ):
+                    return
+            elif (
+                best.min() < 0.61
+                or gaps.min() < 0.02
+                or best.mean() < 0.72
+                or sum(ch in t for ch in text) < 0.7 * len(text)
+            ):
+                return
+            result = list(text)
+            for i, mark in marks.items():
+                result.insert(i, mark)
+            verified = "".join(result)
+            if not kana and len(text) > 1 and verified != t:
+                return
+            return verified, float(best.mean())
+
+        def missed_column(self, image):
+            """Recover a large isolated vertical caption on a sparse Chinese page."""
+            if self.lang != "zh" or min(image.shape[:2]) < 100:
+                return
+            h, w = image.shape[:2]
+            scale = min(1.0, 1024 / max(h, w))
+            a = (
+                cv2.resize(
+                    image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA
+                )
+                if scale < 1
+                else image
+            )
+            gray = cv2.cvtColor(a, cv2.COLOR_BGR2GRAY) if a.ndim == 3 else a
+            if (gray > 215).mean() < 0.55:
+                return
+            size = min(gray.shape)
+            k = max(3, round(size * 0.02) | 1)
+            ink = cv2.morphologyEx(
+                (gray < 100).astype("uint8"), cv2.MORPH_CLOSE, np.ones((k, k), np.uint8)
+            )
+            _, _, stats, _ = cv2.connectedComponentsWithStats(ink)
+            cells = sorted(
+                [
+                    (int(y), int(x), int(cw), int(ch))
+                    for x, y, cw, ch, area in stats[1:]
+                    if 0.055 * size <= ch <= 0.3 * size
+                    and 0.73 * ch < cw < 1.32 * ch
+                    and 0.14 * cw * ch < area < 0.75 * cw * ch
+                ]
+            )
+            if not 3 <= len(cells) <= 32:
+                return
+            for y, x, cw, ch in cells:
+                chain = [(y, x, cw, ch)]
+                for top, left, width, height in cells:
+                    py, px, pw, ph = chain[-1]
+                    if (
+                        0 < top - py - ph < 0.48 * ch
+                        and abs(left + width / 2 - x - cw / 2) < 0.34 * cw
+                        and 0.75 * ch < height < 1.28 * ch
+                    ):
+                        chain.append((top, left, width, height))
+                if not 3 <= len(chain) <= 9:
+                    continue
+                crops = [gray[t : t + b, l : l + r] for t, l, r, b in chain]
+                if any((crop > 195).mean() < 0.4 for crop in crops):
+                    continue
+                readings = []
+                for pad in (4, 24):
+                    strip = np.hstack(
+                        [
+                            np.pad(
+                                cv2.resize(c, (80, 80), interpolation=cv2.INTER_CUBIC),
+                                pad,
+                                constant_values=255,
+                            )
+                            for c in crops
+                        ]
+                    )
+                    readings.append(
+                        self.chinese(
+                            cv2.resize(
+                                strip, None, fx=0.8, fy=1, interpolation=cv2.INTER_CUBIC
+                            )
+                        )
+                    )
+                (s, q), (t, c) = readings
+                if (
+                    s != t
+                    or min(q, c) < 0.86
+                    or len(s) != len(chain)
+                    or not all("一" <= char <= "鿿" for char in s)
+                ):
+                    return
+                x0 = max(0, int(min(l for _, l, _, _ in chain) / scale) - 2)
+                x1 = min(w, round(max(l + r for _, l, r, _ in chain) / scale) + 2)
+                y0 = max(0, int(y / scale) - 2)
+                y1 = min(h, round((chain[-1][0] + chain[-1][3]) / scale) + 2)
+                return dict(
+                    rect=[x0, y0, x1, y1],
+                    confidence=min(q, c),
+                    class_name="text_free",
+                    shape_type="rect",
+                    mask_poly=None,
+                    caption=s,
+                )
 
         def before_ellipsis(self, line):
             """Read one ideograph without the adjacent dots being decoded as strokes."""
@@ -1323,6 +1871,8 @@ def _build_hybrid_ocr(language, model_root, threads=2):
 
         def recognize(self, lines):
             out = super().recognize(lines)
+            if self.lang == "en":
+                return self.verify_english(lines, out)
             for i, (line, (s, q)) in enumerate(zip(lines, out)):
                 if line.ndim == 3:
                     line = cv2.cvtColor(line, cv2.COLOR_BGR2GRAY)
@@ -1348,6 +1898,10 @@ def _build_hybrid_ocr(language, model_root, threads=2):
                 if self.lang == "zh":
                     h, w = line.shape
                     t, c = self.chinese(line)
+                    check = self.vertical_han(line, s, q, t, c)
+                    if check:
+                        out[i] = check
+                        continue
                     count = lambda v: sum(a.isalnum() for a in v)
                     if q < 0.85 and count(s) <= 1 and count(t) <= 1:
                         recovered = self.before_ellipsis(line)
@@ -1407,46 +1961,27 @@ def _build_hybrid_ocr(language, model_root, threads=2):
                     ):
                         out[i] = t, c
                 if self.lang == "ko":
-                    seq = self.pen.one(line)
                     h, w = line.shape
+                    matches = (
+                        self.pen.data(line)
+                        if 10 <= h <= 200 and 6 <= w <= min(1200, 36 * h)
+                        else []
+                    )
+                    seq = self.pen.one(line, matches)
                     if (
                         q < 0.81
-                        and h > 28
+                        and 28 < h <= 160
                         and w < 650
                         and (not seq or np.mean([v for _, _, _, v in seq]) < 0.85)
                     ):
                         # Thin heavy italic strokes at subpixel resolution.
-                        scale = 3 if h <= 128 else 1
-                        sz = max(2, round(h * scale * 0.034))
-                        alt = cv2.warpAffine(
-                            (
-                                cv2.resize(
-                                    line,
-                                    (scale * w, scale * h),
-                                    interpolation=cv2.INTER_CUBIC,
-                                )
-                                if scale > 1
-                                else line
-                            ),
-                            np.float32([[1, 0.14, 0], [0, 1, 0]]),
-                            (round(scale * (w + 0.14 * h)), scale * h),
-                            borderValue=255,
-                        )
-                        thin = cv2.dilate(
-                            alt, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (sz, sz))
-                        )
-                        if scale > 1:
-                            thin = cv2.resize(
-                                thin,
-                                (round(w + 0.14 * h), h),
-                                interpolation=cv2.INTER_AREA,
-                            )
+                        thin = self.ink_variant(line, 0.14, 0.034)
                         b = self.pen.one(thin)
                         if b and np.mean([v for _, _, _, v in b]) > 0.89:
                             seq = b
-                    out[i] = revise(s, q, seq)
-                    if not seq:
-                        out[i] = self.printed.read(line, s), q
+                    out[i] = self.verify_korean(line, s, q, seq, matches)
+                    if not seq and out[i][0] == s:
+                        out[i] = self.printed.read(line, s, q), q
             return out
 
         def regions(self, image, rects):
