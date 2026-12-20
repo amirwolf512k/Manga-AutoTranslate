@@ -46,3 +46,62 @@ class HybridTests(unittest.TestCase):
         result = engine.retry_rows(image, (0, 0, 175, 125))
         self.assertEqual(len(result[2]), 5)
         self.assertEqual(result[0], "测试" * 5)
+
+    def engine(self, lang):
+        build = runpy.run_path(str(SECTIONS / "35_hybrid.py"))["_build_hybrid_ocr"]
+        with patch("onnxruntime.InferenceSession"), patch.object(
+            Path, "read_text", return_value="[]"
+        ):
+            return build(lang, ROOT)
+
+    def test_japanese_tail_alignment_and_ambiguity(self):
+        engine = self.engine("ja")
+        head = dict(rect=[40, 30, 140, 230], class_name="text_bubble")
+        tail = dict(rect=[45, 220, 110, 310], class_name="text_free")
+        unrelated = dict(rect=[120, 220, 200, 310], class_name="text_free")
+        boxes = [head, unrelated, tail]
+        joined = engine.join_vertical_tails(boxes)
+        self.assertEqual(joined, [dict(head, rect=[40, 30, 140, 310]), unrelated])
+        self.assertEqual(head["rect"][-1], 230)
+        for group in [
+            [head, unrelated],
+            [head, tail, dict(tail, rect=[55, 215, 130, 320])],
+            [head, dict(tail, class_name="text_bubble")],
+        ]:
+            self.assertEqual(engine.join_vertical_tails(group), group)
+        self.assertEqual(self.engine("zh").join_vertical_tails(boxes), boxes)
+
+    def test_japanese_mask_is_local_to_ocr(self):
+        engine = self.engine("ja")
+        page = np.zeros((420, 450, 3), np.uint8)
+        rects = [(100, 10, 360, 330), (50, 210, 150, 410)]
+        crops = [page[y - 4 : b + 4, x - 4 : r + 4] for x, y, r, b in rects]
+        large, small = engine.japanese_crops(crops, rects)
+        self.assertTrue((large[210:300, 5:50] == 255).all())
+        self.assertFalse(large[:190].any())
+        self.assertFalse(page.any())
+        self.assertFalse(small[small.shape[0] // 2, small.shape[1] // 2].any())
+
+    def test_japanese_strong_digit_is_preserved(self):
+        engine = self.engine("ja")
+        crop = np.zeros((64, 64, 3), np.uint8)
+        with patch.object(engine, "decode_ja", return_value=("7", 0.93)) as decode:
+            self.assertEqual(engine.japanese(crop), "7")
+            decode.assert_called_once()
+        with patch.object(engine, "decode_ja", side_effect=[("7", 0.38), ("ワ", 0.8)]):
+            self.assertEqual(engine.japanese(crop), "ワ")
+
+    def test_ellipsis_needs_aligned_dots_and_recognizer_agreement(self):
+        engine = self.engine("zh")
+        line = np.full((30, 63), 255, np.uint8)
+        line[4:26, 3:24] = 0
+        for x in (29, 37, 45):
+            line[20:23, x : x + 3] = 0
+        line[4:18, 55:58] = line[21:24, 55:58] = 0
+        with patch.object(engine, "chinese", return_value=("呀", 0.97)):
+            self.assertEqual(engine.before_ellipsis(line), ("呀…！", 0.97))
+            self.assertEqual(engine.before_ellipsis(line[:, :51]), ("呀…", 0.97))
+            self.assertIsNone(engine.before_ellipsis(line[:, :44]))
+            self.assertIsNone(engine.before_ellipsis(np.full_like(line, 255)))
+        with patch.object(engine, "chinese", side_effect=[("呀", 0.96), ("哇", 0.98)]):
+            self.assertIsNone(engine.before_ellipsis(line))

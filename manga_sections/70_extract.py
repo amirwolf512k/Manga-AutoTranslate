@@ -4688,6 +4688,8 @@ class _MangaTranslatorBody_70:
         if len(boxes) < n0 and self.debug:
             print(f"    [*] {n0 - len(boxes)} باکس تودرتو/تکراری حذف شد (از {n0})")
 
+        if getattr(self, "_ocr_backend_name", "") == "hybrid":
+            boxes = self.ocr.join_vertical_tails(boxes)
         expanded: List[dict] = []
         split_groups: List[Tuple[List[int], list]] = []
         for b in boxes:

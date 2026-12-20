@@ -366,6 +366,7 @@ def _build_hybrid_ocr(language, model_root, threads=2):
                 Native = FastOCR
 
                 self.horizontal = Native("zh", folder, threads)
+                self.horizontal.ja_rows = True
                 self.enc = session("encoder_quantized.onnx")
                 self.dec = session("decoder_quantized.onnx")
                 self.v = json.loads((folder / "vocab.json").read_text(encoding="utf-8"))
@@ -378,7 +379,128 @@ def _build_hybrid_ocr(language, model_root, threads=2):
             else:
                 raise ValueError(lang)
 
+        def join_vertical_tails(self, boxes):
+            """Reunite a detached lower fragment of a narrow Japanese side note."""
+            if self.lang != "ja":
+                return boxes
+            out = list(boxes)
+            used = set()
+            for i, head in enumerate(boxes):
+                if head.get("class_name") != "text_bubble":
+                    continue
+                x, y, r, b = map(int, head["rect"])
+                w, h = r - x, b - y
+                if not 0 < w < h * 0.68:
+                    continue
+                candidates = []
+                for j, tail in enumerate(boxes):
+                    if j in used or tail.get("class_name") != "text_free":
+                        continue
+                    l, t, u, v = map(int, tail["rect"])
+                    if not (
+                        0.45 * w <= u - l <= w
+                        and 0.2 * h <= v - t <= 0.75 * h
+                        and v > b
+                    ):
+                        continue
+                    if not (
+                        0 < b - t <= 0.25 * (v - t)
+                        and min(r, u) - max(x, l) >= 0.9 * (u - l)
+                    ):
+                        continue
+                    candidates.append((j, l, u, v))
+                if len(candidates) == 1:
+                    j, l, u, v = candidates[0]
+                    used.add(j)
+                    out[i] = dict(head, rect=[min(x, l), y, max(r, u), v])
+            return [box for j, box in enumerate(out) if j not in used]
+
+        @staticmethod
+        def japanese_crops(crops, rects):
+            """Keep smaller overlapping notes out of the neighbouring speech bubble."""
+            result = list(crops)
+            padding = {}
+            coords = [tuple(map(int, rect)) for rect in rects]
+            for i, (x, y, r, b) in enumerate(coords):
+                area = (r - x) * (b - y)
+                for j, (l, t, u, v) in enumerate(coords):
+                    small = (u - l) * (v - t)
+                    if i == j or not 0 < small < area * 0.35:
+                        continue
+                    intersection = max(0, min(r, u) - max(l, x)) * max(
+                        0, min(b, v) - max(t, y)
+                    )
+                    if not 0.15 * small < intersection < 0.55 * small or not (
+                        l < x < u or l < r < u
+                    ):
+                        continue
+                    if y <= t and v <= b and x <= (u + l) / 2 <= r:
+                        continue
+                    if result[i] is crops[i]:
+                        result[i] = crops[i].copy()
+                    origin_x, origin_y = max(0, x - 4), max(0, y - 4)
+                    result[i][
+                        max(0, t - origin_y) : v - origin_y,
+                        max(0, l - origin_x) : u - origin_x,
+                    ] = 255
+                    if v - t > 1.5 * (u - l):
+                        padding[j] = max(2, round((u - l) * 0.10))
+            for j, pad in padding.items():
+                result[j] = cv2.copyMakeBorder(
+                    result[j],
+                    pad,
+                    pad,
+                    pad,
+                    pad,
+                    cv2.BORDER_CONSTANT,
+                    value=(255, 255, 255),
+                )
+            return result
+
         def japanese(self, crop):
+            text, confidence = self.decode_ja(crop)
+            # Isolated slashes/backticks from a panel edge are not dialogue.
+            if text in ("\\", "`") and crop.shape[0] > 1.5 * crop.shape[1]:
+                return ""
+            # A large outline around one glyph can resemble an extra stroke.
+            h, w = crop.shape[:2]
+            if min(h, w) < 32 or len(text) > 1 or confidence >= 0.55:
+                return text
+            if text.isdigit() and 0.75 < w / h < 1.35:
+                p = round(min(h, w) * 0.13)
+                candidate, score = self.decode_ja(crop[p:-p, p:-p])
+                if len(candidate) == 1 and "ぁ" <= candidate <= "ヿ" and score > 0.65:
+                    return candidate
+            elif w > h:
+                # Restore contrast for faint lettering and coloured sound effects.
+                gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+                if text and (confidence >= 0.2 or not "ぁ" <= text <= "ヿ"):
+                    return text
+                mask = cv2.threshold(
+                    gray, 179 if text else 127, 255, cv2.THRESH_BINARY
+                )[1]
+                if not 0.025 < (mask == 0).mean() < 0.4:
+                    return text
+                padded = np.pad(mask, round(h * 0.22), constant_values=255)
+                candidate, score = self.decode_ja(
+                    cv2.cvtColor(padded, cv2.COLOR_GRAY2BGR)
+                )
+                if text:
+                    if (
+                        len(candidate) == 1
+                        and "ぁ" <= candidate <= "ヿ"
+                        and score > max(0.25, confidence * 1.8)
+                    ):
+                        return candidate
+                elif (
+                    2 <= len(candidate) <= 2 * w / h
+                    and score > 0.65
+                    and all("ぁ" <= c <= "ヿ" or "一" <= c <= "鿿" for c in candidate)
+                ):
+                    return candidate
+            return text
+
+        def decode_ja(self, crop):
             img = Image.fromarray(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB))
             a = (
                 np.asarray(
@@ -392,6 +514,7 @@ def _build_hybrid_ocr(language, model_root, threads=2):
                 None, {"pixel_values": np.repeat(a[None, None], 3, axis=1)}
             )[0]
             ids = [2]
+            scores = []
             for j in range(63):
                 out = self.dec.run(
                     None, {"memory": memory, "input_ids": np.int64([ids])}
@@ -400,9 +523,47 @@ def _build_hybrid_ocr(language, model_root, threads=2):
                 if t == 3:
                     break
                 ids.append(t)
-            return "".join(self.v[x] for x in ids if x >= 15)
+                scores.append(float(1 / np.exp(out - out[t]).sum()))
+            return "".join(self.v[x] for x in ids if x >= 15), (
+                sum(scores) / len(scores) if scores else 0.0
+            )
 
         def recognize(self, lines):
+            out = self._batch(lines)
+            if not getattr(self, "ja_rows", False):
+                return out
+            # Recheck uncertain horizontal Japanese lines at two narrower widths.
+            # A single ambiguous kanji can be hidden by high page confidence.
+            retry = [
+                i
+                for i, (t, q) in enumerate(out)
+                if 0.78 <= q < 0.95
+                and len(t) >= 3
+                and any("ぁ" <= c <= "ヿ" for c in t)
+            ]
+            if retry:
+                variants = self._batch(
+                    [
+                        cv2.resize(
+                            lines[i], None, fx=f, fy=1, interpolation=cv2.INTER_CUBIC
+                        )
+                        for i in retry
+                        for f in (0.8, 0.9)
+                    ]
+                )
+                for i, (a, qa), (b, qb) in zip(retry, variants[::2], variants[1::2]):
+                    old, q = out[i]
+                    if (
+                        a == b
+                        and len(a) == len(old)
+                        and sum(x != y for x, y in zip(a, old)) == 1
+                        and min(qa, qb) >= 0.9
+                        and (qa + qb) / 2 > q
+                    ):
+                        out[i] = a, (qa + qb) / 2
+            return out
+
+        def _batch(self, lines):
             m, chars = self.model, self.chars
             groups = {}
             ans = [None] * len(lines)
@@ -485,6 +646,7 @@ def _build_hybrid_ocr(language, model_root, threads=2):
                     if res[1] > 0.91 and any("ぁ" <= c <= "ヿ" for c in res[0]):
                         ans[i] = res
                 remaining = [i for i, a in enumerate(ans) if a is None]
+                crops = self.japanese_crops(crops, rects)
                 with ThreadPoolExecutor(max_workers=min(2, self.ocr_threads)) as pool:
                     for i, txt in zip(
                         remaining,
@@ -1015,6 +1177,53 @@ def _build_hybrid_ocr(language, model_root, threads=2):
                 "<space>", " "
             ).strip(), float((1 / probs.sum(-1)).mean())
 
+        def before_ellipsis(self, line):
+            """Read one ideograph without the adjacent dots being decoded as strokes."""
+            h, w = line.shape
+            if not (16 <= h <= 100 and h < w <= 3 * h):
+                return
+            ink = line < 140
+            cols = np.flatnonzero(ink.any(0))
+            parts = np.split(cols, np.flatnonzero(np.diff(cols) > 1) + 1)
+            if len(parts) < 4:
+                return
+            tail = ""
+            if (
+                len(parts[-1]) <= 0.22 * h
+                and np.ptp(np.flatnonzero(ink[:, parts[-1]].any(1))) > 0.48 * h
+            ):
+                ys = np.flatnonzero(ink[:, parts[-1]].any(1))
+                if (np.diff(ys) > 1).sum() != 1:
+                    return
+                tail = "！"
+                parts.pop()
+            if (
+                len(parts) < 4
+                or not 0.50 * h <= parts[-4][-1] - cols[0] + 1 <= 1.15 * h
+            ):
+                return
+            dots = parts[-3:]
+            centers = []
+            for part in dots:
+                ys = np.flatnonzero(ink[:, part].any(1))
+                if max(len(part), np.ptp(ys) + 1) > h * 0.22:
+                    return
+                centers.append(ys.mean())
+            if (
+                np.ptp(centers) > 0.09 * h
+                or np.ptp(np.diff([x.mean() for x in dots])) > 0.13 * h
+            ):
+                return
+            char = line[:, : dots[0][0] - 1]
+            (a, qa), (b, qb) = [
+                self.chinese(
+                    cv2.resize(char, None, fx=f, fy=1, interpolation=cv2.INTER_CUBIC)
+                )
+                for f in (0.85, 1.15)
+            ]
+            if a == b and len(a) == 1 and "一" <= a <= "鿿" and min(qa, qb) > 0.90:
+                return a + "…" + tail, min(qa, qb)
+
         def retry_rows(self, image, rect):
             """Recover tightly packed horizontal rows lost to a joined outline."""
             x, y, r, b = map(int, rect)
@@ -1140,6 +1349,11 @@ def _build_hybrid_ocr(language, model_root, threads=2):
                     h, w = line.shape
                     t, c = self.chinese(line)
                     count = lambda v: sum(a.isalnum() for a in v)
+                    if q < 0.85 and count(s) <= 1 and count(t) <= 1:
+                        recovered = self.before_ellipsis(line)
+                        if recovered:
+                            out[i] = recovered
+                            continue
                     if q < 0.86 and h >= 12 and w < 720:
                         # Widen condensed characters and correct a mild oblique slant.
                         alt = cv2.warpAffine(
@@ -1201,16 +1415,32 @@ def _build_hybrid_ocr(language, model_root, threads=2):
                         and w < 650
                         and (not seq or np.mean([v for _, _, _, v in seq]) < 0.85)
                     ):
-                        sz = max(2, round(h * 0.034))
+                        # Thin heavy italic strokes at subpixel resolution.
+                        scale = 3 if h <= 128 else 1
+                        sz = max(2, round(h * scale * 0.034))
                         alt = cv2.warpAffine(
-                            line,
+                            (
+                                cv2.resize(
+                                    line,
+                                    (scale * w, scale * h),
+                                    interpolation=cv2.INTER_CUBIC,
+                                )
+                                if scale > 1
+                                else line
+                            ),
                             np.float32([[1, 0.14, 0], [0, 1, 0]]),
-                            (round(w + 0.14 * h), h),
+                            (round(scale * (w + 0.14 * h)), scale * h),
                             borderValue=255,
                         )
                         thin = cv2.dilate(
                             alt, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (sz, sz))
                         )
+                        if scale > 1:
+                            thin = cv2.resize(
+                                thin,
+                                (round(w + 0.14 * h), h),
+                                interpolation=cv2.INTER_AREA,
+                            )
                         b = self.pen.one(thin)
                         if b and np.mean([v for _, _, _, v in b]) > 0.89:
                             seq = b
