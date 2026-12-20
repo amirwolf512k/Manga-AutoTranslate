@@ -1015,11 +1015,86 @@ def _build_hybrid_ocr(language, model_root, threads=2):
                 "<space>", " "
             ).strip(), float((1 / probs.sum(-1)).mean())
 
+        def retry_rows(self, image, rect):
+            """Recover tightly packed horizontal rows lost to a joined outline."""
+            x, y, r, b = map(int, rect)
+            a = image[y:b, x:r]
+            if not a.size:
+                return
+            if a.ndim == 3:
+                a = cv2.cvtColor(a, cv2.COLOR_BGR2GRAY)
+            if np.median(a) < 160:
+                return
+            ink = a < cv2.threshold(a, 0, 255, cv2.THRESH_OTSU)[0] + 1
+            p = ink.sum(1).astype(float)
+            runs = (ink[:, 1:] & ~ink[:, :-1]).sum(1)
+            active = np.flatnonzero((p > 4) & (runs >= max(4, runs.max() * 0.28)))
+            if len(active) < 32:
+                return
+            top, end = active[0], active[-1] + 1
+            # Find a regular row pitch which crosses the least ink.
+            choices = []
+            for n in range(2, min(12, (end - top) // 14) + 1):
+                step = (end - top) / n
+                if step > 65:
+                    continue
+                cuts = [top]
+                cost = []
+                for center in np.linspace(top, end, n + 1)[1:-1]:
+                    radius = max(1, int(step * 0.12))
+                    ys = np.arange(round(center) - radius, round(center) + radius + 1)
+                    z = (p[ys] + p[ys - 1]) / (2 * p[top:end].mean()) + (
+                        (ys - center) / step
+                    ) ** 2 * 4
+                    cuts.append(ys[z.argmin()])
+                    cost.append(z.min())
+                choices.append((np.mean(cost) + 0.35 / n, cuts + [end]))
+            if not choices:
+                return
+            loss, cuts = min(choices)
+            if loss > 0.79:
+                return
+            strips = []
+            polys = []
+            for lo, hi in zip(cuts, cuts[1:]):
+                xs = np.where(ink[lo:hi].sum(0) >= max(2, (hi - lo) * 0.12))[0]
+                if not xs.size:
+                    continue
+                # Remove isolated pieces of the curved balloon outline.
+                chunks = np.split(xs, np.where(np.diff(xs) > 0.6 * (hi - lo))[0] + 1)
+                spans = [c for c in chunks if np.ptp(c) >= 0.42 * (hi - lo)]
+                if spans:
+                    xs = np.concatenate(spans)
+                i, j = max(0, xs[0] - 1), xs[-1] + 2
+                pad = max(2, round((hi - lo) * 0.16))
+                strips.append(np.pad(a[lo:hi, i:j], pad, constant_values=255))
+                polys.append(quad(x + i, y + lo, min(r, x + j), y + hi))
+            keep = [
+                (t, c, p)
+                for (t, c), p in zip(self.recognize(strips), polys)
+                if c > 0.45 and any("一" <= ch <= "鿿" for ch in t)
+            ]
+            if len(keep) < 2 or len(keep) < len(strips) * 0.7:
+                return
+            texts, conf, boxes = zip(*keep)
+            if np.mean(conf) > 0.70:
+                return "".join(texts), float(np.mean(conf)), list(boxes), list(texts)
+
         def read_page(self, image, rects):
             res = super().read_page(image, rects)
             if self.lang != "zh":
                 return res
             for i, ((x, y, r, b), (s, q, polys, texts)) in enumerate(zip(rects, res)):
+                if (
+                    q < 0.55
+                    and 42 <= b - y <= 480
+                    and b - y < r - x <= 720
+                    and len(polys) <= 1
+                ):
+                    candidate = self.retry_rows(image, (x, y, r, b))
+                    if candidate and len(candidate[0]) > len(s):
+                        res[i] = candidate
+                        continue
                 # Components touching the line boundary can be removed by border cleanup.
                 if (
                     q >= 0.73
@@ -1086,6 +1161,22 @@ def _build_hybrid_ocr(language, model_root, threads=2):
                         ):
                             out[i] = t, c
                             continue
+                    if q < 0.85 and c < 0.85 and 12 <= h <= 30 and 45 <= w < 500:
+                        compact = cv2.resize(
+                            line, None, fx=0.85, fy=1, interpolation=cv2.INTER_CUBIC
+                        )
+                        v, r = self.chinese(compact)
+                        if r > 0.95 and count(v) >= count(s):
+                            t, c = v, r
+                    # A kana/Hangul misread would discard the entire Chinese bubble.
+                    if (
+                        any("ぁ" <= ch <= "ヿ" or "가" <= ch <= "힣" for ch in s)
+                        and c >= 0.82
+                        and count(t) >= count(s)
+                        and any("一" <= ch <= "鿿" for ch in t)
+                    ):
+                        out[i] = t, c
+                        continue
                     if count(t) and (
                         (
                             c >= 0.87
