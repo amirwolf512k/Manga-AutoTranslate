@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.621"
+APP_VER = "1.14.622"
 
 
 
@@ -7718,7 +7718,7 @@ function series(sid,mid){
     var list=h('div',{class:'chList'}),chs=[];for(var i=0;i<8;i++)list.append(h('div',{class:'ch'},[h('div',{class:'no pos sk'}),h('div',{class:'tx'},[h('b',{text:' '}),h('small',{text:'در حال دریافت فهرست فصل‌ها…'})])]));
     v.append(list);
     var dock=h('div',{class:'dock'}),cnt=h('span',{class:'cnt'});
-    dock.append(cnt,h('button',{class:'btn sm',title:'لغو انتخاب',onclick:function(){sel.clear();draw()}},['✕']),h('button',{class:'btn sm pri',onclick:function(){receive()}},[ic('dl'),h('span',{class:'dlL',text:'دریافت و ترجمه'})]));
+    dock.append(cnt,h('button',{class:'btn sm',title:'لغو انتخاب',onclick:function(){sel.clear();draw()}},['✕']),h('button',{class:'btn sm',title:'نمایش فصل در مرورگر',onclick:function(){if(!sel.size)return;var x=Array.from(sel.values()).sort(function(a,b){return (a.number||0)-(b.number||0)})[0];if(x&&x.url)openSiteInternal(x.url)}},[ic('ext'),h('span',{text:'نمایش'})]),h('button',{class:'btn sm pri',onclick:function(){receive()}},[ic('dl'),h('span',{class:'dlL',text:'دریافت و ترجمه'})]));
     v.append(dock);
     function draw(){
       ordB.textContent=order==='desc'?'جدیدترین ↓':'قدیمی‌ترین ↑';
