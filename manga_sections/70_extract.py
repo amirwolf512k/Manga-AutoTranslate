@@ -33,7 +33,9 @@ class _MangaTranslatorBody_70:
                     continue
                 if a > 0.5 * crop_area:
                     continue
-                pts = np.column_stack(np.where(lab == i))[:, ::-1].astype(np.float32)
+                x0, y0 = int(st[i, cv2.CC_STAT_LEFT]), int(st[i, cv2.CC_STAT_TOP])
+                yy, xx = np.nonzero(lab[y0:y0 + bh, x0:x0 + bw] == i)
+                pts = np.column_stack((xx + x0, yy + y0)).astype(np.float32)
                 rect = cv2.minAreaRect(pts)
                 rw_m, rh_m = float(rect[1][0]), float(rect[1][1])
                 if max(rw_m, rh_m) < 1.8 * max(1.0, min(rw_m, rh_m)):
@@ -2518,43 +2520,37 @@ class _MangaTranslatorBody_70:
             except Exception:
                 pass
 
-        variants = []
-        variants.append(("raw", core, base_scale))
+        # Generate the expensive fallback crops only when the raw pass needs them.
+        variants = [("raw", base_scale)]
+        _gc = _median = None
         _clahe_skip = False
-        _gc = None
-        _is_dark_crop = False
         try:
             _gc = cv2.cvtColor(core, cv2.COLOR_BGR2GRAY)
-            _p10 = float(np.percentile(_gc, 10))
-            _p90 = float(np.percentile(_gc, 90))
+            _p10, _median, _p90 = np.percentile(_gc, [10, 50, 90])
             _clahe_skip = (_p90 - _p10) >= 120.0
-            _is_dark_crop = float(np.median(_gc)) < 110.0
+            if _median < 110.0:
+                variants.append(("inv", min(base_scale + 0.4, 2.6)))
         except Exception:
-            _clahe_skip = False
-        if _is_dark_crop and _gc is not None:
-            try:
-                inv = cv2.cvtColor(cv2.bitwise_not(_gc), cv2.COLOR_GRAY2BGR)
-                variants.append(("inv", inv, min(base_scale + 0.4, 2.6)))
-            except Exception:
-                pass
+            pass
         if not _clahe_skip:
-            try:
+            variants.append(("clahe", base_scale))
+        variants.append(("otsu", min(base_scale + 0.25, 2.2)))
+
+        def _variant(name):
+            if name == "raw":
+                return core
+            if name == "inv":
+                return cv2.cvtColor(cv2.bitwise_not(_gc), cv2.COLOR_GRAY2BGR)
+            if name == "clahe":
                 lab = cv2.cvtColor(core, cv2.COLOR_BGR2LAB)
                 l, a, b = cv2.split(lab)
                 l2 = cv2.createCLAHE(2.5, (8, 8)).apply(l)
-                enh = cv2.cvtColor(cv2.merge((l2, a, b)), cv2.COLOR_LAB2BGR)
-                variants.append(("clahe", enh, base_scale))
-            except Exception:
-                pass
-        try:
+                return cv2.cvtColor(cv2.merge((l2, a, b)), cv2.COLOR_LAB2BGR)
             g = _gc if _gc is not None else cv2.cvtColor(core, cv2.COLOR_BGR2GRAY)
             _, bw = cv2.threshold(g, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
             if float(np.mean(bw)) < 127:
                 bw = cv2.bitwise_not(bw)
-            bw = cv2.cvtColor(bw, cv2.COLOR_GRAY2BGR)
-            variants.append(("otsu", bw, min(base_scale + 0.25, 2.2)))
-        except Exception:
-            pass
+            return cv2.cvtColor(bw, cv2.COLOR_GRAY2BGR)
 
         def _bb_of(poly):
             if poly is None:
@@ -2586,7 +2582,7 @@ class _MangaTranslatorBody_70:
         _ink_cols = None
         try:
             _g2 = _gc if _gc is not None else cv2.cvtColor(core, cv2.COLOR_BGR2GRAY)
-            _med2 = float(np.median(_g2))
+            _med2 = float(_median if _median is not None else np.median(_g2))
             if _med2 < 110.0:
                 _ink2 = (_g2 > min(200.0, _med2 + 45.0))
             else:
@@ -2604,7 +2600,7 @@ class _MangaTranslatorBody_70:
             _ink_cols = None
 
         _vi = -1
-        for name, crop_v, sc in variants:
+        for name, sc in variants:
             _vi += 1
             if _vi >= 1 and name in ("clahe", "otsu"):
                 try:
@@ -2618,6 +2614,10 @@ class _MangaTranslatorBody_70:
                               f"(raw streak={_streak}, "
                               f"v0conf={_v0_conf:.2f})", flush=True)
                     continue
+            try:
+                crop_v = _variant(name)
+            except Exception:
+                continue
             txt, polys, conf, entries = _run(crop_v, sc)
             if _vi == 0:
                 _v0_conf = float(conf or 0.0)
@@ -4002,39 +4002,19 @@ class _MangaTranslatorBody_70:
                 return None
             n, lab, st, _cents = cv2.connectedComponentsWithStats(ink, connectivity=8)
             crop_area = float(max(1.0, h_c * w_c))
-            clean = np.zeros_like(ink)
-            comp_ang: List[float] = []
-            for i in range(1, n):
-                a_ = int(st[i, cv2.CC_STAT_AREA])
-                if a_ < 12 or a_ > 0.08 * crop_area:
-                    continue
-                x_c = int(st[i, cv2.CC_STAT_LEFT])
-                y_c = int(st[i, cv2.CC_STAT_TOP])
-                bw_ = int(st[i, cv2.CC_STAT_WIDTH])
-                bh_ = int(st[i, cv2.CC_STAT_HEIGHT])
-                touches = ((x_c <= 0) + (y_c <= 0)
-                           + (x_c + bw_ >= w_c) + (y_c + bh_ >= h_c))
-                aspect = max(bw_, bh_) / max(1.0, float(min(bw_, bh_)))
-                if a_ < 0.25 * float(max(1, bw_ * bh_)):
-                    continue
-                if touches >= 2 or (touches >= 1 and aspect > 3.0):
-                    continue
-                if touches == 1:
-                    border_span = 0.0
-                    if x_c <= 0 or x_c + bw_ >= w_c:
-                        border_span = bh_ / float(h_c)
-                    else:
-                        border_span = bw_ / float(w_c)
-                    if border_span > 0.45 or aspect > 1.9:
-                        continue
-                clean[lab == i] = 1
-                try:
-                    _pc = np.column_stack(np.nonzero(lab == i))[:, ::-1].astype(np.float32)
-                    _ca = MangaTranslator._poly_long_side_angle(_pc)
-                    if abs(_ca) >= 3.0:
-                        comp_ang.append(_ca)
-                except Exception:
-                    pass
+            # Filter component stats once, then map labels to pixels in one pass.
+            x, y, w, h, area = st.T
+            edge_x = (x <= 0).astype(np.int32) + (x + w >= w_c)
+            edge_y = (y <= 0).astype(np.int32) + (y + h >= h_c)
+            touches = edge_x + edge_y
+            aspect = np.maximum(w, h) / np.maximum(1, np.minimum(w, h))
+            span = np.where(edge_x > 0, h / float(h_c), w / float(w_c))
+            keep = ((area >= 12) & (area <= 0.08 * crop_area)
+                    & (area >= 0.25 * w * h)
+                    & ((touches == 0) | ((touches == 1)
+                       & (span <= 0.45) & (aspect <= 1.9))))
+            keep[0] = False
+            clean = keep[lab]
             if float(clean.mean()) < 0.008:
                 return None
             ys_, xs_ = np.nonzero(clean)

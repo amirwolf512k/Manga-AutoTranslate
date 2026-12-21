@@ -696,25 +696,33 @@ class InferenceSession:
 
     def run(self, output_names, input_feed, run_options=None, **kw):
         feed = _HashMap()
-        for name, x in input_feed.items():
-            feed.put(str(name), _tensor_create(x))
-        result = self._sess.run(feed)
-        names = [str(n) for n in output_names] if output_names else self._out_names
-        outs = []
-        for name in names:
-            t = _result_value(result, name)
-            if t is None:
-                outs.append(None)
-                continue
-            try:
+        inputs = []
+        result = None
+        try:
+            for name, x in input_feed.items():
+                tensor = _tensor_create(x)
+                inputs.append(tensor)
+                feed.put(str(name), tensor)
+            result = self._sess.run(feed)
+            names = [str(n) for n in output_names] if output_names else self._out_names
+            outs = []
+            for name in names:
+                t = _result_value(result, name)
+                if t is None:
+                    outs.append(None)
+                    continue
                 fast = _tensor_out_to_numpy(t)
-                if fast is not None:
-                    outs.append(fast)
-                else:
-                    outs.append(_to_numpy(t.getValue()))
-            finally:
+                outs.append(fast if fast is not None else _to_numpy(t.getValue()))
+            return outs
+        finally:
+            # Result owns all output tensors, including outputs we did not request.
+            if result is not None:
                 try:
-                    t.close()
+                    result.close()
                 except Exception:
                     pass
-        return outs
+            for tensor in inputs:
+                try:
+                    tensor.close()
+                except Exception:
+                    pass

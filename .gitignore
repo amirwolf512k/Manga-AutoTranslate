@@ -35,3 +35,6 @@ android/app/build/
 dist/
 test_out/
 pc/MangaTranslator-PC.exe
+*.keystore
+*.jks
+*.p12

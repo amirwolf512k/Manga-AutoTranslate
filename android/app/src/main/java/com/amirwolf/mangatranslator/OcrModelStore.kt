@@ -21,14 +21,12 @@ object OcrModelStore {
 
     private val FILES: Map<String, Pair<String, Long>> = mapOf(
         "models/det/inference.onnx" to ("PP-OCRv6_det_small.onnx" to 8_000_000L),
-        "models/cls/inference.onnx" to ("ch_ppocr_mobile_v2.0_cls_mobile.onnx" to 300_000L),
         "models/rec/inference.onnx" to ("PP-OCRv6_medium_rec_onnx.onnx" to 60_000_000L),
         "models/rec/dict.txt" to ("ppocrv6_chars.txt" to 60_000L),
         "models/rec_ko/inference.onnx" to ("korean_PP-OCRv5_rec_mobile.onnx" to 12_000_000L),
         "models/rec_ko/dict.txt" to ("ppocrv5_korean_dict.txt" to 40_000L),
     )
 
-    val VARIANT_KO = listOf("models/rec_ko/inference.onnx", "models/rec_ko/dict.txt")
 
     @Volatile
     var busyInfo: String = ""
@@ -51,21 +49,6 @@ object OcrModelStore {
         try {
             progressSink?.onProgress(line)
         } catch (_: Throwable) {
-        }
-    }
-
-    @JvmStatic
-    fun pathsForLang(lang: String?): List<String> {
-        val l = (lang ?: "").lowercase().trim()
-        val base = listOf(
-            "models/det/inference.onnx",
-            "models/cls/inference.onnx",
-            "models/rec/inference.onnx",
-            "models/rec/dict.txt",
-        )
-        return when (l) {
-            "ko", "korean", "kor" -> base + VARIANT_KO
-            else -> base
         }
     }
 

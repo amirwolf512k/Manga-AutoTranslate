@@ -5,6 +5,7 @@ on:
   push:
     branches: [ main ]
     paths:
+      - ".github/sign-apks.sh"
       - "cloud-apps/**"
       - "keys/**"
       - ".github/workflows/cloud-apps.yml"
@@ -41,8 +42,14 @@ jobs:
           gradle :app:assembleRelease \
             -PcloudVersionCode="$VC" -PcloudVersionName="$VN"
           mkdir -p "$GITHUB_WORKSPACE/dist"
-          cp app/build/outputs/apk/release/app-release.apk \
+          cp app/build/outputs/apk/release/app-release-unsigned.apk \
             "$GITHUB_WORKSPACE/dist/MangaCloud-Android-universal.apk"
+
+      - name: Sign and verify Android releases
+        env:
+          MANGA_SIGNING_B64: ${{ secrets.MANGA_SIGNING_B64 }}
+          MANGA_SIGNING_PASSWORD: ${{ secrets.MANGA_SIGNING_PASSWORD }}
+        run: bash .github/sign-apks.sh dist/*.apk
 
       - name: Node 20
         uses: actions/setup-node@v4

@@ -2280,9 +2280,10 @@ class RTDetrV2ONNXDetector:
     def _preprocess(self, image_bgr: np.ndarray):
         h0, w0 = image_bgr.shape[:2]
         resized = cv2.resize(image_bgr, (self.INPUT_SIZE, self.INPUT_SIZE), interpolation=cv2.INTER_LINEAR)
-        resized = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
-        arr = resized.astype(np.float32) / 255.0
-        arr = arr.transpose(2, 0, 1)[None]
+        # Write straight into the contiguous NCHW buffer consumed by ONNX.
+        arr = np.empty((1, 3, self.INPUT_SIZE, self.INPUT_SIZE), dtype=np.float32)
+        np.divide(resized[:, :, ::-1].transpose(2, 0, 1), np.float32(255),
+                  out=arr[0], dtype=np.float32)
         orig_size = np.array([[w0, h0]], dtype=np.int64)
         return arr, orig_size, h0, w0
 

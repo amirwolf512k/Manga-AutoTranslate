@@ -51,28 +51,28 @@ class RapidOcr private constructor(
         return recognizeResult { engine.run(bitmap) }
     }
 
-    suspend fun recognize(imageBytes: ByteArray): OCRRunResult {
+    suspend fun recognize(imageBytes: ByteArray, width: Int = 0, height: Int = 0): OCRRunResult {
         if (imageBytes.isEmpty()) {
             throw OCRError.InvalidImage()
         }
-        return recognizeResult { engine.run(imageBytes) }
+        return recognizeResult { engine.run(imageBytes, width, height) }
     }
 
-    suspend fun recognizeDetOnly(imageBytes: ByteArray): List<OCRBox> {
+    suspend fun recognizeDetOnly(imageBytes: ByteArray, width: Int = 0, height: Int = 0): List<OCRBox> {
         if (imageBytes.isEmpty()) {
             throw OCRError.InvalidImage()
         }
         return withContext(Dispatchers.IO) {
-            engine.runDetOnly(imageBytes)
+            engine.runDetOnly(imageBytes, width, height)
         }
     }
 
-    suspend fun recognizeRecOnly(imageBytes: ByteArray): Pair<String, Float> {
+    suspend fun recognizeRecOnly(imageBytes: ByteArray, width: Int = 0, height: Int = 0): Pair<String, Float> {
         if (imageBytes.isEmpty()) {
             throw OCRError.InvalidImage()
         }
         return withContext(Dispatchers.IO) {
-            engine.runRecOnly(imageBytes)
+            engine.runRecOnly(imageBytes, width, height)
         }
     }
 

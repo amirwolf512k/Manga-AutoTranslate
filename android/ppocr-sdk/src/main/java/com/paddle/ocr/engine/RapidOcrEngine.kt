@@ -94,8 +94,22 @@ class RapidOcrEngine(
         return runWithOwnedMat(srcMat)
     }
 
-    fun run(imageBytes: ByteArray): OCREngineResult {
-        val srcMat = BitmapUtils.imdecodeBGR(imageBytes)
+    private fun inputMat(data: ByteArray, width: Int, height: Int): Mat {
+        if (width == 0 && height == 0) return BitmapUtils.imdecodeBGR(data)
+        if (width <= 0 || height <= 0 || width.toLong() * height > Int.MAX_VALUE / 3 ||
+            data.size != width * height * 3) throw OCRError.InvalidImage()
+        val src = Mat(height, width, CvType.CV_8UC3)
+        try {
+            if (src.put(0, 0, data) != data.size) throw OCRError.InvalidImage()
+            return src
+        } catch (t: Throwable) {
+            src.release()
+            throw t
+        }
+    }
+
+    fun run(imageBytes: ByteArray, width: Int = 0, height: Int = 0): OCREngineResult {
+        val srcMat = inputMat(imageBytes, width, height)
         if (srcMat.empty()) {
             srcMat.release()
             throw OCRError.InvalidImage()
@@ -103,11 +117,11 @@ class RapidOcrEngine(
         return runWithOwnedMat(srcMat)
     }
 
-    fun runDetOnly(imageBytes: ByteArray): List<OCRBox> {
+    fun runDetOnly(imageBytes: ByteArray, width: Int = 0, height: Int = 0): List<OCRBox> {
         if (imageBytes.isEmpty()) {
             throw OCRError.InvalidImage()
         }
-        val srcMat = BitmapUtils.imdecodeBGR(imageBytes)
+        val srcMat = inputMat(imageBytes, width, height)
         if (srcMat.empty()) {
             srcMat.release()
             throw OCRError.InvalidImage()
@@ -120,11 +134,11 @@ class RapidOcrEngine(
         }
     }
 
-    fun runRecOnly(imageBytes: ByteArray): Pair<String, Float> {
+    fun runRecOnly(imageBytes: ByteArray, width: Int = 0, height: Int = 0): Pair<String, Float> {
         if (imageBytes.isEmpty()) {
             throw OCRError.InvalidImage()
         }
-        val srcMat = BitmapUtils.imdecodeBGR(imageBytes)
+        val srcMat = inputMat(imageBytes, width, height)
         if (srcMat.empty()) {
             srcMat.release()
             throw OCRError.InvalidImage()

@@ -14,7 +14,6 @@ object PaddleOcrBridge {
     private const val TAG = "PaddleOcrBridge"
 
     private const val DET_ASSET = "models/det/inference.onnx"
-    private const val CLS_ASSET = "models/cls/inference.onnx"
     private const val REC_ASSET = "models/rec/inference.onnx"
     private const val REC_DICT_ASSET = "models/rec/dict.txt"
 
@@ -50,11 +49,11 @@ object PaddleOcrBridge {
             Log.e(TAG, "init: MtApp هنوز Context نداده است")
             return false
         }
+        val (key, variant) = variantFor(primaryLang.orEmpty())
         try {
-            OcrModelStore.ensure(context, OcrModelStore.pathsForLang(primaryLang))
+            OcrModelStore.ensure(context, listOf(DET_ASSET, variant.first, variant.second))
         } catch (t: Throwable) {
             Log.e(TAG, "model ensure failed (lang=$primaryLang)", t)
-            engine = null
             return false
         }
         if (engine != null) return true
@@ -67,13 +66,13 @@ object PaddleOcrBridge {
                     context = context,
                     engineConfig = EngineConfig(numThreads = threads),
                     detModelAssetPath = DET_ASSET,
-                    clsModelAssetPath = CLS_ASSET,
-                    recModelAssetPath = REC_ASSET,
-                    recDictAssetPath = REC_DICT_ASSET,
+                    clsModelAssetPath = "",
+                    recModelAssetPath = variant.first,
+                    recDictAssetPath = variant.second,
                     params = params,
                 )
             }
-            currentVariant = "ch"
+            currentVariant = key
             Log.i(TAG, "RapidOCR (RapidOcrAndroidOnnx pipeline) ready — " +
                     "PP-OCRv6 det=small rec=MEDIUM, threads=$threads, " +
                     "padding=50, cls=off (same as PC)")
@@ -89,14 +88,21 @@ object PaddleOcrBridge {
     fun ready(): Boolean = engine != null
 
     private fun variantFor(lang: String): Pair<String, Pair<String, String>> {
-        val key = lang.lowercase().trim()
+        val key = when (val code = lang.lowercase().trim()) {
+            "korean", "kor" -> "ko"
+            else -> code
+        }
         val variant = LANG_VARIANTS[key] ?: DEFAULT_VARIANT
         return if (LANG_VARIANTS.containsKey(key)) key to variant
         else "ch" to variant
     }
 
     @JvmStatic
-    fun recognizeAuto(png: ByteArray, lang: String, w: Int, h: Int):
+    fun recognizeAuto(png: ByteArray, lang: String, w: Int, h: Int): Array<String>? =
+        recognizeBgr(png, lang, 0, 0)
+
+    @JvmStatic
+    fun recognizeBgr(data: ByteArray, lang: String, w: Int, h: Int):
             Array<String>? = synchronized(lock) {
         val eng = engine ?: return null
         try {
@@ -115,7 +121,7 @@ object PaddleOcrBridge {
                 currentVariant = variantKey
                 Log.i(TAG, "rec variant → $variantKey (lang=$lang)")
             }
-            val res = runBlocking { eng.recognize(png) }
+            val res = runBlocking { eng.recognize(data, w, h) }
             val items = res.results
             val out = ArrayList<String>(items.size + 1)
             out.add("META|$lang|${items.size}")
@@ -148,10 +154,13 @@ object PaddleOcrBridge {
                 "PP-OCRv6 (det=small + rec=MEDIUM) | cls=off | det/rec-only native"
 
     @JvmStatic
-    fun recognizeDet(png: ByteArray): Array<String>? = synchronized(lock) {
+    fun recognizeDet(png: ByteArray): Array<String>? = recognizeDetBgr(png, 0, 0)
+
+    @JvmStatic
+    fun recognizeDetBgr(data: ByteArray, w: Int, h: Int): Array<String>? = synchronized(lock) {
         val eng = engine ?: return null
         try {
-            val boxes = runBlocking { eng.recognizeDetOnly(png) }
+            val boxes = runBlocking { eng.recognizeDetOnly(data, w, h) }
             val out = ArrayList<String>(boxes.size + 1)
             out.add("META|det|" + boxes.size)
             for (b in boxes) {
@@ -171,10 +180,13 @@ object PaddleOcrBridge {
     }
 
     @JvmStatic
-    fun recognizeRec(png: ByteArray): Array<String>? = synchronized(lock) {
+    fun recognizeRec(png: ByteArray): Array<String>? = recognizeRecBgr(png, 0, 0)
+
+    @JvmStatic
+    fun recognizeRecBgr(data: ByteArray, w: Int, h: Int): Array<String>? = synchronized(lock) {
         val eng = engine ?: return null
         try {
-            val (text, conf) = runBlocking { eng.recognizeRecOnly(png) }
+            val (text, conf) = runBlocking { eng.recognizeRecOnly(data, w, h) }
             val t = text.replace("|", " ").replace("\r", " ")
                 .replace("\n", " ").trim()
             arrayOf(

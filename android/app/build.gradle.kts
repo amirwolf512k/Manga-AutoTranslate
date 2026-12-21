@@ -12,8 +12,8 @@ android {
         applicationId = "com.amirwolf.mangatranslator"
         minSdk = 24
         targetSdk = 34
-        versionCode = 626
-        versionName = "1.14.626"
+        versionCode = 627
+        versionName = "1.14.627"
 
         val buildAbis = ((findProperty("appAbis") as String?)
             ?: "arm64-v8a,armeabi-v7a")
@@ -42,25 +42,9 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 
-    val mangaKeystore = rootProject.file("../keys/manga-release.keystore")
-    signingConfigs {
-        create("release") {
-            if (mangaKeystore.exists()) {
-                storeFile = mangaKeystore
-                storePassword = "manga-1398-rel"
-                keyAlias = "manga"
-                keyPassword = "manga-1398-rel"
-                enableV1Signing = true
-                enableV2Signing = true
-                enableV3Signing = true
-            }
-        }
-    }
     buildTypes {
         release {
             isMinifyEnabled = false
-            if (mangaKeystore.exists())
-                signingConfig = signingConfigs.getByName("release")
         }
     }
 }

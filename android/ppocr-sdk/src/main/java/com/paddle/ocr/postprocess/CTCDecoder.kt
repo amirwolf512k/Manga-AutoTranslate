@@ -13,8 +13,10 @@ object CTCDecoder {
         for (b in 0 until batchSize) {
             val baseOffset = b * timeSteps * numClasses
 
-            val indices = IntArray(timeSteps)
-            val probs = FloatArray(timeSteps)
+            val sb = StringBuilder()
+            var prevIdx = -1
+            var sum = 0.0
+            var count = 0
             for (t in 0 until timeSteps) {
                 val offset = baseOffset + t * numClasses
                 var maxIdx = 0
@@ -26,26 +28,14 @@ object CTCDecoder {
                         maxIdx = c
                     }
                 }
-                indices[t] = maxIdx
-                probs[t] = maxVal
-            }
-
-            val keptProbs = mutableListOf<Float>()
-            val sb = StringBuilder()
-            var prevIdx = -1
-            for (t in 0 until timeSteps) {
-                val idx = indices[t]
-                if (idx != BLANK_IDX && idx != prevIdx) {
-                    val charIdx = idx - 1
-                    if (charIdx >= 0 && charIdx < characterList.size) {
-                        sb.append(characterList[charIdx])
-                        keptProbs.add(probs[t])
-                    }
+                if (maxIdx != BLANK_IDX && maxIdx != prevIdx && maxIdx <= characterList.size) {
+                    sb.append(characterList[maxIdx - 1])
+                    sum += maxVal
+                    count++
                 }
-                prevIdx = idx
+                prevIdx = maxIdx
             }
-
-            val confidence = if (keptProbs.isNotEmpty()) keptProbs.average().toFloat() else 0f
+            val confidence = if (count > 0) (sum / count).toFloat() else 0f
             results.add(Pair(sb.toString(), confidence))
         }
         return results

@@ -411,9 +411,11 @@ class PaddleAndroidOCR:
                 "initِ PaddleOcrBridge ناموفق بود (RapidOCR/APK/دانلودِ مدل؟)")
         try:
             _img = np.full((64, 64, 3), 255, dtype=np.uint8)
-            _ok, _buf = cv2.imencode(".png", _img)
-            _out = self._bridge.recognizeAuto(
-                bytes(_buf.tobytes()), self.lang, 1, 1)
+            self._raw_bgr = hasattr(self._bridge, "recognizeBgr")
+            _out = self._call_auto(self._pack(_img), self.lang)
+            if self._raw_bgr and (not _out or not str(_out[0]).startswith("META")):
+                self._raw_bgr = False
+                _out = self._call_auto(self._pack(_img), self.lang)
             if not _out or not str(_out[0]).startswith("META"):
                 raise RuntimeError(
                     "خروجیِ سلف‌تستِ RapidOCRِ اندروید نامعتبر است: "
@@ -431,9 +433,23 @@ class PaddleAndroidOCR:
 
     _MULTI_CONF_FLOOR = 0.72
 
+    def _pack(self, image):
+        # Bound Java heap use on long pages. Keep PNG for legacy builds.
+        img = np.ascontiguousarray(image)
+        if (self._raw_bgr and img.ndim == 3 and img.shape[2] == 3
+                and img.dtype == np.uint8 and img.nbytes <= 4 * 1024 * 1024):
+            return img.tobytes(), img.shape[1], img.shape[0]
+        ok, buf = cv2.imencode(".png", img)
+        if not ok:
+            raise ValueError("Could not encode OCR input")
+        return buf.tobytes(), 0, 0
+
     def _call_auto(self, buf, lang):
         try:
-            return self._bridge.recognizeAuto(bytes(buf), lang, 1, 1)
+            data, w, h = buf
+            if w:
+                return self._bridge.recognizeBgr(data, lang, w, h)
+            return self._bridge.recognizeAuto(data, lang, 1, 1)
         except Exception as e:
             print(f"[!] خطایِ پدلِ اندروید: {str(e)[:140]}")
             return None
@@ -498,15 +514,9 @@ class PaddleAndroidOCR:
             return None
         _t0 = time.time()
         try:
-            _ok, _buf = cv2.imencode(
-                ".png", np.ascontiguousarray(image_bgr))
-            if not _ok:
-                return None
-            if self.lang == "multi":
-                out = self._ocr_multi(_buf.tobytes())
-            else:
-                out = self._bridge.recognizeAuto(
-                    bytes(_buf.tobytes()), self.lang, 1, 1)
+            buf = self._pack(image_bgr)
+            out = (self._ocr_multi(buf) if self.lang == "multi"
+                   else self._call_auto(buf, self.lang))
         except Exception as e:
             print(f"[!] خطایِ پدلِ اندروید: {str(e)[:140]}")
             return None
@@ -543,11 +553,9 @@ class PaddleAndroidOCR:
         if image_bgr is None or getattr(image_bgr, "size", 0) == 0:
             return []
         try:
-            _ok, _buf = cv2.imencode(
-                ".png", np.ascontiguousarray(image_bgr))
-            if not _ok:
-                return []
-            out = self._bridge.recognizeDet(bytes(_buf.tobytes()))
+            data, w, h = self._pack(image_bgr)
+            out = (self._bridge.recognizeDetBgr(data, w, h) if w
+                   else self._bridge.recognizeDet(data))
         except Exception as e:
             print(f"[!] خطایِ detِ پدلِ اندروید: {str(e)[:140]}")
             return []
@@ -571,11 +579,9 @@ class PaddleAndroidOCR:
         if image_bgr is None or getattr(image_bgr, "size", 0) == 0:
             return None
         try:
-            _ok, _buf = cv2.imencode(
-                ".png", np.ascontiguousarray(image_bgr))
-            if not _ok:
-                return None
-            out = self._bridge.recognizeRec(bytes(_buf.tobytes()))
+            data, w, h = self._pack(image_bgr)
+            out = (self._bridge.recognizeRecBgr(data, w, h) if w
+                   else self._bridge.recognizeRec(data))
         except Exception as e:
             print(f"[!] خطایِ recِ پدلِ اندروید: {str(e)[:140]}")
             return None
@@ -1297,6 +1303,22 @@ def _ocr_stats_note(t0: float) -> None:
     except Exception:
         pass
 
+def _ocr_reuse_cpu_memory():
+    """Allow ONNX to reuse temporary CPU buffers when the machine has headroom."""
+    if (_on_android() or np.dtype(np.intp).itemsize < 8
+            or os.environ.get("MANGA_LOW_MEM") == "1"):
+        return False
+    free = MangaTranslator._available_ram_gb()
+    try:
+        with open("/sys/fs/cgroup/memory.max", encoding="ascii") as f:
+            limit = int(f.read())
+        with open("/sys/fs/cgroup/memory.current", encoding="ascii") as f:
+            free = min(free, (limit - int(f.read())) / (1024 ** 3))
+    except (OSError, ValueError):
+        pass
+    return free >= 4.0
+
+
 class RapidOCRBackend:
 
     def __init__(self, lang: str = "en", prefer_gpu: Optional[bool] = None,
@@ -1522,6 +1544,8 @@ class RapidOCRBackend:
                 "EngineConfig.onnxruntime.intra_op_num_threads": int(_intra),
                 "EngineConfig.onnxruntime.inter_op_num_threads": 1,
             }
+            if not _gpu_flags and _ocr_reuse_cpu_memory():
+                _threads["EngineConfig.onnxruntime.enable_cpu_mem_arena"] = True
             _android_ep_disp = ""
             if _on_android():
                 try:

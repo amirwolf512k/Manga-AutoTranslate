@@ -10,6 +10,7 @@ on:
   push:
     branches: [ main ]
     paths:
+      - ".github/sign-apks.sh"
       - "manga.py"
       - "manga_sections/**"
       - "manga_app.py"
@@ -262,21 +263,27 @@ jobs:
           gradle :app:assembleRelease -PappAbis="arm64-v8a" \
             -PchaquopyBuildPython="$(command -v python3)"
           mkdir -p ../dist
-          cp app/build/outputs/apk/release/app-release.apk ../dist/MangaTranslator-arm64.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk ../dist/MangaTranslator-arm64.apk
 
       - name: Build armv7a APK
         working-directory: android
         run: |
           gradle :app:assembleRelease -PappAbis="armeabi-v7a" \
             -PchaquopyBuildPython="$(command -v python3)"
-          cp app/build/outputs/apk/release/app-release.apk ../dist/MangaTranslator-armv7a.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk ../dist/MangaTranslator-armv7a.apk
 
       - name: Build universal APK
         working-directory: android
         run: |
           gradle :app:assembleRelease -PappAbis="arm64-v8a,armeabi-v7a" \
             -PchaquopyBuildPython="$(command -v python3)"
-          cp app/build/outputs/apk/release/app-release.apk ../dist/MangaTranslator-universal.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk ../dist/MangaTranslator-universal.apk
+
+      - name: Sign and verify Android releases
+        env:
+          MANGA_SIGNING_B64: ${{ secrets.MANGA_SIGNING_B64 }}
+          MANGA_SIGNING_PASSWORD: ${{ secrets.MANGA_SIGNING_PASSWORD }}
+        run: bash .github/sign-apks.sh dist/*.apk
 
       - name: Package Chrome extension
         run: |
