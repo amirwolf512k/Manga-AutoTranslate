@@ -2989,7 +2989,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun backupKeys(): List<String> = listOf(
-        "provider", "gemini_mode", "api_base", "api_keys", "model", "ocr_lang", "ocr_engine", "out_fmt",
+        "provider", "gemini_mode", "api_base", "api_keys", "model", "ocr_lang", "out_fmt",
         "quality", "workers", "bubbles", "timeout", "batchw", "maxre",
         "reqdelay", "readord", "clean_method", "two_pass",
         "fake_test", "clean_only", "web_debug", "prompt_mode",
@@ -4221,7 +4221,7 @@ class MainActivity : AppCompatActivity() {
         map.put("ml", mlJson())
         map.put("api_base", firstNonEmpty(o, "manga_api_base", "api_base") ?: "")
         map.put("ocr_lang", firstNonEmpty(o, "manga_ocr_lang", "ocr_lang") ?: "en")
-        map.put("ocr_engine", firstNonEmpty(o, "manga_ocr_engine", "ocr_engine")
+        map.put("ocr_engine", firstNonEmpty(o, "ocr_engine")
             ?: prefs.getString("ocr_engine", null) ?: "")
         map.put("fmt", firstNonEmpty(o, "manga_out_fmt", "out_fmt", "fmt") ?: "PDF")
         map.put("quality", optIntAny(o, 92, "manga_quality", "quality"))

@@ -153,7 +153,7 @@ class _MangaTranslatorBody_95:
         return max(0, min(200, _n))
 
     def _ocr_cache_tag(self):
-        return ("hybrid-v2:" if getattr(self, "_ocr_backend_name", "") == "hybrid" else "") + "ocr4:%s:%s:%s:%s" % (
+        return "ocr4:%s:%s:%s:%s" % (
             self.det is not None, getattr(self.ocr, "_small_models", False),
             _pc_det_medium(), os.environ.get("MANGA_PAGE_DET_RESCUE", "auto"))
 

@@ -3,8 +3,6 @@
 10_install.py
 20_models.py
 30_ocr.py
-32_hybrid_models.py
-35_hybrid.py
 40_api_text.py
 45_aistudio.py
 46_gemini_web.py

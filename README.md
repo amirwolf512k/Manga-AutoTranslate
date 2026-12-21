@@ -190,3 +190,12 @@ python manga_app.py --cli      # CLI تعاملی
 
 </div>
 
+---
+
+<div align="center">
+
+**MIT** — آزاد برای استفادهٔ شخصی و غیرتجاری · حقوقِ مانگا/مانهوا متعلق به ناشر و خالقِ اثر است؛ این ابزار فقط برای مطالعهٔ شخصی است.
+
+**توسعه‌دهنده:** [amirwolf5122](https://github.com/amirwolf5122) · **تلگرام:** [@Amir_wolf512](https://t.me/Amir_wolf512)
+
+</div>

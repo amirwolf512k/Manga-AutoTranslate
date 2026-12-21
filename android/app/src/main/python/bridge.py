@@ -1212,7 +1212,14 @@ def _run(job):
         if "multi" not in langs and \
                 len([x for x in langs if x in ("ja", "ko", "zh")]) >= 2:
             langs = ["multi"]
-        _oe = str(p.get("ocr_engine") or "default").strip().lower()
+        try:
+            _oe = str(p.get("ocr_engine") or "").strip().lower()
+            if _oe:
+                _log(job, "[!] انتخابِ موتورِ «%s» دیگر پشتیبانی نمیشود "
+                          " — استخراج مثلِ PC با RapidOCR (onnx) "
+                          "اجرا میشود" % _oe)
+        except Exception:
+            pass
         _src0 = str(p.get("src") or "")
         if ("," in _src0 and "://" not in _src0
                 and not _src0.lower().startswith(("http://", "https://"))):
@@ -1374,7 +1381,7 @@ def _run(job):
                     model_name=(str(p.get("model") or "").strip() or None),
                     api_base=(str(p.get("api_base") or "").strip()
                               or _cfg("api_base") or None) or None,
-                    ocr_langs=langs, ocr_engine=_oe,
+                    ocr_langs=langs,
                     font_path=fp,
                     reading_order=str(p.get("readord") or "rtl"),
                     gpu=False if (p.get("force_cpu") and not p.get("clean_method")) else None,
@@ -1813,7 +1820,7 @@ def _retouch_open_ctx():
     _pmode, _instr = _prompt_params(p)
     cfg = {"provider": prov, "api_key": keys, "api_base": base,
            "model": model, "temperature": temp, "top_p": top_p,
-           "ocr_langs": langs, "ocr_engine": p.get("ocr_engine", "default"), "font": font or "",
+           "ocr_langs": langs, "font": font or "",
            "reading_order": str(p.get("readord") or "rtl"),
            "font_by_style": job.get("reader_fonts", {}),
            "active_tones": job.get("reader_tones"),
