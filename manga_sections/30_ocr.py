@@ -831,44 +831,68 @@ class PaddleAndroidOCR:
                 _intra = _env_th
         except Exception:
             pass
+        # Try OpenOCRv2-CTC first so we never download/load PP-OCRv6_medium_rec unless fallback is needed.
         try:
-            _ok_init = bool(self._bridge.init(_intra, str(self.lang or "en")))
-        except TypeError:
-            _ok_init = bool(self._bridge.init(_intra))
+            self._ov2_rec = _build_ov2_android_rec(lang, threads=max(1, min(4, int(_intra or 4))))
+        except Exception:
+            self._ov2_rec = None
+        if self._ov2_rec is not None:
+            self._ov2_ctc_active = True
+            _ok_init = False
+            if hasattr(self._bridge, "initDetOnly"):
+                try:
+                    _ok_init = bool(self._bridge.initDetOnly(_intra))
+                except Exception:
+                    _ok_init = False
+            if not _ok_init:
+                try:
+                    _ok_init = bool(self._bridge.init(_intra, str(self.lang or "en")))
+                except TypeError:
+                    _ok_init = bool(self._bridge.init(_intra))
+        else:
+            try:
+                _ok_init = bool(self._bridge.init(_intra, str(self.lang or "en")))
+            except TypeError:
+                _ok_init = bool(self._bridge.init(_intra))
         if not _ok_init:
             raise RuntimeError(
                 "initِ PaddleOcrBridge ناموفق بود (RapidOCR/APK/دانلودِ مدل؟)")
         try:
             _img = np.full((64, 64, 3), 255, dtype=np.uint8)
             self._raw_bgr = hasattr(self._bridge, "recognizeBgr")
-            _out = self._call_auto(self._pack(_img), self.lang)
-            if self._raw_bgr and (not _out or not str(_out[0]).startswith("META")):
-                self._raw_bgr = False
+            if self._ov2_rec is not None and hasattr(self._bridge, "recognizeDetBgr"):
+                _det_probe = self._bridge.recognizeDetBgr(_img.tobytes(), 64, 64)
+                if not _det_probe or not str(_det_probe[0]).startswith("META"):
+                    self._raw_bgr = False
+                    _det_probe = self._bridge.recognizeDet(self._pack(_img)[0])
+                if not _det_probe or not str(_det_probe[0]).startswith("META"):
+                    raise RuntimeError(
+                        "خروجیِ سلف‌تستِ det اندروید نامعتبر است: "
+                        + str([str(x)[:80] for x in (_det_probe or [])])[:200])
+            else:
                 _out = self._call_auto(self._pack(_img), self.lang)
-            if not _out or not str(_out[0]).startswith("META"):
-                raise RuntimeError(
-                    "خروجیِ سلف‌تستِ RapidOCRِ اندروید نامعتبر است: "
-                    + str([str(x)[:80] for x in (_out or [])])[:200])
+                if self._raw_bgr and (not _out or not str(_out[0]).startswith("META")):
+                    self._raw_bgr = False
+                    _out = self._call_auto(self._pack(_img), self.lang)
+                if not _out or not str(_out[0]).startswith("META"):
+                    raise RuntimeError(
+                        "خروجیِ سلف‌تستِ RapidOCRِ اندروید نامعتبر است: "
+                        + str([str(x)[:80] for x in (_out or [])])[:200])
         except RuntimeError:
             raise
         except Exception as e:
             raise RuntimeError(
                 "سلف‌تستِ پلِ RapidOCRِ اندروید مردود شد: "
                 + str(e)[:90])
-        try:
-            self._ov2_rec = _build_ov2_android_rec(lang, threads=4)
-            if self._ov2_rec is not None:
-                self._ov2_ctc_active = True
-                print(f"[+] اندروید: تشخیص با OpenOCRv2-CTC زبان‌محدود "
-                      f"({lang}: {self._ov2_rec.lang_tokens} توکن) | "
-                      f"det=Paddle نیتیو | threads=4 (بدون روت)")
-        except Exception:
-            self._ov2_rec = None
-            self._ov2_ctc_active = False
-        print(f"[+] OCR گوشی: RapidOCRِ اندروید آماده | "
-              f"RapidOcrAndroidOnnx (نیتیو) | det=PP-OCRv6_small "
-              f"cls=خاموش rec=PP-OCRv6_medium/{self.lang} "
-              f"| threads={_intra} | pad=50 | det/rec-only نیتیو")
+        if self._ov2_rec is not None:
+            print(f"[+] اندروید: تشخیص با OpenOCRv2-CTC زبان‌محدود "
+                  f"({lang}: {self._ov2_rec.lang_tokens} توکن) | "
+                  f"det=Paddle نیتیو (PP-OCRv6_medium_rec فقط هنگام fallback دانلود می‌شود)")
+        else:
+            print(f"[+] OCR گوشی: RapidOCRِ اندروید آماده | "
+                  f"RapidOcrAndroidOnnx (نیتیو) | det=PP-OCRv6_small "
+                  f"cls=خاموش rec=PP-OCRv6_medium/{self.lang} "
+                  f"| threads={_intra} | pad=50 | det/rec-only نیتیو")
 
     _MULTI_CONF_FLOOR = 0.72
 

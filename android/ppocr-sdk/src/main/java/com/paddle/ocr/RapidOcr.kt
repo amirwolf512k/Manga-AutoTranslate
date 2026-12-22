@@ -76,6 +76,8 @@ class RapidOcr private constructor(
         }
     }
 
+    fun hasRec(): Boolean = engine.hasRec()
+
     suspend fun setLanguageVariant(recModelAssetPath: String, recDictAssetPath: String) {
         withContext(Dispatchers.IO) {
             engine.setLanguageVariant(recModelAssetPath, recDictAssetPath)

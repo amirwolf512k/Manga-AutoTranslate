@@ -73,7 +73,9 @@ class RapidOcrEngine(
             if (clsModelAsset.isNotBlank()) {
                 ortManager.loadClsModel(clsModelAsset)
             }
-            characters = loadDict(appContext, recDictAsset)
+            if (recModelAsset.isNotBlank() && recDictAsset.isNotBlank()) {
+                characters = loadDict(appContext, recDictAsset)
+            }
         } catch (t: Throwable) {
             ortManager.release()
             throw t
@@ -81,9 +83,11 @@ class RapidOcrEngine(
         detectionEngine = DetectionEngine(ortManager, params.toPaddleConfig())
     }
 
+    fun hasRec(): Boolean = ortManager.hasRec()
+
     fun setLanguageVariant(recModelAsset: String, recDictAsset: String) =
         synchronized(recLock) {
-            if (recModelAsset == recAssetPath) return
+            if (recModelAsset == recAssetPath && ortManager.hasRec()) return
             ortManager.loadRecModel(recModelAsset)
             characters = loadDict(appContext, recDictAsset)
             recAssetPath = recModelAsset

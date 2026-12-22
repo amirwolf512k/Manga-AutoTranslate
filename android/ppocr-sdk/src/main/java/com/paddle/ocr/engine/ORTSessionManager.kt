@@ -25,6 +25,8 @@ class ORTSessionManager(
 
     fun hasCls(): Boolean = clsSession != null
 
+    fun hasRec(): Boolean = recSession != null
+
     fun loadClsModel(clsAssetPath: String) {
         val ortEnv = env
             ?: throw OCRError.ModelLoadFailed("cls", Exception("Environment not initialized"))
@@ -100,29 +102,30 @@ class ORTSessionManager(
         try {
             val ortEnv = env ?: throw OCRError.ModelLoadFailed("OCR", Exception("Environment not initialized"))
             val detBytes = readModelAsset(detAssetPath)
-            val recBytes = readModelAsset(recAssetPath)
             try {
                 detSession = ortEnv.createSession(detBytes, opts)
             } catch (t: Throwable) {
                 throw OCRError.ModelLoadFailed("detection", t)
             }
-            try {
-                recSession = ortEnv.createSession(recBytes, opts)
-            } catch (t: Throwable) {
-                detSession?.close()
-                detSession = null
-                throw OCRError.ModelLoadFailed("recognition", t)
-            }
-
             detInputName = try {
                 detSession!!.inputNames.iterator().next()
             } catch (t: Throwable) {
                 throw OCRError.ModelLoadFailed("detection", t)
             }
-            recInputName = try {
-                recSession!!.inputNames.iterator().next()
-            } catch (t: Throwable) {
-                throw OCRError.ModelLoadFailed("recognition", t)
+            if (recAssetPath.isNotBlank()) {
+                val recBytes = readModelAsset(recAssetPath)
+                try {
+                    recSession = ortEnv.createSession(recBytes, opts)
+                } catch (t: Throwable) {
+                    detSession?.close()
+                    detSession = null
+                    throw OCRError.ModelLoadFailed("recognition", t)
+                }
+                recInputName = try {
+                    recSession!!.inputNames.iterator().next()
+                } catch (t: Throwable) {
+                    throw OCRError.ModelLoadFailed("recognition", t)
+                }
             }
             coldLoadTimeMs = System.currentTimeMillis() - loadStart
         } finally {

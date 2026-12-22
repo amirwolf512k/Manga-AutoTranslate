@@ -41,6 +41,44 @@ object PaddleOcrBridge {
     }
 
     @JvmStatic
+    fun initDetOnly(numThreads: Int): Boolean = synchronized(lock) {
+        val context = ctx ?: run {
+            Log.e(TAG, "initDetOnly: MtApp هنوز Context نداده است")
+            return false
+        }
+        try {
+            OcrModelStore.ensure(context, listOf(DET_ASSET))
+        } catch (t: Throwable) {
+            Log.e(TAG, "det model ensure failed", t)
+            return false
+        }
+        if (engine != null) return true
+        return try {
+            OpenCVUtils.init(context)
+            val threads = numThreads.coerceIn(1, 8)
+            val params = RapidOcrParams(doAngle = false)
+            engine = runBlocking {
+                RapidOcr.create(
+                    context = context,
+                    engineConfig = EngineConfig(numThreads = threads),
+                    detModelAssetPath = DET_ASSET,
+                    clsModelAssetPath = "",
+                    recModelAssetPath = "",
+                    recDictAssetPath = "",
+                    params = params,
+                )
+            }
+            currentVariant = ""
+            Log.i(TAG, "RapidOCR det-only ready — PP-OCRv6 det=small, rec=lazy, threads=$threads")
+            true
+        } catch (t: Throwable) {
+            Log.e(TAG, "initDetOnly failed", t)
+            engine = null
+            false
+        }
+    }
+
+    @JvmStatic
     fun init(numThreads: Int): Boolean = init(numThreads, null)
 
     @JvmStatic
@@ -107,7 +145,7 @@ object PaddleOcrBridge {
         val eng = engine ?: return null
         try {
             val (variantKey, variant) = variantFor(lang)
-            if (variantKey != currentVariant) {
+            if (variantKey != currentVariant || !eng.hasRec()) {
                 try {
                     ctx?.let { OcrModelStore.ensure(it, listOf(variant.first, variant.second)) }
                 } catch (t: Throwable) {
@@ -186,6 +224,14 @@ object PaddleOcrBridge {
     fun recognizeRecBgr(data: ByteArray, w: Int, h: Int): Array<String>? = synchronized(lock) {
         val eng = engine ?: return null
         try {
+            if (!eng.hasRec()) {
+                val (variantKey, variant) = variantFor(currentVariant.ifBlank { "en" })
+                ctx?.let { OcrModelStore.ensure(it, listOf(variant.first, variant.second)) }
+                runBlocking {
+                    eng.setLanguageVariant(variant.first, variant.second)
+                }
+                currentVariant = variantKey
+            }
             val (text, conf) = runBlocking { eng.recognizeRecOnly(data, w, h) }
             val t = text.replace("|", " ").replace("\r", " ")
                 .replace("\n", " ").trim()
