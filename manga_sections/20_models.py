@@ -3080,7 +3080,12 @@ def _ensure_rapidocr_models(mdir, files=None):
         with _lk:
             if os.path.isfile(dst) and os.path.getsize(dst) > _min_sz:
                 continue
-            for url in (_RAPIDOCR_MIRROR + fname, _RAPIDOCR_FILES.get(fname)):
+            for url in (
+                _RAPIDOCR_MIRROR + fname,
+                "https://github.com/amirwolf512k/Manga-AutoTranslate/"
+                "releases/download/models/" + fname,
+                _RAPIDOCR_FILES.get(fname),
+            ):
                 if not url:
                     continue
                 try:

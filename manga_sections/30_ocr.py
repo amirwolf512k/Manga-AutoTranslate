@@ -656,6 +656,136 @@ def _pad_stats_note(t0, nlines):
     except Exception:
         pass
 
+def _ov2_android_ctc_wanted() -> bool:
+    try:
+        if not _on_android():
+            return False
+    except Exception:
+        return False
+    _raw = str(os.environ.get("MANGA_OV2_CTC", "") or "").strip().lower()
+    if _raw:
+        return _raw not in ("0", "off", "false", "no", "disabled")
+    return True
+
+
+def _ov2_order_quad(pts: np.ndarray) -> np.ndarray:
+    _c = pts[np.argsort(pts[:, 0], kind="stable")]
+    _l = _c[:2][np.argsort(_c[:2, 1], kind="stable")]
+    _r = _c[2:][np.argsort(_c[2:, 1], kind="stable")]
+    return np.asarray([_l[0], _r[0], _r[1], _l[1]], dtype=np.float32)
+
+
+def _ov2_crop_quad(image_bgr: np.ndarray, quad: np.ndarray) -> np.ndarray:
+    _pts = np.asarray(quad, dtype=np.float32).reshape(-1, 2)[:4]
+    if _pts.shape[0] != 4:
+        return np.zeros((0, 0, 3), dtype=np.uint8)
+    _pts = _ov2_order_quad(_pts)
+    w1 = float(np.linalg.norm(_pts[0] - _pts[1]))
+    w2 = float(np.linalg.norm(_pts[2] - _pts[3]))
+    h1 = float(np.linalg.norm(_pts[0] - _pts[3]))
+    h2 = float(np.linalg.norm(_pts[1] - _pts[2]))
+    cw = max(2, int(round(max(w1, w2))))
+    ch = max(2, int(round(max(h1, h2))))
+    dst = np.array([[0, 0], [cw, 0], [cw, ch], [0, ch]], dtype=np.float32)
+    M = cv2.getPerspectiveTransform(_pts, dst)
+    crop = cv2.warpPerspective(
+        image_bgr, M, (cw, ch),
+        borderMode=cv2.BORDER_REPLICATE, flags=cv2.INTER_CUBIC)
+    if crop.shape[0] >= 1.5 * crop.shape[1]:
+        crop = np.ascontiguousarray(np.rot90(crop))
+    return crop
+
+
+class _Ov2AndroidRec:
+    """No-root Android OpenOCRv2-CTC recognizer using the APK's ORT Java shim
+    (CPU only, threads=4, no XNNPACK) with pre-argmax language vocab slicing."""
+
+    def __init__(self, sess, in_name: str, vocab, allow_idx):
+        self._sess = sess
+        self._in_name = in_name
+        self._vocab = vocab
+        self._allow_idx = allow_idx
+        self._lock = threading.Lock()
+        self.lang_tokens = int(len(allow_idx))
+
+    def _decode_row(self, row: np.ndarray):
+        _allow = self._allow_idx
+        _sub = row[:, _allow]
+        _local_ids = _sub.argmax(axis=1)
+        _ids = _allow[_local_ids]
+        _prev = np.concatenate(([0], _ids[:-1]))
+        _sel = (_ids != 0) & (_ids != _prev)
+        if not _sel.any():
+            return "", 0.0
+        _scores = _sub[np.arange(len(_local_ids)), _local_ids]
+        _txt = "".join(self._vocab[int(_i)] for _i in _ids[_sel])
+        return _txt, float(_scores[_sel].mean())
+
+    def recognize(self, crop_bgr: np.ndarray):
+        if crop_bgr is None or getattr(crop_bgr, "size", 0) == 0 or min(crop_bgr.shape[:2]) < 2:
+            return "", 0.0
+        from PIL import Image as _PILImage
+        _h, _w = crop_bgr.shape[:2]
+        _ratio = min(20, max(1, round(_w / max(1.0, float(_h)))))
+        _sz = _OV2_REC_SIZES[_ratio - 1] if _ratio <= 4 else (32 * _ratio, 32)
+        _rgb = _PILImage.fromarray(crop_bgr[:, :, ::-1]).resize(
+            _sz, _PILImage.Resampling.BICUBIC)
+        _arr = np.asarray(_rgb, dtype=np.float32).transpose(2, 0, 1)[None]
+        _inp = np.ascontiguousarray((_arr * (1.0 / 255.0) - 0.5) * 2.0, dtype=np.float32)
+        with self._lock:
+            _probs = self._sess.run(None, {self._in_name: _inp})[0]
+        return self._decode_row(_probs[0])
+
+
+def _build_ov2_android_rec(lang: str, threads: int = 4):
+    if not _ov2_android_ctc_wanted():
+        return None
+    try:
+        import json as _json
+        _root = os.environ.get("MANGA_FILES_DIR") or os.getcwd()
+        _mdir = os.path.join(_root, "rapidocr_models")
+        os.makedirs(_mdir, exist_ok=True)
+        _rec_p = os.path.join(_mdir, "openocrv2_rec_ctc.onnx")
+        _voc_p = os.path.join(_mdir, "openocrv2_ctc_characters.json")
+        if not (os.path.isfile(_rec_p) and os.path.getsize(_rec_p) > 100_000
+                and os.path.isfile(_voc_p) and os.path.getsize(_voc_p) > 1000):
+            try:
+                _ensure_rapidocr_models(
+                    _mdir, files=["openocrv2_rec_ctc.onnx",
+                                  "openocrv2_ctc_characters.json"])
+            except Exception:
+                pass
+        if not (os.path.isfile(_rec_p) and os.path.getsize(_rec_p) > 100_000
+                and os.path.isfile(_voc_p) and os.path.getsize(_voc_p) > 1000):
+            return None
+        _vocab = _json.loads(open(_voc_p, encoding="utf-8").read())
+        if not isinstance(_vocab, list) or len(_vocab) < 100:
+            return None
+        _allow = _ov2_ctc_lang_indices(_vocab, lang)
+        _so = ort.SessionOptions()
+        _so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        _so.intra_op_num_threads = max(1, min(4, int(threads or 4)))
+        _so.inter_op_num_threads = 1
+        # Keep pure CPU EP on Android — XNNPACK segfaults on ORT 1.28.0 ARM64 rec models.
+        _sess = ort.InferenceSession(
+            _rec_p, sess_options=_so, providers=["CPUExecutionProvider"])
+        _in_name = _sess.get_inputs()[0].name
+        _rec = _Ov2AndroidRec(_sess, _in_name, _vocab, _allow)
+        _probe = np.full((48, 192, 3), 255, np.uint8)
+        cv2.putText(_probe, "TEST", (10, 36),
+                    cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 0, 0), 2)
+        _pt, _ = _rec.recognize(_probe)
+        if not _pt.strip():
+            return None
+        return _rec
+    except Exception as _e:
+        try:
+            print(f"[!] OpenOCRv2-CTC اندروید فعال نشد ({str(_e)[:110]}) → PP-OCRv6")
+        except Exception:
+            pass
+        return None
+
+
 class PaddleAndroidOCR:
 
     def __init__(self, lang: str = "en"):
@@ -671,6 +801,8 @@ class PaddleAndroidOCR:
         self.debug = True
         self._multi_pref = None
         self._multi_ko_logged = False
+        self._ov2_rec = None
+        self._ov2_ctc_active = False
         try:
             from java import jclass as _jc, dynamic_proxy as _dp
 
@@ -723,6 +855,16 @@ class PaddleAndroidOCR:
             raise RuntimeError(
                 "سلف‌تستِ پلِ RapidOCRِ اندروید مردود شد: "
                 + str(e)[:90])
+        try:
+            self._ov2_rec = _build_ov2_android_rec(lang, threads=4)
+            if self._ov2_rec is not None:
+                self._ov2_ctc_active = True
+                print(f"[+] اندروید: تشخیص با OpenOCRv2-CTC زبان‌محدود "
+                      f"({lang}: {self._ov2_rec.lang_tokens} توکن) | "
+                      f"det=Paddle نیتیو | threads=4 (بدون روت)")
+        except Exception:
+            self._ov2_rec = None
+            self._ov2_ctc_active = False
         print(f"[+] OCR گوشی: RapidOCRِ اندروید آماده | "
               f"RapidOcrAndroidOnnx (نیتیو) | det=PP-OCRv6_small "
               f"cls=خاموش rec=PP-OCRv6_medium/{self.lang} "
@@ -810,6 +952,28 @@ class PaddleAndroidOCR:
         if image_bgr is None or getattr(image_bgr, "size", 0) == 0:
             return None
         _t0 = time.time()
+        if getattr(self, "_ov2_rec", None) is not None:
+            try:
+                _quads = self.det_only(image_bgr)
+                if not _quads:
+                    _pad_stats_note(_t0, 0)
+                    return None
+                _quads.sort(key=lambda q: (float(q[0, 1]), float(q[0, 0])))
+                _lines = []
+                for _q in _quads:
+                    _crop = _ov2_crop_quad(image_bgr, _q)
+                    if _crop.size == 0 or min(_crop.shape[:2]) < 2:
+                        continue
+                    _txt, _conf = self._ov2_rec.recognize(_crop)
+                    _txt = str(_txt or "").strip()
+                    if not _txt or float(_conf) < 0.25:
+                        continue
+                    _lines.append([np.asarray(_q, dtype=np.float32).reshape(4, 2),
+                                   (_txt, float(_conf))])
+                _pad_stats_note(_t0, len(_lines))
+                return [_lines] if _lines else None
+            except Exception as _oe:
+                print(f"[!] خطایِ OpenOCRv2-CTC اندروید ({str(_oe)[:100]}) → PP-OCRv6")
         try:
             buf = self._pack(image_bgr)
             out = (self._ocr_multi(buf) if self.lang == "multi"
@@ -875,6 +1039,18 @@ class PaddleAndroidOCR:
     def rec_only(self, image_bgr):
         if image_bgr is None or getattr(image_bgr, "size", 0) == 0:
             return None
+        if getattr(self, "_ov2_rec", None) is not None:
+            try:
+                _c = (np.ascontiguousarray(np.rot90(image_bgr))
+                      if image_bgr.shape[0] >= 1.5 * image_bgr.shape[1]
+                      else image_bgr)
+                _t, _s = self._ov2_rec.recognize(_c)
+                _t = str(_t or "").strip()
+                if _t:
+                    return _t, float(_s)
+                return None
+            except Exception:
+                pass
         try:
             data, w, h = self._pack(image_bgr)
             out = (self._bridge.recognizeRecBgr(data, w, h) if w
