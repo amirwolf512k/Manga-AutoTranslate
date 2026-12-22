@@ -7422,13 +7422,6 @@ class _MangaTranslatorBody_70:
                     (free or (len(_t) < 14 and any(c.isdigit() for c in _t)))):
                 _r.no_touch = True
                 _nt_n += 1
-            elif ((free or getattr(_r, "tone", "") == "free_text")
-                  and _latin_lang(self) and abs(_r.angle or 0.0) >= 75.0
-                  and len(getattr(_r, "ocr_polys", None) or []) == 1
-                  and len(_t.replace(" ", "")) <= 8 and score < 0.90):
-                _r.kind = "sfx"
-                _r.no_touch = True
-                _nt_n += 1
             elif _t and not source_has_letters(_t):
                 _r.no_touch = True
                 _nt_n += 1
@@ -7512,6 +7505,20 @@ class _MangaTranslatorBody_70:
                 self._classify_balloon_tones(image, unique_regions)
             except Exception:
                 pass
+            if _latin_lang(self):
+                for _r in unique_regions:
+                    if _r.kind != "dialogue":
+                        continue
+                    _t = (_r.source_text or "").strip()
+                    _ang = abs(float(getattr(_r, "angle", 0.0) or 0.0))
+                    _free = (getattr(_r, "det_class", "") == "text_free"
+                             or getattr(_r, "bubble_style", "") == "free_text")
+                    _sc = float(getattr(_r, "ocr_score", 1.0))
+                    _nlines = len(getattr(_r, "ocr_polys", None) or [])
+                    if (_free and _ang >= 75.0 and _nlines <= 1
+                            and len(_t.replace(" ", "")) <= 8 and _sc < 0.90):
+                        _r.kind = "sfx"
+                        _r.no_touch = True
 
         dbg = None
         det_quads: list = []
