@@ -343,20 +343,38 @@ def _to_numpy(value):
 
 def _tensor_out_to_numpy(t):
     try:
-        shape = []
-        try:
-            shape = [int(v) for v in list(t.getInfo().getShape())]
-        except Exception:
-            return None
-        fb = t.getFloatBuffer()
-        mv = memoryview(fb)
-        arr = np.frombuffer(mv, dtype=np.float32)
+        shape = [int(v) for v in list(t.getInfo().getShape())]
         n = 1
         for d in shape:
             n *= int(d)
-        if arr.size != n:
-            return None
-        return arr.reshape(shape).copy()
+        if n <= 0:
+            return np.empty(shape, dtype=np.float32)
+        fb = t.getFloatBuffer()
+        try:
+            mv = memoryview(fb)
+            arr = np.frombuffer(mv, dtype=np.float32)
+            if arr.size == n:
+                return arr.reshape(shape).copy()
+        except Exception:
+            pass
+        # Fast bulk Java FloatBuffer -> jfloat[] -> numpy (1 JNI call instead of N!).
+        try:
+            if fb.hasArray():
+                ja = fb.array()
+                off = int(fb.arrayOffset()) + int(fb.position())
+                arr = np.asarray(ja, dtype=np.float32)
+                if arr.size >= off + n:
+                    return arr[off:off + n].reshape(shape).copy()
+        except Exception:
+            pass
+        if _JF is not None:
+            ja = jarray(_JF)(n)
+            fb2 = fb.duplicate()
+            fb2.get(ja)
+            arr = np.asarray(ja, dtype=np.float32)
+            if arr.size == n:
+                return arr.reshape(shape).copy()
+        return None
     except Exception:
         return None
 

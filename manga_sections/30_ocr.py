@@ -737,9 +737,58 @@ class _Ov2AndroidRec:
         return self._decode_row(_probs[0])
 
 
+def _patch_android_ort_fast_copy():
+    """Patch older APK onnxruntime shims at runtime so OnnxTensor -> numpy uses
+    1 bulk Java FloatBuffer.get(float[]) call instead of iterating floats in Python."""
+    try:
+        if not _on_android() or getattr(ort, "_manga_fast_copy_patched", False):
+            return
+        from java import jarray as _ja, jfloat as _jf
+
+        def _fast_out(t):
+            try:
+                shape = [int(v) for v in list(t.getInfo().getShape())]
+                n = 1
+                for d in shape:
+                    n *= int(d)
+                if n <= 0:
+                    return np.empty(shape, dtype=np.float32)
+                fb = t.getFloatBuffer()
+                try:
+                    mv = memoryview(fb)
+                    arr = np.frombuffer(mv, dtype=np.float32)
+                    if arr.size == n:
+                        return arr.reshape(shape).copy()
+                except Exception:
+                    pass
+                try:
+                    if fb.hasArray():
+                        ja = fb.array()
+                        off = int(fb.arrayOffset()) + int(fb.position())
+                        arr = np.asarray(ja, dtype=np.float32)
+                        if arr.size >= off + n:
+                            return arr[off:off + n].reshape(shape).copy()
+                except Exception:
+                    pass
+                ja = _ja(_jf)(n)
+                fb.duplicate().get(ja)
+                arr = np.asarray(ja, dtype=np.float32)
+                if arr.size == n:
+                    return arr.reshape(shape).copy()
+                return None
+            except Exception:
+                return None
+
+        ort._tensor_out_to_numpy = _fast_out
+        ort._manga_fast_copy_patched = True
+    except Exception:
+        pass
+
+
 def _build_ov2_android_rec(lang: str, threads: int = 4):
     if not _ov2_android_ctc_wanted():
         return None
+    _patch_android_ort_fast_copy()
     try:
         import json as _json
         _root = os.environ.get("MANGA_FILES_DIR") or os.getcwd()
@@ -758,7 +807,8 @@ def _build_ov2_android_rec(lang: str, threads: int = 4):
         if not (os.path.isfile(_rec_p) and os.path.getsize(_rec_p) > 100_000
                 and os.path.isfile(_voc_p) and os.path.getsize(_voc_p) > 1000):
             return None
-        _vocab = _json.loads(open(_voc_p, encoding="utf-8").read())
+        with open(_voc_p, encoding="utf-8") as _vf:
+            _vocab = _json.load(_vf)
         if not isinstance(_vocab, list) or len(_vocab) < 100:
             return None
         _allow = _ov2_ctc_lang_indices(_vocab, lang)

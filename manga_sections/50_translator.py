@@ -873,9 +873,11 @@ class MangaTranslator:
                 self.max_workers = 2
         if self.max_workers <= 1:
             try:
-                self.max_workers = _parallel_budget("ocr")
+                self.max_workers = 1 if _on_android() else _parallel_budget("ocr")
             except Exception:
-                self.max_workers = 2
+                self.max_workers = 1 if _on_android() else 2
+        elif _on_android() and not int(os.environ.get("MANGA_EXT_WORKERS", "0") or 0):
+            self.max_workers = 1
         try:
             _clean_w = _parallel_budget("clean")
         except Exception:

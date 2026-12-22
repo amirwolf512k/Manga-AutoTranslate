@@ -38,7 +38,7 @@ data class RapidOcrParams(
         detThresh = detThresh,
         detBoxThresh = boxScoreThresh,
         detUnclipRatio = unclipRatio,
-        detUseDilation = true,
+        detUseDilation = false,
         detPadding = detPadding,
         recBatchSize = recBatchSize,
         recScoreThresh = recScoreThresh,

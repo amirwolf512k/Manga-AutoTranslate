@@ -1438,11 +1438,13 @@ class LamaMangaONNX:
             except Exception:
                 use_threads = 0
             if use_threads <= 0:
+                _cap = 4 if _on_android() else (os.cpu_count() or 4)
                 if threads and int(threads) > 0:
-                    use_threads = max(1, min(int(threads), os.cpu_count() or 4))
+                    use_threads = max(1, min(int(threads), _cap))
                 else:
-                    _cap = 4
-                    use_threads = max(1, min(_cap, os.cpu_count() or 4))
+                    use_threads = max(1, min(4, _cap))
+            elif _on_android() and not int(os.environ.get("MANGA_LAMA_THREADS", "0") or 0):
+                use_threads = max(1, min(use_threads, 4))
         else:
             use_threads = max(1, int(threads or 1))
         self.thr_used = int(use_threads)
