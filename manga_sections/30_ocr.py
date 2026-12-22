@@ -265,10 +265,14 @@ class _Ov2CtcOcrEngine:
 
     def __init__(self, det_cm, rec_cm, vocab, allow_idx,
                  limit_side_len: int = 960, limit_type: str = "max",
-                 batch_size: int = 8):
+                 batch_size: int = 8, backend: str = "openvino",
+                 det_in_name: str = "", rec_in_name: str = ""):
         from rapidocr.ch_ppocr_det.utils import DBPostProcess
         self._det_cm = det_cm
         self._rec_cm = rec_cm
+        self._backend = backend
+        self._det_in_name = det_in_name
+        self._rec_in_name = rec_in_name
         self._vocab = vocab
         self._allow_idx = allow_idx
         self._limit_side = max(320, min(1600, int(limit_side_len or 960)))
@@ -278,7 +282,18 @@ class _Ov2CtcOcrEngine:
             thresh=0.3, box_thresh=0.5, max_candidates=1000, unclip_ratio=1.6)
         self._local = threading.local()
         self._ov_lock = None
+        self.backend_name = "OpenVINO" if backend == "openvino" else "ONNXRuntime"
         self.lang_tokens = int(len(allow_idx))
+
+    def _run_det(self, arr: np.ndarray) -> np.ndarray:
+        if self._backend == "ort":
+            return self._det_cm.run(None, {self._det_in_name: arr})[0]
+        return self._det_req().infer({0: arr})[0]
+
+    def _run_rec(self, batch: np.ndarray) -> np.ndarray:
+        if self._backend == "ort":
+            return self._rec_cm.run(None, {self._rec_in_name: batch})[0]
+        return self._rec_req().infer({0: batch})[0]
 
     def _det_req(self):
         _r = getattr(self._local, "det_req", None)
@@ -309,7 +324,7 @@ class _Ov2CtcOcrEngine:
         rz = cv2.resize(image_bgr, (rw, rh)) if (rw != w or rh != h) else image_bgr
         arr = ((rz.astype(np.float32) * (1.0 / 255.0) - self._DET_MEAN)
                / self._DET_STD).transpose(2, 0, 1)[None]
-        pred = self._det_req().infer({0: np.ascontiguousarray(arr)})[0]
+        pred = self._run_det(np.ascontiguousarray(arr))
         boxes, _ = self._db_post(pred, (h, w))
         if boxes is None or len(boxes) == 0:
             return []
@@ -378,7 +393,6 @@ class _Ov2CtcOcrEngine:
             groups.setdefault(_sz, []).append((_i, _c))
         txts = [""] * len(crops)
         scores = [0.0] * len(crops)
-        _req = self._rec_req()
         _bs = self._batch_size
         for _sz, _items in groups.items():
             _tw, _th = _sz
@@ -390,7 +404,7 @@ class _Ov2CtcOcrEngine:
                         _sz, _PILImage.Resampling.BICUBIC)
                     _arr = np.asarray(_rgb, dtype=np.float32).transpose(2, 0, 1)
                     _batch[_bi] = (_arr * (1.0 / 255.0) - 0.5) * 2.0
-                _probs = _req.infer({0: _batch})[0]
+                _probs = self._run_rec(_batch)
                 for _bi, (_oi, _) in enumerate(_chunk):
                     txts[_oi], scores[_oi] = self._decode_row(_probs[_bi])
         return txts, scores
@@ -433,7 +447,6 @@ def _build_ov2_ctc_engine(mdir, lang: str, det_speed=None):
         pass
     try:
         import json as _json
-        import openvino as _ov
         _det_p = os.path.join(mdir, "PP-OCRv6_det_small.onnx")
         _rec_p = os.path.join(mdir, "openocrv2_rec_ctc.onnx")
         _voc_p = os.path.join(mdir, "openocrv2_ctc_characters.json")
@@ -455,28 +468,50 @@ def _build_ov2_ctc_engine(mdir, lang: str, det_speed=None):
                 and os.path.getsize(_rec_p) > 100_000
                 and os.path.getsize(_voc_p) > 1000):
             return None
-        _vocab = _json.loads(open(_voc_p, encoding="utf-8").read())
+        with open(_voc_p, encoding="utf-8") as _vf:
+            _vocab = _json.load(_vf)
         if not isinstance(_vocab, list) or len(_vocab) < 100:
             return None
         _allow = _ov2_ctc_lang_indices(_vocab, lang)
-        _core = _ov.Core()
-        try:
-            _cache = os.path.join(mdir, ".ov_cache")
-            os.makedirs(_cache, exist_ok=True)
-            _core.set_property({"CACHE_DIR": _cache})
-        except Exception:
-            pass
-        _cfg = {"PERFORMANCE_HINT": "LATENCY", "NUM_STREAMS": "1"}
-        _det_cm = _core.compile_model(_det_p, "CPU", _cfg)
-        _rec_cm = _core.compile_model(_rec_p, "CPU", _cfg)
         try:
             _ls = int((det_speed or {}).get("Det.limit_side_len", 960))
             _lt = str((det_speed or {}).get("Det.limit_type", "max"))
         except Exception:
             _ls, _lt = 960, "max"
-        _eng = _Ov2CtcOcrEngine(
-            _det_cm, _rec_cm, _vocab, _allow,
-            limit_side_len=_ls, limit_type=_lt, batch_size=8)
+        _eng = None
+        try:
+            import openvino as _ov
+            _core = _ov.Core()
+            try:
+                _cache = os.path.join(mdir, ".ov_cache")
+                os.makedirs(_cache, exist_ok=True)
+                _core.set_property({"CACHE_DIR": _cache})
+            except Exception:
+                pass
+            _cfg = {"PERFORMANCE_HINT": "LATENCY", "NUM_STREAMS": "1"}
+            _det_cm = _core.compile_model(_det_p, "CPU", _cfg)
+            _rec_cm = _core.compile_model(_rec_p, "CPU", _cfg)
+            _eng = _Ov2CtcOcrEngine(
+                _det_cm, _rec_cm, _vocab, _allow,
+                limit_side_len=_ls, limit_type=_lt, batch_size=8,
+                backend="openvino")
+        except Exception:
+            _eng = None
+        if _eng is None:
+            # Fallback to ONNX Runtime CPU when OpenVINO is not installed (e.g. HF Space / Linux container).
+            _so = ort.SessionOptions()
+            _so.log_severity_level = 3
+            _so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+            _so.intra_op_num_threads = max(1, min(6, os.cpu_count() or 4))
+            _so.inter_op_num_threads = 1
+            _det_s = ort.InferenceSession(_det_p, _so, providers=["CPUExecutionProvider"])
+            _rec_s = ort.InferenceSession(_rec_p, _so, providers=["CPUExecutionProvider"])
+            _eng = _Ov2CtcOcrEngine(
+                _det_s, _rec_s, _vocab, _allow,
+                limit_side_len=_ls, limit_type=_lt, batch_size=8,
+                backend="ort",
+                det_in_name=_det_s.get_inputs()[0].name,
+                rec_in_name=_rec_s.get_inputs()[0].name)
         _probe = np.full((96, 384, 3), 255, np.uint8)
         cv2.putText(_probe, "OCR PROBE 123", (12, 62),
                     cv2.FONT_HERSHEY_SIMPLEX, 1.4, (0, 0, 0), 3)
@@ -487,7 +522,7 @@ def _build_ov2_ctc_engine(mdir, lang: str, det_speed=None):
         return _eng
     except Exception as _e:
         try:
-            print(f"[!] OpenOCRv2-CTC (OpenVINO) فعال نشد ({str(_e)[:110]}) → موتور قبلی")
+            print(f"[!] OpenOCRv2-CTC فعال نشد ({str(_e)[:110]}) → موتور قبلی")
         except Exception:
             pass
         return None
@@ -1948,6 +1983,29 @@ class RapidOCRBackend:
                         and all(_os.path.isfile(_os.path.join(bundled, f))
                                 for f in (_det_n, _rec_n, "ch_ppocr_mobile_v2.0_cls_mobile.onnx"))):
                     _mdir = bundled
+            if _mdir and not bool(prefer_gpu and _ORT_CUDA_OK is True) and _ov2_ctc_wanted():
+                try:
+                    _early_det_speed = _ocr_det_resize_policy(lang) or {}
+                    _ov2_early = _build_ov2_ctc_engine(_mdir, lang, _early_det_speed)
+                except Exception:
+                    _ov2_early = None
+                if _ov2_early is not None:
+                    self.engine = _ov2_early
+                    _p_ov2 = dict(_rec_params or {})
+                    _p_ov2.update(_base)
+                    _p_ov2.update(_early_det_speed)
+                    self._eng_params = _p_ov2
+                    self._new_api = True
+                    self._ov_ocr_active = True
+                    self._ov2_ctc_active = True
+                    self.ocr_threads = max(1, min(6, os.cpu_count() or 4))
+                    try:
+                        print(f"[+] OpenOCRv2-CTC ({_ov2_early.backend_name}, زبان‌محدود) آماده | "
+                              f"lang={lang} ({_ov2_early.lang_tokens} توکن) | "
+                              f"det=PP-OCRv6_small")
+                    except Exception:
+                        pass
+                    return
             if _mdir:
                 try:
                     _ensure_rapidocr_models(_mdir, files=[_det_n, _rec_n])
