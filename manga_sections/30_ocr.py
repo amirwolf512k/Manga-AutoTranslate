@@ -732,16 +732,58 @@ def _ov2_crop_quad(image_bgr: np.ndarray, quad: np.ndarray) -> np.ndarray:
 
 
 class _Ov2AndroidRec:
-    """No-root Android OpenOCRv2-CTC recognizer using the APK's ORT Java shim
-    (CPU only, threads=4, no XNNPACK) with pre-argmax language vocab slicing."""
+    """No-root Android OpenOCRv2-CTC engine using the APK's ORT Java shim
+    (CPU only, threads=4, no XNNPACK) with exact PC-parity line detection
+    (pad=0, use_dilation=False) and pre-argmax language vocab slicing."""
 
-    def __init__(self, sess, in_name: str, vocab, allow_idx):
+    _DET_MEAN = np.asarray((0.485, 0.456, 0.406), dtype=np.float32)
+    _DET_STD = np.asarray((0.229, 0.224, 0.225), dtype=np.float32)
+
+    def __init__(self, sess, in_name: str, vocab, allow_idx,
+                 det_sess=None, det_in_name: str = ""):
         self._sess = sess
         self._in_name = in_name
+        self._det_sess = det_sess
+        self._det_in_name = det_in_name
+        self._db_post = None
+        if det_sess is not None:
+            try:
+                from rapidocr.ch_ppocr_det.utils import DBPostProcess
+                self._db_post = DBPostProcess(
+                    thresh=0.3, box_thresh=0.5, max_candidates=1000, unclip_ratio=1.6)
+            except Exception:
+                self._det_sess = None
         self._vocab = vocab
         self._allow_idx = allow_idx
         self._lock = threading.Lock()
         self.lang_tokens = int(len(allow_idx))
+
+    def detect_boxes(self, image_bgr: np.ndarray, limit_side: int = 960):
+        if self._det_sess is None or self._db_post is None:
+            return None
+        if image_bgr is None or getattr(image_bgr, "size", 0) == 0:
+            return []
+        h, w = image_bgr.shape[:2]
+        if h < 4 or w < 4:
+            return []
+        _ratio = float(limit_side) / float(max(h, w)) if max(h, w) > limit_side else 1.0
+        rh = max(32, int(round(h * _ratio / 32.0) * 32))
+        rw = max(32, int(round(w * _ratio / 32.0) * 32))
+        rz = cv2.resize(image_bgr, (rw, rh)) if (rw != w or rh != h) else image_bgr
+        arr = ((rz.astype(np.float32) * (1.0 / 255.0) - self._DET_MEAN)
+               / self._DET_STD).transpose(2, 0, 1)[None]
+        with self._lock:
+            pred = self._det_sess.run(None, {self._det_in_name: np.ascontiguousarray(arr)})[0]
+        boxes, _ = self._db_post(pred, (h, w))
+        if boxes is None or len(boxes) == 0:
+            return []
+        quads = []
+        for _b in boxes:
+            _q = np.asarray(_b, dtype=np.float32).reshape(-1, 2)
+            if _q.shape[0] >= 4 and np.ptp(_q[:, 0]) >= 3 and np.ptp(_q[:, 1]) >= 3:
+                quads.append(_q[:4])
+        quads.sort(key=lambda q: (float(q[0, 1]), float(q[0, 0])))
+        return quads
 
     def _decode_row(self, row: np.ndarray):
         _allow = self._allow_idx
@@ -855,7 +897,26 @@ def _build_ov2_android_rec(lang: str, threads: int = 4):
         _sess = ort.InferenceSession(
             _rec_p, sess_options=_so, providers=["CPUExecutionProvider"])
         _in_name = _sess.get_inputs()[0].name
-        _rec = _Ov2AndroidRec(_sess, _in_name, _vocab, _allow)
+        _det_sess = None
+        _det_in = ""
+        for _cand_det in (
+            os.path.join(_mdir, "PP-OCRv6_det_small.onnx"),
+            os.path.join(_root, "models", "det", "inference.onnx"),
+        ):
+            if os.path.isfile(_cand_det) and os.path.getsize(_cand_det) > 100_000:
+                try:
+                    _det_so = ort.SessionOptions()
+                    _det_so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+                    _det_so.intra_op_num_threads = max(1, min(4, int(threads or 4)))
+                    _det_so.inter_op_num_threads = 1
+                    _det_sess = ort.InferenceSession(
+                        _cand_det, sess_options=_det_so, providers=["CPUExecutionProvider"])
+                    _det_in = _det_sess.get_inputs()[0].name
+                    break
+                except Exception:
+                    _det_sess = None
+        _rec = _Ov2AndroidRec(_sess, _in_name, _vocab, _allow,
+                              det_sess=_det_sess, det_in_name=_det_in)
         _probe = np.full((48, 192, 3), 255, np.uint8)
         cv2.putText(_probe, "TEST", (10, 36),
                     cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 0, 0), 2)
@@ -1063,7 +1124,9 @@ class PaddleAndroidOCR:
         _t0 = time.time()
         if getattr(self, "_ov2_rec", None) is not None:
             try:
-                _quads = self.det_only(image_bgr)
+                _quads = self._ov2_rec.detect_boxes(image_bgr)
+                if _quads is None:
+                    _quads = self.det_only(image_bgr)
                 if not _quads:
                     _pad_stats_note(_t0, 0)
                     return None
@@ -1122,6 +1185,13 @@ class PaddleAndroidOCR:
     def det_only(self, image_bgr):
         if image_bgr is None or getattr(image_bgr, "size", 0) == 0:
             return []
+        if getattr(self, "_ov2_rec", None) is not None:
+            try:
+                _q = self._ov2_rec.detect_boxes(image_bgr)
+                if _q is not None:
+                    return _q
+            except Exception:
+                pass
         try:
             data, w, h = self._pack(image_bgr)
             out = (self._bridge.recognizeDetBgr(data, w, h) if w

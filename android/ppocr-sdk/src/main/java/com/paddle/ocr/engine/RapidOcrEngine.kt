@@ -30,7 +30,7 @@ data class RapidOcrParams(
     val angleScoreThresh: Float = 0.9f,
     val recBatchSize: Int = 1,
     val recScoreThresh: Float = 0.0f,
-    val detPadding: Int = 50,
+    val detPadding: Int = 0,
 ) {
     internal fun toPaddleConfig(): PaddleOCRConfig = PaddleOCRConfig(
         detLimitSideLen = maxSideLen,
