@@ -2634,6 +2634,12 @@ _RAPIDOCR_FILES = {
     "PP-OCRv6_medium_rec_inference.yml":
         "https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec_onnx"
         "/resolve/main/inference.yml",
+    "openocrv2_rec_ctc.onnx":
+        "https://huggingface.co/bukuroo/OpenOCRv2-ONNX"
+        "/resolve/main/openocrv2_rec_ctc.onnx",
+    "openocrv2_ctc_characters.json":
+        "https://huggingface.co/bukuroo/OpenOCRv2-ONNX"
+        "/resolve/main/openocrv2_ctc_characters.json",
 }
 
 def _pc_det_medium() -> bool:

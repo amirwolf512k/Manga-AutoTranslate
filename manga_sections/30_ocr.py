@@ -196,6 +196,303 @@ class _OvNewApiAdapter:
         return getattr(self._ov, name)
 
 
+_OV2_REC_SIZES = ((64, 64), (96, 48), (112, 40), (128, 32))
+_OV2_COMMON_PUNCT = set(" \t.,!?;:'\"-–—…()[]{}<>/\\@#$%^&*+=_~`|°•·©®™×÷±★☆")
+_OV2_ZH_PUNCT = set("，。！？；：、“”‘’（）《》【】—…·～、")
+_OV2_JA_PUNCT = set("、。！？「」『』（）【】・ー〜…～：；")
+
+
+def _ov2_ctc_wanted() -> bool:
+    try:
+        if _on_android() or not _pc_x86_64():
+            return False
+    except Exception:
+        return False
+    _raw = str(os.environ.get("MANGA_OV2_CTC", "") or "").strip().lower()
+    if _raw:
+        return _raw not in ("0", "off", "false", "no", "disabled")
+    return True
+
+
+def _ov2_ctc_lang_indices(vocab, lang: str):
+    _lg = str(lang or "multi").strip().lower()
+    if _lg in ("all", "multi", "auto"):
+        return np.arange(len(vocab), dtype=np.int32)
+    _keep = [0]
+    for _i in range(1, len(vocab)):
+        _ch = vocab[_i]
+        if not isinstance(_ch, str) or len(_ch) != 1:
+            continue
+        _cp = ord(_ch)
+        _alnum = (48 <= _cp <= 57) or (65 <= _cp <= 90) or (97 <= _cp <= 122)
+        _ascii = 32 <= _cp <= 126
+        _fw = 0xFF01 <= _cp <= 0xFF5E
+        _cjk = (0x4E00 <= _cp <= 0x9FFF or 0x3400 <= _cp <= 0x4DBF
+                or 0xF900 <= _cp <= 0xFAFF or 0x20000 <= _cp <= 0x2EBEF)
+        _ok = False
+        if _lg in ("en", "english", "latin"):
+            _ok = _ascii or (_ch in _OV2_COMMON_PUNCT)
+        elif _lg in ("zh", "ch", "chinese", "ch_sim", "zh_hans", "zh_hant",
+                     "zh-tw", "zh_tw"):
+            _ok = _alnum or (_ch in _OV2_COMMON_PUNCT) or (_ch in _OV2_ZH_PUNCT) or _cjk or _fw
+        elif _lg in ("ja", "jp", "japan", "japanese"):
+            _ok = (_alnum or (_ch in _OV2_COMMON_PUNCT) or (_ch in _OV2_JA_PUNCT)
+                   or (0x3040 <= _cp <= 0x30FF) or (0x31F0 <= _cp <= 0x31FF)
+                   or (0xFF65 <= _cp <= 0xFF9F) or _cjk or _fw)
+        elif _lg in ("ko", "kr", "korean"):
+            _ok = (_alnum or (_ch in _OV2_COMMON_PUNCT) or (_ch in _OV2_ZH_PUNCT)
+                   or (0xAC00 <= _cp <= 0xD7AF) or (0x1100 <= _cp <= 0x11FF)
+                   or (0x3130 <= _cp <= 0x318F) or _fw)
+        elif _lg in ("ar", "fa", "arabic", "persian"):
+            _ok = (_alnum or (_ch in _OV2_COMMON_PUNCT) or (_ch in "،؛؟ـ")
+                   or (0x0600 <= _cp <= 0x06FF) or (0x0750 <= _cp <= 0x077F)
+                   or (0xFB50 <= _cp <= 0xFDFF) or (0xFE70 <= _cp <= 0xFEFF))
+        elif _lg in ("ru", "cyrillic", "russian"):
+            _ok = _alnum or (_ch in _OV2_COMMON_PUNCT) or (0x0400 <= _cp <= 0x04FF)
+        else:
+            _ok = True
+        if _ok:
+            _keep.append(_i)
+    return np.asarray(_keep, dtype=np.int32)
+
+
+class _Ov2CtcOcrEngine:
+    """Fast CPU OCR engine: PP-OCRv6_det_small + OpenOCRv2-Rec-CTC via OpenVINO
+    with pre-argmax per-language vocabulary slicing and shape-grouped batching."""
+
+    _DET_MEAN = np.asarray((0.485, 0.456, 0.406), dtype=np.float32)
+    _DET_STD = np.asarray((0.229, 0.224, 0.225), dtype=np.float32)
+
+    def __init__(self, det_cm, rec_cm, vocab, allow_idx,
+                 limit_side_len: int = 960, limit_type: str = "max",
+                 batch_size: int = 8):
+        from rapidocr.ch_ppocr_det.utils import DBPostProcess
+        self._det_cm = det_cm
+        self._rec_cm = rec_cm
+        self._vocab = vocab
+        self._allow_idx = allow_idx
+        self._limit_side = max(320, min(1600, int(limit_side_len or 960)))
+        self._limit_type = limit_type if limit_type in ("min", "max") else "max"
+        self._batch_size = max(1, min(16, int(batch_size or 8)))
+        self._db_post = DBPostProcess(
+            thresh=0.3, box_thresh=0.5, max_candidates=1000, unclip_ratio=1.6)
+        self._local = threading.local()
+        self._ov_lock = None
+        self.lang_tokens = int(len(allow_idx))
+
+    def _det_req(self):
+        _r = getattr(self._local, "det_req", None)
+        if _r is None:
+            _r = self._det_cm.create_infer_request()
+            self._local.det_req = _r
+        return _r
+
+    def _rec_req(self):
+        _r = getattr(self._local, "rec_req", None)
+        if _r is None:
+            _r = self._rec_cm.create_infer_request()
+            self._local.rec_req = _r
+        return _r
+
+    def _detect_boxes(self, image_bgr: np.ndarray):
+        h, w = image_bgr.shape[:2]
+        if h < 4 or w < 4:
+            return []
+        if self._limit_type == "max" and max(h, w) > self._limit_side:
+            _ratio = self._limit_side / float(max(h, w))
+        elif self._limit_type == "min" and min(h, w) < self._limit_side:
+            _ratio = self._limit_side / float(min(h, w))
+        else:
+            _ratio = 1.0
+        rh = max(32, int(round(h * _ratio / 32.0) * 32))
+        rw = max(32, int(round(w * _ratio / 32.0) * 32))
+        rz = cv2.resize(image_bgr, (rw, rh)) if (rw != w or rh != h) else image_bgr
+        arr = ((rz.astype(np.float32) * (1.0 / 255.0) - self._DET_MEAN)
+               / self._DET_STD).transpose(2, 0, 1)[None]
+        pred = self._det_req().infer({0: np.ascontiguousarray(arr)})[0]
+        boxes, _ = self._db_post(pred, (h, w))
+        if boxes is None or len(boxes) == 0:
+            return []
+        quads = []
+        for _b in boxes:
+            _q = np.asarray(_b, dtype=np.float32).reshape(-1, 2)
+            if _q.shape[0] >= 4 and np.ptp(_q[:, 0]) >= 3 and np.ptp(_q[:, 1]) >= 3:
+                quads.append(_q[:4])
+        quads.sort(key=lambda q: (float(q[0, 1]), float(q[0, 0])))
+        return quads
+
+    @staticmethod
+    def _order_quad(pts: np.ndarray) -> np.ndarray:
+        _c = pts[np.argsort(pts[:, 0], kind="stable")]
+        _l = _c[:2][np.argsort(_c[:2, 1], kind="stable")]
+        _r = _c[2:][np.argsort(_c[2:, 1], kind="stable")]
+        return np.asarray([_l[0], _r[0], _r[1], _l[1]], dtype=np.float32)
+
+    def crop_text_regions(self, image_bgr: np.ndarray, boxes):
+        out = []
+        for _b in boxes:
+            _pts = np.asarray(_b, dtype=np.float32).reshape(-1, 2)[:4]
+            if _pts.shape[0] != 4:
+                continue
+            _pts = self._order_quad(_pts)
+            w1 = float(np.linalg.norm(_pts[0] - _pts[1]))
+            w2 = float(np.linalg.norm(_pts[2] - _pts[3]))
+            h1 = float(np.linalg.norm(_pts[0] - _pts[3]))
+            h2 = float(np.linalg.norm(_pts[1] - _pts[2]))
+            cw = max(2, int(round(max(w1, w2))))
+            ch = max(2, int(round(max(h1, h2))))
+            dst = np.array([[0, 0], [cw, 0], [cw, ch], [0, ch]], dtype=np.float32)
+            M = cv2.getPerspectiveTransform(_pts, dst)
+            crop = cv2.warpPerspective(
+                image_bgr, M, (cw, ch),
+                borderMode=cv2.BORDER_REPLICATE, flags=cv2.INTER_CUBIC)
+            if crop.shape[0] >= 1.5 * crop.shape[1]:
+                crop = np.ascontiguousarray(np.rot90(crop))
+            out.append(crop)
+        return out
+
+    def _decode_row(self, row: np.ndarray):
+        _allow = self._allow_idx
+        _sub = row[:, _allow]
+        _local_ids = _sub.argmax(axis=1)
+        _ids = _allow[_local_ids]
+        _prev = np.concatenate(([0], _ids[:-1]))
+        _sel = (_ids != 0) & (_ids != _prev)
+        if not _sel.any():
+            return "", 0.0
+        _scores = _sub[np.arange(len(_local_ids)), _local_ids]
+        _txt = "".join(self._vocab[int(_i)] for _i in _ids[_sel])
+        return _txt, float(_scores[_sel].mean())
+
+    def _rec_crops(self, crops):
+        if not crops:
+            return [], []
+        from PIL import Image as _PILImage
+        groups = {}
+        for _i, _c in enumerate(crops):
+            if _c is None or getattr(_c, "size", 0) == 0 or min(_c.shape[:2]) < 2:
+                continue
+            _h, _w = _c.shape[:2]
+            _ratio = min(20, max(1, round(_w / max(1.0, float(_h)))))
+            _sz = _OV2_REC_SIZES[_ratio - 1] if _ratio <= 4 else (32 * _ratio, 32)
+            groups.setdefault(_sz, []).append((_i, _c))
+        txts = [""] * len(crops)
+        scores = [0.0] * len(crops)
+        _req = self._rec_req()
+        _bs = self._batch_size
+        for _sz, _items in groups.items():
+            _tw, _th = _sz
+            for _st in range(0, len(_items), _bs):
+                _chunk = _items[_st:_st + _bs]
+                _batch = np.empty((len(_chunk), 3, _th, _tw), dtype=np.float32)
+                for _bi, (_, _c) in enumerate(_chunk):
+                    _rgb = _PILImage.fromarray(_c[:, :, ::-1]).resize(
+                        _sz, _PILImage.Resampling.BICUBIC)
+                    _arr = np.asarray(_rgb, dtype=np.float32).transpose(2, 0, 1)
+                    _batch[_bi] = (_arr * (1.0 / 255.0) - 0.5) * 2.0
+                _probs = _req.infer({0: _batch})[0]
+                for _bi, (_oi, _) in enumerate(_chunk):
+                    txts[_oi], scores[_oi] = self._decode_row(_probs[_bi])
+        return txts, scores
+
+    def recognize_txt(self, strips):
+        _txts, _scores = self._rec_crops(list(strips or []))
+        return _OvOcrResult([], _txts, _scores)
+
+    def __call__(self, image_bgr, use_det=True, use_cls=False, use_rec=True, **kw):
+        if image_bgr is None or getattr(image_bgr, "size", 0) == 0:
+            return _OvOcrResult([], [], [])
+        if not use_det:
+            if not use_rec:
+                return _OvOcrResult([], [], [])
+            _txts, _scores = self._rec_crops([image_bgr])
+            return _OvOcrResult([], _txts, _scores)
+        quads = self._detect_boxes(image_bgr)
+        if not quads:
+            return _OvOcrResult([], [], [])
+        if not use_rec:
+            return _OvOcrResult(quads, [], [])
+        crops = self.crop_text_regions(image_bgr, quads)
+        _txts, _scores = self._rec_crops(crops)
+        _b, _t, _s = [], [], []
+        for _q, _tx, _sc in zip(quads, _txts, _scores):
+            if str(_tx or "").strip():
+                _b.append(_q)
+                _t.append(str(_tx))
+                _s.append(float(_sc))
+        return _OvOcrResult(_b, _t, _s)
+
+
+def _build_ov2_ctc_engine(mdir, lang: str, det_speed=None):
+    if not _ov2_ctc_wanted() or not mdir:
+        return None
+    try:
+        if _ORT_CUDA_OK is True:
+            return None
+    except Exception:
+        pass
+    try:
+        import json as _json
+        import openvino as _ov
+        _det_p = os.path.join(mdir, "PP-OCRv6_det_small.onnx")
+        _rec_p = os.path.join(mdir, "openocrv2_rec_ctc.onnx")
+        _voc_p = os.path.join(mdir, "openocrv2_ctc_characters.json")
+        if not (os.path.isfile(_det_p) and os.path.isfile(_rec_p)
+                and os.path.isfile(_voc_p)
+                and os.path.getsize(_det_p) > 100_000
+                and os.path.getsize(_rec_p) > 100_000
+                and os.path.getsize(_voc_p) > 1000):
+            try:
+                _ensure_rapidocr_models(
+                    mdir, files=["PP-OCRv6_det_small.onnx",
+                                 "openocrv2_rec_ctc.onnx",
+                                 "openocrv2_ctc_characters.json"])
+            except Exception:
+                pass
+        if not (os.path.isfile(_det_p) and os.path.isfile(_rec_p)
+                and os.path.isfile(_voc_p)
+                and os.path.getsize(_det_p) > 100_000
+                and os.path.getsize(_rec_p) > 100_000
+                and os.path.getsize(_voc_p) > 1000):
+            return None
+        _vocab = _json.loads(open(_voc_p, encoding="utf-8").read())
+        if not isinstance(_vocab, list) or len(_vocab) < 100:
+            return None
+        _allow = _ov2_ctc_lang_indices(_vocab, lang)
+        _core = _ov.Core()
+        try:
+            _cache = os.path.join(mdir, ".ov_cache")
+            os.makedirs(_cache, exist_ok=True)
+            _core.set_property({"CACHE_DIR": _cache})
+        except Exception:
+            pass
+        _cfg = {"PERFORMANCE_HINT": "LATENCY", "NUM_STREAMS": "1"}
+        _det_cm = _core.compile_model(_det_p, "CPU", _cfg)
+        _rec_cm = _core.compile_model(_rec_p, "CPU", _cfg)
+        try:
+            _ls = int((det_speed or {}).get("Det.limit_side_len", 960))
+            _lt = str((det_speed or {}).get("Det.limit_type", "max"))
+        except Exception:
+            _ls, _lt = 960, "max"
+        _eng = _Ov2CtcOcrEngine(
+            _det_cm, _rec_cm, _vocab, _allow,
+            limit_side_len=_ls, limit_type=_lt, batch_size=8)
+        _probe = np.full((96, 384, 3), 255, np.uint8)
+        cv2.putText(_probe, "OCR PROBE 123", (12, 62),
+                    cv2.FONT_HERSHEY_SIMPLEX, 1.4, (0, 0, 0), 3)
+        _pr = _eng(_probe)
+        _pt = " ".join(str(x) for x in (_pr.txts or [])).upper()
+        if "PROBE" not in _pt and "OCR" not in _pt:
+            return None
+        return _eng
+    except Exception as _e:
+        try:
+            print(f"[!] OpenOCRv2-CTC (OpenVINO) فعال نشد ({str(_e)[:110]}) → موتور قبلی")
+        except Exception:
+            pass
+        return None
+
+
 def _build_openvino_ocr_engine(mdir, det_name, rec_name,
                                 det_speed=None):
     if not _pc_x86_64() or not _ov_ocr_enabled():
@@ -1586,7 +1883,31 @@ class RapidOCRBackend:
             _intra_disp = _intra
             self.ocr_threads = int(_intra)
             _ov_eng = None
-
+            if not _gpu_flags:
+                try:
+                    _ov2_eng = _build_ov2_ctc_engine(_mdir, lang, _det_speed)
+                except Exception:
+                    _ov2_eng = None
+                if _ov2_eng is not None:
+                    self.engine = _ov2_eng
+                    try:
+                        _p_ov2 = dict(_rec_params or {})
+                    except Exception:
+                        _p_ov2 = {}
+                    _p_ov2.update(_base)
+                    _p_ov2.update(_threads)
+                    _p_ov2.update(_det_speed)
+                    self._eng_params = _p_ov2
+                    self._new_api = True
+                    self._ov_ocr_active = True
+                    self._ov2_ctc_active = True
+                    try:
+                        print(f"[+] OpenOCRv2-CTC (OpenVINO, زبان‌محدود) آماده | "
+                              f"lang={lang} ({_ov2_eng.lang_tokens} توکن) | "
+                              f"det=PP-OCRv6_small{_det_disp}{_det_pad_disp}")
+                    except Exception:
+                        pass
+                    return
 
             if not _gpu_flags and (not self._small_models or os.getenv("MANGA_OV_OCR")):
                 try:
