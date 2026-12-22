@@ -7230,7 +7230,7 @@ class _MangaTranslatorBody_70:
                             _kind = "promo"
                 except Exception:
                     pass
-                out.append(TextRegion(
+                _reg = TextRegion(
                     id=-1,
                     boxes=[_poly],
                     source_text=_rt,
@@ -7239,7 +7239,9 @@ class _MangaTranslatorBody_70:
                     kind=_kind,
                     ocr_polys=[_qf.astype(np.int32)],
                     det_class="text_free",
-                ))
+                )
+                _reg.ocr_score = float(_rc)
+                out.append(_reg)
             except Exception:
                 continue
         if out:
@@ -7419,6 +7421,12 @@ class _MangaTranslatorBody_70:
             if (score < .80 and _t.isascii() and
                     (free or (len(_t) < 14 and any(c.isdigit() for c in _t)))):
                 _r.no_touch = True
+                _nt_n += 1
+            elif (free and _latin_lang(self) and abs(_r.angle or 0.0) >= 75.0
+                  and len(getattr(_r, "ocr_polys", None) or []) == 1
+                  and len(_t.replace(" ", "")) <= 8 and score < 0.90):
+                _r.no_touch = True
+                _nt_n += 1
             elif _t and not source_has_letters(_t):
                 _r.no_touch = True
                 _nt_n += 1
