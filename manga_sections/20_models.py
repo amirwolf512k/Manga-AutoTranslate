@@ -2316,10 +2316,8 @@ class RTDetrV2ONNXDetector:
                 continue
             lab = int(labels[i])
             name = self.CLASS_NAMES.get(lab, "text_bubble")
-            if name == "bubble" and not include_outlines:
-                if conf < 0.48:
-                    continue
-                name = "text_bubble"
+            if name == "bubble" and not include_outlines and conf < 0.48:
+                continue
             box = boxes[i]
             if len(box) < 4:
                 continue
@@ -2353,7 +2351,29 @@ class RTDetrV2ONNXDetector:
             })
         # OCR suppresses overlapping boxes. At page boundaries keep the outer
         # bubble even when higher-confidence lines are nested inside it.
-        return raw if include_outlines else self._nms(raw, self.iou_thresh)
+        if include_outlines:
+            return raw
+        # Drop generic `bubble` outlines that already enclose real text_bubble/text_free
+        # boxes so an outer container never merges adjacent dialogues or clips edge text.
+        _text_rects = [b["rect"] for b in raw if b["class_name"] in ("text_bubble", "text_free")]
+        _filtered: List[dict] = []
+        for _b in raw:
+            if _b["class_name"] == "bubble":
+                _o = _b["rect"]
+                _enclosed = False
+                for _t in _text_rects:
+                    _xa = max(_t[0], _o[0]); _ya = max(_t[1], _o[1])
+                    _xb = min(_t[2], _o[2]); _yb = min(_t[3], _o[3])
+                    _inter = max(0, _xb - _xa) * max(0, _yb - _ya)
+                    _ta = max(1, (_t[2] - _t[0]) * (_t[3] - _t[1]))
+                    if _inter / float(_ta) >= 0.70:
+                        _enclosed = True
+                        break
+                if _enclosed:
+                    continue
+                _b["class_name"] = "text_bubble"
+            _filtered.append(_b)
+        return self._nms(_filtered, self.iou_thresh)
 
     @staticmethod
     def _nms(boxes, iou_thresh: float):
