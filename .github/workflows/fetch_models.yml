@@ -20,7 +20,7 @@ jobs:
           curl -fL --retry 3 -o models/ch_ppocr_mobile_v2.0_cls_mobile.onnx "$base/PP-OCRv4/cls/ch_ppocr_mobile_v2.0_cls_mobile.onnx"
           curl -fL --retry 3 -o models/korean_PP-OCRv5_rec_mobile.onnx "$base/PP-OCRv5/rec/korean_PP-OCRv5_rec_mobile.onnx"
           curl -fL --retry 3 -o models/ppocrv5_korean_dict.txt \
-            "$pd5/paddle/PP-OCRv5/rec/korean_PP-OCRv5_rec_mobile/ppocrv5_korean_dict.txt"
+            "$pd5/PP-OCRv5/rec/korean_PP-OCRv5_rec_mobile/ppocrv5_korean_dict.txt"
           curl -fL --retry 3 -o models/ch_PP-OCRv4_det_mobile.onnx   "$base/PP-OCRv4/det/ch_PP-OCRv4_det_mobile.onnx"
           curl -fL --retry 3 -o models/ch_PP-OCRv4_rec_mobile.onnx   "$base/PP-OCRv4/rec/ch_PP-OCRv4_rec_mobile.onnx"
           curl -fL --retry 3 -o models/japan_PP-OCRv4_rec_mobile.onnx  "$base/PP-OCRv4/rec/japan_PP-OCRv4_rec_mobile.onnx"
@@ -36,6 +36,8 @@ jobs:
           curl -fL --retry 3 -o models/detector-v4-s_int8.onnx "$hf/ogkalu/comic-text-and-bubble-detector/resolve/main/detector-v4-s_int8.onnx" || true
           curl -fL --retry 3 -o models/detector.onnx           "$hf/ogkalu/comic-text-and-bubble-detector/resolve/main/detector.onnx" || true
           curl -fL --retry 3 -o models/lama_fp32.onnx          "$hf/Carve/LaMa-ONNX/resolve/main/lama_fp32.onnx" || true
+          curl -fL --retry 3 -o models/openocrv2_rec_ctc.onnx  "$hf/bukuroo/OpenOCRv2-ONNX/resolve/main/openocrv2_rec_ctc.onnx"
+          curl -fL --retry 3 -o models/openocrv2_ctc_characters.json "$hf/bukuroo/OpenOCRv2-ONNX/resolve/main/openocrv2_ctc_characters.json"
           ls -la models
 
       - name: Ensure "models" release exists
