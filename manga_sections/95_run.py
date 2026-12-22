@@ -2149,7 +2149,9 @@ class _MangaTranslatorBody_95:
                 _cpu = 4
             if _gpu:
                 return 3
-            return _cpu_ocr_budget()[0] if not _on_android() else max(2, min(3, _cpu // 3))
+            if _on_android():
+                return 1 if self.clean_method != "opencv" else max(2, min(3, _cpu // 3))
+            return _cpu_ocr_budget()[0]
 
         _CLEAN_PAGES = _clean_parallel_n()
         clean_pool = ThreadPoolExecutor(
@@ -2487,7 +2489,12 @@ class _MangaTranslatorBody_95:
         except Exception:
             _ext_n = 0
         if _ext_n <= 0:
-            _ext_n = 3 if _gpu_mode or _on_android() else _cpu_ocr_budget()[0]
+            if _gpu_mode:
+                _ext_n = 3
+            elif _on_android():
+                _ext_n = 1
+            else:
+                _ext_n = _cpu_ocr_budget()[0]
             if _gpu_mode and _n_pend >= 4 \
                     and (os.cpu_count() or 2) >= 4:
                 try:

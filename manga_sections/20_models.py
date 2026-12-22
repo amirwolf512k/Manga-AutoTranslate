@@ -1416,7 +1416,7 @@ class LamaMangaONNX:
         _env_dis = str(os.environ.get("MANGA_LAMA_CPU_FAST", "") or "").strip()
         if _env_dis.lower() in ("0", "off", "no", "false"):
             return 0
-        return 256 if _on_android() else 192
+        return 192
 
     def _lama_session_is_cpu(self) -> bool:
         try:
@@ -1441,7 +1441,7 @@ class LamaMangaONNX:
                 if threads and int(threads) > 0:
                     use_threads = max(1, min(int(threads), os.cpu_count() or 4))
                 else:
-                    _cap = 1 if _on_android() else 4
+                    _cap = 4
                     use_threads = max(1, min(_cap, os.cpu_count() or 4))
         else:
             use_threads = max(1, int(threads or 1))

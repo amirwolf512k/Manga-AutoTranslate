@@ -456,6 +456,8 @@ class _MangaTranslatorBody_85:
             _wa = int(os.environ.get("MANGA_LAMA_WORKERS", "0") or 0)
             if _wa > 0:
                 return max(1, min(_wa, 8))
+            if _on_android():
+                return 1
             try:
                 _av = float(self._available_ram_gb())
             except Exception:
