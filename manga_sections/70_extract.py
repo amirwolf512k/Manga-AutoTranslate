@@ -7422,9 +7422,11 @@ class _MangaTranslatorBody_70:
                     (free or (len(_t) < 14 and any(c.isdigit() for c in _t)))):
                 _r.no_touch = True
                 _nt_n += 1
-            elif (free and _latin_lang(self) and abs(_r.angle or 0.0) >= 75.0
+            elif ((free or getattr(_r, "tone", "") == "free_text")
+                  and _latin_lang(self) and abs(_r.angle or 0.0) >= 75.0
                   and len(getattr(_r, "ocr_polys", None) or []) == 1
                   and len(_t.replace(" ", "")) <= 8 and score < 0.90):
+                _r.kind = "sfx"
                 _r.no_touch = True
                 _nt_n += 1
             elif _t and not source_has_letters(_t):
