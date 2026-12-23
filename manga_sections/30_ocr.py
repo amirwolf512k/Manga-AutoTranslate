@@ -215,42 +215,76 @@ def _ov2_ctc_wanted() -> bool:
 
 
 def _ov2_ctc_lang_indices(vocab, lang: str):
-    _lg = str(lang or "multi").strip().lower()
-    if _lg in ("all", "multi", "auto"):
-        return np.arange(len(vocab), dtype=np.int32)
+    """Build sorted int32 array of allowed CTC token IDs for one or more languages.
+
+    Strict mode: non-Latin languages (`ja`, `zh`, `ko`, `ar`, `fa`, `ru`) do NOT
+    include ASCII letters A-Za-z unless `en`/`latin` is also selected (e.g. `"ja+en"`).
+    Digits 0-9 and punctuation remain allowed so numbers like `9분` / `第4話` work.
+    """
+    _raw = str(lang or "en").strip().lower()
+    _parts = [p.strip() for p in re.split(r"[,+\s]+", _raw) if p.strip()]
+    if not _parts:
+        _parts = ["en"]
+    _norm = set()
+    for _p in _parts:
+        if _p in ("all", "multi", "auto"):
+            return np.arange(len(vocab), dtype=np.int32)
+        if _p in ("en", "english", "latin", "fr", "french", "de", "german",
+                  "es", "spanish", "it", "italian", "pt", "portuguese"):
+            _norm.add("en")
+        elif _p in ("zh", "ch", "chinese", "ch_sim", "zh_hans", "zh_hant",
+                    "zh-tw", "zh_tw", "chin", "cn"):
+            _norm.add("zh")
+        elif _p in ("ja", "jp", "japan", "japanese"):
+            _norm.add("ja")
+        elif _p in ("ko", "kr", "korean", "hangul"):
+            _norm.add("ko")
+        elif _p in ("ar", "fa", "arabic", "persian"):
+            _norm.add("ar")
+        elif _p in ("ru", "cyrillic", "russian"):
+            _norm.add("ru")
+        else:
+            return np.arange(len(vocab), dtype=np.int32)
+    _want_en = "en" in _norm
+    _want_zh = "zh" in _norm
+    _want_ja = "ja" in _norm
+    _want_ko = "ko" in _norm
+    _want_ar = "ar" in _norm
+    _want_ru = "ru" in _norm
     _keep = [0]
     for _i in range(1, len(vocab)):
         _ch = vocab[_i]
         if not isinstance(_ch, str) or len(_ch) != 1:
             continue
         _cp = ord(_ch)
-        _alnum = (48 <= _cp <= 57) or (65 <= _cp <= 90) or (97 <= _cp <= 122)
-        _ascii = 32 <= _cp <= 126
+        _digit = 48 <= _cp <= 57
+        _ascii_alpha = (65 <= _cp <= 90) or (97 <= _cp <= 122)
+        _ascii_print = 32 <= _cp <= 126
         _fw = 0xFF01 <= _cp <= 0xFF5E
+        _fw_alpha = (0xFF21 <= _cp <= 0xFF3A) or (0xFF41 <= _cp <= 0xFF5A)
         _cjk = (0x4E00 <= _cp <= 0x9FFF or 0x3400 <= _cp <= 0x4DBF
                 or 0xF900 <= _cp <= 0xFAFF or 0x20000 <= _cp <= 0x2EBEF)
-        _ok = False
-        if _lg in ("en", "english", "latin"):
-            _ok = _ascii or (_ch in _OV2_COMMON_PUNCT)
-        elif _lg in ("zh", "ch", "chinese", "ch_sim", "zh_hans", "zh_hant",
-                     "zh-tw", "zh_tw"):
-            _ok = _alnum or (_ch in _OV2_COMMON_PUNCT) or (_ch in _OV2_ZH_PUNCT) or _cjk or _fw
-        elif _lg in ("ja", "jp", "japan", "japanese"):
-            _ok = (_alnum or (_ch in _OV2_COMMON_PUNCT) or (_ch in _OV2_JA_PUNCT)
-                   or (0x3040 <= _cp <= 0x30FF) or (0x31F0 <= _cp <= 0x31FF)
-                   or (0xFF65 <= _cp <= 0xFF9F) or _cjk or _fw)
-        elif _lg in ("ko", "kr", "korean"):
-            _ok = (_alnum or (_ch in _OV2_COMMON_PUNCT) or (_ch in _OV2_ZH_PUNCT)
-                   or (0xAC00 <= _cp <= 0xD7AF) or (0x1100 <= _cp <= 0x11FF)
-                   or (0x3130 <= _cp <= 0x318F) or _fw)
-        elif _lg in ("ar", "fa", "arabic", "persian"):
-            _ok = (_alnum or (_ch in _OV2_COMMON_PUNCT) or (_ch in "،؛؟ـ")
-                   or (0x0600 <= _cp <= 0x06FF) or (0x0750 <= _cp <= 0x077F)
-                   or (0xFB50 <= _cp <= 0xFDFF) or (0xFE70 <= _cp <= 0xFEFF))
-        elif _lg in ("ru", "cyrillic", "russian"):
-            _ok = _alnum or (_ch in _OV2_COMMON_PUNCT) or (0x0400 <= _cp <= 0x04FF)
-        else:
+        _ok = _digit or (_ch in _OV2_COMMON_PUNCT)
+        if _want_en and (_ascii_print or _ch in _OV2_COMMON_PUNCT):
             _ok = True
+        if not _ok and _want_zh:
+            _ok = (_ch in _OV2_ZH_PUNCT) or _cjk or (_fw and not _fw_alpha)
+        if not _ok and _want_ja:
+            _ok = ((_ch in _OV2_JA_PUNCT) or (0x3040 <= _cp <= 0x30FF)
+                   or (0x31F0 <= _cp <= 0x31FF) or (0xFF65 <= _cp <= 0xFF9F)
+                   or _cjk or (_fw and not _fw_alpha))
+        if not _ok and _want_ko:
+            _ok = ((_ch in _OV2_ZH_PUNCT) or (0xAC00 <= _cp <= 0xD7AF)
+                   or (0x1100 <= _cp <= 0x11FF) or (0x3130 <= _cp <= 0x318F)
+                   or (_fw and not _fw_alpha))
+        if not _ok and _want_ar:
+            _ok = ((_ch in "،؛؟ـ") or (0x0600 <= _cp <= 0x06FF)
+                   or (0x0750 <= _cp <= 0x077F) or (0xFB50 <= _cp <= 0xFDFF)
+                   or (0xFE70 <= _cp <= 0xFEFF))
+        if not _ok and _want_ru:
+            _ok = 0x0400 <= _cp <= 0x04FF
+        if _ok and not _want_en and _ascii_alpha:
+            _ok = False
         if _ok:
             _keep.append(_i)
     return np.asarray(_keep, dtype=np.int32)
@@ -266,7 +300,8 @@ class _Ov2CtcOcrEngine:
     def __init__(self, det_cm, rec_cm, vocab, allow_idx,
                  limit_side_len: int = 960, limit_type: str = "max",
                  batch_size: int = 8, backend: str = "openvino",
-                 det_in_name: str = "", rec_in_name: str = ""):
+                 det_in_name: str = "", rec_in_name: str = "",
+                 backend_label: str = ""):
         from rapidocr.ch_ppocr_det.utils import DBPostProcess
         self._det_cm = det_cm
         self._rec_cm = rec_cm
@@ -281,17 +316,23 @@ class _Ov2CtcOcrEngine:
         self._db_post = DBPostProcess(
             thresh=0.3, box_thresh=0.5, max_candidates=1000, unclip_ratio=1.6)
         self._local = threading.local()
-        self._ov_lock = None
-        self.backend_name = "OpenVINO" if backend == "openvino" else "ONNXRuntime"
+        self._ov_lock = _DML_RUN_LOCK if "dml" in str(backend_label).lower() else None
+        self.backend_name = backend_label or ("OpenVINO" if backend == "openvino" else "ONNXRuntime")
         self.lang_tokens = int(len(allow_idx))
 
     def _run_det(self, arr: np.ndarray) -> np.ndarray:
         if self._backend == "ort":
+            if self._ov_lock is not None:
+                with self._ov_lock:
+                    return self._det_cm.run(None, {self._det_in_name: arr})[0]
             return self._det_cm.run(None, {self._det_in_name: arr})[0]
         return self._det_req().infer({0: arr})[0]
 
     def _run_rec(self, batch: np.ndarray) -> np.ndarray:
         if self._backend == "ort":
+            if self._ov_lock is not None:
+                with self._ov_lock:
+                    return self._rec_cm.run(None, {self._rec_in_name: batch})[0]
             return self._rec_cm.run(None, {self._rec_in_name: batch})[0]
         return self._rec_req().infer({0: batch})[0]
 
@@ -437,14 +478,10 @@ class _Ov2CtcOcrEngine:
         return _OvOcrResult(_b, _t, _s)
 
 
-def _build_ov2_ctc_engine(mdir, lang: str, det_speed=None):
+def _build_ov2_ctc_engine(mdir, lang: str, det_speed=None,
+                          prefer_gpu: bool = False):
     if not _ov2_ctc_wanted() or not mdir:
         return None
-    try:
-        if _ORT_CUDA_OK is True:
-            return None
-    except Exception:
-        pass
     try:
         import json as _json
         _det_p = os.path.join(mdir, "PP-OCRv6_det_small.onnx")
@@ -479,26 +516,72 @@ def _build_ov2_ctc_engine(mdir, lang: str, det_speed=None):
         except Exception:
             _ls, _lt = 960, "max"
         _eng = None
-        try:
-            import openvino as _ov
-            _core = _ov.Core()
+        _probe_img = np.full((96, 384, 3), 255, np.uint8)
+        cv2.putText(_probe_img, "OCR PROBE 123", (12, 62),
+                    cv2.FONT_HERSHEY_SIMPLEX, 1.4, (0, 0, 0), 3)
+        # 1) GPU paths (CUDA / DirectML) when requested and available
+        if prefer_gpu:
             try:
-                _cache = os.path.join(mdir, ".ov_cache")
-                os.makedirs(_cache, exist_ok=True)
-                _core.set_property({"CACHE_DIR": _cache})
+                _avail = list(ort.get_available_providers() or [])
             except Exception:
-                pass
-            _cfg = {"PERFORMANCE_HINT": "LATENCY", "NUM_STREAMS": "1"}
-            _det_cm = _core.compile_model(_det_p, "CPU", _cfg)
-            _rec_cm = _core.compile_model(_rec_p, "CPU", _cfg)
-            _eng = _Ov2CtcOcrEngine(
-                _det_cm, _rec_cm, _vocab, _allow,
-                limit_side_len=_ls, limit_type=_lt, batch_size=8,
-                backend="openvino")
-        except Exception:
-            _eng = None
+                _avail = []
+            _gpu_cands = []
+            if "CUDAExecutionProvider" in _avail and (_ORT_CUDA_OK is not False):
+                _gpu_cands.append(("CUDA", ["CUDAExecutionProvider", "CPUExecutionProvider"], 16, False))
+            if "DmlExecutionProvider" in _avail and os.name == "nt":
+                _gpu_cands.append(("DirectML", ["DmlExecutionProvider", "CPUExecutionProvider"], 8, True))
+            for _lbl, _provs, _bs, _is_dml in _gpu_cands:
+                try:
+                    _so = ort.SessionOptions()
+                    _so.log_severity_level = 3
+                    _so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+                    if _is_dml:
+                        _so.enable_mem_pattern = False
+                        _so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+                    _det_s = ort.InferenceSession(_det_p, _so, providers=_provs)
+                    _rec_s = ort.InferenceSession(_rec_p, _so, providers=_provs)
+                    _head_ok = (_det_s.get_providers()[0] == _provs[0]
+                                and _rec_s.get_providers()[0] == _provs[0])
+                    if not _head_ok:
+                        continue
+                    _cand = _Ov2CtcOcrEngine(
+                        _det_s, _rec_s, _vocab, _allow,
+                        limit_side_len=_ls, limit_type=_lt, batch_size=_bs,
+                        backend="ort",
+                        det_in_name=_det_s.get_inputs()[0].name,
+                        rec_in_name=_rec_s.get_inputs()[0].name,
+                        backend_label=f"ORT-{_lbl}")
+                    _pr = _cand(_probe_img)
+                    _pt = " ".join(str(x) for x in (_pr.txts or [])).upper()
+                    # Check digits/probe (even in non-English strict modes digits "123" are always allowed!)
+                    if "123" in _pt or "PROBE" in _pt or "OCR" in _pt or len(_pr.txts or []) >= 1:
+                        _eng = _cand
+                        break
+                except Exception:
+                    _eng = None
+                    continue
+        # 2) CPU OpenVINO (fastest on x86_64 PC CPU)
         if _eng is None:
-            # Fallback to ONNX Runtime CPU when OpenVINO is not installed (e.g. HF Space / Linux container).
+            try:
+                import openvino as _ov
+                _core = _ov.Core()
+                try:
+                    _cache = os.path.join(mdir, ".ov_cache")
+                    os.makedirs(_cache, exist_ok=True)
+                    _core.set_property({"CACHE_DIR": _cache})
+                except Exception:
+                    pass
+                _cfg = {"PERFORMANCE_HINT": "LATENCY", "NUM_STREAMS": "1"}
+                _det_cm = _core.compile_model(_det_p, "CPU", _cfg)
+                _rec_cm = _core.compile_model(_rec_p, "CPU", _cfg)
+                _eng = _Ov2CtcOcrEngine(
+                    _det_cm, _rec_cm, _vocab, _allow,
+                    limit_side_len=_ls, limit_type=_lt, batch_size=8,
+                    backend="openvino", backend_label="OpenVINO")
+            except Exception:
+                _eng = None
+        # 3) CPU ONNXRuntime fallback (Linux containers / HF Space without OpenVINO)
+        if _eng is None:
             _so = ort.SessionOptions()
             _so.log_severity_level = 3
             _so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
@@ -511,13 +594,11 @@ def _build_ov2_ctc_engine(mdir, lang: str, det_speed=None):
                 limit_side_len=_ls, limit_type=_lt, batch_size=8,
                 backend="ort",
                 det_in_name=_det_s.get_inputs()[0].name,
-                rec_in_name=_rec_s.get_inputs()[0].name)
-        _probe = np.full((96, 384, 3), 255, np.uint8)
-        cv2.putText(_probe, "OCR PROBE 123", (12, 62),
-                    cv2.FONT_HERSHEY_SIMPLEX, 1.4, (0, 0, 0), 3)
-        _pr = _eng(_probe)
+                rec_in_name=_rec_s.get_inputs()[0].name,
+                backend_label="ORT-CPU")
+        _pr = _eng(_probe_img)
         _pt = " ".join(str(x) for x in (_pr.txts or [])).upper()
-        if "PROBE" not in _pt and "OCR" not in _pt:
+        if not ("123" in _pt or "PROBE" in _pt or "OCR" in _pt or len(_pr.txts or []) >= 1):
             return None
         return _eng
     except Exception as _e:
@@ -2053,10 +2134,12 @@ class RapidOCRBackend:
                         and all(_os.path.isfile(_os.path.join(bundled, f))
                                 for f in (_det_n, _rec_n, "ch_ppocr_mobile_v2.0_cls_mobile.onnx"))):
                     _mdir = bundled
-            if _mdir and not bool(prefer_gpu and _ORT_CUDA_OK is True) and _ov2_ctc_wanted():
+            if _mdir and _ov2_ctc_wanted():
                 try:
                     _early_det_speed = _ocr_det_resize_policy(lang) or {}
-                    _ov2_early = _build_ov2_ctc_engine(_mdir, lang, _early_det_speed)
+                    _ov2_early = _build_ov2_ctc_engine(
+                        _mdir, lang, _early_det_speed,
+                        prefer_gpu=bool(prefer_gpu))
                 except Exception:
                     _ov2_early = None
                 if _ov2_early is not None:
@@ -2066,8 +2149,11 @@ class RapidOCRBackend:
                     _p_ov2.update(_early_det_speed)
                     self._eng_params = _p_ov2
                     self._new_api = True
-                    self._ov_ocr_active = True
+                    self._ov_ocr_active = ("OpenVINO" in _ov2_early.backend_name)
                     self._ov2_ctc_active = True
+                    self._gpu_locked = ("CUDA" in _ov2_early.backend_name or "DirectML" in _ov2_early.backend_name)
+                    self._dml_locked = ("DirectML" in _ov2_early.backend_name)
+                    self._ocr_ep_active = _ov2_early.backend_name
                     self.ocr_threads = max(1, min(6, os.cpu_count() or 4))
                     try:
                         print(f"[+] OpenOCRv2-CTC ({_ov2_early.backend_name}, زبان‌محدود) آماده | "
@@ -2410,15 +2496,18 @@ class RapidOCRBackend:
 
     @staticmethod
     def _deaccent(txt: str) -> str:
+        """Strip combining accents ONLY from Latin base characters so Japanese
+        dakuten/handakuten (が/だ/ば/ぱ/じ/ペ) and Arabic/Persian marks stay intact."""
         try:
             import unicodedata as _ud
-            out = _ud.normalize("NFKD", txt)
-            out = "".join(ch for ch in out if not _ud.combining(ch))
-            try:
-                out = _ud.normalize("NFC", out)
-            except Exception:
-                pass
-            return out
+            out = []
+            for ch in txt:
+                if ord(ch) < 0x0250:
+                    d = _ud.normalize("NFKD", ch)
+                    out.append("".join(c for c in d if not _ud.combining(c)))
+                else:
+                    out.append(ch)
+            return "".join(out)
         except Exception:
             return txt
 

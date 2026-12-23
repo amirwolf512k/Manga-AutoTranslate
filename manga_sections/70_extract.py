@@ -2244,21 +2244,36 @@ class _MangaTranslatorBody_70:
                     _hts.append(_mb[3] - _mb[1])
             _row_h = max(8.0, (float(np.median(_hts)) if _hts else 8.0) * 0.45)
 
-            def _line_sort_key(_m):
-                _mb = _bb_of(_m[2])
-                if _mb is None:
-                    return (0.0, 0.0)
-                return (((_mb[1] + _mb[3]) * 0.5) // _row_h, _mb[0])
-
-            merged.sort(key=_line_sort_key)
-            try:
-                _cg = MangaTranslator._column_line_groups(
-                    list(range(len(merged))),
-                    [_bb_of(_m[2]) for _m in merged],
-                    rtl=(getattr(self, "reading_order", "rtl") == "rtl"),
-                )
-            except Exception:
+            _bbs_m = [_bb_of(_m[2]) for _m in merged]
+            _vert_cnt = sum(
+                1 for _mb in _bbs_m
+                if _mb is not None and (_mb[3] - _mb[1]) >= (_mb[2] - _mb[0]) * 1.35
+            )
+            if _vert_cnt >= max(2, int(len([b for b in _bbs_m if b is not None]) * 0.6)):
+                # Vertical manga columns (Japanese/Chinese): read right-to-left column by column, top-to-bottom within each column.
+                _ws = [(_mb[2] - _mb[0]) for _mb in _bbs_m if _mb is not None]
+                _col_w = max(10.0, (float(np.median(_ws)) if _ws else 12.0) * 0.65)
+                merged.sort(key=lambda _m: (
+                    -((((_bb_of(_m[2])[0] + _bb_of(_m[2])[2]) * 0.5) // _col_w) if _bb_of(_m[2]) is not None else 0.0),
+                    (_bb_of(_m[2])[1] if _bb_of(_m[2]) is not None else 0.0),
+                ))
                 _cg = None
+            else:
+                def _line_sort_key(_m):
+                    _mb = _bb_of(_m[2])
+                    if _mb is None:
+                        return (0.0, 0.0)
+                    return (((_mb[1] + _mb[3]) * 0.5) // _row_h, _mb[0])
+
+                merged.sort(key=_line_sort_key)
+                try:
+                    _cg = MangaTranslator._column_line_groups(
+                        list(range(len(merged))),
+                        _bbs_m,
+                        rtl=(getattr(self, "reading_order", "rtl") == "rtl"),
+                    )
+                except Exception:
+                    _cg = None
             if _cg and len(_cg) > 1:
                 _parts = []
                 for _g3 in _cg:
@@ -5946,7 +5961,11 @@ class _MangaTranslatorBody_70:
                             _ai = 0.0
                         _jump_veto_ai = None
                         if not _is_vert and abs(_ai - ang) > 40.0:
-                            _jump_veto_ai = _ai
+                            # Never flip a clearly horizontal multi-line bubble to near-vertical (±60°..90°)
+                            if _px and abs(_ai) >= 60.0 and abs(ang) < 10.0:
+                                _ai = 0.0
+                            else:
+                                _jump_veto_ai = _ai
                         if abs(_ai) >= (7.0 if _is_vert else 6.0):
                             _keep_poly = False
                             try:
@@ -7492,10 +7511,40 @@ class _MangaTranslatorBody_70:
         if unique_regions:
             self._verify_angle_signs(image, unique_regions)
 
-        if self.reading_order == "rtl":
-            unique_regions.sort(key=lambda r: (r.rect[1] // 80, -(r.rect[0] + r.rect[2])))
-        else:
-            unique_regions.sort(key=lambda r: (r.rect[1] // 80, r.rect[0]))
+        # Stack-aware reading-order sort:
+        # Regions in the same vertical column (horizontal overlap >= 45% of narrower width)
+        # MUST always be ordered strictly top-to-bottom so a lower line never precedes an upper line.
+        # Side-by-side regions are grouped into rows by vertical center overlap and sorted RTL or LTR.
+        if len(unique_regions) > 1:
+            _rtl = (self.reading_order == "rtl")
+            _ordered = []
+            _rem = list(unique_regions)
+            # First sort coarsely by top y so row anchors start from the top of the page.
+            _rem.sort(key=lambda r: (r.rect[1], -(r.rect[0] + r.rect[2]) if _rtl else r.rect[0]))
+            while _rem:
+                _anc = _rem.pop(0)
+                _ax1, _ay1, _aw, _ah = _anc.rect[:4]
+                _ax2, _ay2 = _ax1 + _aw, _ay1 + _ah
+                _row = [_anc]
+                _stay = []
+                for _cand in _rem:
+                    _cx1, _cy1, _cw, _ch = _cand.rect[:4]
+                    _cx2, _cy2 = _cx1 + _cw, _cy1 + _ch
+                    _hx = max(0, min(_ax2, _cx2) - max(_ax1, _cx1))
+                    _vy = max(0, min(_ay2, _cy2) - max(_ay1, _cy1))
+                    _min_w = max(1, min(_aw, _cw))
+                    _min_h = max(1, min(_ah, _ch))
+                    # Same vertical stack (e.g. stacked system lines): NEVER put in same row!
+                    if _hx / float(_min_w) >= 0.45:
+                        _stay.append(_cand)
+                    elif _vy / float(_min_h) >= 0.45:
+                        _row.append(_cand)
+                    else:
+                        _stay.append(_cand)
+                _row.sort(key=lambda r: (-(r.rect[0] + r.rect[2]) if _rtl else r.rect[0], r.rect[1]))
+                _ordered.extend(_row)
+                _rem = _stay
+            unique_regions = _ordered
         for idx, r in enumerate(unique_regions):
             r.id = idx
 

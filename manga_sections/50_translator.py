@@ -853,14 +853,19 @@ class MangaTranslator:
             + [x for x in _langs_n if x in ("en", "latin", "english")]
         if not _prio:
             _prio = ["en"]
+        # Preserve multi-language selections (e.g. ["ja", "en"] -> "ja+en") for strict token filtering!
+        _ov2_lang_spec = "+".join(_langs_n) if _langs_n else "en"
         main_lang = "en"
         for lang in _prio:
             if lang == "multi":
-                main_lang = "korean"
+                main_lang = "multi"
+                _ov2_lang_spec = "multi"
                 break
             if lang in lang_map:
                 main_lang = lang_map[lang]
                 break
+        if len(_langs_n) == 1 and _langs_n[0] in lang_map:
+            _ov2_lang_spec = _langs_n[0]
 
         device = "gpu" if ocr_gpu else "cpu"
         self.ocr = None
@@ -948,7 +953,7 @@ class MangaTranslator:
         if self.ocr is None and _on_android():
             try:
                 self.ocr = RapidOCRBackend(
-                    lang=main_lang, prefer_gpu=self.use_gpu,
+                    lang=_ov2_lang_spec, prefer_gpu=self.use_gpu,
                     mobile_engine=True)
                 self._ocr_backend_name = "rapidocr"
                 if getattr(self.ocr, "_mobile", None) is not None:
@@ -964,7 +969,7 @@ class MangaTranslator:
 
         if self.ocr is None:
             try:
-                self.ocr = RapidOCRBackend(lang=main_lang, prefer_gpu=self.use_gpu)
+                self.ocr = RapidOCRBackend(lang=_ov2_lang_spec, prefer_gpu=self.use_gpu)
                 self._ocr_backend_name = "rapidocr"
             except Exception as e:
                 print(f"[!] RapidOCR هم لود نشد ({e})", file=sys.stderr)
