@@ -522,6 +522,24 @@ def _build_ov2_ctc_engine(mdir, lang: str, det_speed=None,
         # 1) GPU paths (CUDA / DirectML) when requested and available
         if prefer_gpu:
             try:
+                _preload_pip_cuda_libs()
+            except Exception:
+                pass
+            try:
+                import torch as _t_cu
+                if _t_cu.cuda.is_available():
+                    _ = _t_cu.empty(1, device="cuda")
+            except Exception:
+                pass
+            try:
+                if hasattr(ort, "preload_dlls"):
+                    try:
+                        ort.preload_dlls(cuda=True, cudnn=True, msvc=True, directory="")
+                    except TypeError:
+                        ort.preload_dlls()
+            except Exception:
+                pass
+            try:
                 _avail = list(ort.get_available_providers() or [])
             except Exception:
                 _avail = []
@@ -538,8 +556,17 @@ def _build_ov2_ctc_engine(mdir, lang: str, det_speed=None,
                     if _is_dml:
                         _so.enable_mem_pattern = False
                         _so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-                    _det_s = ort.InferenceSession(_det_p, _so, providers=_provs)
-                    _rec_s = ort.InferenceSession(_rec_p, _so, providers=_provs)
+                    _popts = None
+                    try:
+                        _popts = _build_provider_options(_provs)
+                    except Exception:
+                        _popts = None
+                    try:
+                        _det_s = ort.InferenceSession(_det_p, _so, providers=_provs, provider_options=_popts)
+                        _rec_s = ort.InferenceSession(_rec_p, _so, providers=_provs, provider_options=_popts)
+                    except TypeError:
+                        _det_s = ort.InferenceSession(_det_p, _so, providers=_provs)
+                        _rec_s = ort.InferenceSession(_rec_p, _so, providers=_provs)
                     _head_ok = (_det_s.get_providers()[0] == _provs[0]
                                 and _rec_s.get_providers()[0] == _provs[0])
                     if not _head_ok:

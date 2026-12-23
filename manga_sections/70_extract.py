@@ -4727,12 +4727,12 @@ class _MangaTranslatorBody_70:
             x1, y1 = max(0, int(x1)), max(0, int(y1))
             x2, y2 = min(w, int(x2)), min(h, int(y2))
             bw, bh = x2 - x1, y2 - y1
-            if bw < 16 or bh < 16:
+            if bw < 12 or bh < 12:
                 if self.debug:
                     print(f"    [*] باکسِ ریزِ detector حذف شد: ({x1},{y1},{bw}x{bh})")
                 continue
 
-            if bw * bh < page_area * 0.0008 and max(bw, bh) < 60:
+            if bw * bh < page_area * 0.0008 and max(bw, bh) < 50:
                 if self.debug:
                     print(f"    [*] باکسِ خیلی کوچک حذف شد: ({x1},{y1},{bw}x{bh})")
                 continue
