@@ -689,7 +689,7 @@ def _ky_group_chapters(rows):
         if len(versions) == 1:
             result.append(versions[0])
         else:
-            versions.sort(key=lambda v: v["uploaded"], reverse=True)
+            versions.sort(key=lambda v: (bool(v.get("locked")), v["uploaded"]), reverse=True)
             result.append(dict(versions[0], versions=versions))
     return result
 
@@ -1537,6 +1537,23 @@ def _asura_chapters(row, mid):
         )
     if not rows:
         raise _KYMessage("فصلی برای این اثر در Asura Scans پیدا نشد.")
+    by_num = {}
+    deduped = []
+    for rec in rows:
+        num = rec.get("number")
+        if num is None:
+            deduped.append(rec)
+            continue
+        ex = by_num.get(num)
+        if ex is None:
+            by_num[num] = rec
+            deduped.append(rec)
+        elif (bool(rec.get("locked")), rec.get("uploaded") or 0) > (
+            bool(ex.get("locked")), ex.get("uploaded") or 0
+        ):
+            deduped[deduped.index(ex)] = rec
+            by_num[num] = rec
+    rows = deduped
     rows.sort(key=lambda x: x["number"] if x["number"] is not None else -1, reverse=True)
     grouped = _ky_group_chapters(rows)
     return {"chapters": grouped, "latest": grouped[0], "adult": False}

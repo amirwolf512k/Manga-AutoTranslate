@@ -3089,6 +3089,10 @@ class MainActivity : AppCompatActivity() {
                         if (rawHist2.startsWith("[")) bk.put("history2", org.json.JSONArray(rawHist2))
                         val rawPin = sObj.optString("mtPinnedSources", "")
                         if (rawPin.startsWith("[")) bk.put("pinned", org.json.JSONArray(rawPin))
+                        val rawRead = sObj.optString("mtV2Read", "")
+                        if (rawRead.startsWith("{")) bk.put("readMap", org.json.JSONObject(rawRead))
+                        val rawPinMeta = sObj.optString("mtPinnedMeta", "")
+                        if (rawPinMeta.startsWith("{")) bk.put("pinnedMeta", org.json.JSONObject(rawPinMeta))
                         if (sObj.has("mtAdult")) bk.put("adult", sObj.optString("mtAdult") == "true")
                         if (bk.length() > 0) payload.put("bookmarks", bk)
                     }
@@ -3263,6 +3267,8 @@ class MainActivity : AppCompatActivity() {
                     bk.optJSONArray("history2")?.let { srcObj.put("mtV2History", it.toString()) }
                     bk.optJSONArray("history")?.let { srcObj.put("mtHistoryV1", it.toString()) }
                     bk.optJSONArray("pinned")?.let { srcObj.put("mtPinnedSources", it.toString()) }
+                    bk.optJSONObject("readMap")?.let { srcObj.put("mtV2Read", it.toString()) }
+                    bk.optJSONObject("pinnedMeta")?.let { srcObj.put("mtPinnedMeta", it.toString()) }
                     if (bk.has("adult")) srcObj.put("mtAdult", bk.optBoolean("adult").toString())
                     if (srcObj.length() > 0) {
                         val cur = try { JSONObject(prefs.getString("manga_sources_ls", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
@@ -3283,7 +3289,7 @@ class MainActivity : AppCompatActivity() {
                 val ls = payload.optJSONObject("localStorage")
                 if (ls != null) {
                     val srcObj = JSONObject()
-                    for (sk in listOf("mtLibraryV2", "mtV2Library", "mtV2History", "mtHistoryV1", "mtPinnedSources", "mtAdult")) {
+                    for (sk in listOf("mtLibraryV2", "mtV2Library", "mtV2History", "mtHistoryV1", "mtPinnedSources", "mtPinnedMeta", "mtV2Read", "mtAdult")) {
                         if (ls.has(sk) && !ls.isNull(sk)) {
                             val v = ls.get(sk)
                             srcObj.put(sk, if (v is String) v else v.toString())
