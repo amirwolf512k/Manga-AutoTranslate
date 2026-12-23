@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.628"
+APP_VER = "1.14.629"
 
 
 
@@ -7916,7 +7916,7 @@ function shelf(kind){
         if(sortBy==='oldBookmark')return (a.t||0)-(b.t||0);
         return Math.max((b.c.last&&b.c.last.uploaded)||0,b.newAt||0)-Math.max((a.c.last&&a.c.last.uploaded)||0,a.newAt||0);
       });
-      var per=(window.innerWidth<=820?8:24),pages=Math.max(1,Math.ceil(fl.length/per));
+      var per=(window.innerWidth<=820?18:24),pages=Math.max(1,Math.ceil(fl.length/per));
       if(libPage>=pages)libPage=pages-1;if(libPage<0)libPage=0;
       fl.slice(libPage*per,libPage*per+per).forEach(function(x){
         var wrap=h('div',{});
