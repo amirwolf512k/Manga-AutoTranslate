@@ -1382,6 +1382,77 @@ class LamaONNX:
         result[original_mask] = predicted[original_mask]
         return Image.fromarray(result)
 
+class _OVLamaSession:
+
+    def __init__(self, model_path: str, threads: int = 4):
+        import openvino as _ov
+        self._core = _ov.Core()
+        try:
+            _cdir = os.path.join(_model_cache_dir("rapidocr_models"), ".ov_cache")
+            os.makedirs(_cdir, exist_ok=True)
+            self._core.set_property({"CACHE_DIR": _cdir})
+        except Exception:
+            pass
+        _cfg = {
+            "PERFORMANCE_HINT": "LATENCY",
+            "NUM_STREAMS": "1",
+            "INFERENCE_NUM_THREADS": max(1, int(threads or 4)),
+            "ENABLE_CPU_PINNING": False,
+        }
+        self._cm = self._core.compile_model(model_path, "CPU", _cfg)
+        self._tls = threading.local()
+        self._in_names = [inp.any_name for inp in self._cm.inputs]
+        if len(self._in_names) < 2:
+            raise RuntimeError("OpenVINO LaMa inputs mismatch")
+
+    def get_providers(self):
+        return ["CPUExecutionProvider"]
+
+    def get_inputs(self):
+        class _Inp:
+            def __init__(self, name, shape):
+                self.name = name
+                self.shape = shape
+
+        return [
+            _Inp(self._in_names[0], [-1, 3, -1, -1]),
+            _Inp(self._in_names[1], [-1, 1, -1, -1]),
+        ]
+
+    def run(self, outs, feeds):
+        req = getattr(self._tls, "req", None)
+        if req is None:
+            req = self._cm.create_infer_request()
+            self._tls.req = req
+        res = req.infer(feeds)
+        return [np.array(next(iter(res.values())), copy=True)]
+
+
+def _make_ov_lama_session(model_path: str, threads: int = 4):
+    if _on_android():
+        return None
+    try:
+        import platform as _pf
+        if _pf.machine().lower() not in ("x86_64", "amd64", "x64"):
+            return None
+    except Exception:
+        return None
+    if str(os.environ.get("MANGA_LAMA_OV", "1") or "1").strip().lower() in (
+            "0", "off", "false", "no", "disabled"):
+        return None
+    try:
+        _t = time.time()
+        _s = _OVLamaSession(model_path, threads=threads)
+        try:
+            print(f"[TIME] lama-create={time.time() - _t:.1f}s "
+                  f"(OpenVINO CPU)", flush=True)
+        except Exception:
+            pass
+        return _s
+    except Exception:
+        return None
+
+
 class LamaMangaONNX:
 
     URL = ("https://github.com/amirwolf5122/Manga-AutoTranslate/"
@@ -1454,11 +1525,17 @@ class LamaMangaONNX:
                 self.ep_used = _resolve_lama_ep()
             except Exception:
                 self.ep_used = None
-        self.session = _make_ort_session(model_path, prefer_gpu=prefer_gpu,
-                                         threads=use_threads, ep=self.ep_used,
-                                         ep_ab=_is_auto_ep())
-        self.session, use_threads = _cpu_thread_fallback(
-            self.session, model_path, use_threads, allow_bump=True)
+        _ov_sess = None
+        if not prefer_gpu:
+            _ov_sess = _make_ov_lama_session(model_path, threads=use_threads)
+        if _ov_sess is not None:
+            self.session = _ov_sess
+        else:
+            self.session = _make_ort_session(model_path, prefer_gpu=prefer_gpu,
+                                             threads=use_threads, ep=self.ep_used,
+                                             ep_ab=_is_auto_ep())
+            self.session, use_threads = _cpu_thread_fallback(
+                self.session, model_path, use_threads, allow_bump=True)
         try:
             _aps = [str(p) for p in self.session.get_providers()]
             if _aps and all(p.lower().startswith("cpu") for p in _aps):

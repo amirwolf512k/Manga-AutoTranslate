@@ -6925,12 +6925,8 @@ class _MangaTranslatorBody_70:
                             continue
                         try:
                             if bool(self._is_non_english_script(_rt)):
-                                _vis = re.sub(r"\s+", "", _rt)
-                                if len(_vis) > 6:
-                                    continue
-                                _ne_short = True
-                            else:
-                                _ne_short = False
+                                continue
+                            _ne_short = False
                         except Exception:
                             _ne_short = False
                         try:
@@ -7193,8 +7189,7 @@ class _MangaTranslatorBody_70:
                 if _rc < _conf_min:
                     continue
                 try:
-                    if bool(self._is_non_english_script(_rt)) \
-                            and len(_vis) > 6:
+                    if bool(self._is_non_english_script(_rt)):
                         continue
                 except Exception:
                     pass

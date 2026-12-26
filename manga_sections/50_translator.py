@@ -434,7 +434,7 @@ class MangaTranslator:
             if _on_android():
                 print("[*] --gpu روی گوشی → lama.onnx.")
                 return True
-            print(f"[*] --gpu → big-LaMa فعال ({name or 'CUDA'}, {vram:.1f} GB).")
+            print(f"[*] --gpu → lama.onnx ({name or 'GPU'}).")
             return True
 
         if force_lama:
@@ -442,6 +442,11 @@ class MangaTranslator:
                 print("[*] --lama روی گوشی → lama.onnx.")
                 return True
             print("[*] --lama → پاک‌سازی big-LaMa فعال (روی CPU کندتر ولی تمیزتر).")
+            return True
+
+        if has_ort:
+            print("[*] پاک‌سازی پیش‌فرض با lama.onnx + flat (سبک و سریع). "
+                  "برای big-lama: --clean-method lama-big | برای OpenCV: --clean-method opencv")
             return True
 
         if has_cuda and (vram <= 0 or vram >= self._LAMA_MIN_VRAM_GB):
@@ -461,11 +466,6 @@ class MangaTranslator:
                 return False
             print("[*] دسکتاپ/وب → پاک‌سازی پیش‌فرض با big-lama.pt "
                   "(روی CPU کندتر ولی تمیزتر). برای غیرفعال‌سازی: --cpu")
-            return True
-
-        if has_ort:
-            print("[*] CPU → پاک‌سازی پیش‌فرض با lama.onnx + flat (سبک و سریع). "
-                  "برای big-lama: --clean-method lama-big | برای OpenCV: --clean-method opencv")
             return True
 
         print("[*] GPU نیست → OpenCV سریع. برای LaMa روی CPU: --lama")
@@ -1007,7 +1007,7 @@ class MangaTranslator:
                     prefer_gpu=self.use_gpu,
                     conf_thresh=self.det_confidence,
                     iou_thresh=0.45,
-                    threads=max(1, int(self.max_workers or 2)),
+                    threads=min(4, max(2, int(self.max_workers or 2), _available_cpu_cores() // 2)),
                     multi_scale=(self._ocr_backend_name == "rapidocr"),
                 )
             except Exception as e:
@@ -1105,9 +1105,9 @@ class MangaTranslator:
                         or "auto").strip().lower()
             if _backend == "auto":
                 _backend = {"lama-manga": "onnx", "lama-big": "torch"}.get(
-                    getattr(self, "clean_method", "") or "", "auto")
-            if _backend == "torch" or (_backend == "auto"
-                                       and _torch_available()):
+                    getattr(self, "clean_method", "") or "",
+                    "onnx" if ort is not None else "auto")
+            if _backend == "torch":
                 return None
             return LamaMangaONNX
         except Exception:
@@ -1122,11 +1122,12 @@ class MangaTranslator:
             try:
                 _t_wait = time.time()
                 _avail = self._available_ram_gb() or 0.0
-                if (not getattr(self, "use_gpu", False)) and _avail < 4.5:
+                _dml_wait = bool(getattr(self, "use_gpu", False) and not _cuda_ep_ready())
+                if ((not getattr(self, "use_gpu", False)) and _avail < 4.5) or _dml_wait:
                     while _extract_phase_active() and time.time() - _t_wait < 3600.0:
-                        time.sleep(0.3)
+                        time.sleep(0.2)
                 else:
-                    time.sleep(0.8)
+                    time.sleep(0.4)
                 _l = self._get_lama()
                 if _l is not None:
                     try:
@@ -1372,7 +1373,8 @@ class MangaTranslator:
                         or "auto").strip().lower()
             if _backend == "auto":
                 _backend = {"lama-manga": "onnx", "lama-big": "torch"}.get(
-                    getattr(self, "clean_method", "") or "", "auto")
+                    getattr(self, "clean_method", "") or "",
+                    "onnx" if ort is not None else "auto")
             if _backend == "onnx":
                 _want_torch = False
             elif _backend == "torch":
@@ -1395,8 +1397,15 @@ class MangaTranslator:
             if self._lama is None and self.use_lama:
                 try:
                     _thr = min(8, _available_cpu_cores())
+                    _lama_gpu = bool(self.use_gpu)
+                    if (_lama_gpu and not _on_android()
+                            and not _cuda_ep_ready()
+                            and str(os.environ.get("MANGA_LAMA_DML", "") or "").strip() != "1"
+                            and getattr(self, "device_pref", "auto") == "auto"
+                            and getattr(self, "clean_only", False)):
+                        _lama_gpu = False
                     self._lama = LamaMangaONNX(
-                        prefer_gpu=self.use_gpu,
+                        prefer_gpu=_lama_gpu,
                         threads=_thr,
                     )
                     try:
@@ -2245,7 +2254,11 @@ class MangaTranslator:
         langs = [str(x).lower().strip() for x in (getattr(self, "ocr_langs", None) or ["en"])]
         if "multi" in langs:
             return True, True, True, True
-        allow_en = any(l == "en" or l.startswith("en") for l in langs)
+        allow_en = any(
+            l == "en" or l.startswith("en") or l in (
+                "latin", "fr", "french", "de", "german", "es", "spanish",
+                "it", "italian", "pt", "portuguese", "nl", "dutch")
+            for l in langs)
         allow_ko = any(l == "ko" or l.startswith("ko") or l in ("korean", "hangul") for l in langs)
         allow_ja = any(l == "ja" or l.startswith("ja") or l in ("jp", "japanese") for l in langs)
         allow_zh = any(l in ("zh", "ch", "cn", "chinese") or l.startswith("zh") for l in langs)

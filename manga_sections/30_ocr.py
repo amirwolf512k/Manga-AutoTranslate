@@ -557,6 +557,53 @@ def _ov2_ar_wanted(lang):
                          "zh_tw", "zh-tw", "ko", "kr", "korean", "cn", "chin", "hangul", "multi"}
 
 
+def _ov2_ar_loop_noise(text: str, score: float) -> bool:
+    if not text or score >= 0.68 or len(text) < 20:
+        return False
+    toks = text.split()
+    if len(toks) >= 6:
+        from collections import Counter
+        top_n = Counter(toks).most_common(1)[0][1]
+        if top_n >= max(5, int(len(toks) * 0.55)):
+            return True
+    return False
+
+
+def _ov2_ar_script_allowed(text: str, allow_langs: set) -> bool:
+    if not text or not allow_langs or ("multi" in allow_langs):
+        return True
+    has_lat = has_ko = has_ja = has_han = has_ar = has_ru = False
+    for ch in text:
+        o = ord(ch)
+        if ch.isascii() and ch.isalpha():
+            has_lat = True
+        elif 0xAC00 <= o <= 0xD7AF or 0x1100 <= o <= 0x11FF or 0x3130 <= o <= 0x318F:
+            has_ko = True
+        elif 0x3040 <= o <= 0x30FF or 0x31F0 <= o <= 0x31FF or 0xFF65 <= o <= 0xFF9F:
+            has_ja = True
+        elif 0x4E00 <= o <= 0x9FFF or 0x3400 <= o <= 0x4DBF or 0xF900 <= o <= 0xFAFF:
+            has_han = True
+        elif 0x0600 <= o <= 0x06FF or 0x0750 <= o <= 0x077F:
+            has_ar = True
+        elif 0x0400 <= o <= 0x04FF:
+            has_ru = True
+    if not (has_lat or has_ko or has_ja or has_han or has_ar or has_ru):
+        return True
+    if has_ko and "ko" in allow_langs:
+        return True
+    if has_ja and "ja" in allow_langs:
+        return True
+    if has_han and ("ja" in allow_langs or "zh" in allow_langs):
+        return True
+    if has_ar and "ar" in allow_langs:
+        return True
+    if has_ru and "ru" in allow_langs:
+        return True
+    if has_lat and "en" in allow_langs:
+        return True
+    return False
+
+
 class _Ov2ArOcrEngine(_Ov2CtcOcrEngine):
     variant = "AR-INT8"
 
@@ -615,11 +662,20 @@ class _Ov2ArOcrEngine(_Ov2CtcOcrEngine):
             if len(rows) != len(pending):
                 raise ValueError("Incomplete OpenOCRv2 AR batch")
             for (key, indices), (text, score) in zip(pending.items(), rows):
+                sc_f = float(score) if np.isfinite(score) else 0.0
+                if _ov2_ar_loop_noise(text, sc_f):
+                    text, sc_f = "", 0.0
                 if len(cache) >= 96:
                     cache.pop(next(iter(cache)))
-                cache[key] = (text, float(score))
+                cache[key] = (text, sc_f)
                 for i in indices:
                     texts[i], scores[i] = cache[key]
+        _strict = getattr(self, "_strict_langs", None)
+        if _strict and not ("en" in _strict or "multi" in _strict):
+            if not any(_ov2_ar_script_allowed(t, _strict) and any(c.isalpha() and not c.isascii() for c in t) for t in texts if t):
+                for i, t in enumerate(texts):
+                    if t and not _ov2_ar_script_allowed(t, _strict):
+                        texts[i], scores[i] = "", 0.0
         return texts, scores
 
 
@@ -651,7 +707,7 @@ def _ov2_gpu_candidates():
     if "CUDAExecutionProvider" in _avail:
         _gpu_cands.append(("CUDA", ["CUDAExecutionProvider", "CPUExecutionProvider"], 16, False))
     if "DmlExecutionProvider" in _avail and os.name == "nt":
-        _gpu_cands.append(("DirectML", ["DmlExecutionProvider", "CPUExecutionProvider"], 8, True))
+        _gpu_cands.append(("DirectML", ["DmlExecutionProvider", "CPUExecutionProvider"], 16, True))
     return _gpu_cands
 
 
@@ -681,6 +737,106 @@ def _ov2_gpu_sessions(_det_p, _rec_p, _provs, _is_dml):
     return _det_s, _rec_s
 
 
+def _patch_ov2_ar_decoder(decoder):
+    if getattr(decoder, "_manga_fast_matmul", False):
+        return decoder
+    for _l in getattr(decoder, "layers", ()):
+        _l._inv_sq = np.float32(_l.size ** -0.5)
+    _inv_eps = np.float32(1e-6)
+
+    def _fast_decode(memory):
+        memory = np.ascontiguousarray(memory, dtype=np.float32)
+        if memory.ndim != 3 or memory.shape[2] != decoder.dim or not memory.shape[1]:
+            raise ValueError(f"Expected AR memory [B,N,{decoder.dim}], received {memory.shape}")
+        batch = len(memory)
+        if not batch:
+            return []
+        projected = [layer.project(memory) for layer in decoder.layers]
+        n_layers = len(decoder.layers)
+        cache = np.empty((n_layers, 2, batch, decoder.heads, decoder.limit, decoder.size), np.float32)
+        rows = np.arange(batch)
+        previous = np.full(batch, decoder.bos, dtype=np.int64)
+        pieces = [[] for _ in range(batch)]
+        confidence = np.zeros(batch, dtype=np.float64)
+        cos_all, sin_all = decoder.cos, decoder.sin
+        emb, vocab, out_norm = decoder.embedding, decoder.vocab, decoder.out_norm
+        layers = decoder.layers
+        chars_arr = decoder.characters
+        for step in range(decoder.limit):
+            x = emb[previous]
+            b = len(x)
+            c_st = cos_all[step]
+            s_st = sin_all[step]
+            for li in range(n_layers):
+                l = layers[li]
+                kv = projected[li]
+                past = cache[li]
+                xn = x * (l.n1 / np.sqrt(np.mean(x * x, axis=-1, keepdims=True) + _inv_eps))
+                qkv = (xn @ l.qkv).reshape(b, 3, l.heads, l.size)
+                qk = qkv[:, :2]
+                ev = qk[..., ::2]
+                od = qk[..., 1::2]
+                q = np.empty((b, l.heads, l.size), np.float32)
+                q[..., ::2] = ev[:, 0] * c_st - od[:, 0] * s_st
+                q[..., 1::2] = ev[:, 0] * s_st + od[:, 0] * c_st
+                k_past = past[0, :b]
+                v_past = past[1, :b]
+                k_past[:, :, step, ::2] = ev[:, 1] * c_st - od[:, 1] * s_st
+                k_past[:, :, step, 1::2] = ev[:, 1] * s_st + od[:, 1] * c_st
+                v_past[:, :, step] = qkv[:, 2]
+                sc = np.matmul(q[:, :, None, :], k_past[:, :, :step + 1].swapaxes(-1, -2))[:, :, 0, :]
+                sc *= l._inv_sq
+                sc -= sc.max(-1, keepdims=True)
+                np.exp(sc, out=sc)
+                sc /= sc.sum(-1, keepdims=True)
+                att = np.matmul(sc[:, :, None, :], v_past[:, :, :step + 1])[:, :, 0, :].reshape(b, -1)
+                x = x + att @ l.proj
+                xn = x * (l.n2 / np.sqrt(np.mean(x * x, axis=-1, keepdims=True) + _inv_eps))
+                qc = (xn @ l.q).reshape(b, l.heads, l.size)
+                sc2 = np.matmul(qc[:, :, None, :], kv[0].swapaxes(-1, -2))[:, :, 0, :]
+                sc2 *= l._inv_sq
+                sc2 -= sc2.max(-1, keepdims=True)
+                np.exp(sc2, out=sc2)
+                sc2 /= sc2.sum(-1, keepdims=True)
+                att2 = np.matmul(sc2[:, :, None, :], kv[1])[:, :, 0, :].reshape(b, -1)
+                x = x + att2 @ l.cross
+                xn = x * (l.n3 / np.sqrt(np.mean(x * x, axis=-1, keepdims=True) + _inv_eps))
+                pair = xn @ l.up
+                h2 = pair.shape[1] // 2
+                gate = pair[:, :h2]
+                up = pair[:, h2:]
+                x = x + ((gate / (1.0 + np.exp(-np.clip(gate, -80.0, 80.0)))) * up) @ l.down
+            xo = x * (out_norm / np.sqrt(np.mean(x * x, axis=-1, keepdims=True) + _inv_eps))
+            logits = xo @ vocab
+            ids_out = np.argmax(logits, axis=1)
+            best = logits[np.arange(len(ids_out)), ids_out]
+            if not np.isfinite(best).all():
+                raise ValueError("Nonfinite AR decoder scores")
+            keep = np.flatnonzero(ids_out)
+            if not len(keep):
+                break
+            logits -= best[:, None]
+            np.exp(logits, out=logits)
+            scores = 1.0 / logits.sum(axis=1)
+            for pos in keep:
+                r = rows[pos]
+                pieces[r].append(chars_arr[ids_out[pos]])
+                confidence[r] += scores[pos]
+            if len(keep) < len(rows):
+                cache[:, :, :len(keep), :, :step + 1] = cache[:, :, keep, :, :step + 1]
+                projected = [kv[:, keep] for kv in projected]
+                rows = rows[keep]
+                previous = ids_out[keep]
+            else:
+                previous = ids_out
+        return [("".join(chars_l), float(sc / len(chars_l)) if chars_l else float("nan"))
+                for chars_l, sc in zip(pieces, confidence)]
+
+    decoder.__call__ = _fast_decode
+    decoder._manga_fast_matmul = True
+    return decoder
+
+
 def _build_ov2_ar_engine(mdir, lang, det_speed, gpu=None):
     import json
     _ensure_ov2_ar_runtime()
@@ -695,13 +851,21 @@ def _build_ov2_ar_engine(mdir, lang, det_speed, gpu=None):
     threads = min(4, _available_cpu_cores())
     with open(meta, encoding="utf-8") as f:
         config = json.load(f)
-    # Width buckets from the pinned AR model keep short lines in one batch.
-    widths = [64]*2 + [128]*3 + [256]*5 + [384]*3 + [512]*5 + [640]*2
-    latin = lang in ("en", "english", "latin")
+    is_dml = bool(gpu and gpu[3])
+    if is_dml:
+        widths = [64]*2 + [112, 160, 192] + [240]*2 + [304]*2 + [336] + [368]*2 + [416] + [496]*3 + [528]*2 + [624]*2
+    else:
+        widths = [64]*2 + [32 * r for r in range(3, 21)]
+    _lang_parts = [p.strip().lower() for p in re.split(r"[,+\s]+", str(lang or "en")) if p.strip()]
+    latin = set(_lang_parts) <= {"en", "english", "latin", "fr", "french", "de", "german",
+                                 "es", "spanish", "it", "italian", "pt", "portuguese"}
     if latin:
         # Keep the original aspect ratio for medium Latin text instead of
         # stretching e.g. a 6:1 crop to 8:1.
         widths[2:7] = [96, 128, 160, 192, 224]
+    det_backend = "ort"
+    det_input = ""
+    rec_bs = 16 if gpu else 12
     if gpu:
         label, providers, _, is_dml = gpu
         det_session, rec_session = _ov2_gpu_sessions(det_path, model, providers, is_dml)
@@ -709,39 +873,79 @@ def _build_ov2_ar_engine(mdir, lang, det_speed, gpu=None):
         rec_input = rec_session.get_inputs()[0].name
 
         def encoder(batch):
+            if is_dml:
+                with _DML_RUN_LOCK:
+                    return rec_session.run(None, {rec_input: batch})[0]
             return rec_session.run(None, {rec_input: batch})[0]
 
         backend = "ORT-" + label
     else:
-        det = Ort(det_path, threads)
-        det_session, det_input = det.session, det.input
+        det_session = None
         try:
             import openvino as ov
-            encoder = OV(ov.Core(), model, threads)
+            _core = ov.Core()
+            try:
+                _ov_cache = os.path.join(mdir, ".ov_cache")
+                os.makedirs(_ov_cache, exist_ok=True)
+                _core.set_property({"CACHE_DIR": _ov_cache})
+            except Exception:
+                pass
+            encoder = OV(_core, model, threads)
             encoder(np.zeros((1, 3, 32, 64), np.float32))
             backend = "OpenVINO"
+            try:
+                _ov_cfg = {"PERFORMANCE_HINT": "LATENCY", "NUM_STREAMS": "1",
+                           "INFERENCE_NUM_THREADS": int(threads),
+                           "ENABLE_CPU_PINNING": False}
+                det_session = _core.compile_model(det_path, "CPU", _ov_cfg)
+                det_backend = "openvino"
+            except Exception:
+                det_session = None
         except (ImportError, OSError, RuntimeError, ValueError, AttributeError, TypeError):
             encoder = Ort(model, threads)
             backend = "ORT-CPU"
-    rec = Recognizer("ar", encoder, config, load_file(decoder), widths, 8, 1)
+        if det_session is None:
+            det = Ort(det_path, threads)
+            det_session, det_input = det.session, det.input
+    rec = Recognizer("ar", encoder, config, load_file(decoder), widths, rec_bs, threads)
     d = rec.decoder
     # Mixed scripts, brand names and acronyms occur in CJK dialogue.
-    # Only compact a Latin-only request. Preserve EOS (0) and remap BOS.
-    if latin:
-        ids = _ov2_ctc_lang_indices(d.characters[:d.bos], lang)
-        d.characters = [d.characters[i] for i in ids]
-        d.vocab = np.ascontiguousarray(d.vocab[:, ids])
-        d.embedding = np.ascontiguousarray(d.embedding[[*ids, d.bos]])
-        d.bos = len(ids)
+    # Keep +en for CJK compaction and preserve EOS (0) with remapped BOS.
+    _voc_spec = lang if latin else (str(lang or "multi") + "+en" if not ({"multi", "all", "auto"} & set(_lang_parts)) else "multi")
+    if _voc_spec != "multi":
+        ids = _ov2_ctc_lang_indices(d.characters[:d.bos], _voc_spec)
+        if len(ids) < d.bos:
+            d.characters = [d.characters[i] for i in ids]
+            d.vocab = np.ascontiguousarray(d.vocab[:, ids])
+            d.embedding = np.ascontiguousarray(d.embedding[[*ids, d.bos]])
+            d.bos = len(ids)
+    _patch_ov2_ar_decoder(d)
     policy = det_speed or {}
     engine = _Ov2ArOcrEngine(
         det_session, None, [], range(d.bos),
         limit_side_len=policy.get("Det.limit_side_len", 960),
         limit_type=policy.get("Det.limit_type", "max"),
-        backend="ort", det_in_name=det_input, backend_label=backend)
+        backend=det_backend, det_in_name=det_input, backend_label=backend)
     engine._ar = rec
-    engine._japanese = bool({"ja", "jp", "japanese", "japan"} &
-                            set(re.split(r"[,+\s]+", str(lang).lower())))
+    engine._japanese = bool({"ja", "jp", "japanese", "japan"} & set(_lang_parts))
+    _sl = set()
+    for _lp in _lang_parts:
+        if _lp in ("multi", "all", "auto"):
+            _sl.add("multi")
+        elif _lp in ("en", "english", "latin", "fr", "french", "de", "german", "es", "spanish", "it", "italian", "pt", "portuguese"):
+            _sl.add("en")
+        elif _lp in ("ja", "jp", "japan", "japanese"):
+            _sl.add("ja")
+        elif _lp in ("ko", "kr", "korean", "hangul"):
+            _sl.add("ko")
+        elif _lp in ("zh", "ch", "chinese", "ch_sim", "zh_hans", "zh_hant", "zh-tw", "zh_tw", "chin", "cn"):
+            _sl.add("zh")
+        elif _lp in ("ar", "fa", "arabic", "persian"):
+            _sl.add("ar")
+        elif _lp in ("ru", "cyrillic", "russian"):
+            _sl.add("ru")
+    if _sl and "multi" not in _sl:
+        engine._strict_langs = _sl
     if gpu:
         engine.variant = "AR-FP16"
         engine._cpu_args = (mdir, lang, det_speed)

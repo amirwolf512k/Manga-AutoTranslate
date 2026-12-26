@@ -72,13 +72,6 @@ class _MangaTranslatorBody_85:
             or (has_han and (allow_ja or allow_zh))
         )
         if not allowed_any and (has_latin or has_hangul or has_kana or has_han):
-            if has_latin and not (has_hangul or has_kana or has_han):
-                try:
-                    latin = re.sub(r"[^A-Za-z]", "", str(text))
-                    if len(latin) >= 3 and any(c in "AEIOUaeiou" for c in latin):
-                        return False
-                except Exception:
-                    pass
             return True
         return False
 

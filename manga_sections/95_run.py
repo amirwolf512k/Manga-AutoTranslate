@@ -1610,7 +1610,7 @@ class _MangaTranslatorBody_95:
         # Short jobs often finish with flat fills before native model startup.
         # These use lazy loading only if a region actually needs LaMa.
         try:
-            if len(pending) > 3:
+            if len(pending) >= 1 and not getattr(self, "clean_only", False):
                 self.preload_lama_async()
         except Exception:
             pass
