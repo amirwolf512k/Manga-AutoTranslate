@@ -819,6 +819,18 @@ class _MangaTranslatorBody_80:
         except Exception:
             pass
 
+    @staticmethod
+    def _flash_lite_dialogue_model(model):
+        name = str(model or "").strip().lower().removeprefix("models/")
+        return name in ("gemini-3.1-flash-lite", "gemini-3.5-flash-lite")
+
+    def _chapter_thinking_level(self, model, count, short_default="high"):
+        if getattr(self, "retouch_mode", False):
+            return "low"
+        if self._flash_lite_dialogue_model(model):
+            return "high"
+        return "low" if count >= 80 else short_default
+
     def _translate_with_gemini(self, user_prompt: str, system_instruction: str,
                                *, structured: bool = True,
                                timeout: float = None,
@@ -850,6 +862,8 @@ class _MangaTranslatorBody_80:
                       f"{_auto_tok:,} بالا رفت تا پاسخِ JSON بریده نشود.")
                 _mtok = _auto_tok
             if _mtok and _mtok >= 1024:
+                if self._flash_lite_dialogue_model(self._thread_model()):
+                    _mtok = min(_mtok, 65536)
                 config_args["max_output_tokens"] = _mtok
             if getattr(self, "safety_settings", False) \
                     and getattr(self, "_sbn_ok", True):
@@ -876,9 +890,7 @@ class _MangaTranslatorBody_80:
 
                     _n_dlg = len(re.findall(
                         r'\[\s*\d+\s*,\s*"', user_prompt or ""))
-                    _think = "low" if (
-                        _n_dlg >= 80 or getattr(self, "retouch_mode", False)
-                    ) else "high"
+                    _think = self._chapter_thinking_level(self._thread_model(), _n_dlg)
                     config_args["thinking_config"] = \
                         genai_types.ThinkingConfig(thinking_level=_think)
                 except Exception:
@@ -1026,8 +1038,7 @@ class _MangaTranslatorBody_80:
         else:
             try:
                 _n_dlg = len(re.findall(r'\[\s*\d+\s*,\s*"', user_prompt or ""))
-                if _n_dlg >= 80:
-                    _th_lvl = "low"
+                _th_lvl = self._chapter_thinking_level(model, _n_dlg, short_default=None)
             except Exception:
                 pass
 
@@ -1798,52 +1809,33 @@ class _MangaTranslatorBody_80:
         return t.strip()
 
     def _style_ref_samples(self):
-        try:
-            store = getattr(self, "_chapter_style_samples", None) or []
-            out = []
-            for src, fa in store:
-                src = str(src or "").strip()
-                fa = str(fa or "").strip()
-                if not src or not fa or fa == src:
-                    continue
-                if fa.startswith("[") and fa.endswith("]"):
-                    continue
-                out.append((src, fa))
-                if len(out) >= 10:
-                    break
-            return out
-        except Exception:
-            return []
+        # Keep the opening voices alongside recent replies, including on resume.
+        samples = list(getattr(self, "_chapter_style_samples", ()) or ())
+        return samples if len(samples) <= 6 else samples[:3] + samples[-3:]
 
     def _note_style_samples(self, regions) -> None:
-        try:
-            store = getattr(self, "_chapter_style_samples", None)
-            if store is None:
-                store = self._chapter_style_samples = []
-            seen = set((s, f) for s, f in store)
-            for r in regions or []:
-                try:
-                    src = str(getattr(r, "source_text", "") or "").strip()
-                    fa = str(getattr(r, "translated_text", "") or "").strip()
-                except Exception:
-                    continue
-                if not src or not fa or fa == src:
-                    continue
-                if fa.startswith("[") and fa.endswith("]"):
-                    continue
-                if len(fa) < 4 or len(fa) > 200 or len(src) > 200:
-                    continue
-                if self._fa_style_verdict(fa) == "bookish":
-                    continue
-                key = (src, fa)
-                if key in seen:
-                    continue
-                seen.add(key)
-                store.append((src, fa))
-            if len(store) > 24:
-                del store[:len(store) - 24]
-        except Exception:
-            pass
+        # Only use actual chapter dialogue. No fixed expressions or substitutions.
+        samples = list(getattr(self, "_chapter_style_samples", ()) or ())
+        # Repeated streaming callbacks may replay the whole prefix. Move a
+        # replayed recent line to the end without rotating out the opening.
+        opening = dict(samples[:3])
+        recent = dict(samples[3:])
+        for r in regions or ():
+            src = str(getattr(r, "source_text", "") or "").strip()
+            fa = str(getattr(r, "translated_text", "") or "").strip()
+            if (not src or src == fa or len(src) > 120 or len(fa) > 120
+                    or getattr(r, "kind", "dialogue") != "dialogue"
+                    or getattr(r, "no_touch", False) or len(fa.split()) < 4
+                    or not re.search(r"[آ-ی]", fa) or self._is_censored_translation(fa)):
+                continue
+            if len(opening) < 3 or src in opening:
+                opening[src] = fa
+            else:
+                recent.pop(src, None)
+                recent[src] = fa
+                if len(recent) > 3:
+                    del recent[next(iter(recent))]
+        self._chapter_style_samples = list(opening.items()) + list(recent.items())
 
     @staticmethod
     def _fa_style_verdict(text: str) -> str:
@@ -3380,8 +3372,9 @@ class _MangaTranslatorBody_80:
                     print(f"    [*] {len(missing) - len(_missing_u)} متنِ تکراری "
                           f"→ فقط یک‌بار در نجاتِ دسته‌ای")
                 pages, region_page = self._mt_pages_payload(_missing_u)
-                _sref0 = self._style_ref_samples()[:10]
-                p_batch = mt_user_prompt(_rules0, pages, _jp0, style_ref=_sref0)
+                p_batch = mt_user_prompt(
+                    _rules0, pages, _jp0, style_ref=self._style_ref_samples(),
+                    context=self._glossary_prompt_block() + self._brief_prompt_block())
                 if _round == 1:
                     print(f"    {_total_missing} حبابِ بدونِ ترجمه — نجاتِ دسته‌ای "
                           f"در یک درخواست…")

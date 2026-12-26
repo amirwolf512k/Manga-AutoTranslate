@@ -107,7 +107,7 @@ class _MangaTranslatorBody_95:
             except Exception:
                 _mt = "mt-"
             parts = [
-                "t2", prov, mdl, ab, pm,
+                "t3", prov, mdl, ab, pm,
                 (_hl.sha256(instr.encode("utf-8", "ignore")).hexdigest()[:12]
                  if instr else "-"),
                 "fake" if fake else "real",
@@ -426,6 +426,11 @@ class _MangaTranslatorBody_95:
 
     def _run_impl(self, input_path: str, output_path: str,
                   resume: bool = True, clean_old: bool = True) -> None:
+        # A translator may be reused across several chapter jobs.
+        self._chapter_style_samples = []
+        self._brief_corpus = []
+        self._chapter_brief = ""
+        self._style_retry_mode = self._style_retried = False
         self._extraction_done = False
         _set_extract_phase(True)
         _t_run = time.time()

@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.633"
+APP_VER = "1.14.634"
 
 
 
@@ -3018,7 +3018,7 @@ def _trans_sig_of(provider, model, api_base, prompt_mode,
         except Exception:
             _mt = "mt-"
         parts = [
-            "t2", prov, mdl, ab, pm,
+            "t3", prov, mdl, ab, pm,
             (_hl.sha256(instr.encode("utf-8", "ignore")).hexdigest()[:12]
              if instr else "-"),
             "fake" if fake else "real",
