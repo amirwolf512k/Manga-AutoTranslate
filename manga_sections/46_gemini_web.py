@@ -268,11 +268,11 @@ class GeminiWebClient:
         return urllib.parse.urlencode(form), req_uuid
 
     def chat_stream(self, prompt: str, model: str = "gemini-3.6-flash",
-                    timeout: float = 120.0, think_override=None):
+                    timeout: float = 120.0, think_override=None, single_request=False):
         resolved = _gw_resolve_model(model, think_override=think_override)
         to = max(30.0, float(timeout or 120.0))
         last_err = None
-        for attempt in range(3):
+        for attempt in range(1 if single_request else 3):
             force_boot = (attempt > 0)
             try:
                 sess, bl, xsrf = self._ensure_boot(force=force_boot, timeout=20.0)

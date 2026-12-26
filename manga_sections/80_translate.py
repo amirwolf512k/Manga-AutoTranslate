@@ -819,17 +819,10 @@ class _MangaTranslatorBody_80:
         except Exception:
             pass
 
-    @staticmethod
-    def _flash_lite_dialogue_model(model):
-        name = str(model or "").strip().lower().removeprefix("models/")
-        return name in ("gemini-3.1-flash-lite", "gemini-3.5-flash-lite")
-
-    def _chapter_thinking_level(self, model, count, short_default="high"):
-        if getattr(self, "retouch_mode", False):
-            return "low"
-        if self._flash_lite_dialogue_model(model):
-            return "high"
-        return "low" if count >= 80 else short_default
+    def _single_chapter_stream(self):
+        """One generation attempt per chapter, including incomplete streams."""
+        return (getattr(self, "chapter_one_request", False)
+                and not getattr(self, "retouch_mode", False))
 
     def _translate_with_gemini(self, user_prompt: str, system_instruction: str,
                                *, structured: bool = True,
@@ -862,9 +855,7 @@ class _MangaTranslatorBody_80:
                       f"{_auto_tok:,} بالا رفت تا پاسخِ JSON بریده نشود.")
                 _mtok = _auto_tok
             if _mtok and _mtok >= 1024:
-                if self._flash_lite_dialogue_model(self._thread_model()):
-                    _mtok = min(_mtok, 65536)
-                config_args["max_output_tokens"] = _mtok
+                config_args["max_output_tokens"] = min(_mtok, 65536)
             if getattr(self, "safety_settings", False) \
                     and getattr(self, "_sbn_ok", True):
                 try:
@@ -885,12 +876,7 @@ class _MangaTranslatorBody_80:
                 config_args["response_schema"] = MT_JSON_SCHEMA
             if getattr(self, "deep_thinking", True):
                 try:
-
-
-
-                    _n_dlg = len(re.findall(
-                        r'\[\s*\d+\s*,\s*"', user_prompt or ""))
-                    _think = self._chapter_thinking_level(self._thread_model(), _n_dlg)
+                    _think = "low" if getattr(self, "retouch_mode", False) else "high"
                     config_args["thinking_config"] = \
                         genai_types.ThinkingConfig(thinking_level=_think)
                 except Exception:
@@ -945,7 +931,7 @@ class _MangaTranslatorBody_80:
 
 
 
-                    for _stream_try in range(2):
+                    for _stream_try in range(1 if self._single_chapter_stream() else 2):
                         _parts = []
                         try:
                             self._mt_stream_calls = int(getattr(
@@ -989,7 +975,7 @@ class _MangaTranslatorBody_80:
                         raise RuntimeError("پاسخ خالی از Gemini دریافت شد.")
                     return text
                 except Exception as _ge:
-                    if _cfg is not config or config_nc is None \
+                    if self._single_chapter_stream() or _cfg is not config or config_nc is None \
                             or not _cap_reject(_ge):
                         raise
                     print("    [!] سقفِ توکنِ خروجی سرویس پذیرفت — "
@@ -1036,11 +1022,7 @@ class _MangaTranslatorBody_80:
         elif not getattr(self, "deep_thinking", True):
             _th_lvl = "minimal"
         else:
-            try:
-                _n_dlg = len(re.findall(r'\[\s*\d+\s*,\s*"', user_prompt or ""))
-                _th_lvl = self._chapter_thinking_level(model, _n_dlg, short_default=None)
-            except Exception:
-                pass
+            _th_lvl = "high"
 
         _ais_to = max(
             120.0,
@@ -1057,6 +1039,7 @@ class _MangaTranslatorBody_80:
                     top_p=_top_p, top_k=64,
                     timeout=_ais_to,
                     thinking_level=_th_lvl,
+                    single_request=self._single_chapter_stream(),
                     skip_meta_fetch=bool(getattr(self, "retouch_mode", False))):
                 if on_item is not None:
                     try:
@@ -1099,7 +1082,7 @@ class _MangaTranslatorBody_80:
             last = {}
             for last in cl.chat_stream(
                     _combined, model=model, timeout=_gf_to,
-                    think_override=_th_ov):
+                    think_override=_th_ov, single_request=self._single_chapter_stream()):
                 if on_item is not None:
                     try:
                         self._salvage_stream_pages(
@@ -1267,6 +1250,8 @@ class _MangaTranslatorBody_80:
                         _lv_store[_lv_key] = _lvl
                     return resp
                 except Exception as _e:
+                    if self._single_chapter_stream():
+                        raise
                     _k2 = _strip_unsupported(kw, str(_e))
                     if _k2 is not None:
                         kw = _k2
@@ -1378,7 +1363,7 @@ class _MangaTranslatorBody_80:
                                          or "unrecognized" in _ss
                                          or "not allowed" in _ss)
                 ) or "does not support" in _ss or "not supported" in _ss
-                if not _stream_broken:
+                if self._single_chapter_stream() or not _stream_broken:
                     raise
                 print(f"    [!] استریم روی {model} ممکن نشد — مسیرِ عادی.")
 
@@ -1532,7 +1517,11 @@ class _MangaTranslatorBody_80:
                     extract_delta=_ext, timeout_s=timeout, on_item=on_item)
                 if text_s and text_s.strip():
                     return text_s
+                if self._single_chapter_stream():
+                    raise RuntimeError("Empty translation stream")
             except Exception as _se:
+                if self._single_chapter_stream():
+                    raise
                 if "stream" not in str(_se).lower():
                     raise
         data = self._raw_api_post_text(url, {}, payload,
@@ -1605,7 +1594,11 @@ class _MangaTranslatorBody_80:
                     extract_delta=_ext, timeout_s=timeout, on_item=on_item)
                 if text_s and text_s.strip():
                     return text_s
+                if self._single_chapter_stream():
+                    raise RuntimeError("Empty translation stream")
             except Exception as _se:
+                if self._single_chapter_stream():
+                    raise
                 if "stream" not in str(_se).lower():
                     raise
         data = self._raw_api_post_text(url, headers, payload,
@@ -1689,7 +1682,11 @@ class _MangaTranslatorBody_80:
                     extract_delta=_ext, timeout_s=timeout, on_item=on_item)
                 if text_s and text_s.strip():
                     return text_s
+                if self._single_chapter_stream():
+                    raise RuntimeError("Empty translation stream")
             except Exception as _se:
+                if self._single_chapter_stream():
+                    raise
                 if "404" not in str(_se) and "405" not in str(_se):
                     raise
         data = self._raw_api_post_text(url, headers, payload,
@@ -2308,7 +2305,7 @@ class _MangaTranslatorBody_80:
         self._pick_random_api_key(reason="ترجمه صفحه")
         self._cascade_full_cycles = 0
         self._same_model_timeout_retries = 0
-        if self._model_cascade:
+        if self._model_cascade and not self._single_chapter_stream():
             good = (getattr(self, "_last_good_model", "") or "").strip()
             if good and good in self._model_cascade:
                 idx = self._model_cascade.index(good)
@@ -2332,7 +2329,7 @@ class _MangaTranslatorBody_80:
             r.source_text = self._fix_ocr_text(uncensor_swears(r.source_text or ""))
             if r.source_text and len(self._brief_corpus) < 400:
                 self._brief_corpus.append(r.source_text)
-        if getattr(self, "story_brief_enabled", False):
+        if not self._single_chapter_stream() and getattr(self, "story_brief_enabled", False):
             self._build_chapter_brief(self._brief_corpus)
 
         try:
@@ -2448,6 +2445,8 @@ class _MangaTranslatorBody_80:
                 pass
             pending = [r for r in regions if not (r.translated_text or "").strip()]
             self._note_style_samples(regions)
+            if self._single_chapter_stream():
+                break
             try:
                 if self._style_retry_bookish(regions):
                     pending = [r for r in regions
@@ -2473,7 +2472,7 @@ class _MangaTranslatorBody_80:
             MangaTranslator._fanout_duplicate_translations(regions)
         except Exception:
             pass
-        if (not getattr(self, "_ais_fatal_err", "")
+        if (not self._single_chapter_stream() and not getattr(self, "_ais_fatal_err", "")
                 and any(not (r.translated_text or "").strip() for r in regions)):
             try:
                 if self._force_translate_missing(regions):
@@ -2544,14 +2543,15 @@ class _MangaTranslatorBody_80:
                 _out += self._STYLE_RETRY_NOTE
             return _out
 
-        for attempt in range(1, self.max_retries + 1):
+        once = self._single_chapter_stream()
+        for attempt in range(1, (1 if once else self.max_retries) + 1):
             if stop_requested():
                 raise JobCancelled("لغو توسط کاربر")
             _attempt_cell[0] = attempt
             try:
                 user_prompt = _make_prompt()
 
-                if self.provider_type == "gemini" and self._is_bad_translate_model(self.model_name):
+                if not once and self.provider_type == "gemini" and self._is_bad_translate_model(self.model_name):
                     print(f"    [!] رد مدل نامناسب ترجمه: {self.model_name}")
                     if self._note_model_fail():
                         self._reset_model_cascade(reason="۳ بار مدل نامناسب")
@@ -2648,6 +2648,8 @@ class _MangaTranslatorBody_80:
                     self._parse_translation_response(
                         text, work_regions, _pctx.get("region_page"))
                 except json.JSONDecodeError as _jerr:
+                    if once:
+                        raise
                     _pos = int(getattr(_jerr, "pos", 0) or 0)
                     _txt_len = len(text or "")
                     _looks_cut = (_txt_len > 4000) and (
@@ -2727,7 +2729,7 @@ class _MangaTranslatorBody_80:
                         r.bubble_style = "normal"
 
                 missing = [r for r in work_regions if not (r.translated_text or "").strip()]
-                if missing and attempt < self.max_retries:
+                if not once and missing and attempt < self.max_retries:
                     print(f"    [!] {len(missing)} حباب بدون ترجمه؛ تلاش مجدد...")
                     work_regions = missing
                     continue
@@ -2752,6 +2754,8 @@ class _MangaTranslatorBody_80:
                     self._print_style_halves(regions)
                 except Exception:
                     pass
+                if once:
+                    return
                 try:
                     self._force_translate_missing(regions)
                 except JobCancelled:
@@ -2774,6 +2778,13 @@ class _MangaTranslatorBody_80:
                         pass
                 raise
             except Exception as e:
+                if once:
+                    save = getattr(self, "_on_partial_save", None)
+                    if callable(save) and any(r.translated_text for r in work_regions):
+                        save(work_regions)
+                    print(f"    [!] استریم ترجمه کامل نشد ({type(e).__name__}). "
+                          "برای ادامه، ترجمه را دوباره شروع کنید.")
+                    return
                 last_err = e
                 err_str = str(e).lower()
                 _es = str(e)

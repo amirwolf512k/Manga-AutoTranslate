@@ -55,11 +55,3 @@ class SpokenChapter(unittest.TestCase):
         self.assertIn("PLAIN TEXT OUTPUT ONLY", m.mt_plain_system_instruction())
         self.assertEqual(m.MT_JSON_SCHEMA["items"]["required"], ["filename", "translations"])
         self.assertIn(m._MT_VOICE, m.mt_system_instruction())
-
-    def test_long_chapter_preserves_deep_setting_for_flash_lite(self):
-        for model in ("gemini-3.1-flash-lite", "models/gemini-3.5-flash-lite"):
-            for count in (1, 79, 80, 253):
-                self.assertEqual(self.tr._chapter_thinking_level(model, count), "high")
-        self.assertEqual(self.tr._chapter_thinking_level("other", 253), "low")
-        self.tr.retouch_mode = True
-        self.assertEqual(self.tr._chapter_thinking_level("gemini-3.5-flash-lite", 1), "low")

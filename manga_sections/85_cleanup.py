@@ -613,6 +613,7 @@ class _MangaTranslatorBody_85:
                          "rx1": int(rx), "ry1": int(ry),
                          "rx2": int(rx + rw), "ry2": int(ry + rh),
                          "polys": polys, "has_ocr": has_ocr, "rid": int(getattr(r, "id", -1)),
+                         "cjk": bool(re.search(r"[ぁ-ヿ一-鿿가-힣]", getattr(r, "source_text", "") or "")),
                          "tilted": abs(getattr(r, "angle", 0) or 0) >= 4,
                          "kind": _kd,
                          "det_class": str(getattr(r, "det_class", "") or ""),
@@ -930,6 +931,12 @@ class _MangaTranslatorBody_85:
                         and abs(float(np.median(lft_v)) - float(np.median(rgt_v))) > _max_grad):
                     return None
             med = np.median(bgr_in, axis=0)
+            # A white majority inside an oversized mask is insufficient
+            # evidence for paper when its outer edge crosses colored art.
+            if med.min() >= 230 and cv2.countNonZero(m) > .45 * m.size:
+                outside = crop[Y1:Y2, X1:X2][ring != 0]
+                if len(outside) < 32 or np.mean(np.ptp(outside, axis=1) > 48) > .08:
+                    return None
             out = crop.copy()
             sel = m > 0
             out[Y1:Y2, X1:X2][sel] = np.rint(med).astype(np.uint8)
@@ -1047,37 +1054,138 @@ class _MangaTranslatorBody_85:
         """Estimate bright translucent paper from the margins of each text row."""
         l, t, r, b = bx
         x, y, w, h = cv2.boundingRect(core)
-        if w < 90 or h < 30 or min(x-l, y-t, r-x-w, b-y-h) < 14:
+        # The detector box can end right at the ink. Sample the untouched
+        # context outside that box, but write only inside the job bounds.
+        if w < 65 or h < 22 or gray.size > 3000000:
             return None
         view = gray[y:y+h:3, x:x+w:3]
-        if np.mean(view >= 205) < .56 or np.mean(view >= 251) < .13:
+        if np.mean(view >= 176) < .44 or not .045 < np.mean(view < 135) < .46:
             return None
-        mask = cv2.dilate(core, np.ones((11, 11), np.uint8))
+        pad = min(10, x-l, y-t, r-x-w, b-y-h)
+        if pad < 3 or min(x, gray.shape[1]-x-w) < pad+10:
+            return None
+        mask = cv2.dilate(core, np.ones((2*pad+1,)*2, np.uint8))
+        ring = cv2.subtract(cv2.dilate(mask, np.ones((11, 11), np.uint8)), mask)
+        border = crop[ring != 0]
+        if not len(border):
+            return None
+        if border.min() < 145:
+            # Spiked balloons can reach the corners of a rectangular OCR
+            # polygon. Grow only fully enclosed glyphs, away from the rim.
+            n, labels, stats, _ = cv2.connectedComponentsWithStats(cv2.inRange(gray, 0, 155))
+            hits = np.bincount(labels[core != 0], minlength=n)
+            take = hits >= .89 * stats[:, cv2.CC_STAT_AREA]
+            take[0] = False
+            if take.sum() < 5 or hits[take].sum() < .95 * hits[1:].sum():
+                return None
+            ink = take[labels].astype(np.uint8)
+            gap = cv2.distanceTransform(1-ink, cv2.DIST_L2, 5)
+            mask = cv2.inRange(gap, 0, 15)
+            # Close islands between adjacent glyphs so their shadows cannot
+            # survive in the counters or the spaces between words.
+            mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((21,21), np.uint8))
+            mask[:t] = mask[b:] = 0
+            mask[:, :l] = mask[:, r:] = 0
+            ring = cv2.subtract(cv2.dilate(mask, np.ones((7,7), np.uint8)), mask)
+            border = crop[ring != 0]
+            if not len(border) or border.min() < 145:
+                return None
+        # Reject artwork, colored lettering and any border crossing the mask.
+        if np.percentile(np.ptp(border[::3], axis=1), 98) > 40:
+            return None
+        bright = crop[y:y+h:3, x:x+w:3][view > 120]
+        if np.mean(np.ptp(bright, axis=1) > 46) > .035:
+            return None
         yy = np.flatnonzero(mask.any(axis=1))
         start = mask[yy].argmax(axis=1)
         end = mask.shape[1] - 1 - mask[yy, ::-1].argmax(axis=1)
+        if start.min() < 9 or end.max()+9 >= gray.shape[1]:
+            return None
         offsets = np.arange(2, 9)
         left = crop[yy[:, None], start[:, None]-offsets]
         right = crop[yy[:, None], end[:, None]+offsets]
-        if min(left.min(), right.min()) < 185:
+        if min(left.min(), right.min()) < 143:
             return None
         a = np.median(left, axis=1).astype(np.float32)
         z = np.median(right, axis=1).astype(np.float32)
-        if np.max(np.abs(a-z)) > 29 or np.ptp(np.vstack((a,z)), axis=0).max() < 10:
+        if np.max(np.abs(a-z)) > 52 or np.ptp(np.vstack((a,z)), axis=0).max() > 84:
             return None
-        # Only use this for a light outline on a darker, low-chroma field.
-        if max(np.ptp(a, axis=1).max(), np.ptp(z, axis=1).max()) > 12:
+        # Don't mask a line of art that continues out of the text.
+        n, ids, stats, _ = cv2.connectedComponentsWithStats(cv2.inRange(gray, 0, 145))
+        hits = np.bincount(ids[mask != 0], minlength=n)
+        area = stats[:, cv2.CC_STAT_AREA]
+        if np.any((hits[1:] > 4) & (hits[1:] < area[1:]*.9)):
             return None
-        rows = (a.mean(axis=1)+z.mean(axis=1)) < 490
-        if rows.sum() < 12:
+        if np.count_nonzero(hits[1:] >= 8) < 3:
             return None
-        letters = gray[yy[rows]][core[yy[rows]] != 0]
-        if not letters.size or np.mean(letters > 251) < .075:
+        # Keep hard horizontal separators continuous. On smooth paper,
+        # propagate all four margins at low resolution so changes in line
+        # width cannot create stripes in the reconstructed gradient.
+        field = None
+        if max(np.abs(np.diff(side, axis=0)).max() for side in (a, z)) < 14:
+            field = MangaTranslator._cc_paper_field(crop, mask, ring)
+        return mask, yy, start, end, a, z, field
+
+    @staticmethod
+    def _cc_paper_field(crop, mask, ring):
+        """Diffuse only measured paper colours, never the glyphs or nearby art."""
+        h, w = mask.shape
+        shape = (max(8, w//8), max(8, h//8))
+        known = (ring != 0).astype(np.float32)
+        weight = cv2.resize(known, shape, interpolation=cv2.INTER_AREA)
+        samples = cv2.resize(crop * known[..., None], shape, interpolation=cv2.INTER_AREA)
+        # Push the observed colors into the hole, then relax the boundaries.
+        levels = []
+        while min(weight.shape) > 3:
+            levels.append((samples, weight))
+            samples = cv2.pyrDown(samples)
+            weight = cv2.pyrDown(weight)
+        field = samples / np.maximum(weight[..., None], 1e-6)
+        field[weight <= 1e-6] = np.median(crop[ring != 0], axis=0)
+        for samples, weight in reversed(levels):
+            field = cv2.resize(field, weight.shape[::-1], interpolation=cv2.INTER_LINEAR)
+            fixed = weight > .025
+            data = samples[fixed] / weight[fixed, None]
+            for _ in range(6):
+                field = cv2.blur(field, (3, 3))
+                field[fixed] = data
+        return cv2.resize(field, (w,h), interpolation=cv2.INTER_LINEAR)
+
+    @staticmethod
+    def _cc_vertical_halo(crop, gray, core, bx):
+        """Detect white keylines around dark colored type on pale tinted art."""
+        x, y, w, h = cv2.boundingRect(core)
+        if h < 1.15*w or min(w,h) < 30:
             return None
+        n, ids, stats, _ = cv2.connectedComponentsWithStats(cv2.inRange(gray, 0, 144))
+        inside = np.bincount(ids[core != 0], minlength=n)
+        glyph = inside >= stats[:, cv2.CC_STAT_AREA] * .90
+        glyph[0] = False
+        ink = glyph[ids]
+        if ink.sum() < .045 * cv2.countNonZero(core):
+            return None
+        if np.median(np.ptp(crop[ink], axis=1)) < 22:
+            return None
+        dist = cv2.distanceTransform((~ink).astype(np.uint8), cv2.DIST_L2, 5)
+        outline = gray[(dist > 2) & (dist <= 6)]
+        if not outline.size or np.mean(outline >= 251) < .57:
+            return None
+        l, t, r, b = bx
+        pad = int(np.clip(w*.18, 8, 12))
+        mask = cv2.inRange(dist, 0, pad)
+        protected = ((ids != 0) & ~ink).astype(np.uint8)
+        mask[cv2.dilate(protected, np.ones((5, 5), np.uint8)) != 0] = 0
+        mask[:t] = mask[b:] = 0
+        mask[:, :l] = mask[:, r:] = 0
         ring = cv2.subtract(cv2.dilate(mask, np.ones((9, 9), np.uint8)), mask)
-        if gray[ring != 0].min() < 180:
+        paper = gray[ring != 0]
+        if (not paper.size or np.percentile(paper, 3) < 185 or
+                np.mean(paper >= 251) > .43 or np.mean(paper < 145) > .005):
             return None
-        return mask, yy, start, end, a, z
+        ring[gray < 170] = 0
+        if np.median(np.ptp(crop[ring != 0], axis=1)) > 40:
+            return None
+        return mask, MangaTranslator._cc_paper_field(crop, mask, ring)
 
     @staticmethod
     def _cc_plain_ink(crop, gray, core, coarse=False):
@@ -1425,6 +1533,15 @@ class _MangaTranslatorBody_85:
                 # their detector box even when the rim is far away.
                 coarse = (.5 * bh <= bw <= 2 * bh
                           and cv2.contourArea(polys[0]) >= .75 * bw * bh)
+            if job.get("has_ocr") and job.get("cjk"):
+                halo = self._cc_vertical_halo(crop, gray, m_tight, bx)
+                if halo is not None:
+                    mask, field = halo
+                    dest = out[y1:y2, x1:x2]
+                    method = self._cc_inpaint(dest, crop, crop, mask, mask, m_tight)
+                    sel = mask != 0
+                    dest[sel] = np.rint(field[sel] + np.clip(dest[sel]-field[sel], -4, 4)*.35)
+                    return method
             if job.get("has_ocr") and not coarse:
                 if bubble:
                     solid = self._cc_bubble_paper(crop, gray, m_tight, bx)
@@ -1440,18 +1557,20 @@ class _MangaTranslatorBody_85:
                                 return "lama"
                         out[y1:y2, x1:x2][erase != 0] = color
                         return "bgfill"
-                    if len(polys) > 1:
+                    if not job.get("tilted") or len(polys) > 1:
                         paper = self._cc_translucent_paper(crop, gray, m_tight, bx)
                         if paper is not None:
-                            mask, rows, start, end, a, z = paper
+                            mask, rows, start, end, a, z, field = paper
                             dest = out[y1:y2, x1:x2]
                             method = self._cc_inpaint(dest, crop, crop, mask, mask, m_tight)
                             iy, ix = np.nonzero(mask)
-                            k = np.searchsorted(rows, iy)
-                            weight = ((ix-start[k]) / np.maximum(1, end[k]-start[k]))[:, None]
-                            base = a[k] + weight * (z[k]-a[k])
-                            # Preserve faint texture but prevent the model from
-                            # reconstructing outlines or breaking a panel line.
+                            if field is None:
+                                k = np.searchsorted(rows, iy)
+                                weight = ((ix-start[k]) / np.maximum(1, end[k]-start[k]))[:, None]
+                                base = a[k] + weight * (z[k]-a[k])
+                            else:
+                                base = field[iy, ix]
+                            # Preserve faint texture without restoring the halo.
                             dest[iy, ix] = np.rint(base + np.clip(dest[iy, ix]-base, -4, 4)*.35)
                             return method
                 # Upright white titles may contain dark counters and colored

@@ -1756,7 +1756,7 @@ class MangaTranslator:
                   " — فقط همین‌ها استفاده می‌شوند.")
             return user_list
 
-        if getattr(self, "retouch_mode", False):
+        if self._single_chapter_stream() or getattr(self, "retouch_mode", False):
             static = self._static_fallback_models(primary or "gemini-3.5-flash-lite")
             kept = [m for m in static if m not in getattr(self, "_model_banned", set())]
             return kept or static
@@ -2022,7 +2022,8 @@ class MangaTranslator:
             timeout_s = float(getattr(self, "api_timeout", 30.0) or 30.0)
         if not hasattr(self, "_client_cache"):
             self._client_cache = {}
-        cache_key = (self.provider_type, key, int(timeout_s))
+        once = self._single_chapter_stream()
+        cache_key = (self.provider_type, key, int(timeout_s), once)
         if self.provider_type == "gemini":
             client = self._client_cache.get(cache_key)
             if client is None:
@@ -2030,6 +2031,8 @@ class MangaTranslator:
                     http_opts = None
                     if genai_types is not None and hasattr(genai_types, "HttpOptions"):
                         http_opts = genai_types.HttpOptions(timeout=int(timeout_s * 1000))
+                        if once and hasattr(genai_types, "HttpRetryOptions"):
+                            http_opts.retry_options = genai_types.HttpRetryOptions(attempts=1)
                     if http_opts is not None:
                         client = genai.Client(api_key=key, http_options=http_opts)
                     else:
@@ -2038,6 +2041,8 @@ class MangaTranslator:
                             http_options={"timeout": int(timeout_s * 1000)},
                         )
                 except Exception:
+                    if once:
+                        raise
                     client = genai.Client(api_key=key)
                 self._client_cache[cache_key] = client
             self.client = client
@@ -2058,6 +2063,7 @@ class MangaTranslator:
                 oc = OpenAI(
                     api_key=key,
                     base_url=self.api_base,
+                    max_retries=0 if once else 2,
                     timeout=timeout_s,
                 )
                 self._client_cache[cache_key] = oc

@@ -159,7 +159,7 @@ class _MangaTranslatorBody_95:
         return 4000 if os.getenv("MANGA_STRIP_HEIGHT") == "4000" else default
 
     def _ocr_cache_tag(self):
-        return "ocr6:%s:%s:%s:%s:%s:%s" % (
+        return "ocr7:%s:%s:%s:%s:%s:%s" % (
             getattr(getattr(self.ocr, "engine", None), "variant", "default"),
             self.repair_page_seams,
             self.det is not None, getattr(self.ocr, "_small_models", False),
@@ -167,7 +167,7 @@ class _MangaTranslatorBody_95:
 
     def _clean_model_signature(self):
         options = ("ALL", "CPU_SIDE", "PATCH_SIDE", "MIN_SIDE", "CPU_FAST", "NOFFT", "BACKEND")
-        return "mask8:" + ":".join(os.environ.get("MANGA_LAMA_" + k, "") for k in options)
+        return "mask9:" + ":".join(os.environ.get("MANGA_LAMA_" + k, "") for k in options)
 
     def _chapter_pipeline_sig(self, trans_sig: str) -> str:
         import hashlib as _hl
@@ -2226,7 +2226,7 @@ class _MangaTranslatorBody_95:
                     _account_chunk(chunk)
                     try:
                         with _tr_prog239_lock:
-                            _tr_prog["n"] += len(chunk)
+                            _tr_prog["n"] += sum(bool((r.translated_text or "").strip()) for r in chunk)
                             _n = _tr_prog["n"]
                             _t = max(int(global_id or 0), _n)
                         print(f"[*] ترجمه: {_n}/{_t} ناحیه",
@@ -2890,7 +2890,7 @@ class _MangaTranslatorBody_95:
                 if _pg is not None and _pg >= 0:
                     _empty_ids_before[getattr(_r, "id", -1)] = int(_pg)
             for _er_round in range(1, 4):
-                if (stop_requested() or quota_flag["dead"]
+                if (self._single_chapter_stream() or stop_requested() or quota_flag["dead"]
                         or getattr(self, "_ais_fatal_err", "")):
                     break
                 _empties = _collect_empty_dialogues()
@@ -2938,6 +2938,7 @@ class _MangaTranslatorBody_95:
                 _rerender_page_after_empty(int(_p))
 
         if (not getattr(self, "clean_only", False)
+                and not self._single_chapter_stream()
                 and not getattr(self, "fake_translate", False)):
             _rv_regions: List[TextRegion] = []
             for _p in sorted(extracted_map.keys()):

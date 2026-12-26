@@ -1446,7 +1446,7 @@ class AIStudioClient:
     def chat_stream(self, messages, model=_AIS_DEFAULT_MODEL, system=None,
                     temperature=1.0, max_output_tokens=32768,
                     top_p=0.95, top_k=64, timeout=420.0,
-                    thinking_level=None, skip_meta_fetch: bool = False):
+                    thinking_level=None, skip_meta_fetch: bool = False, single_request=False):
         if not skip_meta_fetch:
             self.benefit_tier()
         ext = self.ext_header()
@@ -1477,7 +1477,7 @@ class AIStudioClient:
             except _AisHttpError as e:
                 last_err = e
                 kind = self._err_kind(e)
-                if kind == "permission" and _try == 0:
+                if not single_request and kind == "permission" and _try == 0:
                     headers = self._base_headers("GenerateContent")
                     if ext:
                         headers["x-goog-ext-519733851-bin"] = ext
@@ -1674,7 +1674,7 @@ class AIStudioAutoClient:
     def chat_stream(self, messages, model=_AIS_DEFAULT_MODEL, system=None,
                     temperature=1.0, max_output_tokens=32768,
                     top_p=0.95, top_k=64, timeout=420.0,
-                    thinking_level=None, skip_meta_fetch: bool = False):
+                    thinking_level=None, skip_meta_fetch: bool = False, single_request=False):
         n = len(self._accounts)
         last_err = None
         cands = self._pick_candidates()
@@ -1700,7 +1700,7 @@ class AIStudioAutoClient:
                         max_output_tokens=max_output_tokens,
                         top_p=top_p, top_k=top_k, timeout=timeout,
                         thinking_level=thinking_level,
-                        skip_meta_fetch=skip_meta_fetch):
+                        skip_meta_fetch=skip_meta_fetch, single_request=single_request):
                     yield chunk
                 with self._lock:
                     self._index = idx
@@ -1708,7 +1708,7 @@ class AIStudioAutoClient:
             except (_AisHttpError, RuntimeError) as e:
                 last_err = e
                 kind = self._error_kind(e)
-                if not self._switchable(e):
+                if single_request or not self._switchable(e):
                     raise
                 with self._lock:
                     if kind in ("auth", "verify", "account_unsupported"):

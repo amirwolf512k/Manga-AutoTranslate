@@ -7396,6 +7396,23 @@ class _MangaTranslatorBody_70:
                     return True
             return False
 
+        def corner(box, rows):
+            # A tiny curved fragment in a corner can decode as an entire
+            # word. Compare it to the real lines, including diagonal rims.
+            if len(rows) < 2:
+                return False
+            x, y, w, h = box
+            left = min(a for a, b, c, d in rows)
+            right = max(a+c for a, b, c, d in rows)
+            top = min(b for a, b, c, d in rows)
+            bottom = max(b+d for a, b, c, d in rows)
+            scale = float(np.median([d for a, b, c, d in rows]))
+            return (max(w, h) <= .85*scale and w <= .13*(right-left)
+                    and min(abs(x-left), abs(x+w-right)) < .88*scale
+                    and min(abs(y-top), abs(y+h-bottom)) < .95*scale
+                    and all(min(x+w, a+c) <= max(x, a) or min(y+h, b+d) <= max(y, b)
+                            for a, b, c, d in rows))
+
         groups, singles = [], []
         for r in regions:
             if not bubble(r):
@@ -7403,7 +7420,8 @@ class _MangaTranslatorBody_70:
             polys = getattr(r, "ocr_polys", None) or []
             rects = [cv2.boundingRect(np.int32(q)) for q in polys]
             rows = [box for box in rects if box[2] >= 1.25 * box[3]]
-            if len(rects) == 1 and abs(r.angle or 0) >= 75 and len(r.source_text) <= 4:
+            if len(rects) == 1 and len(r.source_text) <= 9 and (
+                    abs(r.angle or 0) >= 40 or getattr(r, "angle_src", "") == "para"):
                 singles.append((r, rects[0]))
             if len(rows) < 2:
                 continue
@@ -7415,6 +7433,10 @@ class _MangaTranslatorBody_70:
             keep = []
             for i, text in enumerate(lines):
                 rotated = len(angles) == len(lines) and abs(angles[i]) >= 75
+                if (len(text.strip()) <= 9 and
+                        (text.strip().isdigit() or len(angles) == len(lines) and abs(angles[i]) > 25)
+                        and corner(rects[i], [a for a in rows if a != rects[i]])):
+                    continue
                 if not ((rotated or text.strip() in ("1", "|")) and edge(rects[i], rows)):
                     keep.append(i)
             if len(keep) == len(lines):
@@ -7430,7 +7452,8 @@ class _MangaTranslatorBody_70:
             x, y, w, h = r.rect
             for parent, rows in groups:
                 a, b, c, d = parent.rect
-                if x < a+c and x+w > a and y < b+d and y+h > b and edge(box, rows):
+                if (corner(box, rows) or (x < a+c and x+w > a and y < b+d and y+h > b
+                                          and edge(box, rows))):
                     drop.add(id(r))
                     break
         return [r for r in regions if id(r) not in drop]
@@ -7629,6 +7652,59 @@ class _MangaTranslatorBody_70:
             a, b, c, d = cv2.boundingRect(poly)
             r.rect = (min(a,x), min(b,y), max(a+c,x+w)-min(a,x), max(b+d,y+h)-min(b,y))
 
+    @staticmethod
+    def _protect_title_art(image, regions):
+        """Keep illustrated title lettering and its adjacent credit block intact."""
+        height, width = image.shape[:2]
+        # Credits splash pages contain a cover, decorative lettering and
+        # several tiny staff badges. Keep the entire splash as printed.
+        staff = sum(bool(re.match(r"^(?:PR|TL|TS|RD|CL|QC)\s*[|:]",
+                                  (r.source_text or "").strip(), re.I)) for r in regions)
+        if height <= 1.5*width and staff >= 3 and any(r.kind == "promo" for r in regions):
+            for r in regions:
+                r.kind, r.no_touch = "promo", True
+            return
+        credits = []
+        for r in regions:
+            words = (r.source_text or "").lower()
+            if (re.search(r"\b(?:original (?:story|work)|storyboards?|illustrated by)\b", words)
+                    and re.search(r"\b(?:art|artist|storyboards?|adaptation|illustration)\b", words)
+                    and len(getattr(r, "ocr_polys", ()) or ()) >= 2):
+                credits.append(r)
+        for r in regions:
+            if r.kind != "dialogue":
+                continue
+            x, y, w, h = map(int, r.rect)
+            # A border or emblem can produce one implausibly short word.
+            # Do not let a low-confidence read paint over the illustration.
+            word = (r.source_text or "").strip()
+            if (getattr(r, "no_touch", False) or
+                    (len(word) <= 10 and getattr(r, "ocr_score", 1.) < .65
+                     and (w > .65*width or abs(r.angle or 0) > 25)
+                     and len(getattr(r, "ocr_polys", ()) or ()) <= 2)):
+                r.kind, r.no_touch = "junk", True
+                continue
+            # Oversized outlined sound effects can straddle the balloon
+            # border. Their single OCR polygon encloses sky and panel art.
+            if (len(word) <= 9 and len(word.split()) == 1 and h >= .18*width
+                    and .58*h <= w <= 1.8*h and len(r.ocr_polys or ()) == 1):
+                sample = image[max(0,y):y+h:3, max(0,x):x+w:3]
+                if (sample.size and np.mean(np.ptp(sample, axis=2) > 45) > .10
+                        and np.mean(cv2.cvtColor(sample, cv2.COLOR_BGR2GRAY) < 70) < .035):
+                    r.kind, r.no_touch = "sfx", True
+                    continue
+            if w < .48*width or h < .13*width or len(r.source_text.split()) > 7:
+                continue
+            for credit in credits:
+                a, b, c, d = credit.rect
+                if not (x < a+c/2 < x+w and 0 <= b-y-h < .38*width and d < .6*h):
+                    continue
+                sample = image[max(0,y):y+h:4, max(0,x):x+w:4]
+                if sample.size and np.mean(np.ptp(sample, axis=2) > 42) > .25:
+                    r.kind = credit.kind = "sfx"
+                    r.no_touch = credit.no_touch = True
+                    break
+
     def extract_regions_phase(self, image: np.ndarray,
                               pre_boxes: Optional[list] = None
             ) -> Tuple[List[TextRegion], Optional[np.ndarray], dict]:
@@ -7740,6 +7816,7 @@ class _MangaTranslatorBody_70:
         japanese = getattr(engine, "_japanese", False)
         if _latin_lang(self) and not japanese:
             unique_regions = self._filter_bubble_rims(unique_regions)
+            self._protect_title_art(image, unique_regions)
         elif isinstance(engine, _Ov2ArOcrEngine):
             self._protect_cjk_art(image, unique_regions)
             if japanese:
@@ -7897,7 +7974,7 @@ class _MangaTranslatorBody_70:
 
         page_debug: Optional[np.ndarray] = None
 
-        dialogue_regions = [r for r in regions if r.kind == "dialogue"]
+        dialogue_regions = [r for r in regions if r.kind == "dialogue" and not getattr(r, "no_touch", False)]
         promo_regions = [r for r in regions if r.kind == "promo"]
         sfx_regions = [r for r in regions if r.kind == "sfx"]
         junk_regions = [r for r in regions if r.kind == "junk"]
@@ -7953,7 +8030,7 @@ class _MangaTranslatorBody_70:
             print(f"[*] ترجمه: {len(dialogue_regions)} حباب…")
             self.translate_regions(dialogue_regions)
 
-        if (final and not getattr(self, "clean_only", False)
+        if (final and not self._single_chapter_stream() and not getattr(self, "clean_only", False)
                 and not getattr(self, "fake_translate", False)
                 and getattr(self, "_extraction_done", True)):
             for _g_round in range(1, 4):
@@ -7976,27 +8053,10 @@ class _MangaTranslatorBody_70:
                     time.sleep(0.6)
 
         translated_regions = [r for r in dialogue_regions if r.translated_text]
-        _fb: List[TextRegion] = []
-        if final and precleaned is not None:
-            for _r2 in dialogue_regions:
-                if (_r2.translated_text or "").strip() \
-                        or not (_r2.source_text or "").strip() \
-                        or not source_has_letters(_r2.source_text):
-                    continue
-                _c = copy.copy(_r2)
-                _c.translated_text = _r2.source_text
-                _fb.append(_c)
-            if _fb:
-                print(f"  {len(_fb)} حباب بدونِ ترجمه ولی پاکشده → "
-                      "متنِ مبدأ رندر شد (ضدِ حبابِ خالی)")
-                if self.debug:
-                    for _c in _fb:
-                        try:
-                            print(f"    حباب[{_c.id}] rect="
-                                  f"{tuple(int(v) for v in _c.rect)} → "
-                                  f"متنِ مبدأ: {(_c.translated_text or '')[:60]}")
-                        except Exception:
-                            pass
+        # On an incomplete stream leave untranslated lettering in the
+        # original artwork. Never typeset a guessed OCR string as a fallback.
+        if final and precleaned is not None and len(translated_regions) < len(dialogue_regions):
+            precleaned = None
         _clean_regions = translated_regions
         if getattr(self, "clean_sfx", False) and sfx_regions:
             _clean_regions = _clean_regions + [
@@ -8024,7 +8084,7 @@ class _MangaTranslatorBody_70:
         if self.debug and regions:
             page_debug = self._draw_debug_regions(image, regions, det_quads)
 
-        if _clean_regions or _fb:
+        if _clean_regions:
             if precleaned is not None:
                 cleaned_image = precleaned
             else:
@@ -8036,7 +8096,7 @@ class _MangaTranslatorBody_70:
                 print(f"[+] پاکسازی: {time.time() - _t0:.1f} ثانیه با {self._clean_label()}")
             final_image = self.render_translations(
                 cleaned_image,
-                (translated_regions + _fb) if _fb else translated_regions,
+                translated_regions,
                 raw_image_copy)
             if not self.debug:
                 for _r in translated_regions:
