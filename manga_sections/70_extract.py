@@ -8009,6 +8009,9 @@ class _MangaTranslatorBody_70:
         tail = None
         for i, path in enumerate(files):
             _raise_if_stop()
+            if path in starts and (i+1 == len(files) or files[i+1] in starts):
+                tail = None
+                continue
             image = self._imread_any(path)
             if image is None:
                 tail = None

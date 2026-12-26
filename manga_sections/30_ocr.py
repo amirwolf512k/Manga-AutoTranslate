@@ -478,10 +478,176 @@ class _Ov2CtcOcrEngine:
         return _OvOcrResult(_b, _t, _s)
 
 
+# Optional CPU recognizer. Use the existing detector, crop order and result API.
+_AR_REV = "36b196a78beb0964a2714b638598170da871249b"
+_AR_FILES = (
+    ("openocrv2_rec_ar_int8.onnx", "ar/int8/recognizer.onnx",
+     "51d95a9cf0ffa9083094fa7e957fcd9e2e671b27d04c56f00282e97b67b9bfd1"),
+    ("openocrv2_ar_decoder.safetensors", "ar/int8/decoder.safetensors",
+     "4bfadbe2a78152603039f8b242afd0f91ffa03570a2a34904b377e8f166a644c"),
+    ("openocrv2_ar_preprocess.json", "ar/preprocess.json",
+     "d5b67a0bfe9468ae0aabf7ca1f48d4d1488588182512e16fe6fe1d0b6668ad39"),
+)
+_AR_LOCK = threading.RLock()
+
+
+def _ov2_ar_files(mdir=None):
+    """Use verified release assets, falling back to the same pinned upstream revision."""
+    import hashlib
+    root = os.getenv("MANGA_OV2_AR_DIR")
+    directory = root or mdir or _model_cache_dir("rapidocr_models")
+    paths = []
+    for asset, name, expected in _AR_FILES:
+        _raise_if_stop()
+        path = os.path.join(directory, asset)
+        if root and not os.path.isfile(path):
+            path = os.path.join(root, name)
+
+        def verify(filename):
+            with open(filename, "rb") as stream:
+                return hashlib.file_digest(stream, "sha256").hexdigest() == expected
+
+        with _dl_file_lock(os.path.abspath(path)):
+            if root:
+                # A user-supplied offline directory must never be modified.
+                if not verify(path):
+                    raise ValueError(f"OpenOCRv2 AR checksum mismatch: {asset}")
+            elif not os.path.isfile(path) or not verify(path):
+                os.makedirs(directory, exist_ok=True)
+                candidate = path + ".download"
+                for url in (
+                    _RAPIDOCR_MIRROR + asset,
+                    "https://github.com/amirwolf512k/Manga-AutoTranslate/releases/download/models/" + asset,
+                    f"https://huggingface.co/Yesianrohn/OpenOCRv2-CPU/resolve/{_AR_REV}/{name}",
+                ):
+                    _raise_if_stop()
+                    try:
+                        _dl_to(url, candidate, name=asset, attempts=1)
+                        if not verify(candidate):
+                            os.remove(candidate)
+                            continue
+                        os.replace(candidate, path)
+                        break
+                    except JobCancelled:
+                        raise
+                    except Exception:
+                        continue
+                else:
+                    raise RuntimeError(f"No verified OpenOCRv2 AR download for {asset}")
+        paths.append(path)
+    return paths
+
+
+def _ov2_ar_wanted(lang):
+    if sys.version_info < (3, 11) or np.dtype(np.intp).itemsize < 8:
+        return False
+    value = os.getenv("MANGA_OV2_AR", "auto").strip().lower()
+    if value != "auto":
+        return value in ("1", "on", "yes", "true")
+    languages = set(re.split(r"[,+\s]+", str(lang).lower().strip()))
+    return languages <= {"en", "english", "latin", "ja", "jp", "japan", "japanese",
+                         "zh", "ch", "chinese", "ch_sim", "zh_hans", "zh_hant",
+                         "zh_tw", "zh-tw", "ko", "kr", "korean"}
+
+
+class _Ov2ArOcrEngine(_Ov2CtcOcrEngine):
+    variant = "AR-INT8"
+
+    def _rec_crops(self, crops):
+        import hashlib
+        texts, scores = [""] * len(crops), [0.] * len(crops)
+        # Some low-confidence rescues return exactly the same line. Cache
+        # only hashes + results, per worker and per engine (thus per language).
+        cache = getattr(self._local, "lines", None)
+        if cache is None:
+            cache = self._local.lines = {}
+        pending = {}
+        for i, crop in enumerate(crops):
+            if crop is None or not crop.size or min(crop.shape[:2]) < 2:
+                continue
+            key = (crop.shape, hashlib.blake2b(
+                np.ascontiguousarray(crop), digest_size=16).digest())
+            if key in cache:
+                texts[i], scores[i] = cache[key]
+            else:
+                pending.setdefault(key, []).append(i)
+        if pending:
+            # OpenVINO shares output buffers and the BLAS limiter is process-wide.
+            with _AR_LOCK:
+                rows = self._ar([crops[idx[0]][:, :, ::-1] for idx in pending.values()])
+            if len(rows) != len(pending):
+                raise ValueError("Incomplete OpenOCRv2 AR batch")
+            for (key, indices), (text, score) in zip(pending.items(), rows):
+                if len(cache) >= 96:
+                    cache.pop(next(iter(cache)))
+                cache[key] = (text, float(score))
+                for i in indices:
+                    texts[i], scores[i] = cache[key]
+        return texts, scores
+
+
+def _build_ov2_ar_engine(mdir, lang, det_speed):
+    import json
+    _ensure_ov2_ar_runtime()
+    from safetensors.numpy import load_file
+    from openocrv2_cpu.recognition import Recognizer
+    from openocrv2_cpu.runtime import Ort, OV
+    model, decoder, meta = _ov2_ar_files(mdir)
+    det_name = "PP-OCRv6_det_small.onnx"
+    det_path = os.path.join(mdir, det_name)
+    if not os.path.isfile(det_path):
+        _ensure_rapidocr_models(mdir, files=[det_name])
+    threads = min(4, _available_cpu_cores())
+    det = Ort(det_path, threads)
+    with open(meta, encoding="utf-8") as f:
+        config = json.load(f)
+    # Width buckets from the pinned AR model keep short lines in one batch.
+    widths = [64]*2 + [128]*3 + [256]*5 + [384]*3 + [512]*5 + [640]*2
+    latin = lang in ("en", "english", "latin")
+    if latin:
+        # Keep the original aspect ratio for medium Latin text instead of
+        # stretching e.g. a 6:1 crop to 8:1.
+        widths[2:7] = [96, 128, 160, 192, 224]
+    try:
+        import openvino as ov
+        encoder = OV(ov.Core(), model, threads)
+        encoder(np.zeros((1, 3, 32, 64), np.float32))
+        backend = "OpenVINO"
+    except (ImportError, OSError, RuntimeError, ValueError, AttributeError, TypeError):
+        encoder = Ort(model, threads)
+        backend = "ORT-CPU"
+    rec = Recognizer("ar", encoder, config, load_file(decoder), widths, 8, 1)
+    d = rec.decoder
+    # Mixed scripts, brand names and acronyms occur in CJK dialogue.
+    # Only compact a Latin-only request. Preserve EOS (0) and remap BOS.
+    if latin:
+        ids = _ov2_ctc_lang_indices(d.characters[:d.bos], lang)
+        d.characters = [d.characters[i] for i in ids]
+        d.vocab = np.ascontiguousarray(d.vocab[:, ids])
+        d.embedding = np.ascontiguousarray(d.embedding[[*ids, d.bos]])
+        d.bos = len(ids)
+    policy = det_speed or {}
+    engine = _Ov2ArOcrEngine(
+        det.session, None, [], range(d.bos),
+        limit_side_len=policy.get("Det.limit_side_len", 960),
+        limit_type=policy.get("Det.limit_type", "max"),
+        backend="ort", det_in_name=det.input, backend_label=backend)
+    engine._ar = rec
+    engine._rec_crops([np.full((32, 128, 3), 255, np.uint8)])
+    return engine
+
+
 def _build_ov2_ctc_engine(mdir, lang: str, det_speed=None,
                           prefer_gpu: bool = False):
     if not _ov2_ctc_wanted() or not mdir:
         return None
+    if not prefer_gpu and _ov2_ar_wanted(lang):
+        try:
+            return _build_ov2_ar_engine(mdir, lang, det_speed)
+        except JobCancelled:
+            raise
+        except Exception as exc:
+            print(f"[!] OpenOCRv2 AR unavailable ({type(exc).__name__}), using CTC")
     try:
         import json as _json
         _det_p = os.path.join(mdir, "PP-OCRv6_det_small.onnx")
@@ -612,8 +778,10 @@ def _build_ov2_ctc_engine(mdir, lang: str, det_speed=None,
             _so = ort.SessionOptions()
             _so.log_severity_level = 3
             _so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-            _so.intra_op_num_threads = max(1, min(6, os.cpu_count() or 4))
+            _so.intra_op_num_threads = min(4, _available_cpu_cores())
             _so.inter_op_num_threads = 1
+            _so.add_session_config_entry("session.intra_op.allow_spinning", "0")
+            _so.add_session_config_entry("session.inter_op.allow_spinning", "0")
             _det_s = ort.InferenceSession(_det_p, _so, providers=["CPUExecutionProvider"])
             _rec_s = ort.InferenceSession(_rec_p, _so, providers=["CPUExecutionProvider"])
             _eng = _Ov2CtcOcrEngine(
@@ -2167,6 +2335,8 @@ class RapidOCRBackend:
                     _ov2_early = _build_ov2_ctc_engine(
                         _mdir, lang, _early_det_speed,
                         prefer_gpu=bool(prefer_gpu))
+                except JobCancelled:
+                    raise
                 except Exception:
                     _ov2_early = None
                 if _ov2_early is not None:
@@ -2180,10 +2350,12 @@ class RapidOCRBackend:
                     self._ov2_ctc_active = True
                     self._gpu_locked = ("CUDA" in _ov2_early.backend_name or "DirectML" in _ov2_early.backend_name)
                     self._dml_locked = ("DirectML" in _ov2_early.backend_name)
-                    self._ocr_ep_active = _ov2_early.backend_name
+                    # Scheduler uses the CPU prefix to avoid spawning extra GPU workers.
+                    self._ocr_ep_active = (_ov2_early.backend_name if self._gpu_locked
+                                           else "CPUExecutionProvider")
                     self.ocr_threads = max(1, min(6, os.cpu_count() or 4))
                     try:
-                        print(f"[+] OpenOCRv2-CTC ({_ov2_early.backend_name}, زبان‌محدود) آماده | "
+                        print(f"[+] OpenOCRv2-{getattr(_ov2_early, 'variant', 'CTC')} ({_ov2_early.backend_name}) آماده | "
                               f"lang={lang} ({_ov2_early.lang_tokens} توکن) | "
                               f"det=PP-OCRv6_small")
                     except Exception:
@@ -2377,6 +2549,8 @@ class RapidOCRBackend:
             if not _gpu_flags:
                 try:
                     _ov2_eng = _build_ov2_ctc_engine(_mdir, lang, _det_speed)
+                except JobCancelled:
+                    raise
                 except Exception:
                     _ov2_eng = None
                 if _ov2_eng is not None:
@@ -2390,10 +2564,11 @@ class RapidOCRBackend:
                     _p_ov2.update(_det_speed)
                     self._eng_params = _p_ov2
                     self._new_api = True
-                    self._ov_ocr_active = True
+                    self._ov_ocr_active = "OpenVINO" in _ov2_eng.backend_name
+                    self._ocr_ep_active = "CPUExecutionProvider"
                     self._ov2_ctc_active = True
                     try:
-                        print(f"[+] OpenOCRv2-CTC (OpenVINO, زبان‌محدود) آماده | "
+                        print(f"[+] OpenOCRv2-{getattr(_ov2_eng, 'variant', 'CTC')} ({_ov2_eng.backend_name}) آماده | "
                               f"lang={lang} ({_ov2_eng.lang_tokens} توکن) | "
                               f"det=PP-OCRv6_small{_det_disp}{_det_pad_disp}")
                     except Exception:

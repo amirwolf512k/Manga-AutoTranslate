@@ -152,8 +152,16 @@ class _MangaTranslatorBody_95:
             _n = 20
         return max(0, min(200, _n))
 
+    @staticmethod
+    def _strip_target_height():
+        default = 4000 if _on_android() else 8000
+        # Desktop users can trade throughput for a shorter time to first page.
+        return 4000 if os.getenv("MANGA_STRIP_HEIGHT") == "4000" else default
+
     def _ocr_cache_tag(self):
-        return "ocr4:%s:%s:%s:%s" % (
+        return "ocr5:%s:%s:%s:%s:%s:%s" % (
+            getattr(getattr(self.ocr, "engine", None), "variant", "default"),
+            self.repair_page_seams,
             self.det is not None, getattr(self.ocr, "_small_models", False),
             _pc_det_medium(), os.environ.get("MANGA_PAGE_DET_RESCUE", "auto"))
 
@@ -183,8 +191,8 @@ class _MangaTranslatorBody_95:
             except Exception:
                 pass
             parts = [
-                "original-page-edges-v1", self._ocr_cache_tag(), self._clean_model_signature(),
-                str(self.repair_page_seams),
+                "adaptive-strips-v2", self._ocr_cache_tag(), self._clean_model_signature(),
+                str(self._strip_target_height()),
                 str(APP_VER),
                 trans_sig or "-",
                 ",".join(sorted(str(x) for x in (
@@ -314,6 +322,100 @@ class _MangaTranslatorBody_95:
                 shutil.rmtree(os.path.join(root, name), ignore_errors=True)
         except Exception:
             pass
+
+    def _strip_cut(self, band, target):
+        """Pick a row in a bounded window. Return whether a gutter separates both sides."""
+        h, w = band.shape[:2]
+        guard = max(10, min(w // 40, h // 10))
+        gray = cv2.cvtColor(band, cv2.COLOR_BGR2GRAY)
+        lo = cv2.reduce(gray, 1, cv2.REDUCE_MIN).ravel()
+        hi = cv2.reduce(gray, 1, cv2.REDUCE_MAX).ravel()
+        # A gap between text lines is not a gutter. Require a clear, full-width
+        # band with margin on both sides, including the outline of a balloon.
+        radius = min(max(guard * 2, w // 20), h // 6)
+        k = np.ones((2 * radius + 1, 1), np.uint8)
+        flat = (cv2.dilate(hi[:, None], k).ravel()
+                - cv2.erode(lo[:, None], k).ravel()) <= 12
+        flat[:radius] = flat[-radius:] = False
+        candidates = np.flatnonzero(flat)
+        if candidates.size:
+            y = int(candidates[np.argmin(abs(candidates - target))])
+            return y, True
+
+        # No clean gutter in this window. Keep all overlapping speech and
+        # narration boxes together, including nested text and balloon boxes.
+        allowed = np.ones(h, dtype=bool)
+        allowed[:guard] = allowed[-guard:] = False
+        boxes = self._plain_boundary(band, target)
+        detect = getattr(getattr(self, "det", None), "detect_boundary", None)
+        if detect is not None:
+            try:
+                boxes.extend(detect(band) or [])
+            except JobCancelled:
+                raise
+            except Exception as exc:
+                print(f"[!] بررسی حباب در مرز نوار ناموفق بود: {exc}")
+        for box in boxes:
+            x, top, right, bottom = map(int, box["rect"])
+            if right - x > .95*w and bottom - top > .93*h:
+                continue
+            allowed[max(0, top-guard):bottom+guard+1] = False
+
+        # Also avoid unlabelled lettering and borders on textured backgrounds.
+        small = cv2.resize(gray, (min(384, w), h), interpolation=cv2.INTER_AREA)
+        grad = cv2.morphologyEx(small, cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8))
+        ink = np.minimum(grad, 96).mean(axis=1).astype(np.float32)
+        cost = cv2.blur(ink[:, None], (1, 2*guard+1)).ravel()
+        cost += np.abs(np.arange(h)-target) * (4.0 / h)
+        if not allowed.any():
+            return None, False
+        cost[~allowed] = np.inf
+        return int(cost.argmin()), False
+
+    def _chapter_strips(self, images, target):
+        """Stream a single chapter. Each input row belongs to exactly one strip."""
+        rows, size, width = [], 0, None
+        repair = self.repair_page_seams
+        for image in images:
+            _raise_if_stop()
+            if image is None or not image.size:
+                continue
+            if width != image.shape[1]:
+                if size:
+                    yield (rows[0] if len(rows) == 1 else np.concatenate(rows)), True
+                    rows, size = [], 0
+                width = image.shape[1]
+            extra = min(target // 5, max(128, width)) if repair else 0
+            offset = 0
+            while offset < len(image):
+                take = min(target + extra - size, len(image) - offset)
+                rows.append(image[offset:offset+take])
+                size += take
+                offset += take
+                if size < target + extra:
+                    continue
+                _raise_if_stop()
+                block = rows[0] if len(rows) == 1 else np.concatenate(rows)
+                cut, safe = target, True
+                if extra:
+                    y, safe = self._strip_cut(block[target-extra:], extra)
+                    origin = target - extra
+                    if y is None:
+                        # Large bubble or overlapping boxes fill the window.
+                        # Search higher up without buffering another page.
+                        origin -= extra
+                        y, safe = self._strip_cut(block[origin:], target-origin)
+                    if y is not None:
+                        cut = origin + y
+                    # If both windows are entirely occupied, the ownership
+                    # pass will read across the uncertain seam.
+                yield block[:cut], safe
+                size -= cut
+                # A view would retain the whole preceding page on mobile.
+                rows = [block[cut:].copy()] if size else []
+                del block
+        if size:
+            yield (rows[0] if len(rows) == 1 else np.concatenate(rows)), True
 
     def run(self, input_path: str, output_path: str, resume: bool = True,
             clean_old: bool = True) -> None:
@@ -980,14 +1082,14 @@ class _MangaTranslatorBody_95:
                                 _vmap[f] for f in _pl["files"]
                                 if f in _vmap]
 
-        # Fixed-height strips: blind cut at target, short pages combined
-        # until target reached. Phone 4000, otherwise 8000.
+        # Only uncertain boundaries within one chapter need a second check.
+        _uncertain = set()
         try:
-            _strip_h = 4000 if _on_android() else 8000
-            _strip_dir = os.path.join(cache_dir, f"strips{_strip_h}")
+            _strip_h = self._strip_target_height()
+            _strip_dir = os.path.join(cache_dir, f"adaptive{_strip_h}")
             os.makedirs(_strip_dir, exist_ok=True)
             def _make_strips(files, tag):
-                out, buf, buf_h, width = [], [], 0, None
+                out = []
                 # Widths within 100px count as one (800 ~ 900): cluster
                 # them to the most common width so strips are uniform.
                 _widths = []
@@ -1008,56 +1110,59 @@ class _MangaTranslatorBody_95:
                     _best = max(_cl, key=lambda w: _widths.count(w))
                     for _w in _cl:
                         _common[_w] = _best
-                def _emit(rows, h):
-                    im = rows[0] if len(rows) == 1 else np.concatenate(rows, axis=0)
+                def images():
+                    for f in files:
+                        _raise_if_stop()
+                        im = self._imread_any(f)
+                        if im is None:
+                            raise ValueError(f"تصویر خوانده نشد: {os.path.basename(f)}")
+                        width = _common.get(im.shape[1], im.shape[1])
+                        if im.shape[1] != width:
+                            im = cv2.resize(im, (width, max(1, round(
+                                im.shape[0] * width / im.shape[1]))))
+                        yield im
+
+                previous_safe = True
+                for im, safe in self._chapter_strips(images(), _strip_h):
                     path = os.path.join(_strip_dir, f"{tag}_{len(out):04d}.jpg")
-                    self._write_image(im[:h], path, quality=96)
+                    self._write_image(im, path, quality=96)
+                    if not previous_safe:
+                        _uncertain.add(path)
+                    previous_safe = safe
                     out.append(path)
-                for f in files:
-                    im = self._imread_any(f)
-                    if im is None:
-                        continue
-                    _tw = _common.get(im.shape[1], im.shape[1])
-                    if width is not None and _tw != width and buf_h:
-                        _emit(buf, buf_h); buf, buf_h = [], 0
-                    width = _tw
-                    if im.shape[1] != width:
-                        im = cv2.resize(im, (width, max(1, round(
-                            im.shape[0] * width / im.shape[1]))))
-                    y = 0
-                    while y < im.shape[0]:
-                        take = min(_strip_h - buf_h, im.shape[0] - y)
-                        buf.append(im[y:y + take]); buf_h += take; y += take
-                        if buf_h >= _strip_h:
-                            _emit(buf, _strip_h); buf, buf_h = [], 0
-                if buf_h:
-                    _emit(buf, buf_h)
                 return out
             _new_files = []
             _planned = [pl for pl in _ch_plan
                         if pl.get("kind") == "new" and pl.get("files")]
             if _planned:
                 _orig_planned = {f for pl in _planned for f in pl["files"]}
-                _seen = set()
+                _updates = []
                 for _ci, _pl in enumerate(_planned):
                     _strips = _make_strips(_pl["files"], f"ch{_ci}")
-                    _pl["files"] = _strips
-                    _new_files.extend(_strips); _seen.update(_strips)
+                    _updates.append((_pl, _strips))
+                    _new_files.extend(_strips)
                 _rest = [f for f in image_files if f not in _orig_planned]
                 if _rest:
                     _new_files.extend(_make_strips(_rest, "rest"))
+                for _pl, _strips in _updates:
+                    _pl["files"] = _strips
             else:
                 _new_files = _make_strips(image_files, "all")
             if _new_files:
-                print(f"[*] نوار ثابت {_strip_h}px: "
+                print(f"[*] ارتفاع هدف نوار {_strip_h}px: "
                       f"{len(image_files)} صفحه → {len(_new_files)} نوار")
                 image_files = _new_files
+        except JobCancelled:
+            raise
         except Exception as _se:
-            print(f"[!] برش نوار ثابت نشد، ادامه با صفحه‌ها: {_se}")
+            print(f"[!] برش نوار انجام نشد، ادامه با صفحه‌ها: {_se}")
+            _uncertain = set(image_files[1:])
+            for _pl in _ch_plan:
+                if _pl.get("files"):
+                    _uncertain.discard(_pl["files"][0])
 
         _live_total_write(len(image_files))
-        # Blind fixed cuts: no boundary/balloon checking between strips.
-        starts = set(image_files)
+        starts = set(image_files) - _uncertain
         _index = {f: i for i, f in enumerate(image_files)}
         _heights = {}
 
@@ -1133,7 +1238,7 @@ class _MangaTranslatorBody_95:
                 pass
         if _edges is None:
             _start_scan = time.monotonic()
-            _edges = self._boundary_context(image_files, starts)
+            _edges = self._boundary_context(image_files, starts) if _uncertain else {}
             print(f"[TIME] boundaries={time.monotonic()-_start_scan:.2f}s")
             try:
                 with open(_geometry, "w", encoding="utf-8") as fh:

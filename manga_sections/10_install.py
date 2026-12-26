@@ -649,6 +649,22 @@ def _ov_ocr_wanted() -> bool:
     return True
 
 
+def _ensure_ov2_ar_runtime():
+    # Standalone launchers do not install requirements.txt. Only install
+    # missing components once the user selects a supported CPU OCR language.
+    if _IS_ANDROID or getattr(sys, "frozen", False):
+        return
+    missing = []
+    if not _can_import("safetensors.numpy"):
+        missing.append("safetensors>=0.4")
+    if not _can_import("threadpoolctl"):
+        missing.append("threadpoolctl>=3.5")
+    if not _can_import("openocrv2_cpu"):
+        missing.append("https://huggingface.co/Yesianrohn/OpenOCRv2-CPU/resolve/36b196a78beb0964a2714b638598170da871249b/wheels/openocrv2_cpu-0.1.0-py3-none-any.whl#sha256=d704a7a6769da1b8a81127f8312b63c0c1d4239d66d458be56d6afa861a2de6f")
+    if missing:
+        _pip_install("--no-deps", *missing)
+
+
 def _ensure_all_dependencies() -> None:
     if _IS_ANDROID:
         print("[*] اندروید: وابستگی‌ها داخل APK موجود است — بررسی pip رد شد.")
@@ -729,7 +745,9 @@ def _ensure_all_dependencies() -> None:
                 if not _have_ov:
                     print("[*] نصبِ موتورِ OpenVINO برایِ OCRِ سریعِ CPU "
                           "(PC x86_64) ...")
-                    if sys.version_info < (3, 13):
+                    if sys.version_info >= (3, 11) and os.getenv("MANGA_OV2_AR", "auto") != "0":
+                        _pip_install("--no-deps", "openvino>=2026.0,<2027")
+                    elif sys.version_info < (3, 13):
                         if not _pip_install("--no-deps", "openvino==2024.1.0"):
                             _pip_install("--no-deps", "openvino")
                     else:
