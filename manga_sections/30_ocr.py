@@ -316,7 +316,7 @@ class _Ov2CtcOcrEngine:
         self._db_post = DBPostProcess(
             thresh=0.3, box_thresh=0.5, max_candidates=1000, unclip_ratio=1.6)
         self._local = threading.local()
-        self._ov_lock = _DML_RUN_LOCK if "dml" in str(backend_label).lower() else None
+        self._ov_lock = _DML_RUN_LOCK if re.search("dml|directml", str(backend_label), re.I) else None
         self.backend_name = backend_label or ("OpenVINO" if backend == "openvino" else "ONNXRuntime")
         self.lang_tokens = int(len(allow_idx))
 
@@ -488,16 +488,23 @@ _AR_FILES = (
     ("openocrv2_ar_preprocess.json", "ar/preprocess.json",
      "d5b67a0bfe9468ae0aabf7ca1f48d4d1488588182512e16fe6fe1d0b6668ad39"),
 )
+_AR_GPU_FILES = (
+    ("openocrv2_rec_ar_fp16.onnx", "ar/fp16/recognizer.onnx",
+     "6b87199a6902c420d9e3cdfb31dbaeb766ee97d6550e1fb02f4b0ddcbeba8a20"),
+    ("openocrv2_ar_decoder_fp16.safetensors", "ar/fp16/decoder.safetensors",
+     "520f48ad4101943284c43d2eca16600dde3744aaf23e7c2c14225d047f2f9df5"),
+    _AR_FILES[-1],
+)
 _AR_LOCK = threading.RLock()
 
 
-def _ov2_ar_files(mdir=None):
+def _ov2_ar_files(mdir=None, fp16=False):
     """Use verified release assets, falling back to the same pinned upstream revision."""
     import hashlib
     root = os.getenv("MANGA_OV2_AR_DIR")
     directory = root or mdir or _model_cache_dir("rapidocr_models")
     paths = []
-    for asset, name, expected in _AR_FILES:
+    for asset, name, expected in (_AR_GPU_FILES if fp16 else _AR_FILES):
         _raise_if_stop()
         path = os.path.join(directory, asset)
         if root and not os.path.isfile(path):
@@ -586,19 +593,75 @@ class _Ov2ArOcrEngine(_Ov2CtcOcrEngine):
         return texts, scores
 
 
-def _build_ov2_ar_engine(mdir, lang, det_speed):
+def _ov2_gpu_candidates():
+    try:
+        _preload_pip_cuda_libs()
+    except Exception:
+        pass
+    try:
+        import torch as _t_cu
+        if _t_cu.cuda.is_available():
+            _ = _t_cu.empty(1, device="cuda")
+    except Exception:
+        pass
+    try:
+        if hasattr(ort, "preload_dlls"):
+            try:
+                ort.preload_dlls(cuda=True, cudnn=True, msvc=True, directory="")
+            except TypeError:
+                ort.preload_dlls()
+    except Exception:
+        pass
+    try:
+        _avail = list(ort.get_available_providers() or [])
+    except Exception:
+        _avail = []
+    _gpu_cands = []
+    if "CUDAExecutionProvider" in _avail and (_ORT_CUDA_OK is not False):
+        _gpu_cands.append(("CUDA", ["CUDAExecutionProvider", "CPUExecutionProvider"], 16, False))
+    if "DmlExecutionProvider" in _avail and os.name == "nt":
+        _gpu_cands.append(("DirectML", ["DmlExecutionProvider", "CPUExecutionProvider"], 8, True))
+    return _gpu_cands
+
+
+def _ov2_gpu_sessions(_det_p, _rec_p, _provs, _is_dml):
+    _so = ort.SessionOptions()
+    _so.log_severity_level = 3
+    _so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    if _is_dml:
+        _so.enable_mem_pattern = False
+        _so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+    _popts = None
+    try:
+        _popts = _build_provider_options(_provs)
+    except Exception:
+        _popts = None
+    try:
+        _det_s = ort.InferenceSession(_det_p, _so, providers=_provs, provider_options=_popts)
+        _rec_s = ort.InferenceSession(_rec_p, _so, providers=_provs, provider_options=_popts)
+    except TypeError:
+        _det_s = ort.InferenceSession(_det_p, _so, providers=_provs)
+        _rec_s = ort.InferenceSession(_rec_p, _so, providers=_provs)
+    for session in (_det_s, _rec_s):
+        if session.get_providers()[0] != _provs[0]:
+            raise RuntimeError(f"ORT failed to activate {_provs[0]}")
+        if hasattr(session, "disable_fallback"):
+            session.disable_fallback()
+    return _det_s, _rec_s
+
+
+def _build_ov2_ar_engine(mdir, lang, det_speed, gpu=None):
     import json
     _ensure_ov2_ar_runtime()
     from safetensors.numpy import load_file
     from openocrv2_cpu.recognition import Recognizer
     from openocrv2_cpu.runtime import Ort, OV
-    model, decoder, meta = _ov2_ar_files(mdir)
+    model, decoder, meta = _ov2_ar_files(mdir, fp16=bool(gpu))
     det_name = "PP-OCRv6_det_small.onnx"
     det_path = os.path.join(mdir, det_name)
     if not os.path.isfile(det_path):
         _ensure_rapidocr_models(mdir, files=[det_name])
     threads = min(4, _available_cpu_cores())
-    det = Ort(det_path, threads)
     with open(meta, encoding="utf-8") as f:
         config = json.load(f)
     # Width buckets from the pinned AR model keep short lines in one batch.
@@ -608,14 +671,27 @@ def _build_ov2_ar_engine(mdir, lang, det_speed):
         # Keep the original aspect ratio for medium Latin text instead of
         # stretching e.g. a 6:1 crop to 8:1.
         widths[2:7] = [96, 128, 160, 192, 224]
-    try:
-        import openvino as ov
-        encoder = OV(ov.Core(), model, threads)
-        encoder(np.zeros((1, 3, 32, 64), np.float32))
-        backend = "OpenVINO"
-    except (ImportError, OSError, RuntimeError, ValueError, AttributeError, TypeError):
-        encoder = Ort(model, threads)
-        backend = "ORT-CPU"
+    if gpu:
+        label, providers, _, is_dml = gpu
+        det_session, rec_session = _ov2_gpu_sessions(det_path, model, providers, is_dml)
+        det_input = det_session.get_inputs()[0].name
+        rec_input = rec_session.get_inputs()[0].name
+
+        def encoder(batch):
+            return rec_session.run(None, {rec_input: batch})[0]
+
+        backend = "ORT-" + label
+    else:
+        det = Ort(det_path, threads)
+        det_session, det_input = det.session, det.input
+        try:
+            import openvino as ov
+            encoder = OV(ov.Core(), model, threads)
+            encoder(np.zeros((1, 3, 32, 64), np.float32))
+            backend = "OpenVINO"
+        except (ImportError, OSError, RuntimeError, ValueError, AttributeError, TypeError):
+            encoder = Ort(model, threads)
+            backend = "ORT-CPU"
     rec = Recognizer("ar", encoder, config, load_file(decoder), widths, 8, 1)
     d = rec.decoder
     # Mixed scripts, brand names and acronyms occur in CJK dialogue.
@@ -628,11 +704,15 @@ def _build_ov2_ar_engine(mdir, lang, det_speed):
         d.bos = len(ids)
     policy = det_speed or {}
     engine = _Ov2ArOcrEngine(
-        det.session, None, [], range(d.bos),
+        det_session, None, [], range(d.bos),
         limit_side_len=policy.get("Det.limit_side_len", 960),
         limit_type=policy.get("Det.limit_type", "max"),
-        backend="ort", det_in_name=det.input, backend_label=backend)
+        backend="ort", det_in_name=det_input, backend_label=backend)
     engine._ar = rec
+    if gpu:
+        engine.variant = "AR-FP16"
+        engine._cpu_args = (mdir, lang, det_speed)
+        engine._run_det(np.zeros((1, 3, 64, 96), np.float32))
     engine._rec_crops([np.full((32, 128, 3), 255, np.uint8)])
     return engine
 
@@ -641,7 +721,17 @@ def _build_ov2_ctc_engine(mdir, lang: str, det_speed=None,
                           prefer_gpu: bool = False):
     if not _ov2_ctc_wanted() or not mdir:
         return None
-    if not prefer_gpu and _ov2_ar_wanted(lang):
+    candidates = _ov2_gpu_candidates() if prefer_gpu else []
+    if _ov2_ar_wanted(lang):
+        for gpu in candidates:
+            try:
+                return _build_ov2_ar_engine(mdir, lang, det_speed, gpu=gpu)
+            except JobCancelled:
+                raise
+            except Exception as exc:
+                print(f"[!] OpenOCRv2 AR {gpu[0]} unavailable ({type(exc).__name__})")
+        if prefer_gpu:
+            print("[!] OpenOCRv2 AR: falling back to CPU INT8")
         try:
             return _build_ov2_ar_engine(mdir, lang, det_speed)
         except JobCancelled:
@@ -687,56 +777,9 @@ def _build_ov2_ctc_engine(mdir, lang: str, det_speed=None,
                     cv2.FONT_HERSHEY_SIMPLEX, 1.4, (0, 0, 0), 3)
         # 1) GPU paths (CUDA / DirectML) when requested and available
         if prefer_gpu:
-            try:
-                _preload_pip_cuda_libs()
-            except Exception:
-                pass
-            try:
-                import torch as _t_cu
-                if _t_cu.cuda.is_available():
-                    _ = _t_cu.empty(1, device="cuda")
-            except Exception:
-                pass
-            try:
-                if hasattr(ort, "preload_dlls"):
-                    try:
-                        ort.preload_dlls(cuda=True, cudnn=True, msvc=True, directory="")
-                    except TypeError:
-                        ort.preload_dlls()
-            except Exception:
-                pass
-            try:
-                _avail = list(ort.get_available_providers() or [])
-            except Exception:
-                _avail = []
-            _gpu_cands = []
-            if "CUDAExecutionProvider" in _avail and (_ORT_CUDA_OK is not False):
-                _gpu_cands.append(("CUDA", ["CUDAExecutionProvider", "CPUExecutionProvider"], 16, False))
-            if "DmlExecutionProvider" in _avail and os.name == "nt":
-                _gpu_cands.append(("DirectML", ["DmlExecutionProvider", "CPUExecutionProvider"], 8, True))
-            for _lbl, _provs, _bs, _is_dml in _gpu_cands:
+            for _lbl, _provs, _bs, _is_dml in candidates:
                 try:
-                    _so = ort.SessionOptions()
-                    _so.log_severity_level = 3
-                    _so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-                    if _is_dml:
-                        _so.enable_mem_pattern = False
-                        _so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-                    _popts = None
-                    try:
-                        _popts = _build_provider_options(_provs)
-                    except Exception:
-                        _popts = None
-                    try:
-                        _det_s = ort.InferenceSession(_det_p, _so, providers=_provs, provider_options=_popts)
-                        _rec_s = ort.InferenceSession(_rec_p, _so, providers=_provs, provider_options=_popts)
-                    except TypeError:
-                        _det_s = ort.InferenceSession(_det_p, _so, providers=_provs)
-                        _rec_s = ort.InferenceSession(_rec_p, _so, providers=_provs)
-                    _head_ok = (_det_s.get_providers()[0] == _provs[0]
-                                and _rec_s.get_providers()[0] == _provs[0])
-                    if not _head_ok:
-                        continue
+                    _det_s, _rec_s = _ov2_gpu_sessions(_det_p, _rec_p, _provs, _is_dml)
                     _cand = _Ov2CtcOcrEngine(
                         _det_s, _rec_s, _vocab, _allow,
                         limit_side_len=_ls, limit_type=_lt, batch_size=_bs,
@@ -2998,6 +3041,13 @@ class RapidOCRBackend:
             if not getattr(self, "_gpu_locked", False):
                 return True
             try:
+                if isinstance(self.engine, _Ov2ArOcrEngine) and hasattr(self.engine, "_cpu_args"):
+                    self.engine = _build_ov2_ar_engine(*self.engine._cpu_args)
+                    self._gpu_locked = self._dml_locked = False
+                    self._ov_ocr_active = "OpenVINO" in self.engine.backend_name
+                    self._ocr_ep_active = "CPUExecutionProvider"
+                    print("[!] GPU error: OpenOCRv2 AR switched to CPU INT8")
+                    return True
                 from rapidocr import RapidOCR as NewRapidOCR
                 _p = dict(getattr(self, "_eng_params", None) or {})
                 if not _p:

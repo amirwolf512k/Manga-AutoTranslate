@@ -166,6 +166,71 @@ class _MangaTranslatorBody_90:
 
         return int(np.clip(round(h_line * 1.2), 14, 52))
 
+    @staticmethod
+    def _level_dialogue(region):
+        """One vertical stroke should never turn an entire speech bubble sideways."""
+        if getattr(region, "kind", "dialogue") != "dialogue":
+            return False
+        if getattr(region, "det_class", "") == "text_bubble":
+            return True
+        angles = list(getattr(region, "line_angs", None) or [])
+        return len(angles) >= 2 and sum(abs(a) < 6 for a in angles) > len(angles) / 2
+
+    def _fit_dialogue(self, region, width, height, style, max_font):
+        # Measure actual shaped ink including the stroke, not a generic sample
+        # plus a second stroke allowance and an extra gap below the last row.
+        segments = [s.split() for s in region.translated_text.splitlines() if s.strip()]
+        if not segments:
+            return None
+        shaped = {}
+
+        def layout(size):
+            font = self._load_font(size, style=style)
+            sw = self._stroke_width_for(size)
+            rows = []
+
+            def measure(text):
+                if text not in shaped:
+                    shaped[text] = self._shape_farsi(text)
+                return shaped[text], font.getbbox(shaped[text], stroke_width=sw)
+
+            for segment in segments:
+                line = ""
+                for word in segment:
+                    candidate = (line + " " + word).strip()
+                    _, bb = measure(candidate)
+                    if bb[2] - bb[0] <= width:
+                        line = candidate
+                    else:
+                        if not line:
+                            return None
+                        rows.append(measure(line))
+                        line = word
+                rows.append(measure(line))
+            if any(bb[2] - bb[0] > width for _, bb in rows):
+                return None
+            top = min(bb[1] for _, bb in rows)
+            bottom = max(bb[3] for _, bb in rows)
+            step = bottom - top + max(2, round(size * .12))
+            ink_h = (len(rows) - 1) * step + bottom - top
+            if ink_h > height:
+                return None
+            start = (height - ink_h) // 2 - top
+            return font, sw, [(s, (width - bb[2] - bb[0]) // 2, start + i * step)
+                              for i, (s, bb) in enumerate(rows)]
+
+        low, high = 10, min(52, max(20, max_font + (3 if max_font < 28 else 0)))
+        best = None
+        while low <= high:
+            size = (low + high) // 2
+            result = layout(size)
+            if result is None:
+                high = size - 1
+            else:
+                best = result
+                low = size + 1
+        return best
+
     def _wrap_and_fit(
         self, draw: ImageDraw.ImageDraw, text: str, max_w: int, max_h: int,
         style: str = "", max_size: int = 48,
@@ -504,8 +569,7 @@ class _MangaTranslatorBody_90:
                 if _do_h:
                     _lx = max(a["x"], b["x"])
                     _rx = min(a["x"] + a["w"], b["x"] + b["w"])
-                    cut_lo = int(round(_lx + 0.40 * (_rx - _lx)))
-                    cut_hi = int(round(_lx + 0.60 * (_rx - _lx)))
+                    cut_lo = cut_hi = (_lx + _rx) // 2
                     if a["x"] <= b["x"]:
                         new_r = max(a["x"] + min_w, cut_hi)
                         if new_r < a["x"] + a["w"]:
@@ -526,8 +590,7 @@ class _MangaTranslatorBody_90:
                 if _do_v:
                     _ty = max(a["y"], b["y"])
                     _by = min(a["y"] + a["h"], b["y"] + b["h"])
-                    cut_lo = int(round(_ty + 0.40 * (_by - _ty)))
-                    cut_hi = int(round(_ty + 0.60 * (_by - _ty)))
+                    cut_lo = cut_hi = (_ty + _by) // 2
                     if a["y"] <= b["y"]:
                         new_b = max(a["y"] + min_h, cut_hi)
                         if new_b < a["y"] + a["h"]:

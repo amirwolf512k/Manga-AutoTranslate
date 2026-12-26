@@ -3274,10 +3274,20 @@ class _MangaTranslatorBody_95:
         except Exception:
             pass
 
+        text_rgb, stroke_rgb = self._pick_text_and_stroke(image, original_image, region)
+        level = self._level_dialogue(region)
+        if level:
+            margin = max(2, round(min(w, h) * .045))
+            plan = self._fit_dialogue(region, w - 2*margin, h - 2*margin, style, max_font)
+            if plan is not None:
+                font, sw, rows = plan
+                for text, dx, dy in rows:
+                    draw.text((x + margin + dx, y + margin + dy), text, font=font,
+                              fill=text_rgb, stroke_width=sw, stroke_fill=stroke_rgb)
+                return
         font, lines, sw = self._wrap_and_fit(
             draw, region.translated_text, box_w, box_h, style=style, max_size=max_font
         )
-        text_rgb, stroke_rgb = self._pick_text_and_stroke(image, original_image, region)
 
         try:
             angle = self._normalize_angle_deg(float(getattr(region, "angle", 0.0) or 0.0))
@@ -3291,7 +3301,7 @@ class _MangaTranslatorBody_95:
             or (0xAC00 <= ord(_ch) <= 0xD7AF)
             for _ch in str(getattr(region, "source_text", "") or "")
         )
-        _cjk_vert_force_horiz = bool(
+        _cjk_vert_force_horiz = level or bool(
             _src_has_cjk
             and (
                 _ang_src == "cjk_horiz"

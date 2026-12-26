@@ -3486,7 +3486,11 @@ class _MangaTranslatorBody_80:
     @staticmethod
     @__import__("functools").lru_cache(maxsize=4096)
     def _shape_farsi_cached(text: str) -> str:
+        # python-bidi's pure Python algorithm cannot process isolate controls.
+        text = re.sub(r"[\u202a-\u202e\u2066-\u2069]", "", text)
         reshaped = arabic_reshaper.reshape(text)
+        if re.search(r"[\u0621-\u064a\u0671-\u06d3]", text):
+            return get_display(reshaped, base_dir="R")
         return get_display(reshaped)
 
     _FA_PROBE_CACHE: Optional[str] = None

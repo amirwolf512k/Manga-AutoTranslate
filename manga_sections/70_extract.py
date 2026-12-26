@@ -7380,6 +7380,66 @@ class _MangaTranslatorBody_70:
         region.ocr_score = min(float(item[1]) for item in words)
         region.line_texts = lines
 
+    @staticmethod
+    def _filter_bubble_rims(regions):
+        """Reject narrow edge strips sharing a row with a multi-line Latin bubble."""
+        def bubble(r):
+            return r.kind == "dialogue" and getattr(r, "det_class", "") == "text_bubble"
+
+        def edge(box, rows):
+            x, y, w, h = box
+            if h < 1.5 * w or len(rows) < 2:
+                return False
+            left = min(a for a, b, c, d in rows)
+            right = max(a + c for a, b, c, d in rows)
+            if w > .12 * (right - left) or min(x-left, right-x-w) > .12 * (right-left):
+                return False
+            for a, b, c, d in rows:
+                gap = max(a-x-w, x-a-c)
+                if (0 <= gap <= 3*d and .50*d <= h <= 2.6*d
+                        and min(y+h, b+d) - max(y, b) >= .25 * min(h, d)):
+                    return True
+            return False
+
+        groups, singles = [], []
+        for r in regions:
+            if not bubble(r):
+                continue
+            polys = getattr(r, "ocr_polys", None) or []
+            rects = [cv2.boundingRect(np.int32(q)) for q in polys]
+            rows = [box for box in rects if box[2] >= 1.25 * box[3]]
+            if len(rects) == 1 and abs(r.angle or 0) >= 75 and len(r.source_text) <= 4:
+                singles.append((r, rects[0]))
+            if len(rows) < 2:
+                continue
+            groups.append((r, rows))
+            lines = getattr(r, "line_texts", None) or []
+            if len(lines) != len(rects) or " ".join(lines) != r.source_text:
+                continue
+            angles = getattr(r, "line_angs", None) or []
+            keep = []
+            for i, text in enumerate(lines):
+                rotated = len(angles) == len(lines) and abs(angles[i]) >= 75
+                if not ((rotated or text.strip() in ("1", "|")) and edge(rects[i], rows)):
+                    keep.append(i)
+            if len(keep) == len(lines):
+                continue
+            for key in ("line_texts", "ocr_polys", "line_angs"):
+                values = getattr(r, key, None)
+                if values is not None and len(values) == len(lines):
+                    setattr(r, key, [values[i] for i in keep])
+            r.source_text = " ".join(r.line_texts)
+            r.angle = 0.0
+        drop = set()
+        for r, box in singles:
+            x, y, w, h = r.rect
+            for parent, rows in groups:
+                a, b, c, d = parent.rect
+                if x < a+c and x+w > a and y < b+d and y+h > b and edge(box, rows):
+                    drop.add(id(r))
+                    break
+        return [r for r in regions if id(r) not in drop]
+
     def extract_regions_phase(self, image: np.ndarray,
                               pre_boxes: Optional[list] = None
             ) -> Tuple[List[TextRegion], Optional[np.ndarray], dict]:
@@ -7486,6 +7546,9 @@ class _MangaTranslatorBody_70:
                 print(f"[*] {len(unique_regions) - len(_kept)} ناحیهٔ تکراری "
                       f"حذف شد (متنِ یکسان)")
                 unique_regions = _kept
+
+        if _latin_lang(self):
+            unique_regions = self._filter_bubble_rims(unique_regions)
 
         for _r in unique_regions:
             _r._det_rect = _r.rect

@@ -122,7 +122,7 @@ class OptionalAR(unittest.TestCase):
         recipe = (Path(__file__).resolve().parents[1] /
                   ".github/workflows/fetch_models.yml").read_text(encoding="utf-8")
         self.assertIn(m._AR_REV, recipe)
-        for asset, path, digest in m._AR_FILES:
+        for asset, path, digest in m._AR_FILES + m._AR_GPU_FILES:
             self.assertIn(digest + "  models/" + asset, recipe)
             self.assertIn('models/' + asset + ' "$ar/' + path[3:] + '"', recipe)
 
@@ -141,3 +141,58 @@ class OptionalAR(unittest.TestCase):
                 patch.dict(os.environ, MANGA_OV2_AR="1"):
             self.assertIs(m._build_ov2_ctc_engine("dir", "en"), build.return_value)
             build.assert_called_once_with("dir", "en", None)
+
+    def test_gpu_preference_and_recovery(self):
+        for name in ("CUDA", "DirectML"):
+            candidate = (name, [], 8, name == "DirectML")
+            with patch.object(m, "_ov2_ctc_wanted", return_value=True), \
+                    patch.object(m, "_ov2_ar_wanted", return_value=True), \
+                    patch.object(m, "_ov2_gpu_candidates", return_value=[candidate]), \
+                    patch.object(m, "_build_ov2_ar_engine") as build:
+                m._build_ov2_ctc_engine("dir", "en", prefer_gpu=True)
+                build.assert_called_once_with("dir", "en", None, gpu=candidate)
+                build.reset_mock()
+                build.side_effect = [RuntimeError(), "cpu"]
+                self.assertEqual(m._build_ov2_ctc_engine("dir", "en", prefer_gpu=True), "cpu")
+                self.assertEqual(build.call_count, 2)
+                build.assert_called_with("dir", "en", None)
+
+    def test_silent_fallback_is_rejected(self):
+        with patch.object(m.ort, "InferenceSession") as session:
+            session.return_value.get_providers.return_value = ["CPUExecutionProvider"]
+            with self.assertRaises(RuntimeError):
+                m._ov2_gpu_sessions("a", "b", ["CUDAExecutionProvider"], False)
+
+
+class Dialogue(unittest.TestCase):
+    def test_layout(self):
+        tr = object.__new__(m.MangaTranslator)
+        r = SimpleNamespace(kind="dialogue", det_class="text_bubble", angle=-90,
+                            line_angs=[0, 0, -90], translated_text="سلام، خوبی؟\n۱۲۳ تست")
+        self.assertTrue(tr._level_dialogue(r))
+        tr._resolve_font_path = lambda style: str(Path(m.__file__).parent / "fonts/Gandom.ttf")
+        font, sw, rows = tr._fit_dialogue(r, 145, 96, "", 17)
+        self.assertGreater(font.size, 17)
+        last = 0
+        for line, x, y in rows:
+            a, b, c, d = font.getbbox(line, stroke_width=sw)
+            self.assertGreaterEqual(y + b, last)
+            self.assertLessEqual(y + d, 96)
+            self.assertLessEqual(c - a, 145)
+            self.assertLessEqual(abs(2*x+a+c-145), 1)
+            last = y + d
+        r.kind = "sfx"
+        self.assertFalse(tr._level_dialogue(r))
+        self.assertTrue(tr._shape_farsi("\u2066ABC 123\u2069 سلام").endswith("ABC 123"))
+
+    def test_edge_stroke_is_not_a_digit_inside_dialogue(self):
+        def poly(x, y, w):
+            return np.int32([[x, y], [x+w, y], [x+w, y+20], [x, y+20]])
+        r = SimpleNamespace(kind="dialogue", det_class="text_bubble",
+                            line_texts=["1", "this", "is", "1", "line"],
+                            source_text="1 this is 1 line", angle=90,
+                            ocr_polys=[poly(3,0,8), poly(20,0,105), poly(20,24,90),
+                                       poly(65,48,8), poly(20,72,100)])
+        m.MangaTranslator._filter_bubble_rims([r])
+        self.assertEqual(r.source_text, "this is 1 line")
+        self.assertEqual(len(r.ocr_polys), 4)

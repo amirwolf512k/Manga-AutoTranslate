@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       ar_only:
-        description: "Only mirror OpenOCRv2 AR INT8"
+        description: "Only mirror OpenOCRv2 AR INT8 + FP16"
         type: boolean
         default: false
 
@@ -14,16 +14,20 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download and verify OpenOCRv2 AR INT8
+      - name: Download and verify OpenOCRv2 AR INT8 + FP16
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p models
           ar="https://huggingface.co/Yesianrohn/OpenOCRv2-CPU/resolve/36b196a78beb0964a2714b638598170da871249b/ar"
+          curl -fsSL --retry 3 -o models/openocrv2_ar_decoder_fp16.safetensors "$ar/fp16/decoder.safetensors"
+          curl -fsSL --retry 3 -o models/openocrv2_rec_ar_fp16.onnx "$ar/fp16/recognizer.onnx"
           curl -fsSL --retry 3 -o models/openocrv2_rec_ar_int8.onnx "$ar/int8/recognizer.onnx"
           curl -fsSL --retry 3 -o models/openocrv2_ar_decoder.safetensors "$ar/int8/decoder.safetensors"
           curl -fsSL --retry 3 -o models/openocrv2_ar_preprocess.json "$ar/preprocess.json"
           sha256sum --check <<'HASHES'
+          6b87199a6902c420d9e3cdfb31dbaeb766ee97d6550e1fb02f4b0ddcbeba8a20  models/openocrv2_rec_ar_fp16.onnx
+          520f48ad4101943284c43d2eca16600dde3744aaf23e7c2c14225d047f2f9df5  models/openocrv2_ar_decoder_fp16.safetensors
           51d95a9cf0ffa9083094fa7e957fcd9e2e671b27d04c56f00282e97b67b9bfd1  models/openocrv2_rec_ar_int8.onnx
           4bfadbe2a78152603039f8b242afd0f91ffa03570a2a34904b377e8f166a644c  models/openocrv2_ar_decoder.safetensors
           d5b67a0bfe9468ae0aabf7ca1f48d4d1488588182512e16fe6fe1d0b6668ad39  models/openocrv2_ar_preprocess.json
