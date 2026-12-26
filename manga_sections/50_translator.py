@@ -896,8 +896,10 @@ class MangaTranslator:
         except Exception:
             pass
 
-        use_paddle = _HAS_PADDLE and avail_ram >= 6.0
-        if _HAS_PADDLE and not use_paddle:
+        # A separately installed PaddleOCR must not preempt the GPU AR path.
+        prefer_ar = self.use_gpu and _ov2_ctc_wanted() and _ov2_ar_wanted(_ov2_lang_spec)
+        use_paddle = _HAS_PADDLE and avail_ram >= 6.0 and not prefer_ar
+        if _HAS_PADDLE and avail_ram < 6.0:
             print(f"[*] RAM آزاد کم است ({avail_ram:.1f} GB) → PaddleOCR سنگین لود نمی‌شود؛ RapidOCR سبک استفاده می‌شود.")
 
         if use_paddle:

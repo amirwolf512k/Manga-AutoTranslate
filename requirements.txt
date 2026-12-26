@@ -23,5 +23,5 @@ pycryptodome>=3.19
 # numpy هرگز دست نمیخورد.
 # بدون مرورگر/Playwright: کلاینت HTTP با شبیه‌سازی TLS مرورگر برای دریافت فصل‌ها و منابع
 curl-cffi>=0.7.0
-# OpenOCRv2 AR on desktop and server CPU. Android keeps its native engine.
+# OpenOCRv2 AR on desktop and server (CPU/CUDA/DirectML). Android keeps its native engine.
 openocrv2-cpu @ https://huggingface.co/Yesianrohn/OpenOCRv2-CPU/resolve/36b196a78beb0964a2714b638598170da871249b/wheels/openocrv2_cpu-0.1.0-py3-none-any.whl#sha256=d704a7a6769da1b8a81127f8312b63c0c1d4239d66d458be56d6afa861a2de6f ; python_version >= "3.11" and (platform_machine == "x86_64" or platform_machine == "AMD64") and (sys_platform == "linux" or sys_platform == "win32")

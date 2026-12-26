@@ -129,7 +129,7 @@ class OptionalAR(unittest.TestCase):
     def test_auto_languages_and_opt_out(self):
         with patch.object(m.sys, "version_info", (3, 11)), \
                 patch.dict(os.environ, MANGA_OV2_AR="auto"):
-            for lang in ("en", "ja", "ko", "zh", "ja+en"):
+            for lang in ("en", "ja", "ko", "zh", "ja+en", "multi"):
                 self.assertTrue(m._ov2_ar_wanted(lang))
             self.assertFalse(m._ov2_ar_wanted("fa"))
             os.environ["MANGA_OV2_AR"] = "0"
@@ -196,3 +196,74 @@ class Dialogue(unittest.TestCase):
         m.MangaTranslator._filter_bubble_rims([r])
         self.assertEqual(r.source_text, "this is 1 line")
         self.assertEqual(len(r.ocr_polys), 4)
+
+
+class JapaneseAR(unittest.TestCase):
+    @staticmethod
+    def box(x, y, w, h):
+        return np.int32([[x, y], [x+w-1, y], [x+w-1, y+h-1], [x, y+h-1]])
+
+    def test_require_two_consistent_readings(self):
+        e = object.__new__(m._Ov2ArOcrEngine)
+        im = np.zeros((40, 120, 3), np.uint8)
+        rows = [("新字", .78), ("文字", .96)]
+        e._ar = Mock(return_value=[("漢字", .88), ("漢字", .82), ("字", .95)])
+        self.assertEqual(e._retry_kanji([im, im], rows), [("漢字", .82), rows[1]])
+        self.assertEqual(len(e._ar.call_args.args[0]), 3)
+        e._ar.return_value = [("漢字", .88), ("漢字", .50), ("字", .95)]
+        self.assertEqual(e._retry_kanji([im, im], rows), rows)
+
+    def test_ruby_keeps_masks_and_independent_columns(self):
+        r = m.TextRegion(0, [], source_text="かんじ 漢字 だよ",
+                         ocr_polys=[self.box(76, 8, 12, 45), self.box(50, 5, 30, 95),
+                                    self.box(12, 5, 29, 90)])
+        r.line_texts = r.source_text.split()
+        m.MangaTranslator._separate_ruby(r)
+        self.assertEqual(r.source_text, "漢字 だよ")
+        self.assertEqual(len(r.ocr_polys), 3)
+
+    def test_detached_end_must_align(self):
+        r = m.TextRegion(0, [], source_text="何が あっ", det_class="text_bubble",
+                         ocr_polys=[self.box(110, 0, 40, 190), self.box(60, 0, 40, 180)])
+        tail = m.TextRegion(1, [], source_text="た?", det_class="text_free",
+                            ocr_polys=[self.box(65, 178, 30, 60)])
+        other = m.TextRegion(2, [], source_text="か?", det_class="text_free",
+                             ocr_polys=[self.box(130, 178, 30, 60)])
+        result = m.MangaTranslator._join_japanese_tails([r, other, tail])
+        self.assertEqual([x.source_text for x in result], ["何が あった?", "か?"])
+        self.assertEqual(len(r.ocr_polys), 3)
+
+    def test_recover_column_with_consistent_pitch(self):
+        tr = object.__new__(m.MangaTranslator)
+        tr.ocr = Mock()
+        tr.ocr.rec_batch.return_value = [("です", .96)]
+        im = np.full((120, 125, 3), 255, np.uint8)
+        for y in (18, 38, 58):
+            im[y:y+9, 20:36] = 0
+        r = m.TextRegion(0, [], source_text="これは 本", rect=(10, 10, 106, 95),
+                         ocr_polys=[self.box(86, 10, 24, 85), self.box(51, 10, 24, 80)])
+        tr._recover_vertical_japanese(im, [r])
+        self.assertEqual(r.source_text, "これは 本です")
+        self.assertEqual(len(r.ocr_polys), 3)
+        tr.ocr.rec_batch.assert_called_once()
+
+    def test_leave_low_contrast_dialogue_in_bubbles(self):
+        im = np.full((100, 100, 3), 245, np.uint8)
+        r = m.TextRegion(0, [], source_text="話", det_class="text_bubble",
+                         ocr_polys=[self.box(10, 5, 19, 17)])
+        m.MangaTranslator._protect_cjk_art(im, [r])
+        self.assertEqual(r.kind, "dialogue")
+
+    def test_isolated_reaction_requires_two_votes(self):
+        tr = object.__new__(m.MangaTranslator)
+        tr.ocr = Mock()
+        r = m.TextRegion(0, [], source_text="之", det_class="text_bubble",
+                         ocr_polys=[self.box(5, 5, 32, 32)])
+        r.ocr_score = .6
+        im = np.full((50, 50, 3), 255, np.uint8)
+        tr.ocr.rec_batch.return_value = [("え", .90), ("之", .94)]
+        tr._recover_vertical_japanese(im, [r])
+        self.assertEqual(r.source_text, "之")
+        tr.ocr.rec_batch.return_value = [("え", .90), ("え", .95)]
+        tr._recover_vertical_japanese(im, [r])
+        self.assertEqual(r.source_text, "え")

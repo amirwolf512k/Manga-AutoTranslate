@@ -7440,6 +7440,200 @@ class _MangaTranslatorBody_70:
                     break
         return [r for r in regions if id(r) not in drop]
 
+    @staticmethod
+    def _separate_ruby(region):
+        # Keep ruby masks for cleaning, but send the base characters only once.
+        lines = getattr(region, "line_texts", None) or []
+        if (len(lines) < 2 or len(lines) != len(region.ocr_polys)
+                or " ".join(lines) != region.source_text):
+            return
+        boxes = [cv2.boundingRect(np.int32(q)) for q in region.ocr_polys]
+        ruby = []
+        for i, (x, y, w, h) in enumerate(boxes):
+            for j, (a, b, c, d) in enumerate(boxes):
+                if (d < 2*c or w > .62*c or h > .81*d or not re.search("[一-鿿]", lines[j])
+                        or not a+.70*c <= x <= a+1.16*c
+                        or min(y+h,b+d)-max(y,b) < .80*h):
+                    continue
+                if re.fullmatch("[ぁ-ゖァ-ヺー]+", lines[i]) or (w < .3*c and h < .5*c):
+                    ruby.append(i)
+                    break
+        if ruby:
+            region.source_text = " ".join(t for i,t in enumerate(lines) if i not in ruby)
+
+    @staticmethod
+    def _join_japanese_tails(regions):
+        # A detached last kana can sort after completely unrelated bubbles.
+        drop = set()
+        for r in regions:
+            if (r.kind != "dialogue" or r.det_class not in ("text_free", "text_bubble") or len(r.ocr_polys) < 2
+                    or getattr(r, "no_touch", False) or not re.search("[ぁ-ゖ一-鿿]$", r.source_text)):
+                continue
+            x,y,w,h = cv2.boundingRect(np.int32(r.ocr_polys[-1]))
+            if h < 3*w:
+                continue
+            for other in regions:
+                if (id(other) in drop or other.det_class != "text_free" or other.kind != "dialogue"
+                        or len(other.ocr_polys) != 1 or getattr(other, "no_touch", False)
+                        or not re.fullmatch("[ぁ-ゖ]{1,2}[!?！？。]+", other.source_text)):
+                    continue
+                a,b,c,d = cv2.boundingRect(np.int32(other.ocr_polys[0]))
+                if (abs(x+w/2-a-c/2) > .25*w or not -.30*w <= b-y-h <= .25*w
+                        or not .5*w <= c <= 1.25*w or not c < d < 3*w):
+                    continue
+                r.source_text += other.source_text
+                r.ocr_polys.extend(other.ocr_polys)
+                r.boxes.extend(other.boxes)
+                for key in ("line_texts", "line_angs"):
+                    values = getattr(r, key, None)
+                    if isinstance(values, list):
+                        values.extend(getattr(other, key, None) or [])
+                r.rect = cv2.boundingRect(np.int32(np.vstack(
+                    [np.asarray(p).reshape(-1, 2) for p in r.ocr_polys])))
+                drop.add(id(other))
+                break
+        return [r for r in regions if id(r) not in drop]
+
+    @staticmethod
+    def _protect_cjk_art(image, regions):
+        for r in regions:
+            if r.kind != "dialogue" or len(r.ocr_polys) != 1:
+                continue
+            x,y,w,h = cv2.boundingRect(np.int32(r.ocr_polys[0]))
+            # A narrow, rotated Latin hallucination on an otherwise empty drawing.
+            if (h >= 2*w and abs(r.angle) >= 75 and w*h < .16*r.rect[2]*r.rect[3]
+                    and getattr(r, "ocr_score", 1.) < .86 and re.fullmatch("[A-Za-z ]{3,}", r.source_text)):
+                r.kind, r.no_touch = "junk", True
+            # Keep faint, tiny signatures in the artwork. Never apply the
+            # contrast heuristic inside a speech bubble or to a full sentence.
+            elif (r.det_class == "text_free" and h <= 20 and w <= 3*h
+                  and len(r.source_text) <= 3 and not re.search("[!?。！？]", r.source_text)):
+                patch = image[max(0,y):y+h, max(0,x):x+w]
+                if patch.size and np.percentile(patch, 3) > 145 and np.median(patch) >= 240:
+                    r.kind, r.no_touch = "junk", True
+
+    @staticmethod
+    def _vertical_gaps(image, region):
+        """Look for a missed left column or a short horizontal tail inside the balloon."""
+        boxes = [cv2.boundingRect(np.int32(q)) for q in (getattr(region, "ocr_polys", None) or [])]
+        if len(boxes) < 2 or any(h <= w*1.65 for x, y, w, h in boxes):
+            return
+        centers = np.array([x + w/2 for x, y, w, h in boxes])
+        steps = -np.diff(centers)
+        pitch = float(np.median(steps))
+        if pitch < 10 or np.max(np.abs(steps/pitch - 1)) > .35:
+            return
+        x, y, w, h = boxes[-1]
+        left, top, width, height = region.rect
+        cx = centers[-1] - pitch
+        # A thin horizontal stroke at the bottom may be part of the last
+        # kanji. Ask AR about the extended column instead of guessing the text.
+        if region.det_class == "text_free" and top+height > y+h+.45*pitch:
+            end = min(image.shape[0], top+height, round(y+h+pitch))
+            tail = image[y+h:end, x:x+w]
+            if tail.size:
+                ink = (cv2.cvtColor(tail, cv2.COLOR_BGR2GRAY) < 160).astype(np.uint8)
+                parts = cv2.connectedComponentsWithStats(ink)[2][1:]
+                if any(.42*w <= c < .95*w and d < .24*w and a > 0 and b > 0
+                       for a,b,c,d,area in parts):
+                    crop = image[max(0,y-round(.12*w)):end, x:x+w]
+                    poly = np.int32([[x,y],[x+w-1,y],[x+w-1,end-1],[x,end-1]])
+                    yield "extend", poly, np.rot90(crop)
+        windows = []
+        if cx >= left + .22*pitch:
+            windows.append((True, cx-.48*pitch, top, cx+.48*pitch, top+height))
+        if len(boxes) >= 3 and y+h > max(b+d for a,b,c,d in boxes[:-1]) + .45*pitch:
+            windows.append((False, centers[-1], y+h-pitch, centers[0]+.4*pitch, y+h+.12*pitch))
+        for vertical, x0, y0, x1, y1 in windows:
+            x0, y0 = max(0, round(x0)), max(0, round(y0))
+            x1, y1 = min(image.shape[1], round(x1)), min(image.shape[0], round(y1))
+            if x1 <= x0 or y1 <= y0:
+                continue
+            gray = cv2.cvtColor(image[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY)
+            bg = np.median(gray)
+            if bg < 158:
+                continue
+            ink = (gray < min(148, bg-45)).astype(np.uint8)
+            stats = cv2.connectedComponentsWithStats(ink)[2][1:]
+            parts = [(a,b,a+c,b+d) for a,b,c,d,area in stats
+                     if .006*pitch**2 < area < .65*pitch**2 and max(c,d) < 1.12*pitch
+                     and a > 0 and b > 0 and a+c < x1-x0 and b+d < y1-y0]
+            if len(parts) < 3:
+                continue
+            a,b = map(int, np.min(np.array(parts)[:,:2], axis=0))
+            c,d = map(int, np.max(np.array(parts)[:,2:], axis=0))
+            if vertical:
+                if d-b < 1.2*pitch or b > .8*pitch or c-a < .35*pitch:
+                    continue
+            elif c-a < 1.1*pitch or not .32*pitch <= d-b <= pitch:
+                continue
+            a,b,c,d = a+x0,b+y0,c+x0,d+y0
+            pad = round(pitch*.13)
+            crop = image[max(0,b-pad):d+pad, max(0,a-pad):c+pad]
+            poly = np.int32([[a,b],[c-1,b],[c-1,d-1],[a,d-1]])
+            yield vertical, poly, np.rot90(crop) if vertical else crop
+
+    def _recover_vertical_japanese(self, image, regions):
+        candidates = [(r, v, p, crop) for r in regions
+                      if r.kind == "dialogue" and not getattr(r, "no_touch", False)
+                      for v, p, crop in self._vertical_gaps(image, r)]
+        # Tight crops of isolated reactions can lose the margins AR expects.
+        singles = []
+        for r in regions:
+            if (r.kind != "dialogue" or r.det_class != "text_bubble" or len(r.ocr_polys) != 1
+                    or not re.fullmatch("[一-鿿]", r.source_text) or getattr(r, "no_touch", False)
+                    or getattr(r, "ocr_score", 1.) >= .72):
+                continue
+            x, y, w, h = cv2.boundingRect(np.int32(r.ocr_polys[0]))
+            if x < 0 or y < 0 or min(w,h) < 14 or max(w,h) > 1.4*min(w,h):
+                continue
+            glyph = image[y:y+h, x:x+w]
+            if glyph.size and np.median(glyph) > 190:
+                for scale in (.09, .125):
+                    pad = round(scale*h)
+                    singles.append((r, cv2.copyMakeBorder(
+                        glyph, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=(255,255,255))))
+        if singles:
+            votes = self.ocr.rec_batch([crop for _, crop in singles])
+            for i in range(0, len(votes)-1, 2):
+                first, second = votes[i:i+2]
+                if (first and second and first[0] == second[0] and min(first[1],second[1]) >= .78
+                        and re.fullmatch("[ぁ-ゖァ-ヺ一-鿿]", first[0])):
+                    r = singles[i][0]
+                    r.source_text = first[0]
+                    r.line_texts = [first[0]]
+                    r.ocr_score = min(first[1],second[1])
+        if not candidates:
+            return
+        _raise_if_stop()
+        results = self.ocr.rec_batch([c[-1] for c in candidates])
+        for (r, vertical, poly, _), result in zip(candidates, results):
+            if not result or result[1] < .80:
+                continue
+            text = result[0].strip()
+            if vertical == "extend":
+                lines = getattr(r, "line_texts", None) or []
+                if (lines and r.source_text.endswith(lines[-1]) and text.startswith(lines[-1])
+                        and len(text) == len(lines[-1]) + 1 and text[-1].isalnum() and result[1] >= .9):
+                    lines[-1] = text
+                    r.source_text += text[-1]
+                    r.ocr_polys[-1] = poly
+                continue
+            key = "".join(filter(str.isalnum, text))
+            if not re.search("[ぁ-ヿ一-鿿]", key) or key in "".join(filter(str.isalnum, r.source_text)):
+                continue
+            if r.source_text.endswith((".", "…")):
+                text = text.lstrip(".…")
+            r.source_text += text
+            for name, value in (("line_texts", text), ("line_angs", -90. if vertical else 0.)):
+                items = getattr(r, name, None)
+                if isinstance(items, list) and len(items) == len(r.ocr_polys):
+                    items.append(value)
+            r.ocr_polys.append(poly)
+            x, y, w, h = r.rect
+            a, b, c, d = cv2.boundingRect(poly)
+            r.rect = (min(a,x), min(b,y), max(a+c,x+w)-min(a,x), max(b+d,y+h)-min(b,y))
+
     def extract_regions_phase(self, image: np.ndarray,
                               pre_boxes: Optional[list] = None
             ) -> Tuple[List[TextRegion], Optional[np.ndarray], dict]:
@@ -7547,8 +7741,17 @@ class _MangaTranslatorBody_70:
                       f"حذف شد (متنِ یکسان)")
                 unique_regions = _kept
 
-        if _latin_lang(self):
+        engine = getattr(getattr(self, "ocr", None), "engine", None)
+        japanese = getattr(engine, "_japanese", False)
+        if _latin_lang(self) and not japanese:
             unique_regions = self._filter_bubble_rims(unique_regions)
+        elif isinstance(engine, _Ov2ArOcrEngine):
+            self._protect_cjk_art(image, unique_regions)
+            if japanese:
+                for region in unique_regions:
+                    self._separate_ruby(region)
+                unique_regions = self._join_japanese_tails(unique_regions)
+                self._recover_vertical_japanese(image, unique_regions)
 
         for _r in unique_regions:
             _r._det_rect = _r.rect

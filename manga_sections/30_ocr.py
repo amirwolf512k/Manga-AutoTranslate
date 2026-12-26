@@ -554,11 +554,38 @@ def _ov2_ar_wanted(lang):
     languages = set(re.split(r"[,+\s]+", str(lang).lower().strip()))
     return languages <= {"en", "english", "latin", "ja", "jp", "japan", "japanese",
                          "zh", "ch", "chinese", "ch_sim", "zh_hans", "zh_hant",
-                         "zh_tw", "zh-tw", "ko", "kr", "korean"}
+                         "zh_tw", "zh-tw", "ko", "kr", "korean", "cn", "chin", "hangul", "multi"}
 
 
 class _Ov2ArOcrEngine(_Ov2CtcOcrEngine):
     variant = "AR-INT8"
+
+    def _retry_kanji(self, images, rows):
+        """Vote on marginal Japanese lines with several tighter vertical margins."""
+        from collections import Counter
+        choices, crops = [], []
+        for i, (im, (text, score)) in enumerate(zip(images, rows)):
+            h, w = im.shape[:2]
+            if not (.50 < score < .87 and w >= 2*h and h >= 12 and re.search("[一-鿿]", text)):
+                continue
+            for pad in sorted({round(h*f) for f in (.10, .15, .20)}):
+                choices.append(i)
+                crops.append(im[pad:-pad])
+        if not crops:
+            return rows
+        _raise_if_stop()
+        votes = {}
+        for i, (text, score) in zip(choices, self._ar(crops)):
+            old, baseline = rows[i]
+            if (score >= baseline - .04 and re.search("[一-鿿]", text)
+                    and sum(map(str.isalnum, text)) == sum(map(str.isalnum, old))):
+                votes.setdefault(i, []).append((text, score))
+        rows = list(rows)
+        for i, results in votes.items():
+            text, count = Counter(t for t, _ in results).most_common(1)[0]
+            if count >= 2 and text != rows[i][0]:
+                rows[i] = (text, min(score for t, score in results if t == text))
+        return rows
 
     def _rec_crops(self, crops):
         import hashlib
@@ -581,7 +608,10 @@ class _Ov2ArOcrEngine(_Ov2CtcOcrEngine):
         if pending:
             # OpenVINO shares output buffers and the BLAS limiter is process-wide.
             with _AR_LOCK:
-                rows = self._ar([crops[idx[0]][:, :, ::-1] for idx in pending.values()])
+                images = [crops[idx[0]][:, :, ::-1] for idx in pending.values()]
+                rows = self._ar(images)
+                if getattr(self, "_japanese", False):
+                    rows = self._retry_kanji(images, rows)
             if len(rows) != len(pending):
                 raise ValueError("Incomplete OpenOCRv2 AR batch")
             for (key, indices), (text, score) in zip(pending.items(), rows):
@@ -617,7 +647,8 @@ def _ov2_gpu_candidates():
     except Exception:
         _avail = []
     _gpu_cands = []
-    if "CUDAExecutionProvider" in _avail and (_ORT_CUDA_OK is not False):
+    # A failed LaMa session does not decide the OCR model's capabilities.
+    if "CUDAExecutionProvider" in _avail:
         _gpu_cands.append(("CUDA", ["CUDAExecutionProvider", "CPUExecutionProvider"], 16, False))
     if "DmlExecutionProvider" in _avail and os.name == "nt":
         _gpu_cands.append(("DirectML", ["DmlExecutionProvider", "CPUExecutionProvider"], 8, True))
@@ -709,6 +740,8 @@ def _build_ov2_ar_engine(mdir, lang, det_speed, gpu=None):
         limit_type=policy.get("Det.limit_type", "max"),
         backend="ort", det_in_name=det_input, backend_label=backend)
     engine._ar = rec
+    engine._japanese = bool({"ja", "jp", "japanese", "japan"} &
+                            set(re.split(r"[,+\s]+", str(lang).lower())))
     if gpu:
         engine.variant = "AR-FP16"
         engine._cpu_args = (mdir, lang, det_speed)

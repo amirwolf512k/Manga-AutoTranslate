@@ -159,7 +159,7 @@ class _MangaTranslatorBody_95:
         return 4000 if os.getenv("MANGA_STRIP_HEIGHT") == "4000" else default
 
     def _ocr_cache_tag(self):
-        return "ocr5:%s:%s:%s:%s:%s:%s" % (
+        return "ocr6:%s:%s:%s:%s:%s:%s" % (
             getattr(getattr(self.ocr, "engine", None), "variant", "default"),
             self.repair_page_seams,
             self.det is not None, getattr(self.ocr, "_small_models", False),
