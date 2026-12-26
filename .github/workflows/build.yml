@@ -45,7 +45,8 @@ jobs:
 
       - name: Clone upstream and apply waasolver
         run: |
-          git clone --quiet --depth 1 https://github.com/Mag1cFall/AIStudio2API upstream
+          git clone --quiet --filter=blob:none --no-checkout https://github.com/Mag1cFall/AIStudio2API upstream
+          git -C upstream checkout --quiet e361a6a
           cp waasolver/src/waasolver.go upstream/internal/aistudio/waasolver.go
           mkdir -p upstream/cmd/waasolver
           cp waasolver/src/waasolver-main.go upstream/cmd/waasolver/main.go
