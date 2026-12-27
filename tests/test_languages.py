@@ -9,6 +9,43 @@ from manga_sections import languages as lang, locales, reader_review
 
 
 class Languages(unittest.TestCase):
+    def test_conflicting_output_is_rejected_before_provider_setup(self):
+        for sources, target in [
+            ("en", "en"), (None, "en-GB"), ("en", "English"), ("en", "en-US"),
+            ("en", "English (US)"), ("zh", "Chinese (Traditional)"),
+            ("zh", "zh"), ("zh", "zh-Hant"), ("zh", "Chinese"), ("zh", "中文"),
+            ("zh", "简体中文"), (["cn"], "繁體中文"), ("ja", "日本語"), ("ko", "한국어"),
+            ("en ja", "ja"), (["ja", "zh"], "zh-Hant"), ("multi", "ko"),
+        ]:
+            with self.subTest(sources=sources, target=target):
+                with self.assertRaisesRegex(ValueError, "Choose a different"):
+                    lang.check_pair(sources, target)
+        for retouch in (False, True):
+            with self.assertRaisesRegex(ValueError, "Choose a different"):
+                m.MangaTranslator(api_key="", ocr_langs=["zh"], target_lang="zh-Hant",
+                                  retouch_mode=retouch)
+
+    def test_distinct_pairs_and_cleanup(self):
+        for sources, target in [("en", "zh"), ("zh", "en"), ("ja ko", "zh"),
+                                (["zh", "ja"], "en"), ("multi", "fa"), ("ko", "ar"),
+                                ("en", "Tunisian Arabic"), ("en", "fr-CA")]:
+            self.assertEqual(lang.check_pair(sources, target), target)
+        self.assertEqual(lang.check_pair("en", "en", clean_only=True), "en")
+        for _, ui in lang.choices(interface=True):
+            with self.assertRaises(ValueError):
+                lang.check_pair("zh", "zh", ui=ui)
+
+    def test_english_readme_tracks_language_options(self):
+        path = Path(__file__).resolve().parents[1] / "README.en.md"
+        table = path.read_text(encoding="utf-8").split("## Supported languages", 1)[1]
+        rows = [line.split("|") for line in table.splitlines() if "| `" in line]
+        codes = [row[3].strip(" `") for row in rows]
+        self.assertCountEqual(codes, locales.LANGUAGES.keys())
+        self.assertEqual({code for code, row in zip(codes, rows) if row[4].strip() == "Yes"},
+                         {"en", "zh", "ja", "ko"})
+        self.assertEqual({code for code, row in zip(codes, rows) if row[5].strip() == "Yes"},
+                         {code for _, code in lang.choices(interface=True)})
+
     def test_selectors(self):
         codes = {code for _, code in lang.choices()}
         self.assertTrue({"ar", "fa", "en", "ja", "zh-Hant", "ur", "hi", "fr", "ko"} <= codes)

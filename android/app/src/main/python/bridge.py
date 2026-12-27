@@ -719,11 +719,22 @@ def _resolve_auto_or_named(p, keys, log):
             p["provider"] = "gemini"
     return keys
 
+def language_error(source, target, clean_only=False, ui="fa"):
+    try:
+        _langs.check_pair(source, target, clean_only=clean_only, ui=ui)
+    except ValueError as exc:
+        return str(exc)
+    return ""
+
+
 def start_job(params_json, files_dir):
     with STATE["lock"]:
         if STATE["job"] and not STATE["job"].get("done"):
             return json.dumps({"error": "یک کار در حال اجراست"}, ensure_ascii=False)
         p = json.loads(params_json)
+        err = language_error(p.get("ocr_lang"), p.get("target_lang"), p.get("clean_only"), p.get("ui_lang", "fa"))
+        if err:
+            return json.dumps({"error": err}, ensure_ascii=False)
         work = os.path.join(files_dir, "work")
         os.makedirs(work, exist_ok=True)
         out = os.path.join(work, "out")
@@ -1212,9 +1223,6 @@ def _run(job):
             langs = [str(x).strip() for x in _olv if str(x).strip()]
         else:
             langs = [x for x in str(_olv or "en").split() if x.strip()]
-        if "multi" not in langs and \
-                len([x for x in langs if x in ("ja", "ko", "zh")]) >= 2:
-            langs = ["multi"]
         try:
             _oe = str(p.get("ocr_engine") or "").strip().lower()
             if _oe:
@@ -1814,8 +1822,6 @@ def _retouch_open_ctx():
         pass
     raw = p.get("ocr_lang") or "en"
     langs = list(raw) if isinstance(raw, (list, tuple)) else str(raw).split()
-    if len(set(langs) & {"zh", "ja", "ko"}) > 1:
-        langs = ["multi"]
     try:
         font = _resolve_main_font(job)
     except Exception:

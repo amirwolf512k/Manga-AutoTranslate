@@ -2,7 +2,7 @@
 # BUILD-STRIP-END
 def build_arg_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        description="مترجم خودکار مانگا/مانهوا به فارسی — پشتیبانی از Gemini / OpenAI / DeepSeek / Groq / xAI / Ollama و ..."
+        description="مترجم چندزبانهٔ مانگا/مانهوا — پشتیبانی از Gemini / OpenAI / DeepSeek / Groq / xAI / Ollama و ..."
     )
     p.add_argument("-i", "--input", required=True)
     p.add_argument("-o", "--output", required=True,
@@ -176,7 +176,12 @@ def main():
               flush=True)
     except Exception:
         pass
-    args = build_arg_parser().parse_args()
+    parser = build_arg_parser()
+    args = parser.parse_args()
+    try:
+        args.target_lang = _langs.check_pair(args.ocr_lang, args.target_lang, clean_only=args.clean_only)
+    except ValueError as exc:
+        parser.error(str(exc))
 
     _url_file = os.environ.get("MANGA_JOB_URLS")
     if args.input == "mt-job-urls" and _url_file:

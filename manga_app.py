@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.639"
+APP_VER = "1.14.640"
 
 
 
@@ -1984,8 +1984,6 @@ def _ocr_lang_norm(v) -> str:
         parts = [p.lower() for p in parts]
         if "multi" in parts:
             return "multi"
-        if len([p for p in parts if p in ("ja", "ko", "zh")]) >= 2:
-            return "multi"
         keep = [p for p in parts if p in _OCR_LANG_ORDER]
         if not keep:
             return "en"
@@ -3194,13 +3192,19 @@ def run_cli_interactive():
         print("❌ فونت فارسی پیدا نشد — fonts/ را آماده کنید.")
         return
 
-    target = _langs.normalize(input("🌐 زبان خروجی / Target language [fa]: "))
+    sources = _ocr_lang_norm(input("OCR [en, ja, ko, zh] (default en): "))
+    while True:
+        try:
+            target = _langs.check_pair(sources, input("🌐 زبان خروجی / Target language [fa]: "), ui="fa")
+            break
+        except ValueError as exc:
+            print(exc)
     base = smart_output_base(src) + _langs.suffix(target)
     out_v = os.path.join(OUT_DIR, base + ext)
     os.makedirs(OUT_DIR, exist_ok=True)
 
     cmd = [sys.executable, MANGA_PY, "-i", src, "-o", out_v, "--font", font_v,
-           "--provider", provider, "--target-lang", target,
+           "--provider", provider, "--target-lang", target, "--ocr-lang", *sources.split(),
            "--workers", str(int(cfg.get("workers", 2))),
            "--bubbles-per-request", str(int(cfg.get("bubbles", 6))),
            "--api-timeout", str(int(cfg.get("timeout", 40))),
@@ -15615,7 +15619,7 @@ window.__mangaAis = {
                             thinking_v, safety_v, max_tokens_v, max_tokens_custom_v,
                             models_v,
                             glossary_text_v, story_brief_v,
-                            gemini_mode_v="gemini-key", target_lang_v="fa",
+                            gemini_mode_v="gemini-key", target_lang_v="fa", ui_lang_v="fa",
                             *tone_args):
             _t_prep = time.time()
             _eff_prov0 = _effective_provider(provider_v, gemini_mode_v)
@@ -15682,6 +15686,13 @@ window.__mangaAis = {
                 _kill_job(sid)
                 msg = job.get("log") or "⏹ ترجمه متوقف شد.\n(پروسه manga.py بسته شد)"
                 return _pack("🚀  شروع ترجمه", msg)
+
+            try:
+                target_lang_v = _langs.check_pair(ocr_lang_v, target_lang_v,
+                                                  clean_only=clean_only_v, ui=ui_lang_v)
+            except ValueError as exc:
+                gr.Warning(str(exc))
+                return _pack("🚀  شروع ترجمه", str(exc))
 
             up_files = upload if isinstance(upload, (list, tuple)) else (
                 [upload] if upload else [])
@@ -15817,10 +15828,6 @@ window.__mangaAis = {
                 out_fmt_v = "PDF"
             ext = {"PDF": ".pdf", "ZIP": ".zip", "HTML": ".html",
                    "PSD": ".psd"}[out_fmt_v]
-            try:
-                target_lang_v = _langs.normalize(target_lang_v)
-            except ValueError as exc:
-                return _pack("🚀  شروع ترجمه", str(exc))
             base = (multi_base or smart_output_base(str(src))) + _langs.suffix(target_lang_v)
             user_out_dir = os.path.join(OUT_DIR, sid[:12])
             os.makedirs(user_out_dir, exist_ok=True)
@@ -17528,7 +17535,7 @@ window.__mangaAis = {
                     aistudio_active,
                     deep_thinking, safety_settings, max_tokens, max_tokens_custom,
                     custom_models_state,
-                    glossary_text, story_brief, gemini_mode, target_lang,
+                    glossary_text, story_brief, gemini_mode, target_lang, ui_lang,
                 ] + tone_uploads + tone_enables,
             outputs=[session_id, sid_box, run_btn, log_box, dl_btn, btn_view, result_group, viewer_html, html_state,
                      dl_btn_debug, btn_view_debug, debug_row, html_debug_state,

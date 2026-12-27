@@ -4345,6 +4345,7 @@ class MainActivity : AppCompatActivity() {
         } else modelPickRaw)
         map.put("ml", mlJson())
         map.put("api_base", firstNonEmpty(o, "manga_api_base", "api_base") ?: "")
+        map.put("ui_lang", prefs.getString("ui_lang", "fa"))
         map.put("target_lang", prefs.getString("target_lang", "fa"))
         map.put("ocr_lang", firstNonEmpty(o, "manga_ocr_lang", "ocr_lang") ?: "en")
         map.put("ocr_engine", firstNonEmpty(o, "ocr_engine")
@@ -4479,6 +4480,13 @@ class MainActivity : AppCompatActivity() {
         val p: JSONObject
         try {
             p = collect()
+            val problem = bridge.callAttr("language_error", p.optString("ocr_lang"),
+                p.optString("target_lang"), p.optBoolean("clean_only"), p.optString("ui_lang")).toString()
+            if (problem.isNotEmpty()) {
+                Toast.makeText(this, problem, Toast.LENGTH_LONG).show()
+                mainScroll.smoothScrollTo(0, 0)
+                return
+            }
             if ((p.optString("src") ?: "").isBlank() ||
                 (p.optString("src") ?: "").equals("null", true)) {
                 Toast.makeText(this, "فایل یا لینک ورودی بده", Toast.LENGTH_SHORT).show()

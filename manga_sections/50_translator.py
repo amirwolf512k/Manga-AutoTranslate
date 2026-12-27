@@ -523,7 +523,7 @@ class MangaTranslator:
         retouch_mode: bool = False,
         target_lang: str = "fa",
     ):
-        self.target_lang = _langs.normalize(target_lang)
+        self.target_lang = _langs.check_pair(ocr_langs, target_lang, clean_only=clean_only)
         self.retouch_mode = bool(retouch_mode)
         self.fake_translate = bool(fake_translate)
         self.clean_only = bool(clean_only)
@@ -866,6 +866,9 @@ class MangaTranslator:
             if lang in lang_map:
                 main_lang = lang_map[lang]
                 break
+        # Keep the multi-script backend but only the explicitly selected languages.
+        if len(set(_langs_n) & {"zh", "ko", "ja"}) >= 2:
+            main_lang = "multi"
         if len(_langs_n) == 1 and _langs_n[0] in lang_map:
             _ov2_lang_spec = _langs_n[0]
 

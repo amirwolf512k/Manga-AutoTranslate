@@ -2,6 +2,8 @@
 
 # 📖 مترجم خودکار مانگا / مانهوا
 
+[English README](README.en.md) · [فهرست کامل زبان‌ها](README.en.md#supported-languages)
+
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/amirwolf5122/Manga-AutoTranslate/blob/main/Manga_Translator_Colab.ipynb)
 [![Open In marimo](https://marimo.io/shield.svg)](https://molab.marimo.io/github/amirwolf5122/Manga-AutoTranslate/blob/main/Manga-AutoTranslate.py/server)
 [![Hugging Face](https://img.shields.io/badge/Hugging%20Face-Space-FFD21E?logo=huggingface&logoColor=black)](https://amirwolf512-manga-autotranslate.hf.space/)
@@ -18,6 +20,10 @@
 ---
 
 ## 🌐 Languages | زبان‌ها
+
+[جدول کامل زبان‌ها](README.en.md#supported-languages) شامل ۲۵۴ گزینهٔ خروجی و ۱۶۳ گزینهٔ زبان صفحهٔ اصلی است. برای تشخیص متن عکس می‌توانید انگلیسی، چینی، ژاپنی یا کره‌ای را انتخاب کنید.
+
+از نسخهٔ ۱.۱۴.۶۴۰ اگر زبان خروجی با یکی از زبان‌های انتخاب‌شدهٔ OCR یکسان باشد، برنامه پیش از شروع ترجمه هشدار می‌دهد. مثلاً برای تصویر انگلیسی نمی‌شود خروجی انگلیسی بریتانیایی گرفت. برای تصویر چینی هم هر دو گزینهٔ چینی ساده و سنتی مسدود می‌شوند. اگر فقط پاک‌سازی می‌خواهید، نیازی به تغییر زبان نیست.
 
 Choose **Interface language** at the top to change the home screen. **Translation language** sets the language of the chapter and pencil corrections. Search by native or English name, or enter another language or dialect. **OCR** refers to the language in the original images. Translation quality depends on your model. If the device has no suitable font, upload a compatible TTF or OTF.
 
@@ -156,12 +162,13 @@ python manga_app.py --cli      # CLI تعاملی
 | پارامتر | توضیح | پیش‌فرض |
 |---|---|---|
 | `-i` / `-o` | ورودی / خروجی (`.pdf` `.zip` `.html` `.psd`) | اجباری |
-| `--font` | فونت فارسی | اجباری |
+| `--font` | فونت مناسب زبان خروجی | اجباری |
 | `--api-key` | کلید API (چندتایی با کاما = چرخش) | یا env `GEMINI_API_KEY` |
 | `--model` | لیست مدل‌ها با کاما = فال‌بک خودکار | لیست رایگان Gemini |
 | `--provider` | gemini / custom (+ سایر در CLI) | gemini |
 | `--api-base` | دامنهٔ سرویس custom | — |
 | `--ocr-lang` | en / ko / ja / zh (چندتایی) | en |
+| `--target-lang` | کد یا نام زبان خروجی | fa |
 | `--brief` | بریف داستان قبل از ترجمه | خاموش |
 | `--glossary` | فایل واژه‌نامه `English=فارسی` | — |
 | `--safety-settings` | ضدسانسور (BLOCK_NONE) | خاموش |

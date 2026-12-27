@@ -2,10 +2,11 @@
 import hashlib
 import json
 import os
+import re
 import unicodedata
 from functools import lru_cache
 
-from .locales import LANGUAGES
+from .locales import LANGUAGES, KEYS, LABELS
 
 RTL = set("ar azb bal ckb dv fa glk he ks lrc mzn nqo prs ps sd syr ug ur yi".split())
 _NAMES = {name.casefold(): c for c, names in LANGUAGES.items() for name in names}
@@ -22,6 +23,52 @@ def normalize(value):
                      or ch in " -'’()‌") for ch in name)):
         raise ValueError("Choose a language or enter a short language name")
     return name
+
+
+# OCR accepts historical aliases which may be different ISO target codes.
+_SOURCE_ALIASES = {
+    "ch": "zh", "ch_sim": "zh", "chin": "zh", "cn": "zh", "chinese": "zh",
+    "jp": "ja", "japan": "ja", "kr": "ko", "hangul": "ko", "latin": "en",
+}
+_TARGET_ALIASES = {
+    "chinese": "zh", "中文": "zh", "汉语": "zh", "漢語": "zh", "mandarin": "zh",
+    "mandarin chinese": "zh", "简体": "zh", "繁體": "zh", "چینی": "zh",
+    "american english": "en", "us english": "en", "انگلیسی": "en",
+    "ژاپنی": "ja", "کره‌ای": "ko", "کره ای": "ko",
+}
+
+
+def _base_language(name):
+    key = str(name).strip().lower().replace("_", "-")
+    # Also handle custom names such as English (US) and Chinese (Traditional).
+    key = re.sub(r"\s*\([^()]*\)$", "", key)
+    code = _NAMES.get(key) or _TARGET_ALIASES.get(key) or key
+    return code.split("-")[0]
+
+
+def check_pair(sources, target, *, clean_only=False, ui="en"):
+    """Validate before OCR or provider setup. Never pick a replacement silently."""
+    code = normalize(target)
+    if clean_only:
+        return code
+    inputs = set()
+    for item in (sources if isinstance(sources, (list, tuple, set)) else [sources]):
+        for key in re.split(r"[+,\s]+", str(item or "").strip().lower()):
+            if key in ("multi", "auto", "all"):
+                inputs.update(("en", "ja", "ko", "zh"))
+            elif key:
+                inputs.add(_SOURCE_ALIASES.get(key, _base_language(key)))
+    base = _base_language(code)
+    if base not in (inputs or {"en"}):
+        return code
+
+    name = LANGUAGES.get(base, [base, base])[1]
+    if ui == "fa":
+        raise ValueError(f"زبان خروجی ({name}) با زبان متن اصلی یکی است. زبان خروجی دیگری انتخاب کن.")
+    if ui in LABELS and ui != "en":
+        labels = dict(zip(KEYS, LABELS[ui]))
+        raise ValueError(f'{labels["ocr_lang"]} ≠ {labels["target"]} ({name}). {labels["outHint"]}')
+    raise ValueError(f"Source and translation language match ({name}). Choose a different translation language.")
 
 
 def suffix(code):
@@ -195,14 +242,12 @@ def draw_text(draw, box, text, code, preferred, max_font, fill, outline, main=No
 
 
 def choices(interface=False):
-    from .locales import LABELS
     return [(native if native == english else native + " · " + english, code)
             for code, (english, native) in LANGUAGES.items()
             if not interface or code == "fa" or code in LABELS]
 
 
 def home_data(ui):
-    from .locales import LABELS, KEYS
     aliases = {
         "حالتِ Gemini": "gemini_mode", "با کلید API (gemini-key)": "keyMode",
         "رایگان بدون کلید و اکانت (gemini-free)": "freeMode", "AI Studio — با جیمیل/کوکی (aistudio)": "studioMode",
