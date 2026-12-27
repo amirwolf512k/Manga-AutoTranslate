@@ -1,8 +1,14 @@
 name: Manga Web
-run-name: Manga Web __SESSION__
+run-name: Manga Web ${{ inputs.cloud_session }}
 on:
   workflow_dispatch:
     inputs:
+      cloud_session:
+        required: true
+        type: string
+      cloud_pub:
+        required: true
+        type: string
       web_minutes:
         type: string
         default: "120"
@@ -24,9 +30,11 @@ jobs:
           MANGA_APP_PORT: "7860"
           MANGA_SHARE: "1"
           MANGA_BORE: "off"
-          PUBLIC_KEY: "__PUBLIC_KEY__"
+          PUBLIC_KEY: ${{ inputs.cloud_pub }}
+          SESSION: ${{ inputs.cloud_session }}
         run: |
           set -eu
+          [[ "$SESSION" =~ ^[0-9a-f]{32}$ ]]
           umask 077
           python -m pip install -q gradio==5.50.0
           export MANGA_CLOUD_PROOF=$(openssl rand -hex 16)
@@ -34,6 +42,15 @@ jobs:
           from pathlib import Path
           path = Path("manga_app.py")
           source = path.read_text()
+          source = source.replace('parent.__mangaCloseReader()','window.__mangaCloseReader()')
+          source = source.replace('parent.__mangaOvFsGesture','window.__mangaOvFsGesture')
+          source = source.replace('if (pw || wv2 || andr) {','if ((pw || wv2 || andr) && !window.__mtCloudShell) {')
+          source = source.replace('const openBrowser = () => {','const openBrowser = (initial) => {')
+          source = source.replace('const start = fieldTarget();','const start = typeof initial==="string" && /^https?:/.test(initial) ? initial : fieldTarget();\n            if(window.__mtAndroidShell){\n              window.parent.postMessage({type:"mtOpenSite",url:start},"*");\n              return;\n            }\n            window.__mtCloseSources?.();')
+          source = source.replace('clsBtn.addEventListener("click", close);','window.__mtCloseBrowser = close;\n            clsBtn.addEventListener("click", close);')
+          source = source.replace('fab.addEventListener("click", openBrowser);','window.__mtOpenBrowser = openBrowser;\n          fab.addEventListener("click", () => openBrowser());')
+          source = source.replace('window.__mtCloudShell = ev.data.shell || true;','window.__mtCloudShell = ev.data.shell || true;\n                window.__mtAndroidShell = !!ev.data.android;')
+          source = source.replace('if(window.MtAndroid&&window.MtAndroid.openSite)','if(window.__mtCloudShell && window.__mtOpenBrowser)return window.__mtOpenBrowser(url);\n    if(window.MtAndroid&&window.MtAndroid.openSite)')
           anchor = "    with gr.Blocks(title=APP_NAME, **blocks_kw) as demo:\n"
           if source.count(anchor) != 1:
               raise RuntimeError("Unsupported web application version")
@@ -43,6 +60,17 @@ jobs:
             let initialized=false, last="";
             addEventListener("message",e=>{
               if(e.source!==parent || !/^http:\\/\\/127[.]0[.]0[.]1:\\d+$/.test(e.origin) || e.data?.proof!=="PROOF")return;
+              if(e.data?.proof!=='PROOF')return;
+              if(e.data.type==='mtBack'){
+                if(document.getElementById('mangaReaderOverlay'))window.__mangaCloseReader?.();
+                else if(document.getElementById('mtWbrOv'))window.__mtCloseBrowser?.();
+                else window.__mtCloseSources?.();
+                return;
+              }
+              if(e.data.type==='mtBrowser'){
+                if(!document.getElementById('mangaReaderOverlay'))window.__mtOpenBrowser?.();
+                return;
+              }
               if(e.data.type==="mtChapterLinks")return window.__mtFillLinks?.(String(e.data.links));
               if(e.data.type!=="mtRestore" || initialized)return;
               initialized=true;
@@ -70,7 +98,12 @@ jobs:
             parent.postMessage({type:"mtReady"},"*");
           }""".replace("PROOF",os.environ["MANGA_CLOUD_PROOF"]))
           '''
-          path.write_text(source.replace(anchor,anchor+bridge))
+          if "window.mtCloudReady=true;" in source:
+              hook = "                if(e.data?.type==='mtChapterLinks'"
+              source = source.replace(hook, "                if(e.data?.proof!=='PROOF')return;\n                if(e.data.type==='mtBack'){\n                  if(document.getElementById('mangaReaderOverlay'))window.__mangaCloseReader?.();\n                  else if(document.getElementById('mtWbrOv'))window.__mtCloseBrowser?.();\n                  else window.__mtCloseSources?.();\n                  return;\n                }\n                if(e.data.type==='mtBrowser'){\n                  if(!document.getElementById('mangaReaderOverlay'))window.__mtOpenBrowser?.();\n                  return;\n                }\n" + hook)
+          else:
+              source = source.replace(anchor,anchor+bridge)
+          path.write_text(source)
           PY
           log="$RUNNER_TEMP/preview.log"
           python -u manga_app.py --web > "$log" 2>&1 < /dev/null &
@@ -90,7 +123,7 @@ jobs:
             openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/key.der" -keyform DER -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -out "$RUNNER_TEMP/endpoint.bin"
       - uses: actions/upload-artifact@v4
         with:
-          name: manga-__SESSION__
+          name: manga-${{ inputs.cloud_session }}
           path: ${{ runner.temp }}/endpoint.bin
           if-no-files-found: error
           retention-days: 1

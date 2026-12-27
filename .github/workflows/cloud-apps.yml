@@ -123,13 +123,13 @@ jobs:
           package_linux() {
             local label=$1 arch=$2 cpu=$3 hash=$4
             local dest="$PWD/pkg/$label"
-            mkdir -p "$dest"
+            mkdir -p "$dest/tools"
             curl -fsSL "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_$cpu.tar.gz" -o gh.tar.gz
             echo "$hash  gh.tar.gz" | sha256sum -c -
-            tar xzf gh.tar.gz --strip-components=2 -C "$dest" "gh_2.108.0_linux_$cpu/bin/gh"
+            tar xzf gh.tar.gz --strip-components=2 -C "$dest/tools" "gh_2.108.0_linux_$cpu/bin/gh"
             cp ../launcher/GITHUB-CLI-LICENSE "$dest/"
             cp "dist/MangaCloud/MangaCloud-linux_$label" "$dest/MangaShell"
-            chmod +x "$dest/MangaShell" "$dest/gh"
+            chmod +x "$dest/MangaShell" "$dest/tools/gh"
             cp dist/MangaCloud/resources.neu "$dest/"
             (cd ../launcher && GOARCH="$arch" CGO_ENABLED=0 go build -ldflags="-s -w" -o "$dest/MangaCloud" .)
             tar -C "$dest" -czf "$GITHUB_WORKSPACE/dist/MangaCloud-Linux-$label.tar.gz" .
@@ -159,14 +159,15 @@ jobs:
       - name: Get WebView2 and GitHub CLI
         run: |
           mkdir pkg
+          mkdir pkg/tools
           curl.exe -fsSL -o wv2.zip "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40"
           Expand-Archive wv2.zip -DestinationPath wv2sdk
           curl.exe -fsSL -o gh.zip "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_windows_${{ matrix.arch }}.zip"
           if ((Get-FileHash gh.zip).Hash -ne '${{ matrix.digest }}') { throw 'GitHub CLI digest mismatch' }
           Expand-Archive gh.zip -DestinationPath ghcli
-          Get-ChildItem ghcli -Recurse -Filter gh.exe | Copy-Item -Destination pkg
+          Get-ChildItem ghcli -Recurse -Filter gh.exe | Copy-Item -Destination pkg/tools
           Copy-Item cloud-apps/launcher/GITHUB-CLI-LICENSE pkg
-          if (!(Test-Path pkg/gh.exe)) { throw 'Missing CLI' }
+          if (!(Test-Path pkg/tools/gh.exe)) { throw 'Missing CLI' }
       - name: Compile WebView2 host
         shell: cmd
         run: |

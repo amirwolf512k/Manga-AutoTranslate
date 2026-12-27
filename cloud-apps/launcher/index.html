@@ -20,7 +20,7 @@ nav{flex-wrap:wrap;margin-bottom:18px}nav button{padding:7px 12px;font-size:14px
 #clock{font:600 36px monospace;text-align:center;color:#8ce4c1;margin:20px auto}
 #reader{position:fixed;inset:0;display:flex;flex-direction:column;background:#11121b}
 [hidden]{display:none!important}iframe{display:block;width:100%;flex:1;border:0}#bar{padding:4px 10px;display:flex;align-items:center;justify-content:space-between;font-size:14px}
-#bar button{font-size:13px;padding:4px 12px;min-height:34px}#remain{font-family:monospace;color:#8ce4c1}
+#warning:empty{display:none}#bar{flex-wrap:wrap;gap:3px}#bar button{font-size:12px;padding:4px 7px;min-height:34px}#remain{font-family:monospace;color:#8ce4c1}
 </style>
 <main>
 <header><span class="logo">漫</span><strong>Manga Cloud</strong></header>
@@ -36,10 +36,11 @@ nav{flex-wrap:wrap;margin-bottom:18px}nav button{padding:7px 12px;font-size:14px
 <div id="notice" role="alert"></div>
 </article>
 </main>
-<section id="reader" hidden><div id="bar"><button id="home">‹ حساب‌ها</button><span id="warning"></span><span id="remain" dir="ltr"></span></div></section>
+<section id="reader" hidden><div id="bar"><button id="home">‹ حساب‌ها</button><button id="back">بازگشت به وب</button><button id="browser">مرورگر</button><span id="warning"></span><span id="remain" dir="ltr"></span></div></section>
 <script>
 const $=id=>document.getElementById(id);
 const secret=location.hash.slice(1);
+let openedCode="";
 let slot=0,statusData,frame,active=-1,auto=-1,loading=false;
 const warn=msg=>{$('notice').textContent=msg;$('warning').textContent=msg};
 async function api(Op,extra={}){
@@ -61,7 +62,7 @@ $('resume').onclick=showFrame;
 $('confirm').onclick=async()=>{
  try{await navigator.clipboard.writeText($('code').textContent)}catch{}
  if(statusData.android)location.href='https://github.com/login/device';
- else await api('device')
+ else try{await api('device')}catch{warn('github.com/login/device')}
 };
 function clock(){
  const t=Math.max(0,(statusData?.slots[slot]?.Endpoint.Expires||0)-Math.floor(Date.now()/1000));
@@ -81,6 +82,10 @@ function render(){
  $('tabs').replaceChildren(...buttons);$('tabs').hidden=!buttons.length;
  $('msg').textContent=a.Message||'حساب GitHub خودت رو انتخاب کن';
  $('code').textContent=a.Code;$('device').hidden=!a.Code;
+ if(!statusData.android && a.Code && openedCode!==a.Code){
+  openedCode=a.Code;
+  api('device').catch(()=>warn('github.com/login/device'))
+ }
  $('login').hidden=!!(a.Name||a.Busy);$('start').hidden=!a.Name||!!(a.Busy||a.Run);
  $('logout').hidden=$('start').hidden;
  $('stop').hidden=!(a.Run||a.Busy);$('stop').disabled=a.Busy==='stop';
@@ -99,7 +104,7 @@ async function refresh(){
 }
 for(const op of ['start','stop','login','logout'])$(op).onclick=async()=>{
  warn('');auto=op==='start'?slot:-1;
- try{await api(op);await refresh()}catch{warn('درخواست انجام نشد')}
+ try{await api(op);await refresh();if(op==='login')setTimeout(refresh,600)}catch{warn('درخواست انجام نشد')}
 };
 addEventListener('message',async e=>{
  const a=statusData?.slots[active],d=e.data;
@@ -111,13 +116,26 @@ addEventListener('message',async e=>{
    e.source.postMessage({type:'mtRestore',proof:a.Endpoint.Proof,keys:statusData.keys,data},e.origin)
   }else if(d.type==='mtSave')await api('save',{...info,Data:d.data});
   else if(d.type==='mtStorageError')warn('ذخیره‌سازی در دسترس نیست');
-  else if(d.type==='mtShellPing')e.source.postMessage({type:'mtShellPong',shell:'neutralino'},e.origin);
+  else if(d.type==='mtShellPing')e.source.postMessage({type:'mtShellPong',shell:'neutralino',android:statusData.android},e.origin);
   else if((d.type==='mtOpenSite'||d.type==='mtOpenSys')&&/^https:\/\//.test(d.url)){
    if(statusData.android)location.href=d.url;
    else await api('site',{Slot:active,URL:d.url})
   }
  }catch{warn('همگام‌سازی انجام نشد')}
 });
+function command(type){
+ const dest=statusData?.slots[active]?.Endpoint;
+ if(!frame||$('reader').hidden||!dest?.URL)return false;
+ frame.contentWindow.postMessage({type,proof:dest.Proof},dest.URL);
+ return true
+}
+window.cloudBack=()=>command('mtBack');
+$('back').onclick=window.cloudBack;
+$('browser').onclick=()=>{
+ if(statusData.android)location.href='https://www.google.com/';
+ else command('mtBrowser')
+};
+addEventListener('keydown',e=>{if(e.key==='Escape'&&window.cloudBack())e.preventDefault()});
 window.cloudLinks=links=>{
  const dest=statusData.slots[active]?.Endpoint;
  if(frame&&dest?.URL)frame.contentWindow.postMessage({type:'mtChapterLinks',proof:dest.Proof,links},dest.URL);

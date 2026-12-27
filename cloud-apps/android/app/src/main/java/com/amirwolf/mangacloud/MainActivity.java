@@ -102,7 +102,7 @@ public class MainActivity extends Activity {
         }
     }
     @Override public void onBackPressed(){
-        web.evaluateJavascript("(()=>{let r=document.getElementById('reader');if(!r||r.hidden)return false;r.hidden=true;return true})()",
+        web.evaluateJavascript("typeof window.cloudBack==='function' && window.cloudBack()",
             value->{if(!"true".equals(value))finish();});
     }
     @Override protected void onDestroy(){

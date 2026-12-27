@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.643"
+APP_VER = "1.14.644"
 
 
 
@@ -7451,6 +7451,7 @@ function openSiteInternal(url,base){
     url=link.href;
   }catch(e){toast('لینک معتبر برای نمایش موجود نیست');return}
   try{
+    if(window.__mtCloudShell && window.__mtOpenBrowser)return window.__mtOpenBrowser(url);
     if(window.MtAndroid&&window.MtAndroid.openSite)return window.MtAndroid.openSite(url);
     if(window.MangaCloud&&window.MangaCloud.openSite)return window.MangaCloud.openSite(url);
     if(window.pywebview&&window.pywebview.api&&window.pywebview.api.openBrowser)return window.pywebview.api.openBrowser(url);
@@ -8071,7 +8072,7 @@ def _browser_extract_js() -> str:
           const andr = /;\\s*wv\\)/i.test(navigator.userAgent || "") || !!window.MangaCloud;
           const row = document.getElementById('mt_browser_row');
           if (row) row.style.display = pw ? '' : 'none';
-          if (pw || wv2 || andr) {
+          if ((pw || wv2 || andr) && !window.__mtCloudShell) {
             try {
               const wf = document.getElementById('mtWebFab');
               if (wf && wf.parentNode) wf.parentNode.removeChild(wf);
@@ -8223,7 +8224,7 @@ def _browser_extract_js() -> str:
           const wv2 = !!(window.chrome && window.chrome.webview
                         && window.chrome.webview.postMessage);
           const andr = /;\\s*wv\\)/i.test(navigator.userAgent || "") || !!window.MangaCloud;
-          if (pw || wv2 || andr) {
+          if ((pw || wv2 || andr) && !window.__mtCloudShell) {
             try {
               const bm0 = document.querySelector('details.mt-browser');
               if (bm0) bm0.style.display = 'none';
@@ -8401,12 +8402,17 @@ def _browser_extract_js() -> str:
             + "<path d='M3 12h18'/></svg>";
           document.body.appendChild(fab);
 
-          const openBrowser = () => {
+          const openBrowser = (initial) => {
             try {
               const old = document.getElementById("mtWbrOv");
               if (old && old.parentNode) old.parentNode.removeChild(old);
             } catch (e) {}
-            const start = fieldTarget();
+            const start = typeof initial==="string" && /^https?:/.test(initial) ? initial : fieldTarget();
+            if(window.__mtAndroidShell){
+              window.parent.postMessage({type:"mtOpenSite",url:start},"*");
+              return;
+            }
+            window.__mtCloseSources?.();
             const ov = document.createElement("div");
             ov.id = "mtWbrOv";
             const bar = document.createElement("div");
@@ -8549,6 +8555,7 @@ def _browser_extract_js() -> str:
               }
             });
             goBtn.addEventListener("click", go);
+            window.__mtCloseBrowser = close;
             clsBtn.addEventListener("click", close);
 
             const collectDoc = (d) => {
@@ -9252,7 +9259,8 @@ def _browser_extract_js() -> str:
             try { url.focus(); url.select(); } catch (e) {}
           };
 
-          fab.addEventListener("click", openBrowser);
+          window.__mtOpenBrowser = openBrowser;
+          fab.addEventListener("click", () => openBrowser());
           try { window.__mtFabEl = fab; } catch (e) {}
         } catch (e) {}
       };
@@ -9279,6 +9287,7 @@ def _browser_extract_js() -> str:
             try {
               if (ev.source === window.parent && ev.data && ev.data.type === "mtShellPong") {
                 window.__mtCloudShell = ev.data.shell || true;
+                window.__mtAndroidShell = !!ev.data.android;
                 hostToggle(); installWebBrowser(); reFab();
               }
             } catch (e) {}
@@ -12997,6 +13006,17 @@ window.MT_RT = (function () {
               let last='', initial=true;
               addEventListener('message',e=>{
                 if(e.source!==parent || !/^http:\/\/127\.0\.0\.1:\d+$/.test(e.origin))return;
+                if(e.data?.proof!=='PROOF')return;
+                if(e.data.type==='mtBack'){
+                  if(document.getElementById('mangaReaderOverlay'))window.__mangaCloseReader?.();
+                  else if(document.getElementById('mtWbrOv'))window.__mtCloseBrowser?.();
+                  else window.__mtCloseSources?.();
+                  return;
+                }
+                if(e.data.type==='mtBrowser'){
+                  if(!document.getElementById('mangaReaderOverlay'))window.__mtOpenBrowser?.();
+                  return;
+                }
                 if(e.data?.type==='mtChapterLinks' && e.data.proof==='PROOF'){
                   window.__mtFillLinks?.(String(e.data.links));return;
                 }
@@ -18816,7 +18836,7 @@ window.__mangaAis = {
       b.addEventListener('click', (ev) => {
         ev.preventDefault();
         ev.stopPropagation();
-        try { parent.__mangaCloseReader(); } catch (e) {}
+        try { window.__mangaCloseReader(); } catch (e) {}
       });
       bar.appendChild(b);
       d.addEventListener('keydown', (ev) => {
@@ -18826,7 +18846,7 @@ window.__mangaAis = {
             fr.contentWindow.MT_RT.turnOff();
             return;
           }
-          try { parent.__mangaCloseReader(); } catch (e) {}
+          try { window.__mangaCloseReader(); } catch (e) {}
         }
       }, true);
       // فول‌اسکرین خودکار در کلود: اولین لمس/کلیک داخل iframe
@@ -18836,7 +18856,7 @@ window.__mangaAis = {
           try { d.removeEventListener('pointerdown', _iframeFs);
                 d.removeEventListener('touchstart', _iframeFs);
                 d.removeEventListener('keydown', _iframeFs); } catch (e2) {}
-          try { parent.__mangaOvFsGesture && parent.__mangaOvFsGesture(); } catch (e2) {}
+          try { window.__mangaOvFsGesture && window.__mangaOvFsGesture(); } catch (e2) {}
         };
         d.addEventListener('pointerdown', _iframeFs, { passive: true, capture: true });
         d.addEventListener('touchstart', _iframeFs, { passive: true, capture: true });

@@ -1,3 +1,4 @@
+import './library.js'
 let restored = false
 let restorePromise = null
 const REC = { on: false, urls: [], keys: [], seen: new Set() }

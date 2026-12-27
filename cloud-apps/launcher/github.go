@@ -25,7 +25,8 @@ const project = "Manga-AutoTranslate"
 const upstream = "amirwolf5122/" + project
 const workflow = "/actions/workflows/manga-web.yml"
 
-var deviceCode = regexp.MustCompile("one-time code: ([A-Z0-9]{4}-[A-Z0-9]{4})")
+var deviceCode = regexp.MustCompile("(?i)one-time code: *([A-Z0-9]{4}-[A-Z0-9]{4})")
+var ansi = regexp.MustCompile("\x1b\\[[0-9;]*m")
 var origin = regexp.MustCompile("^https://[a-zA-Z0-9-]+[.]gradio[.]live$")
 var username = regexp.MustCompile("^[A-Za-z0-9-]{1,39}$")
 var missing = errors.New("مخزن یا گردش‌کار وب پیدا نشد")
@@ -37,6 +38,7 @@ func nonce() string { b := make([]byte, 16); rand.Read(b); return hex.EncodeToSt
 
 func (a *account) command(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, cli, args...)
+	hideConsole(cmd)
 	cmd.Dir = a.dir
 	for _, s := range os.Environ() {
 		key, _, _ := strings.Cut(s, "=")
@@ -103,8 +105,8 @@ func (a *account) login(ctx context.Context) error {
 	}
 	scan := bufio.NewScanner(r)
 	for scan.Scan() {
-		if m := deviceCode.FindStringSubmatch(scan.Text()); m != nil {
-			a.update(func(s *state) { s.Code = m[1]; s.Message = "در انتظار تأیید GitHub" })
+		if m := deviceCode.FindStringSubmatch(ansi.ReplaceAllString(scan.Text(), "")); m != nil {
+			a.update(func(s *state) { s.Code = strings.ToUpper(m[1]); s.Message = "در انتظار تأیید GitHub" })
 		}
 	}
 	if cmd.Wait() != nil {
@@ -114,19 +116,8 @@ func (a *account) login(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	a.update(func(s *state) { s.Name = name; s.Code = ""; s.Message = "بررسی دسترسی به Actions" })
-	repo := "repos/" + name + "/" + project
-	if err = a.check(ctx, repo); err == actionsOff && !strings.EqualFold(name+"/"+project, upstream) {
-		a.say("با شروع، فعال‌سازی Actions روی فورک این حساب درخواست می‌شود")
-		return nil
-	}
-	if err == missing {
-		err = nil
-	}
-	if err == nil {
-		a.say("آمادهٔ شروع")
-	}
-	return err
+	a.update(func(s *state) { s.Name = name; s.Code = ""; s.Message = "آمادهٔ شروع" })
+	return nil
 }
 func (a *account) check(ctx context.Context, repo string) error {
 	var p struct{ Enabled bool }
@@ -155,7 +146,6 @@ type repository struct {
 }
 
 func (a *account) syncFork(ctx context.Context, owner string) (string, error) {
-	repo := "repos/" + owner + "/" + project
 	var base, head struct{ Sha string }
 	if err := a.get(ctx, "repos/"+upstream+"/commits/main", &base); err != nil {
 		return "", err
@@ -164,43 +154,30 @@ func (a *account) syncFork(ctx context.Context, owner string) (string, error) {
 		return "", missing
 	}
 	if strings.EqualFold(owner+"/"+project, upstream) {
+		a.update(func(s *state) { s.Repo = project })
 		return base.Sha, nil
 	}
-	var fork repository
-	err := a.get(ctx, repo, &fork)
-	if err == missing {
-		a.say("ساخت فورک شخصی")
-		if err = a.call(ctx, nil, "api", "-X", "POST", "repos/"+upstream+"/forks", "-F", "default_branch_only=true"); err != nil {
-			return "", err
-		}
-		for i := 0; i < 20; i++ {
-			if err = pause(ctx, 3*time.Second); err != nil {
-				return "", err
-			}
-			err = a.get(ctx, repo, &fork)
-			if err != missing && fork.Parent.FullName != "" {
-				break
-			}
-		}
-	}
+	selected, err := a.selectFork(ctx, owner)
 	if err != nil {
 		return "", err
 	}
-	if !strings.EqualFold(fork.FullName, owner+"/"+project) || !strings.EqualFold(fork.Parent.FullName, upstream) {
-		return "", errors.New("مخزن هم‌نام فورک این پروژه نیست")
+	a.update(func(s *state) { s.Repo = selected })
+	repo := "repos/" + owner + "/" + selected
+	for i := 0; i < 8; i++ {
+		err = a.get(ctx, repo+"/commits/main", &head)
+		if err == nil {
+			break
+		}
+		if err != missing || i == 7 {
+			return "", err
+		}
+		if err = pause(ctx, 2*time.Second); err != nil {
+			return "", err
+		}
 	}
-	if err = a.get(ctx, repo+"/commits/main", &head); err != nil {
-		return "", err
-	}
-	if head.Sha == base.Sha {
-		return head.Sha, nil
-	}
-	var comp struct{ Status string }
-	if err = a.get(ctx, repo+"/compare/"+head.Sha+"..."+base.Sha, &comp); err != nil {
-		return "", err
-	}
-	if comp.Status != "ahead" {
-		return "", conflict
+	need, err := a.compareFork(ctx, repo, base.Sha, head.Sha)
+	if err != nil || !need {
+		return head.Sha, err
 	}
 	a.say("به‌روزرسانی فورک")
 	if err = a.call(ctx, nil, "api", "-X", "POST", repo+"/merge-upstream", "-f", "branch=main"); err != nil {
@@ -209,7 +186,11 @@ func (a *account) syncFork(ctx context.Context, owner string) (string, error) {
 	if err = a.get(ctx, repo+"/commits/main", &head); err != nil {
 		return "", err
 	}
-	if base.Sha != head.Sha {
+	need, err = a.compareFork(ctx, repo, base.Sha, head.Sha)
+	if err != nil {
+		return "", err
+	}
+	if need {
 		return "", conflict
 	}
 	return head.Sha, nil
@@ -245,22 +226,34 @@ func (a *account) start(ctx context.Context) error {
 	if a.view().Name != name {
 		return access
 	}
-	owner := name + "/" + project
-	repo := "repos/" + owner
+
 	a.say("بررسی فورک")
 	sha, err := a.syncFork(ctx, name)
 	if err != nil {
 		return err
 	}
+	owner := name + "/" + a.view().repoName()
+	repo := "repos/" + owner
 	personal := !strings.EqualFold(owner, upstream)
 	legacy, err := a.workflowSource(ctx, repo, sha)
 	if err != nil {
 		return err
 	}
-	if err = a.prepareActions(ctx, repo, personal); err != nil {
+	pathWF := workflow
+	if legacy {
+		if !personal {
+			return access
+		}
+		sha, err = a.ensureBridge(ctx, repo, sha)
+		if err != nil {
+			return err
+		}
+		pathWF = bridgeWorkflow
+	}
+	if err = a.prepareActions(ctx, repo, personal, pathWF); err != nil {
 		return err
 	}
-	wf := repo + workflow
+	wf := repo + pathWF
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		return err
@@ -268,20 +261,15 @@ func (a *account) start(ctx context.Context) error {
 	pub, _ := x509.MarshalPKIXPublicKey(&key.PublicKey)
 	id := nonce()
 	publicKey := base64.StdEncoding.EncodeToString(pub)
-	ref := dispatchRef{"main", sha}
-	if legacy {
-		ref, err = a.previewRef(ctx, repo, sha, id, publicKey)
-		if err != nil {
-			return err
-		}
-		defer a.cleanupRef(repo, ref)
-	}
 	a.say("در صف GitHub Actions")
-	if err = a.dispatch(ctx, repo, ref, id, publicKey); err != nil {
+	if err = a.dispatch(ctx, wf, id, publicKey); err != nil {
 		return err
 	}
 	var job run
-	for job.ID == 0 {
+	for attempts := 0; job.ID == 0; attempts++ {
+		if attempts >= 30 {
+			return errors.New("اجرای متناظر روی main پیدا نشد. وضعیت Actions را بررسی کنید")
+		}
 		if err = pause(ctx, 4*time.Second); err != nil {
 			return err
 		}
@@ -294,7 +282,7 @@ func (a *account) start(ctx context.Context) error {
 			return err
 		}
 		for _, j := range list.Runs {
-			if j.Title == "Manga Web "+id && j.SHA == ref.SHA {
+			if j.Title == "Manga Web "+id && j.SHA == sha {
 				job = j
 				break
 			}

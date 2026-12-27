@@ -25,6 +25,14 @@ ol{margin:12px 0 0;padding-right:18px;font-size:13px;line-height:2;color:#d4d4dc
 .sec p{margin:0;font-size:12px;line-height:1.8}
 code{font-family:Consolas,monospace;direction:ltr;display:inline-block;background:#0a0a0f;border:1px solid #23232e;border-radius:4px;padding:1px 6px;font-size:11px;color:#fbbf24}
 .ver{margin-top:14px;text-align:center;font-size:11px;color:#6a6a75}
+#shelf{background:#191922;border:1px solid #323240;border-radius:14px;padding:12px}
+#shelf code{display:block;overflow-wrap:anywhere;margin:6px 0;padding:6px}
+#shelf .pair{display:flex;gap:6px;margin:8px 0}
+#shelf button{flex:1;background:#363647;color:#fff;border:0;border-radius:9px;min-height:36px;font-size:12px;cursor:pointer}
+#shelf button:disabled{opacity:.55;cursor:default}
+#shelf #saveData{background:#a82d36}
+#shelf #feedback{color:#8edfc8}
+#shelf summary{cursor:pointer;font-size:12px;color:#ffbdaf}
 </style>
 </head>
 <body>
@@ -40,6 +48,20 @@ code{font-family:Consolas,monospace;direction:ltr;display:inline-block;backgroun
 </label>
 </div>
 <div class="status" id="status"></div>
+<section class="sec" id="shelf" hidden>
+<h2>کتابخانهٔ این دستگاه</h2>
+<code id="origin"></code>
+<p id="info"></p>
+<div class="pair"><button id="saveData">ذخیره از این صفحه</button><button id="loadData">بازیابی در این صفحه</button></div>
+<p>بعد از اتصال، نشانک‌ها، سابقهٔ مطالعه و زبان‌ها روی همین مرورگر خودکار ذخیره می‌شوند. بازیابی صفحه را تازه می‌کند.</p>
+<details><summary>کلید ترجمه و مدیریت اتصال</summary>
+<p>فقط برای مترجم خودتان استفاده کنید. با انتقال، این سایت به کلید ترجمه دسترسی پیدا می‌کند. کلید خودکار منتقل نمی‌شود.</p>
+<div class="pair"><button id="saveKey">ذخیرهٔ کلید</button><button id="loadKey">انتقال کلید به این سایت</button></div>
+<div class="pair"><button id="unlink">قطع اتصال</button><button id="forget">حذف دادهٔ افزونه</button></div>
+</details>
+<p id="feedback" role="status"></p>
+</section>
+<script src="library-popup.js"></script>
 <div class="sec">
 <h2>انتخاب فصل‌ها</h2>
 <p>افزونه را روشن کنید و کنار هر فصل «انتخاب» را بزنید. «ارسال به مترجم» فقط لینک‌ها را می‌فرستد. اگر سایت اجازهٔ دریافت به سرور نداد، «دریافت با دستگاه» تصاویر را با اینترنت شما در یک ZIP ذخیره می‌کند.</p>

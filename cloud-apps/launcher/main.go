@@ -24,9 +24,9 @@ var page []byte
 var cli string
 
 type state struct {
-	Name, Code, Message, Busy string
-	Run                       int64
-	Endpoint                  endpoint
+	Name, Repo, Code, Message, Busy string
+	Run                             int64
+	Endpoint                        endpoint
 }
 type account struct {
 	sync.Mutex
@@ -76,7 +76,7 @@ func (a *account) say(s string) { a.update(func(v *state) { v.Message = s }) }
 func (a *account) stop(ctx context.Context) error {
 	v := a.view()
 	if v.Run > 0 {
-		path := "repos/" + v.Name + "/" + project + "/actions/runs/" + strconv.FormatInt(v.Run, 10)
+		path := "repos/" + v.Name + "/" + v.repoName() + "/actions/runs/" + strconv.FormatInt(v.Run, 10)
 		var j run
 		if err := a.get(ctx, path, &j); err != nil {
 			return err
@@ -182,12 +182,18 @@ func sanitize(data map[string]string) map[string]string {
 	}
 	return result
 }
-func openURL(raw string) {
+func openURL(raw string) bool {
+	cmds := []*exec.Cmd{exec.Command("xdg-open", raw), exec.Command("gio", "open", raw)}
 	if runtime.GOOS == "windows" {
-		exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", raw).Run()
-	} else {
-		exec.Command("xdg-open", raw).Run()
+		cmds = []*exec.Cmd{exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", raw)}
 	}
+	for _, cmd := range cmds {
+		hideConsole(cmd)
+		if cmd.Run() == nil {
+			return true
+		}
+	}
+	return false
 }
 
 type controller struct {
@@ -238,7 +244,11 @@ func (c *controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "", 403)
 			return
 		}
-		go openURL("https://github.com/login/device")
+		go func() {
+			if !openURL("https://github.com/login/device") && a.view().Code == v.Code {
+				a.say("مرورگر باز نشد. کد را در github.com/login/device وارد کنید")
+			}
+		}()
 	case "site":
 		u, err := url.Parse(in.URL)
 		if err != nil || u.Hostname() == "" || u.User != nil || u.Scheme != "https" || v.Endpoint.URL == "" {
@@ -297,11 +307,14 @@ func main() {
 		}
 		c.slots[i] = a
 	}
-	cli = filepath.Join(dir, "gh")
+	cli = filepath.Join(dir, "tools", "gh")
 	if runtime.GOOS == "windows" {
 		cli += ".exe"
 	} else if runtime.GOOS == "android" {
 		cli = filepath.Join(dir, "libgh.so")
+	}
+	if _, err := os.Stat(cli); runtime.GOOS != "android" && os.IsNotExist(err) {
+		cli = filepath.Join(dir, filepath.Base(cli))
 	}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
