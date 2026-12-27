@@ -88,8 +88,11 @@ esac
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if err = a.login(ctx); err == nil || a.Name != "Reader" || !strings.Contains(err.Error(), "غیرفعال") {
+	if err = a.login(ctx); err != nil || a.Name != "Reader" {
 		t.Fatal(err)
+	}
+	if err = a.check(ctx, "repos/Reader/"+project); err != actionsOff {
+		t.Fatal("login must not change policy", err)
 	}
 	if _, err = a.syncFork(ctx, a.Name); err != nil {
 		t.Fatal(err)

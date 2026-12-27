@@ -66,7 +66,7 @@ func (a *account) call(ctx context.Context, out any, args ...string) error {
 			case strings.Contains(msg, "HTTP 409"):
 				return conflict
 			case strings.Contains(msg, "HTTP 422"):
-				return errors.New("GitHub درخواست را نپذیرفت. نسخهٔ گردش‌کار و تنظیمات فورک را بررسی کنید")
+				return invalidRequest
 			case strings.Contains(msg, "HTTP 401"), strings.Contains(msg, "gh auth login"):
 				return errors.New("ورود به GitHub را تکرار کنید")
 			}
@@ -116,7 +116,11 @@ func (a *account) login(ctx context.Context) error {
 	}
 	a.update(func(s *state) { s.Name = name; s.Code = ""; s.Message = "بررسی دسترسی به Actions" })
 	repo := "repos/" + name + "/" + project
-	if err = a.check(ctx, repo); err == missing {
+	if err = a.check(ctx, repo); err == actionsOff && !strings.EqualFold(name+"/"+project, upstream) {
+		a.say("با شروع، فعال‌سازی Actions روی فورک این حساب درخواست می‌شود")
+		return nil
+	}
+	if err == missing {
 		err = nil
 	}
 	if err == nil {
@@ -130,7 +134,7 @@ func (a *account) check(ctx context.Context, repo string) error {
 		return err
 	}
 	if !p.Enabled {
-		return errors.New("GitHub Actions در این مخزن غیرفعال است")
+		return actionsOff
 	}
 	return nil
 }
@@ -248,29 +252,32 @@ func (a *account) start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err = a.check(ctx, repo); err != nil {
+	personal := !strings.EqualFold(owner, upstream)
+	legacy, err := a.workflowSource(ctx, repo, sha)
+	if err != nil {
+		return err
+	}
+	if err = a.prepareActions(ctx, repo, personal); err != nil {
 		return err
 	}
 	wf := repo + workflow
-	var w struct{ State string }
-	if err = a.get(ctx, wf, &w); err != nil {
-		return err
-	}
-	if w.State == "disabled_fork" {
-		if err = a.call(ctx, nil, "api", "-X", "PUT", wf+"/enable"); err != nil {
-			return err
-		}
-	} else if w.State != "active" {
-		return access
-	}
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		return err
 	}
 	pub, _ := x509.MarshalPKIXPublicKey(&key.PublicKey)
 	id := nonce()
+	publicKey := base64.StdEncoding.EncodeToString(pub)
+	ref := dispatchRef{"main", sha}
+	if legacy {
+		ref, err = a.previewRef(ctx, repo, sha, id, publicKey)
+		if err != nil {
+			return err
+		}
+		defer a.cleanupRef(repo, ref)
+	}
 	a.say("در صف GitHub Actions")
-	if err = a.call(ctx, nil, "api", "-X", "POST", wf+"/dispatches", "-f", "ref=main", "-f", "inputs[web_minutes]=120", "-f", "inputs[cloud_session]="+id, "-f", "inputs[cloud_pub]="+base64.StdEncoding.EncodeToString(pub)); err != nil {
+	if err = a.dispatch(ctx, repo, ref, id, publicKey); err != nil {
 		return err
 	}
 	var job run
@@ -287,7 +294,7 @@ func (a *account) start(ctx context.Context) error {
 			return err
 		}
 		for _, j := range list.Runs {
-			if j.Title == "Manga Web "+id && j.SHA == sha {
+			if j.Title == "Manga Web "+id && j.SHA == ref.SHA {
 				job = j
 				break
 			}
