@@ -2,6 +2,8 @@
 """Reader corrections. One worker per viewer, one provider call per ready batch."""
 from collections import deque
 import base64
+from pathlib import Path
+from manga_sections import reader_review as review
 import secrets
 import json
 import os
@@ -135,6 +137,8 @@ class _Session:
         self.qcond = threading.Condition(threading.Lock())
         self.models = list(self.cfg.get("models") or [])
         self.hist = []
+        self.undo = []
+        self.redo = []
         self.eng_key = None
         self.eng = None
         self._eng_lock = threading.Lock()
@@ -157,6 +161,62 @@ class _Session:
             return str(ld)
         return ""
 
+    def _output(self):
+        return self.ctx.get("out_v") or (self.ctx.get("job") or {}).get("out_file_path") or ""
+
+    def _cache(self):
+        return _manga().MangaTranslator._cache_dir_for(self._output()) if self._output() else ""
+
+    def _record(self, page_i):
+        d = self._live_dir()
+        return review.read(review.page_record(d, page_i+1)) if d else {}
+
+    def _indexed_page(self, page_i):
+        return review.result_path(self._cache(), self._record(page_i).get("file"))
+
+    def _chapter(self):
+        d = self._live_dir()
+        return review.read(Path(d)/".originals"/"chapter.json") if d else {}
+
+    def _review(self):
+        d = self._live_dir()
+        rows = []
+        if d:
+            for path in sorted((Path(d)/".originals").glob("*.json")):
+                if path.stem.isdigit():
+                    slot = int(path.stem)
+                    rows.extend(dict(r, slot=slot) for r in review.read(path).get("rows", []))
+        return dict(ok=True, rows=rows, undo=bool(self.undo), redo=bool(self.redo),
+                    export=bool(self._chapter().get("files")) and
+                    Path(self._output()).suffix.lower() in (".pdf", ".zip", ".html"))
+
+    def _context(self, inst, items):
+        chapter = self._chapter()
+        glossary = dict(chapter.get("glossary") or {})
+        for line in str(self.cfg.get("glossary") or "").splitlines():
+            key, _, val = line.partition("=")
+            if key.strip() and val.strip():
+                glossary[key.strip()] = val.strip()
+        inst._name_glossary = glossary
+        inst._chapter_brief = str(chapter.get("brief") or "")[:1400]
+        self.context = (inst._glossary_prompt_block()[:4000] + inst._brief_prompt_block()
+                        if hasattr(inst, "_glossary_prompt_block") else "")
+        # Include nearby speech, not the old translation of the selected line.
+        refs = []
+        sources = {r.source_text for _, r in items}
+        for page in getattr(self, "selection_pages", []):
+            for i in (page, page-1, page+1):
+                if i < 0:
+                    continue
+                for row in self._record(i).get("rows", []):
+                    if row["src"] not in sources and row["fa"] and not row["flags"]:
+                        refs.append((row["src"], row["fa"]))
+                if len(refs) >= 6:
+                    break
+            if len(refs) >= 6:
+                break
+        return refs[:6]
+
     def _live_page(self, page_i):
         d = self._live_dir()
         if not d:
@@ -176,6 +236,9 @@ class _Session:
             return ""
         if not os.path.isdir(cache):
             return ""
+        exact = self._indexed_page(page_i)
+        if exact:
+            return str(exact)
         best = ""
         best_mt = -1.0
         prefix = "%04d_" % (page_i + 1)
@@ -324,7 +387,8 @@ class _Session:
                 api_base=base,
                 font_path=font,
                 ocr_langs=langs,
-                gpu=False, device_pref="cpu", clean_method="lama-manga",
+                gpu=None, device_pref=cfg.get("device") or "auto",
+                clean_method=cfg.get("clean_method") or "lama-manga",
                 reading_order=str(cfg.get("reading_order") or "rtl"),
                 retouch_mode=True,
             )
@@ -424,16 +488,8 @@ class _Session:
             pass
 
     def _worker(self):
-        try:
-            f = str(self.cfg.get("font") or "").strip()
-            if f and os.path.isfile(f) and not self.closed and not self.queue:
-                inst = self._engine()
-                if inst is not None and getattr(inst, "provider_type", "") == "gemini-free":
-                    threading.Thread(
-                        target=lambda: _manga().gemini_free_client()._ensure_boot(timeout=15.0),
-                        daemon=True, name="rt-gf-boot").start()
-        except Exception:
-            pass
+        # Search, comparison, undo and export need no OCR models or provider.
+        # Initialize the engine on the first selection, especially on mobile.
         while not self.closed:
             batch = []
             with self.qcond:
@@ -457,12 +513,19 @@ class _Session:
                 if self.closed:
                     return
                 while self.queue and len(batch) < 24 and "switch" not in self.queue[0]:
+                    if "tool" in self.queue[0]:
+                        if not batch:
+                            batch.append(self.queue.pop(0))
+                        break
                     batch.append(self.queue.pop(0))
             if not batch:
                 continue
             self.last_busy = time.time()
             try:
-                self._process(batch)
+                if "tool" in batch[0]:
+                    self._tool(batch[0])
+                else:
+                    self._process(batch)
             except Exception as e:
                 self.last_error = str(e)[:200]
                 self.phase = "error"
@@ -494,14 +557,27 @@ class _Session:
         for it in batch:
             self._emit({"kind": "region", "rid": it["rid"],
                         "phase": "queued"})
-        inst = self._engine()
-
+        if (all(i.get("manual") for i in batch) and not getattr(self, "eng", None)
+                and getattr(self, "cfg", None) and not self.cfg.get("api_key")):
+            # Offline corrections use the local OCR/renderer even with no API key.
+            orig = self.cfg
+            try:
+                self.cfg = dict(orig, provider="ollama", model="", api_base="")
+                inst = self._engine()
+            finally:
+                self.cfg = orig
+                self.eng = None
+        else:
+            inst = self._engine()
 
         # One gesture = one source crop and one translation, even on one page.
         page_states = []
         for it in batch:
             try:
-                page_states.append(self._selection_state(inst, it))
+                state = self._selection_state(inst, it)
+                if it.get("manual"):
+                    state["entries"][0]["regions"][0].translated_text = it["manual"]
+                page_states.append(state)
             except Exception as exc:
                 self._emit({"kind": "region", "rid": it["rid"], "phase": "error",
                             "msg": str(exc)[:160]})
@@ -511,8 +587,10 @@ class _Session:
             for ent in st["entries"]:
                 if ent["regions"]:
                     for r in ent["regions"]:
-                        all_items.append((ent["rid"], r))
+                        if not r.translated_text:
+                            all_items.append((ent["rid"], r))
         if all_items and not self.closed:
+            self.selection_pages = list(dict.fromkeys(it["page_i"] for it in batch))
             self._translate_turn(inst, all_items)
 
 
@@ -618,11 +696,12 @@ class _Session:
         except Exception:
             _jp = False
         _uncens = not bool(getattr(inst, "safety_settings", False))
-        _sref = [(s, f) for s, f in self.hist[-6:] if s and f]
+        _sref = [(src, fa) for src, fa in self.hist[-3:] if src and fa]
+        _sref.extend(self._context(inst, all_items))
         try:
             prompt = m.mt_user_prompt(
                 rules or "", pages, japanese=_jp, style_ref=_sref or None,
-                context="")
+                context=self.context)
         except Exception:
             prompt = json.dumps([["p1", payload]])
         sys_i = ""
@@ -715,11 +794,98 @@ class _Session:
             if patch.shape[:2] != (b-y, r-x):
                 patch = _cv2().resize(patch, (r-x, b-y))
             page[y:b, x:r] = patch
-        for part, page in pages.values():
-            self._store_page(inst, part, page)
+        changes = []
+        for path, (part, page) in pages.items():
+            previous = self._record(part["page_i"])
+            data = dict(previous)
+            rows = list(data.get("rows", []))
+            height, width = page.shape[:2]
+            rects = [rect for p, rect, _, _ in st["offsets"] if p["page_path"] == path]
+            x = min(v[0] for v in rects)/width
+            y = min(v[1] for v in rects)/height
+            right = max(v[2] for v in rects)/width
+            bottom = max(v[3] for v in rects)/height
+            def inside(row):
+                a, b, w, h = row["box"]
+                return x <= a+w/2 <= right and y <= b+h/2 <= bottom
+            rows = [r for r in rows if not inside(r)]
+            if part is st["offsets"][0][0]:
+                r = regs[0]
+                flags = review.issues(r.source_text, r.translated_text,
+                                      getattr(r, "_review_size", 0), width)
+                rows.append(dict(box=[x,y,right-x,bottom-y], src=r.source_text,
+                                 fa=r.translated_text, flags=flags))
+            data["rows"] = sorted(rows, key=lambda row: row["box"][1])
+            changes.append((part, Path(path).read_bytes(), previous, data))
+        try:
+            for part, _, _, data in changes:
+                path = part["page_path"]
+                self._store_page(inst, part, pages[path][1])
+                self._save_record(part, data)
+        except Exception:
+            for part, raw, previous, _ in changes:
+                self._restore(part, raw, previous)
+            raise
+        step = [(part, before, previous, Path(part["page_path"]).read_bytes(), data)
+                for part, before, previous, data in changes]
+        self._remember(step)
         for ent in entries:
             rid = ent["rid"]
             self._emit({"kind": "region", "rid": rid, "phase": "rendered"})
+
+    def _save_record(self, part, data):
+        live = self._live_dir()
+        if live:
+            data = dict(data, stamp=os.stat(part["page_path"]).st_mtime_ns)
+            if data.get("file") and self._indexed_page(part["page_i"]) == Path(part["page_path"]).resolve():
+                review.save(review.cache_record(part["page_path"]), data)
+            review.save(review.page_record(live, part["page_i"]+1), data)
+
+    def _remember(self, step):
+        # Keep the exact encoded bytes: repeated undo/redo never recompresses a page.
+        if not hasattr(self, "undo"):
+            self.undo, self.redo = [], []
+        self.redo.clear()
+        self.undo.append(step)
+        while len(self.undo) > 10 or sum(len(c[1])+len(c[3]) for s in self.undo for c in s) > 24*1024**2:
+            self.undo.pop(0)
+        self._emit({"kind":"history", "undo":bool(self.undo), "redo":False})
+
+    def _restore(self, part, raw, data):
+        review.write_atomic(part["page_path"], raw)
+        self._save_record(part, data)
+        self._publish_page(part, self._imread(part["page_path"]))
+
+    def _tool(self, item):
+        action = item["tool"]
+        self.phase = action
+        if action == "export":
+            writer = object.__new__(_manga().MangaTranslator)
+            review.export(self._live_dir(), self._output(), self._cache(), writer)
+            msg = "فایل خروجی به‌روز شد. دوباره دانلودش کنید."
+        else:
+            backward = action == "undo"
+            src, dst = (self.undo, self.redo) if backward else (self.redo, self.undo)
+            if not src:
+                raise ValueError("تغییری برای بازگرداندن نیست")
+            step = src[-1]
+            old, new = (3,1) if backward else (1,3)
+            for change in step:
+                if Path(change[0]["page_path"]).read_bytes() != change[old]:
+                    raise ValueError("صفحه تغییر کرده. برای حفظ تغییرات، بازگردانی متوقف شد.")
+            applied = []
+            try:
+                for change in step:
+                    applied.append(change)
+                    self._restore(change[0], change[new], change[new+1])
+            except Exception:
+                for change in applied:
+                    self._restore(change[0], change[old], change[old+1])
+                raise
+            dst.append(src.pop())
+            self._emit({"kind":"history", "undo":bool(self.undo), "redo":bool(self.redo)})
+            msg = "تغییر برگشت" if backward else "تغییر دوباره اعمال شد"
+        self._emit({"kind":"region", "rid":item["rid"], "phase":"rendered", "msg":msg})
 
     def _store_page(self, inst, st, rendered):
         page_path = st["page_path"]
@@ -735,6 +901,10 @@ class _Session:
                 os.unlink(tmp)
 
 
+        self._publish_page(st, rendered)
+
+    def _publish_page(self, st, rendered):
+        page_path = st["page_path"]
         slot = st["page_i"] + 1
         live_path = st.get("live_path") or ""
         live_dir = self._live_dir()
@@ -754,15 +924,14 @@ class _Session:
                   if os.path.abspath(sl["p"]) != os.path.abspath(page_path)]
         if slices:
             src_img = updated_live if updated_live is not None else rendered
-            if (not live_path) or (not os.path.abspath(live_path) ==
-                                   os.path.abspath(page_path)):
+            if not st.get("display_path"):
                 src_img = rendered
             _rewrite_slices(slices, src_img)
 
         if slot > 0 or self.ctx.get("platform") == "android":
             self._emit({"kind": "page", "slot": slot,
                         "page": st["page_i"],
-                        "page_path": str(page_path)})
+                        "page_path": st.get("display_path") or str(page_path)})
 
 
 
@@ -857,6 +1026,13 @@ def api(op, params):
         sess = _get(tok)
         if sess is None:
             return {"ok": False, "error": "سشن یافت نشد — دوباره مداد را بزن"}
+        if op == "tools":
+            action = params.get("action")
+            if action == "review":
+                return sess._review()
+            if action not in ("undo", "redo", "export"):
+                raise ValueError("ابزار نامعتبر")
+            return {"ok": True, "rid": sess.add({"tool":action, "flush":True})}
         if op == "original":
             return sess.original_preview(params)
         if op == "add":
@@ -916,7 +1092,18 @@ def _normalize_add_item(sess, params, platform):
         x2 = min(w, max(x1+1, round(x2)))
         yy1 = max(0, min(h-1, round(yy1)))
         yy2 = min(h, max(yy1+1, round(yy2)))
+        display_path = ""
+        if live_path and os.path.abspath(out_path) == os.path.abspath(live_path):
+            exact = sess._indexed_page(page_i-1)
+            if exact:
+                from PIL import Image
+                with Image.open(exact) as full:
+                    sx, sy = full.width/w, full.height/h
+                x1, x2 = round(x1*sx), round(x2*sx)
+                yy1, yy2 = round(yy1*sy), round(yy2*sy)
+                display_path, out_path = out_path, str(exact)
         return {
+            "display_path": display_path,
             "rid": None, "page_key": "p%s" % out_path,
             "page_path": out_path or page_path,
             "live_path": live_path, "page_i": page_i - 1,
@@ -945,6 +1132,9 @@ def _api_add(sess, params):
     if sess.closed:
         return {"ok": False, "error": "سشن بسته است"}
     platform = sess.ctx.get("platform") or "web"
+    manual = str(params.get("manual") or "").strip()
+    if len(manual) > 1500:
+        return {"ok":False, "error":"متن دستی بیش از ۱۵۰۰ نویسه است"}
     raw_items = params.get("items")
     if isinstance(raw_items, str):
         try:
@@ -965,12 +1155,17 @@ def _api_add(sess, params):
                  for parts in groups.values()]
         if not built:
             return {"ok": False, "error": "هیچ ناحیه‌ای انتخاب نشده است"}
+        if manual:
+            if len(built) != 1:
+                return {"ok":False, "error":"برای ویرایش فقط یک کادر انتخاب کنید"}
+            built[0]["manual"] = manual
         rids = sess.add_batch(built, flush=True)
         return {"ok": True, "rid": rids[0], "rids": rids}
     try:
         item = _normalize_add_item(sess, params, platform)
     except ValueError as e:
         return {"ok": False, "error": str(e)}
+    item["manual"] = manual
     if params.get("flush"):
         item["flush"] = True
     return {"ok": True, "rid": sess.add(item)}

@@ -7,7 +7,7 @@ import re as _re
 import sys as _sys
 import time as _time
 
-APP_VER = "1.14.637"
+APP_VER = "1.14.638"
 
 _HERE = _os.path.dirname(_os.path.abspath(__file__))
 _SECTIONS_DIR = _os.path.join(_HERE, "manga_sections")
@@ -128,7 +128,8 @@ def _fetch_sections(deadline: float) -> bool:
         return False
     staged = []
     try:
-        for n in names:
+        # Reader helpers are separate modules, not concatenated engine sections.
+        for n in names + ["reader_review.py", "retouch_core.py"]:
             if _time.time() > deadline:
                 raise RuntimeError("مهلتِ دانلود تمام شد")
             data = _fetch_mirrors("manga_sections/" + n, 64, 25.0, deadline)

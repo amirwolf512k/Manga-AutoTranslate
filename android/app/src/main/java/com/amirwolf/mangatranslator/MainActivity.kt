@@ -5285,6 +5285,7 @@ class MainActivity : AppCompatActivity() {
                                 val pj = org.json.JSONObject()
                                 if (op == "add" || op == "original") {
                                     pj.put("token", u.getQueryParameter("token") ?: "")
+                                    u.getQueryParameter("manual")?.let { pj.put("manual", it) }
                                     val rawItems = u.getQueryParameter("items")
                                     fun buildItemObj(ii: Int, fx: Double, fy: Double, fw: Double, fh: Double): org.json.JSONObject? {
                                         val target = if (ii in paths.indices) paths[ii] else ""
@@ -5357,7 +5358,7 @@ class MainActivity : AppCompatActivity() {
                                         }
                                     }
                                 } else {
-                                    for (k in listOf("token", "v", "off")) {
+                                    for (k in listOf("token", "v", "off", "action")) {
                                         val q = u.getQueryParameter(k)
                                         if (q != null) pj.put(k, q)
                                     }

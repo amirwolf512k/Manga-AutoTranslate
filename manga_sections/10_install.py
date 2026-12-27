@@ -1045,7 +1045,8 @@ def _ensure_all_dependencies() -> None:
 
     print("[+] بررسی وابستگی‌ها تمام شد.\n")
 
-_ensure_all_dependencies()
+if os.environ.get("MANGA_SKIP_INSTALL") != "1":
+    _ensure_all_dependencies()
 
 import argparse
 import copy

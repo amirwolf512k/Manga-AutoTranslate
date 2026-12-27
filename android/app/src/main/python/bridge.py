@@ -1831,6 +1831,9 @@ def _retouch_open_ctx():
            "max_tokens_mode": str(p.get("max_tokens", "auto") or "auto"),
            "max_tokens_custom": int(float(p.get("max_tokens_custom") or 4096)),
            "api_timeout": float(p.get("timeout") or 40.0),
+           "device": "cpu" if p.get("force_cpu") else "auto",
+           "clean_method": _clean_method_of(p),
+           "glossary": p.get("glossary_text") or "",
            "models": _retouch_models_list()}
     ctx = {"platform": "android", "job": {
         "params": p, "images": imgs, "live": live,

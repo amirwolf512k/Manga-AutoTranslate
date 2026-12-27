@@ -675,6 +675,7 @@ class _MangaTranslatorBody_90:
                     except Exception as _eb:
                         print(f"  [!] فال‌بکِ ناحیه {region.id} هم مرد ({_eb})")
                 if not _done:
+                    region._review_failed = True
                     try:
                         self._restore_region_pixels(
                             pil_img, image, original_image, region)
@@ -1023,7 +1024,7 @@ class _MangaTranslatorBody_90:
         doc.close()
         return files
 
-    def _save_as_pdf(self, image_paths_in_order: List[str], out_path: str) -> None:
+    def _save_as_pdf(self, image_paths_in_order: List[str], out_path: str, strict=False) -> None:
         images = []
         for p in image_paths_in_order:
             if not os.path.isfile(p):
@@ -1040,6 +1041,8 @@ class _MangaTranslatorBody_90:
                 print(f"    [!] رد تصویر خیلی کوچک در PDF: {os.path.basename(p)} {im.size}")
                 continue
             images.append(im)
+        if strict and len(images) != len(image_paths_in_order):
+            raise ValueError("صفحه‌ای خوانده نشد. خروجی قبلی حفظ شد.")
         if not images:
             raise ValueError("هیچ تصویری برای ساخت PDF وجود نداره.")
         os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)

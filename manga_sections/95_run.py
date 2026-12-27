@@ -1570,6 +1570,9 @@ class _MangaTranslatorBody_95:
             return True
 
         pending = []
+        _reader_live = os.environ.get("MANGA_LIVE_DIR")
+        if _reader_live:
+            from manga_sections import reader_review as _review
         _src_of_page: Dict[int, str] = {}
         _page_of_src: Dict[str, int] = {}
         _page_status: Dict[int, str] = {}
@@ -1588,6 +1591,8 @@ class _MangaTranslatorBody_95:
                     if page_i-1 in _edges:
                         _edge_bases[page_i] = out_file
                     processed_files.append(out_file)
+                    if _reader_live:
+                        _review.record(_reader_live, page_i+1, out_file)
                     _page_status[page_i] = "done"
                     skipped += 1
                     try:
@@ -1995,6 +2000,8 @@ class _MangaTranslatorBody_95:
                 if not regions:
                     try:
                         _write_page(page_i, image, out_file, final=True)
+                        if _reader_live:
+                            _review.record(_reader_live, page_i+1, out_file, [], _original(page_i, image).shape)
                         _live_page_dump(out_file, key=out_file, slot=page_i + 1)
                     except Exception as exc:
                         print(f"[!] ذخیرهٔ صفحهٔ {page_i+1} ناموفق: {exc}")
@@ -2036,6 +2043,8 @@ class _MangaTranslatorBody_95:
                     else _dbg_view(dbg_out, image)
                 try:
                     _write_page(page_i, result, out_file, final=True)
+                    if _reader_live:
+                        _review.record(_reader_live, page_i+1, out_file, regions, _original(page_i, result).shape)
                     results_by_i[page_i] = (out_file, True,
                                             _dbg_spill(dbg_out, page_i))
                     _page_status[page_i] = "done" if not _has_missing else "partial"
@@ -2852,6 +2861,8 @@ class _MangaTranslatorBody_95:
                     det_quads=_pctxr.get("quads"),
                     page_boxes=_pctxr.get("boxes"))
                 _write_page(page_i, _res, _of, final=True)
+                if _reader_live:
+                    _review.record(_reader_live, page_i+1, _of, _regs, _original(page_i, _res).shape)
                 _still_miss = any(
                     getattr(_r, "kind", "") == "dialogue"
                     and (_r.source_text or "").strip()
@@ -3186,6 +3197,9 @@ class _MangaTranslatorBody_95:
                 output_path = os.path.splitext(output_path)[0] + ".pdf"
             self._save_as_pdf(processed_files, output_path)
             print(f"[✓] PDF نهایی ذخیره شد در: {output_path}")
+        if _reader_live:
+            _review.export_plan(_reader_live, output_path, processed_files, out_dir,
+                                self._name_glossary, self._chapter_brief)
         try:
             print(f"[TIME] save={time.time() - _t_save:.1f}s | "
                   f"total={time.time() - _t_run:.1f}s", flush=True)
@@ -3288,6 +3302,7 @@ class _MangaTranslatorBody_95:
             plan = self._fit_dialogue(region, w - 2*margin, h - 2*margin, style, max_font)
             if plan is not None:
                 font, sw, rows = plan
+                region._review_size = font.size
                 for text, dx, dy in rows:
                     draw.text((x + margin + dx, y + margin + dy), text, font=font,
                               fill=text_rgb, stroke_width=sw, stroke_fill=stroke_rgb)
@@ -3463,6 +3478,7 @@ class _MangaTranslatorBody_95:
                     line_h = glyph_h + _gap
                 except Exception:
                     break
+            region._review_size = font.size
             if line_h * n + 2 * sw > box_h:
                 line_h = max(glyph_h + 2,
                              (box_h - 2 * sw) // max(1, n))
@@ -3676,6 +3692,7 @@ class _MangaTranslatorBody_95:
             font, lines, sw = self._wrap_and_fit(
                 draw, region.translated_text, fit_w, fit_h, style=style, max_size=max_font
             )
+            region._review_size = font.size
             if os.environ.get("MANGA_DEBUG_ROT"):
                 print(f"    [dbg-rot] {getattr(region, 'id', '?')} "
                       f"rect=({x},{y},{w},{h}) text-box=({rx},{ry},"

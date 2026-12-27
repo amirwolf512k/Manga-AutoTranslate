@@ -8094,6 +8094,12 @@ class _MangaTranslatorBody_70:
                 cleaned_image = self.clean_image(image, _clean_regions,
                                                  page_boxes=page_boxes)
                 print(f"[+] پاکسازی: {time.time() - _t0:.1f} ثانیه با {self._clean_label()}")
+            if final and os.environ.get("MANGA_LIVE_DIR"):
+                try:
+                    from manga_sections.reader_review import mark_residue
+                    mark_residue(raw_image_copy, cleaned_image, translated_regions)
+                except Exception as exc:
+                    print("[!] reader quality:", type(exc).__name__)
             final_image = self.render_translations(
                 cleaned_image,
                 translated_regions,

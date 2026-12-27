@@ -2458,6 +2458,27 @@ window.MT_RT = (function () {
     #mtRtCompare button[aria-pressed=true]{color:#102a31;background:#87ecd7}
     #mtRtCompare[aria-busy=true] button[aria-pressed=true]{opacity:.64}
     .mtRtOriginal{position:fixed;z-index:1;pointer-events:none;background-size:100% 100%;background-repeat:no-repeat}
+    #mtRtCompare #mtRtReview{padding-inline:10px;color:#99ebd9}
+    #mtRtPanel{position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(470px,94vw);
+      color:#f4f7ff;background:#111b2d;border:1px solid #425372;border-radius:20px;direction:rtl;
+      padding:16px;box-shadow:0 12px 64px #0007;font:14px/1.65 system-ui;max-height:86vh;overflow:auto}
+    #mtRtPanel::backdrop{background:#040916ab}
+    #mtRtPanel :is(input,textarea,button){min-height:40px;border-radius:11px;font:inherit;
+      color:inherit;background:#22324b;border:1px solid #354969;padding:6px 10px;box-sizing:border-box}
+    #mtRtPanel button{cursor:pointer;touch-action:manipulation}
+    #mtRtPanel button:disabled{opacity:.42;cursor:default}
+    #mtRtPanel :is(input,textarea){width:100%;margin:10px 0;background:#0b1425;font-size:16px}
+    #mtRtPanel textarea{resize:vertical;min-height:105px}
+    #mtRtPanel :focus-visible{outline:2px solid #84e2cf}
+    #mtRtPanel .rtRow{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+    #mtRtPanel .rtRow strong{flex:1;font-size:17px}
+    #mtRtPanel .rtAccent,#mtRtPanel [aria-pressed=true]{background:#89ebd5;color:#092922;font-weight:650}
+    #mtRtPanel .rtNote{font-size:13px;color:#bdd0e6;margin:8px 0}
+    #mtRtResults{max-height:42vh;overflow:auto;overscroll-behavior:contain}
+    #mtRtResults button{width:100%;text-align:right;display:block;margin:6px 0;overflow-wrap:anywhere}
+    #mtRtResults button span{display:block;color:#ccdaea;unicode-bidi:plaintext}
+    #mtRtResults button small{color:#ffd39b}
+    #mtRtEdit{font:600 16px system-ui!important;background:#354b75!important}
     #mtRtFab[aria-pressed=true]{background:#067d69;box-shadow:0 0 0 3px #78ffcf7a}
     #mtRtRefresh{bottom:calc(30px + env(safe-area-inset-bottom))}
     #mtRtBar,#mtRtInfo{position:fixed;z-index:94;left:50%;transform:translateX(-50%);direction:rtl;
@@ -2507,6 +2528,141 @@ window.MT_RT = (function () {
   const sendBtn=el('button','mtRtSend',bar,'ترجمه یکجا'); sendBtn.hidden=true;
   const yes=el('button','mtRtOk',acts,'ارسال برای ترجمه'), addMore=el('button','mtRtAdd',acts,'افزودن کادر بعدی (ارسال یکجا)'), no=el('button','mtRtNo',acts,'لغو');
   yes.textContent='✓'; addMore.textContent='+'; no.textContent='✕'; bar.hidden=box.hidden=acts.hidden=info.hidden=true;
+  const reviewBtn=el('button','mtRtReview',compare,'جست‌وجو، بازبینی و ذخیرهٔ تغییرات');
+  reviewBtn.textContent='بازبینی';
+  const editBtn=el('button','mtRtEdit',acts,'نوشتن ترجمهٔ دستی');
+  editBtn.textContent='متن';
+  const panel=el('dialog','mtRtPanel',document.body,'ابزارهای ویرایش');
+  const norm=text=>String(text||'').toLowerCase().replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/‌/g,' ');
+  function node(parent,tag,text,cls=''){
+    const n=el(tag,'',parent);n.textContent=text;n.className=cls;return n;
+  }
+  function dialog(title){
+    panel.replaceChildren();
+    const header=node(panel,'div','','rtRow');
+    node(header,'strong',title);
+    const close=node(header,'button','بستن');close.onclick=()=>panel.close();
+    if(!panel.open)panel.showModal();
+  }
+  function manual(text=''){
+    if(!s.sel || s.boxes.length)return message('برای نوشتن متن فقط یک کادر بکشید');
+    dialog('ویرایش متن کادر');
+    node(panel,'div','متن جدید در همین کادر جایگزین می‌شود. هیچ درخواستی به مدل ترجمه ارسال نمی‌شود.','rtNote');
+    const input=el('textarea','mtRtManual',panel,'ترجمهٔ فارسی');
+    input.maxLength=1500;input.value=text;input.placeholder='ترجمه‌تان را اینجا بنویسید';
+    const apply=node(panel,'button','اعمال روی تصویر','rtAccent');
+    input.oninput=()=>apply.disabled=!input.value.trim();input.oninput();
+    apply.onclick=()=>{
+      if(!input.value.trim())return;
+      panel.close();submitAll(input.value.trim());
+    };
+    input.focus();
+  }
+  editBtn.onclick=()=>manual(s.sel?.fa||'');
+  async function tool(action){
+    if(s.pending.size){panel.close();return message('صبر کنید کار قبلی تمام شود');}
+    if(action==='export'){
+      dialog('ذخیرهٔ خروجی');
+      node(panel,'div','فایل خروجی این فصل با تغییرات فعلی به‌روز شود؟','rtNote');
+      node(panel,'button','بله، ذخیره شود','rtAccent').onclick=()=>tool('save');
+      return;
+    }
+    if(action==='save')action='export';
+    panel.close();
+    try{
+      const res=await api('tools',{token:s.token,action});
+      s.pending.set(res.rid,action);status();schedule();
+      showBefore(false);message(action==='export'?'در حال ذخیرهٔ خروجی…':'در حال اعمال تغییر…');
+    }catch(err){message(err.message);}
+  }
+  function pageImages(n){
+    if(!android)return images().filter(im=>slot(im).page===n-1);
+    const paths=[...new Set(s.map.map(m=>m.page))];
+    const page=paths.find((p,i)=>{
+      const m=/(?:^|[/\\])(?:live_)?(\d{4,})(?:_|[.])/.exec(p);
+      return (m?Number(m[1]):i+1)===n;
+    });
+    const indexes=new Set(s.map.filter(m=>m.page===page).map(m=>m.i));
+    return images().filter(im=>indexes.has(indexOfImage(im)));
+  }
+  function jump(row){
+    const ims=pageImages(row.slot);
+    if(!ims.length){panel.close();return message('این صفحه هنوز در نمایش آماده نیست');}
+    panel.close();cancel();showBefore(false);
+    const [x,y,w,h]=row.box;
+    const scroller=android?view().closest('.rdrS'):window;
+    const place=()=>{
+      const first=ims[0].getBoundingClientRect(),last=ims[ims.length-1].getBoundingClientRect();
+      const pageH=last.bottom-first.top;
+      if(!pageH)return;
+      scroller.scrollBy({top:first.top+(y+h/2)*pageH-innerHeight*.52,behavior:'instant'});
+    };
+    ims[0].scrollIntoView({block:'center',behavior:'instant'});place();
+    setTimeout(()=>{
+      if(!s.on || s.draw || s.sel || panel.open)return;
+      place();
+      setTimeout(()=>{
+        if(!s.on || s.draw || s.sel || panel.open)return;
+        const r=ims[0].getBoundingClientRect(),height=ims[ims.length-1].getBoundingClientRect().bottom-r.top;
+        if(!r.width || !height)return message('صفحه هنوز بارگیری نشده است');
+        const left=r.left+Math.max(0,x-.012)*r.width,top=r.top+Math.max(0,y-.003)*height;
+        const right=r.left+Math.min(1,x+w+.012)*r.width,bottom=r.top+Math.min(1,y+h+.003)*height;
+        if(y+h>1.001 || top<0 || bottom>innerHeight)return message('کادر را روی کل متن بکشید');
+        const d={left,top,w:right-left,h:bottom-top};
+        Object.assign(box.style,{left:left+'px',top:top+'px',width:d.w+'px',height:d.h+'px'});
+        box.hidden=false;finishBox(d, row.fa);
+      },120);
+    },180);
+  }
+  reviewBtn.onclick=async()=>{
+    dialog('بازبینی فصل');
+    const wait=node(panel,'div','در حال دریافت فهرست…','rtNote');
+    try{
+      if(android)s.map=(await api('map')).map||s.map;
+      const info=await api('tools',{token:s.token,action:'review'});
+      if(!wait.isConnected || !panel.open)return;
+      wait.remove();
+      const actions=node(panel,'div','','rtRow');
+      for(const [key,label] of [['undo','↶ برگشت'],['redo','↷ تکرار'],['export','ذخیرهٔ خروجی']]){
+        const btn=node(actions,'button',label,key==='export'?'rtAccent':'');
+        btn.disabled=!info[key] || !!s.pending.size;
+        btn.onclick=()=>tool(key);
+      }
+      const rows=info.rows||[], count=rows.filter(r=>r.flags.length).length;
+      const search=el('input','mtRtSearch',panel,'جست‌وجوی متن اصلی و ترجمه');
+      search.type='search';search.placeholder='جست‌وجو در متن اصلی و ترجمه';
+      const filters=node(panel,'div','','rtRow');
+      const flagged=node(filters,'button','نیاز به بررسی ('+count+')');
+      const all=node(filters,'button','همه ('+rows.length+')');
+      const note=node(panel,'div','','rtNote');
+      const list=el('div','mtRtResults',panel);
+      let only=count>0;
+      function paint(){
+        const q=norm(search.value.trim());
+        flagged.setAttribute('aria-pressed',String(only));all.setAttribute('aria-pressed',String(!only));
+        list.replaceChildren();
+        const matches=rows.filter(r=>(!only || r.flags.length) && norm(r.src+' '+r.fa).includes(q));
+        note.textContent=!rows.length?'هنوز متنی برای بازبینی ثبت نشده.':!matches.length?'موردی پیدا نشد.':
+          'برای رفتن به حباب روی متن بزنید. نشانه‌ها احتمالی‌اند.';
+        let start=0;
+        function more(){
+          for(const row of matches.slice(start,start+40)){
+            const btn=node(list,'button','');
+            node(btn,'small',['صفحهٔ '+row.slot,...row.flags].join(' · '));
+            node(btn,'span',row.src);node(btn,'div',row.fa||'بدون ترجمه');
+            btn.onclick=()=>jump(row);
+          }
+          start+=40;
+          if(start<matches.length){
+            const next=node(list,'button','نمایش بیشتر');next.onclick=()=>{next.remove();more();};
+          }
+        }
+        more();
+      }
+      flagged.onclick=()=>{only=true;paint();};all.onclick=()=>{only=false;paint();};
+      search.oninput=()=>{if(search.value)only=false;paint();};paint();
+    }catch(err){wait.textContent=err.message;}
+  };
   function message(text){
     clearTimeout(s.msgTimer); info.textContent=text; info.hidden=false;
     s.msgTimer=setTimeout(()=>info.hidden=true,3000);
@@ -2614,6 +2770,7 @@ window.MT_RT = (function () {
   function cancel(){ s.draw=s.sel=null; box.hidden=acts.hidden=true; }
   function clearBoxes(){ s.boxes=[]; paintBoxes(); status(); }
   function drawing(on){
+    if(panel.open)panel.close();
     cancel(); if(!on) clearBoxes(); else paintBoxes();
     s.on=on; compare.hidden=bar.hidden=!on; pencil.setAttribute('aria-pressed',String(on));
     document.documentElement.classList.toggle('rt-drawing',on);
@@ -2698,6 +2855,9 @@ window.MT_RT = (function () {
     if(!s.draw||s.draw.id!==e.pointerId)return;
     move(e); const d=s.draw; s.draw=null;
     if(d.w<12 || d.h<10)return cancel();
+    finishBox(d);
+  },true);
+  function finishBox(d,fa=''){
     // One gesture can span multiple page files or WebView display slices.
     const parts=[];
     for(const im of images()){
@@ -2716,22 +2876,22 @@ window.MT_RT = (function () {
       parts.push({im,area});
     }
     if(!parts.length)return cancel();
-    s.sel={parts};
+    s.sel={parts,fa};
     const right=d.left+d.w+6, bottom=d.top+d.h+6;
-    acts.style.left=Math.max(5,Math.min(innerWidth-154,right<=innerWidth-154?right:d.left+d.w-148))+'px';
-    acts.style.top=Math.max(5,Math.min(innerHeight-51,right<=innerWidth-154?d.top:bottom<innerHeight-51?bottom:d.top-50))+'px';
+    acts.style.left=Math.max(5,Math.min(innerWidth-206,right<=innerWidth-206?right:d.left+d.w-200))+'px';
+    acts.style.top=Math.max(5,Math.min(innerHeight-51,right<=innerWidth-206?d.top:bottom<innerHeight-51?bottom:d.top-50))+'px';
     acts.hidden=false;
-  },true);
+  }
   document.addEventListener('pointercancel',()=>{if(s.draw)cancel();},true);
-  document.addEventListener('scroll',()=>{if(s.sel)cancel();if(s.on&&s.boxes.length)paintBoxes();},true);
-  window.addEventListener('resize',()=>{cancel();paintBoxes();});
+  document.addEventListener('scroll',e=>{if(panel.open || panel.contains(e.target))return;if(s.sel)cancel();if(s.on&&s.boxes.length)paintBoxes();},true);
+  window.addEventListener('resize',()=>{if(!panel.open)cancel();paintBoxes();});
   no.onclick=()=>{ if(s.sel) cancel(); else clearBoxes(); };
   addMore.onclick=()=>{
     if(!s.sel)return;
     s.boxes.push(s.sel); cancel(); paintBoxes(); status();
     message(s.boxes.length+' کادر آماده · بعدی را بکشید یا ✓ ارسال را بزنید');
   };
-  async function submitAll(){
+  async function submitAll(manualText=''){
     if(!s.token)return;
     const selections=s.sel ? [...s.boxes,s.sel] : s.boxes;
     const items=selections.flatMap((sel,group)=>sel.parts.map(p=>({...p.area,group})));
@@ -2740,14 +2900,15 @@ window.MT_RT = (function () {
     try{
       if(android && items.some(it=>!s.map.some(m=>m.i===it.i))) s.map=(await api('map')).map||s.map;
       const payload=items.length===1 ? {token:s.token,...items[0],flush:1} : {token:s.token,items};
+      if(manualText)payload.manual=manualText;
       const result=await api('add',payload);
       const rids=Array.isArray(result.rids)&&result.rids.length ? result.rids : [result.rid];
       for(const rid of rids) s.pending.set(rid,'queued');
       status();schedule();message(rids.length>1 ? rids.length+' کادر در یک درخواست ارسال شد' : 'در صف ترجمه · برای انتخاب بعدی مداد را بزنید');
     }catch(err){message(err.message);}
   }
-  yes.onclick=submitAll;
-  sendBtn.onclick=submitAll;
+  yes.onclick=()=>submitAll();
+  sendBtn.onclick=()=>submitAll();
   // A WebView can suppress the click immediately following a touch drag.
   // Both actions synchronously clear the selection so a later click is harmless.
   for(const btn of [yes,addMore,no]){
@@ -2773,7 +2934,7 @@ window.MT_RT = (function () {
         if(ev.phase==='translating' && ev.src)message(ev.src.slice(0,240));
         if(ev.phase==='rendered'||ev.phase==='error'){
           s.pending.delete(ev.rid);
-          message(ev.phase==='rendered'?'ترجمه روی صفحه نشست ✓':ev.msg||'ترجمه ناموفق بود');
+          message(ev.msg||(ev.phase==='rendered'?'ترجمه روی صفحه نشست ✓':'ترجمه ناموفق بود'));
           if(window.Neko2D && Neko2D.feedback) Neko2D.feedback(ev.phase);
         }else s.pending.set(ev.rid,ev.phase);
       }
