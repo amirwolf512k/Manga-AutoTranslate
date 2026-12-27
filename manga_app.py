@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.642"
+APP_VER = "1.14.643"
 
 
 
@@ -1810,7 +1810,7 @@ def is_custom_instruction(text: str) -> bool:
     return True
 
 def _known_default_instruction_texts() -> list:
-    out = []
+    out = list(_langs.DIALOGUE_RULES.values())
     try:
         from manga import PROMPT_PRESETS
         out += [v for v in PROMPT_PRESETS.values() if isinstance(v, str)]
@@ -1880,7 +1880,7 @@ def sanitize_prompt_mode(v) -> str:
             return _k
     return "professional"
 
-def resolve_prompt_preview(mode_v, provider_v, model_v, instr_v):
+def resolve_prompt_preview(mode_v, provider_v, model_v, instr_v, language="fa"):
     t = (instr_v or "").strip()
     try:
         from manga import strip_hidden_rules as _shr
@@ -1897,6 +1897,8 @@ def resolve_prompt_preview(mode_v, provider_v, model_v, instr_v):
         txt = _PP[resolved]
     except Exception:
         resolved, txt = "professional", ""
+    if language and language != "fa":
+        return _langs.DIALOGUE_RULES.get(resolved, _langs.DIALOGUE_RULES[m])
     if _shr:
         txt = _shr(txt)
     return txt
@@ -12985,6 +12987,52 @@ window.MT_RT = (function () {
                                                        neutral_hue="slate"),
                                "css": WEB_CSS_RUNTIME}
     with gr.Blocks(title=APP_NAME, **blocks_kw) as demo:
+        # Only the Cloud controller holding this run's encrypted endpoint can
+        # complete the handshake. Never send browser state to arbitrary parents.
+        proof = os.environ.get("MANGA_CLOUD_PROOF", "")
+        if re.fullmatch("[0-9a-f]{32}", proof):
+            demo.load(None, None, None, js=r"""()=>{
+              if(parent===window || window.mtCloudReady)return;
+              window.mtCloudReady=true;
+              let last='', initial=true;
+              addEventListener('message',e=>{
+                if(e.source!==parent || !/^http:\/\/127\.0\.0\.1:\d+$/.test(e.origin))return;
+                if(e.data?.type==='mtChapterLinks' && e.data.proof==='PROOF'){
+                  window.__mtFillLinks?.(String(e.data.links));return;
+                }
+                if(e.data?.type!=='mtRestore'||e.data.proof!=='PROOF'||!initial)return;
+                initial=false;
+                const keys=e.data.keys, origin=e.origin;
+                try{
+                  let changed=false;
+                  for(const k of keys){
+                    const value=e.data.data[k];
+                    if(typeof value==='string' && localStorage.getItem(k)!==value){
+                      localStorage.setItem(k,value);changed=true;
+                    }
+                  }
+                  if(changed&&!sessionStorage.getItem('mtCloudLoaded')){
+                    sessionStorage.setItem('mtCloudLoaded','1');location.reload();return;
+                  }
+                  const save=()=>{
+                    const data={};
+                    for(const k of keys){
+                      const v=localStorage.getItem(k);
+                      if(v!==null)data[k]=v;
+                    }
+                    const raw=JSON.stringify(data);
+                    if(raw!==last){
+                      parent.postMessage({type:'mtSave',data},origin);
+                      last=raw;
+                    }
+                  };
+                  setInterval(save,2500);
+                  addEventListener('pagehide',save);
+                  document.addEventListener('visibilitychange',save);
+                }catch{parent.postMessage({type:'mtStorageError'},origin)}
+              });
+              parent.postMessage({type:'mtReady'},'*');
+            }""".replace("PROOF",proof))
 
         gr.HTML(
             """
@@ -14195,12 +14243,21 @@ window.__mangaAis = {
             tokens, devices = _langs.option_labels(code, _gpu_nm)
             return packed, gr.update(choices=tokens), gr.update(choices=devices)
 
-        def _init_languages(code, target):
-            return code, target, _langs.direction(target), *_language_pack(code)
+        def _init_languages(code, target, draft, mode):
+            mode = sanitize_prompt_mode(mode)
+            preview = resolve_prompt_preview(mode, cfg.get("provider"), cfg.get("model"), draft, target)
+            return code, target, _langs.direction(target), *_language_pack(code), preview, mode
+
+        prompt_preview_body.input(None, [prompt_preview_body], [], js="""v=>{
+            try{localStorage.setItem('mt.userPrompt',v||'')}catch{} return [];
+        }""")
+        prompt_mode.input(None, [prompt_mode], [], js="""v=>{
+            try{localStorage.setItem('mt.promptStyle',v)}catch{} return [];
+        }""")
 
         language_outputs = [ui_dictionary, max_tokens, device]
-        demo.load(_init_languages, [ui_lang, target_lang],
-                  [ui_lang, target_lang, readord, *language_outputs],
+        demo.load(_init_languages, [ui_lang, target_lang, prompt_preview_body, prompt_mode],
+                  [ui_lang, target_lang, readord, *language_outputs, prompt_preview_body, prompt_mode],
                   js=_langs.web_js(UI_TEXTS), queue=False, show_progress="hidden")
         ui_lang.input(_language_pack, inputs=[ui_lang], outputs=language_outputs, queue=False,
                       show_progress="hidden", trigger_mode="always_last")
@@ -16237,7 +16294,7 @@ window.__mangaAis = {
                     "ocr_langs": str(ocr_lang_v or "en").split(), "target_lang": target_lang_v,
                     "reading_order": str(readord_v or "rtl"),
                     "prompt_mode": sanitize_prompt_mode(prompt_mode_v),
-                    "instruction_text": str(prompt_body_v or "").strip(),
+                    "instruction_text": instr_text if is_custom_instruction(instr_text) else "",
                     "deep_thinking": bool(thinking_v if thinking_v is not None else True),
                     "safety_settings": bool(safety_v),
                     "max_tokens_mode": _mt_mode_c,
@@ -17530,11 +17587,9 @@ window.__mangaAis = {
         def _prompt_preview_update(mode_v, prov_v, mdl_v, gm_v, language, current):
             if is_custom_instruction(current):
                 return gr.update()
-            if language and language != "fa":
-                return gr.update(value="")
             try:
                 return gr.update(value=resolve_prompt_preview(
-                    mode_v, _effective_provider(prov_v, gm_v), mdl_v, None))
+                    mode_v, _effective_provider(prov_v, gm_v), mdl_v, None, language))
             except Exception as e:
                 return gr.update(value=f"خطا در پیش‌نمایش پرامپت: {e}")
         try:

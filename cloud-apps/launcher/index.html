@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Manga Cloud</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101118;color:#f6f6fb;font:15px/1.65 system-ui,sans-serif}
+body:before{content:'';position:fixed;inset:0;background:radial-gradient(ellipse at 75% 0%,#39242c,transparent 58%);z-index:-1}
+main{width:min(475px,94%);margin:clamp(22px,11vh,120px) auto;padding:12px}
+header,nav,.row{display:flex;gap:10px;align-items:center}header{justify-content:center;direction:ltr;margin-bottom:32px;font-size:23px;letter-spacing:-.7px}
+.logo{display:grid;place-items:center;width:44px;height:44px;border-radius:16px;background:#ff584b;box-shadow:0 6px 25px #fc584b33;font-size:27px;font-weight:bold}
+h1{font-size:21px;margin:0 0 18px}article{padding:24px;border:1px solid #ffffff1a;border-radius:26px;background:#1a1b24;box-shadow:0 18px 48px #0003}
+button{color:inherit;font:inherit;font-weight:600;background:#292b38;padding:10px 15px;border:1px solid transparent;cursor:pointer;border-radius:14px;min-height:44px}
+button:disabled{opacity:.6;cursor:progress}button:hover{filter:brightness(1.13)}button:focus-visible{outline:2px solid #ffaba2}
+.row button{flex:1}.row{margin-top:10px}.start{background:#ff584b;color:#160c0c}.login{background:#f8f8fd;color:#171924;width:100%;display:flex;justify-content:center;align-items:center;gap:10px}
+nav{flex-wrap:wrap;margin-bottom:18px}nav button{padding:7px 12px;font-size:14px;direction:ltr}
+.selected{border-color:#ff776c;background:#472c35}.muted{color:#c3c4d2;font-size:14px}.text{background:none;color:#ffaba2}
+#code{font:700 29px monospace;letter-spacing:3px;display:block;text-align:center;padding:16px;color:#ffaba2}
+#msg{min-height:25px;margin-bottom:18px;overflow-wrap:anywhere}#notice{color:#ffb6ab}
+#clock{font:600 36px monospace;text-align:center;color:#8ce4c1;margin:20px auto}
+#reader{position:fixed;inset:0;display:flex;flex-direction:column;background:#11121b}
+[hidden]{display:none!important}iframe{display:block;width:100%;flex:1;border:0}#bar{padding:4px 10px;display:flex;align-items:center;justify-content:space-between;font-size:14px}
+#bar button{font-size:13px;padding:4px 12px;min-height:34px}#remain{font-family:monospace;color:#8ce4c1}
+</style>
+<main>
+<header><span class="logo">漫</span><strong>Manga Cloud</strong></header>
+<article>
+<h1 id="title">ورود به حساب</h1>
+<nav id="tabs"></nav>
+<div class="muted" id="msg" role="status"></div>
+<div id="clock" dir="ltr" hidden></div>
+<div id="device" hidden><b id="code" dir="ltr"></b><button class="login" id="confirm">کپی کد و تأیید در GitHub ↗</button></div>
+<button id="login" class="login"><svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .7a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.56v-2.24c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.27-5.24-5.69 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.16 1.18a11 11 0 0 1 5.76 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.58.23 2.75.11 3.04.74.8 1.19 1.83 1.19 3.08 0 4.43-2.7 5.39-5.26 5.68.41.36.78 1.07.78 2.15v3.24c0 .31.21.67.79.56A11.5 11.5 0 0 0 12 .7"/></svg>ورود با GitHub</button>
+<div class="row"><button id="start" class="start" hidden>شروع</button><button id="resume" class="start" hidden>باز کردن وب</button><button id="stop" hidden>توقف</button></div>
+<button id="logout" class="text" hidden>خروج از حساب</button>
+<div id="notice" role="alert"></div>
+</article>
+</main>
+<section id="reader" hidden><div id="bar"><button id="home">‹ حساب‌ها</button><span id="warning"></span><span id="remain" dir="ltr"></span></div></section>
+<script>
+const $=id=>document.getElementById(id);
+const secret=location.hash.slice(1);
+let slot=0,statusData,frame,active=-1,auto=-1,loading=false;
+const warn=msg=>{$('notice').textContent=msg;$('warning').textContent=msg};
+async function api(Op,extra={}){
+ const r=await fetch('/api',{method:'POST',headers:{'X-Cloud':secret,'Content-Type':'application/json'},body:JSON.stringify({Op,Slot:slot,...extra})});
+ if(!r.ok)throw Error('Cloud');return r.json()
+}
+function showFrame(){
+ const url=statusData.slots[slot].Endpoint.URL;
+ if(!url)return;
+ if(active!==slot||frame.src!==url+'/'){
+  frame?.remove();active=slot;frame=document.createElement('iframe');
+  frame.setAttribute('sandbox','allow-forms allow-scripts allow-same-origin allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox');
+  frame.referrerPolicy='no-referrer';frame.src=url;$('reader').append(frame)
+ }
+ $('reader').hidden=false
+}
+$('home').onclick=()=>{$('reader').hidden=true};
+$('resume').onclick=showFrame;
+$('confirm').onclick=async()=>{
+ try{await navigator.clipboard.writeText($('code').textContent)}catch{}
+ if(statusData.android)location.href='https://github.com/login/device';
+ else await api('device')
+};
+function clock(){
+ const t=Math.max(0,(statusData?.slots[slot]?.Endpoint.Expires||0)-Math.floor(Date.now()/1000));
+ $('remain').textContent=$('clock').textContent=[Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(n=>('0'+n).slice(-2)).join(':')
+}
+function render(){
+ const all=statusData.slots, a=all[slot],ready=!!a.Endpoint.URL;
+ $('title').textContent=a.Name?'حساب GitHub':'ورود به حساب';
+ const buttons=[];
+ function tab(label,i){
+  const b=document.createElement('button');b.textContent=label;b.className=i===slot?'selected':'';
+  b.onclick=()=>{slot=i;auto=-1;warn('');render()};buttons.push(b)
+ }
+ all.forEach((s,i)=>{if(s.Name||s.Busy||s.Code)tab((s.Name?'@'+s.Name:'GitHub')+(s.Endpoint.URL?' ●':''),i)});
+ const free=all.findIndex(s=>!s.Name&&!s.Busy);
+ if(buttons.length&&free>=0)tab('+ حساب',free);
+ $('tabs').replaceChildren(...buttons);$('tabs').hidden=!buttons.length;
+ $('msg').textContent=a.Message||'حساب GitHub خودت رو انتخاب کن';
+ $('code').textContent=a.Code;$('device').hidden=!a.Code;
+ $('login').hidden=!!(a.Name||a.Busy);$('start').hidden=!a.Name||!!(a.Busy||a.Run);
+ $('logout').hidden=$('start').hidden;
+ $('stop').hidden=!(a.Run||a.Busy);$('stop').disabled=a.Busy==='stop';
+ $('stop').textContent=a.Busy?'لغو':'پایان نشست';
+ $('resume').hidden=$('clock').hidden=!ready;clock();
+ if(active>=0&&!all[active].Endpoint.URL){$('reader').hidden=true;frame?.remove();frame=null;active=-1}
+ if(ready&&auto===slot){auto=-1;showFrame()}
+}
+async function refresh(){
+ if(loading)return;loading=true;
+ try{
+  statusData=await api('status');
+  if(!window.initialized){window.initialized=true;slot=Math.max(0,statusData.slots.findIndex(s=>s.Name||s.Busy))}
+  render()
+ }catch{warn('ارتباط با برنامه قطع شد')}finally{loading=false}
+}
+for(const op of ['start','stop','login','logout'])$(op).onclick=async()=>{
+ warn('');auto=op==='start'?slot:-1;
+ try{await api(op);await refresh()}catch{warn('درخواست انجام نشد')}
+};
+addEventListener('message',async e=>{
+ const a=statusData?.slots[active],d=e.data;
+ if(!frame||e.source!==frame.contentWindow||!a||e.origin!==a.Endpoint.URL||!d)return;
+ const info={Slot:active,URL:e.origin};
+ try{
+  if(d.type==='mtReady'){
+   const data=await api('load',info);
+   e.source.postMessage({type:'mtRestore',proof:a.Endpoint.Proof,keys:statusData.keys,data},e.origin)
+  }else if(d.type==='mtSave')await api('save',{...info,Data:d.data});
+  else if(d.type==='mtStorageError')warn('ذخیره‌سازی در دسترس نیست');
+  else if(d.type==='mtShellPing')e.source.postMessage({type:'mtShellPong',shell:'neutralino'},e.origin);
+  else if((d.type==='mtOpenSite'||d.type==='mtOpenSys')&&/^https:\/\//.test(d.url)){
+   if(statusData.android)location.href=d.url;
+   else await api('site',{Slot:active,URL:d.url})
+  }
+ }catch{warn('همگام‌سازی انجام نشد')}
+});
+window.cloudLinks=links=>{
+ const dest=statusData.slots[active]?.Endpoint;
+ if(frame&&dest?.URL)frame.contentWindow.postMessage({type:'mtChapterLinks',proof:dest.Proof,links},dest.URL);
+};
+async function poll(){await refresh();setTimeout(poll,statusData?.slots.some(s=>s.Busy)?1200:5000)}
+poll();setInterval(clock,1000);
+</script>
+</html>

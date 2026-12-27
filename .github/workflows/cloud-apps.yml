@@ -12,15 +12,72 @@ on:
       - "VERSION"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  android-runtime:
+    if: github.repository == 'amirwolf512k/Manga-AutoTranslate'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - {abi: arm64-v8a, arch: arm64, prefix: aarch64}
+          - {abi: armeabi-v7a, arch: arm, prefix: armv7a}
+          - {abi: x86, arch: "386", prefix: i686}
+          - {abi: x86_64, arch: amd64, prefix: x86_64}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: cli/cli
+          ref: 2f28d66fec4786d7e0fe6e549407932b73435b81 # v2.108.0
+          path: gh-src
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: gh-src/go.sum
+      - name: Compile GitHub CLI and local Cloud controller
+        run: |
+          set -eu
+          export GOOS=android GOARCH=${{ matrix.arch }} CGO_ENABLED=1
+          export CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${{ matrix.prefix }}-linux-android24-clang"
+          if [ "$GOARCH" = arm ]; then
+            export CC="${CC/android24/androideabi24}"
+            export GOARM=7
+          fi
+          dest="$PWD/out/${{ matrix.abi }}"
+          mkdir -p "$dest"
+          (cd gh-src && go build -buildmode=pie -trimpath -ldflags="-s -w -extldflags=-Wl,-z,max-page-size=16384" -o "$dest/libgh.so" ./cmd/gh)
+          (cd cloud-apps/launcher && go build -buildmode=pie -trimpath -ldflags="-s -w -extldflags=-Wl,-z,max-page-size=16384" -o "$dest/libcloud.so" .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-${{ matrix.abi }}
+          path: out/
+          retention-days: 1
+
   build:
+    needs: android-runtime
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: runtime-*
+          merge-multiple: true
+          path: cloud-apps/android/app/src/main/jniLibs
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Check controller
+        working-directory: cloud-apps/launcher
+        run: |
+          go test ./...
+          test "$(find ../android/app/src/main/jniLibs -name '*.so' | wc -l)" = 8
 
       - name: JDK 21
         uses: actions/setup-java@v4
@@ -63,230 +120,90 @@ jobs:
           npx neu update
           npx neu build --release
           ls -la dist/MangaCloud
-          D=dist/MangaCloud
-          mkdir -p pkg/linux-x64 pkg/linux-arm64 pkg/linux-armhf
-          cp "$D/MangaCloud-linux_x64" "$D/resources.neu" pkg/linux-x64/
-          cp "$D/MangaCloud-linux_arm64" "$D/resources.neu" pkg/linux-arm64/
-          cp "$D/MangaCloud-linux_armhf" "$D/resources.neu" pkg/linux-armhf/
-          (cd pkg/linux-x64 && tar -czf "$GITHUB_WORKSPACE/dist/MangaCloud-Linux-x64.tar.gz" .)
-          (cd pkg/linux-arm64 && tar -czf "$GITHUB_WORKSPACE/dist/MangaCloud-Linux-arm64.tar.gz" .)
-          (cd pkg/linux-armhf && tar -czf "$GITHUB_WORKSPACE/dist/MangaCloud-Linux-armhf.tar.gz" .)
-
-      - name: Show sizes
-        run: ls -la dist/
-
-      - name: Publish to clouds release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          NOTES='مانگا کلود — نسخه سبک ابری (همه پردازش روی سرور)
-
-          - Android (universal — release امضاشده): arm / arm64 / x86 / x86_64
-          - Linux x64 / arm64 / armhf (32bit ARM)
-          - Windows x64 + x86 32bit (فایلِ جدا در همین ریلیز)
-
-          فقط صفحه https://amirwolf512-manga-autotranslate.hf.space/ را باز می‌کند؛ بدون مدل و بدون وابستگی.'
-          NOTES=$(printf '%s' "$NOTES" | sed 's/^          //')
-          if gh release view clouds --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload clouds dist/MangaCloud-Android-universal.apk dist/MangaCloud-Linux-* \
-              --repo "$GITHUB_REPOSITORY" --clobber
-          else
-            gh release create clouds dist/MangaCloud-Android-universal.apk dist/MangaCloud-Linux-* \
-              --repo "$GITHUB_REPOSITORY" \
-              --title "clouds" --target main --notes "$NOTES"
-          fi
-
-      - name: Upload clouds to amirwolf5122 (اکشنزِ 5122 بن است)
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.PAT_5122 }}
-        run: |
-          set -e
-          if gh release view app --repo amirwolf5122/Manga-AutoTranslate > /dev/null 2>&1; then
-            gh release view clouds --repo amirwolf5122/Manga-AutoTranslate > /dev/null 2>&1 && \
-              gh release upload clouds dist/MangaCloud-Android-universal.apk dist/MangaCloud-Linux-* \
-                --repo amirwolf5122/Manga-AutoTranslate --clobber || \
-              gh release create clouds dist/MangaCloud-Android-universal.apk dist/MangaCloud-Linux-* \
-                --repo amirwolf5122/Manga-AutoTranslate \
-                --title "clouds" --target main \
-                --notes "مانگا کلود — نسخه سبک ابری (همه پردازش روی سرور)"
-          else
-            echo "ریلیز app هنوز در 5122 نیست — clouds هم رد شد (بعداً با APK میآید)"
-          fi
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+          package_linux() {
+            local label=$1 arch=$2 cpu=$3 hash=$4
+            local dest="$PWD/pkg/$label"
+            mkdir -p "$dest"
+            curl -fsSL "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_$cpu.tar.gz" -o gh.tar.gz
+            echo "$hash  gh.tar.gz" | sha256sum -c -
+            tar xzf gh.tar.gz --strip-components=2 -C "$dest" "gh_2.108.0_linux_$cpu/bin/gh"
+            cp ../launcher/GITHUB-CLI-LICENSE "$dest/"
+            cp "dist/MangaCloud/MangaCloud-linux_$label" "$dest/MangaShell"
+            chmod +x "$dest/MangaShell" "$dest/gh"
+            cp dist/MangaCloud/resources.neu "$dest/"
+            (cd ../launcher && GOARCH="$arch" CGO_ENABLED=0 go build -ldflags="-s -w" -o "$dest/MangaCloud" .)
+            tar -C "$dest" -czf "$GITHUB_WORKSPACE/dist/MangaCloud-Linux-$label.tar.gz" .
+          }
+          package_linux x64 amd64 amd64 09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e
+          package_linux arm64 arm64 arm64 46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02
+          package_linux armhf arm armv6 f29480e946c6db6033b9da3ef9e335a123047db7f8b5093b01a742801d876460
+      - uses: actions/upload-artifact@v4
         with:
-          name: cloud-apps-linux
-          path: dist/
-          if-no-files-found: error
+          name: packages-mobile-linux
+          path: dist/MangaCloud-*
 
-  build-windows:
+  windows:
+    if: github.repository == 'amirwolf512k/Manga-AutoTranslate'
     runs-on: windows-latest
-    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - {arch: amd64, label: x64, digest: fbf16c540c4c167fd0b55da15e52cd62ee47a36bdb54e3092583699eff301ef7}
+          - {arch: "386", label: x86, digest: 98b271472aad678952b86dae3dc9a564b0f9699e1d9d43f48977e35c8407f47d}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: WebView2 SDK 1.0.2903.40
-        shell: pwsh
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Get WebView2 and GitHub CLI
         run: |
-          curl.exe -sL -o wv2.nupkg "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40"
-          Expand-Archive wv2.nupkg -DestinationPath wv2sdk
-          if (-not (Test-Path wv2sdk/build/native/include/WebView2.h)) { throw "WebView2.h missing" }
-          if (-not (Test-Path wv2sdk/build/native/x64/WebView2LoaderStatic.lib)) { throw "x64 static lib missing" }
-          if (-not (Test-Path wv2sdk/build/native/x86/WebView2LoaderStatic.lib)) { throw "x86 static lib missing" }
-
-      - name: Build x64 (MSVC)
+          mkdir pkg
+          curl.exe -fsSL -o wv2.zip "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40"
+          Expand-Archive wv2.zip -DestinationPath wv2sdk
+          curl.exe -fsSL -o gh.zip "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_windows_${{ matrix.arch }}.zip"
+          if ((Get-FileHash gh.zip).Hash -ne '${{ matrix.digest }}') { throw 'GitHub CLI digest mismatch' }
+          Expand-Archive gh.zip -DestinationPath ghcli
+          Get-ChildItem ghcli -Recurse -Filter gh.exe | Copy-Item -Destination pkg
+          Copy-Item cloud-apps/launcher/GITHUB-CLI-LICENSE pkg
+          if (!(Test-Path pkg/gh.exe)) { throw 'Missing CLI' }
+      - name: Compile WebView2 host
         shell: cmd
-        working-directory: cloud-apps/desktop/win32
         run: |
           set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
-          for /f "usebackq delims=" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSPATH=%%i"
-          call "%VSPATH%\VC\Auxiliary\Build\vcvarsall.bat" x64
-          where cl || exit /b 1
-          del /q MangaCloud.exe 2>nul
-          cl /nologo /O2 /MT /W3 /LD abe_helper.c /Fe:abe_helper64.dll || exit /b 1
-          powershell -NoProfile -Command "$b=[IO.File]::ReadAllBytes('abe_helper64.dll'); $sb=[System.Text.StringBuilder]::new(); [void]$sb.AppendLine('#ifndef MT_ABE_HELPER_BYTES_H'); [void]$sb.AppendLine('#define MT_ABE_HELPER_BYTES_H'); [void]$sb.AppendLine('static const unsigned char MT_ABE_HELPER64[] = {'); for($i=0;$i -lt $b.Length;$i+=16){ $e=[Math]::Min($i+16,$b.Length); $line=($b[$i..($e-1)] | ForEach-Object {'0x{0:X2}' -f $_}) -join ', '; if($e -lt $b.Length){$line+=','}; [void]$sb.AppendLine('    '+$line) }; [void]$sb.AppendLine('};'); [void]$sb.AppendLine('#endif'); [IO.File]::WriteAllText('abe_helper_bytes.h',$sb.ToString())" || exit /b 1
-          rc /nologo /fo app64.res app.rc || exit /b 1
-          cl /nologo /std:c++17 /EHsc /O2 /Zi /MT /W3 /D_CRT_SECURE_NO_WARNINGS /DUNICODE /D_UNICODE /I"%GITHUB_WORKSPACE%\wv2sdk\build\native\include" app.cpp app64.res /Fe:MangaCloud.exe /Fo:app64.obj /link /SUBSYSTEM:WINDOWS /MANIFEST:NO /DEBUG /LIBPATH:"%GITHUB_WORKSPACE%\wv2sdk\build\native\x64" WebView2LoaderStatic.lib user32.lib gdi32.lib ole32.lib oleaut32.lib shell32.lib advapi32.lib uuid.lib crypt32.lib bcrypt.lib
-          if not exist MangaCloud.exe exit /b 1
-          mkdir pkg64 2>nul
-          copy /y MangaCloud.exe pkg64\ >nul
-          dir pkg64
-
-      - name: Smoke test x64 — run 25s, expect alive, no CRASH
-        shell: pwsh
-        working-directory: cloud-apps/desktop/win32
+          for /f "usebackq tokens=*" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSPATH=%%i"
+          call "%VSPATH%\VC\Auxiliary\Build\vcvarsall.bat" ${{ matrix.label }}
+          cl /nologo /std:c++17 /EHsc /O2 /MT /DUNICODE /D_UNICODE /Iwv2sdk\build\native\include cloud-apps\desktop\win32\cloud.cpp /Fe:pkg\MangaShell.exe /link /SUBSYSTEM:WINDOWS /LIBPATH:wv2sdk\build\native\${{ matrix.label }} WebView2LoaderStatic.lib user32.lib ole32.lib oleaut32.lib shell32.lib advapi32.lib uuid.lib shlwapi.lib version.lib
+      - name: Package controller
         run: |
-          $env:MANGA_SMOKE = "1"
-          $exe = Join-Path (Get-Location) "MangaCloud.exe"
-          if (-not (Test-Path $exe)) { throw "MangaCloud.exe missing" }
-          $p = Start-Process -FilePath $exe -PassThru -WorkingDirectory (Get-Location)
-          Start-Sleep -Seconds 25
-          $alive = -not $p.HasExited
-          $log = Join-Path (Get-Location) "run.log"
-          if (Test-Path $log) {
-            echo "=== run.log ==="
-            Get-Content $log
-            if (Select-String -Path $log -Pattern "CRASH" -Quiet) {
-              echo "!! CRASH detected in run.log"
-              Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-              exit 1
-            }
-          } else {
-            echo "no run.log produced"
-          }
-          if (-not $alive) {
-            echo "!! APP EXITED EARLY with code $($p.ExitCode)"
-            exit 1
-          }
-          echo "APP ALIVE after 25s — smoke OK"
-          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-          Start-Sleep -Seconds 2
-          Stop-Process -Name "msedgewebview2" -Force -ErrorAction SilentlyContinue
-          Remove-Item $log -ErrorAction SilentlyContinue
-          Get-ChildItem -Filter "*.dmp" | Remove-Item -ErrorAction SilentlyContinue
+          $env:GOARCH='${{ matrix.arch }}'
+          go -C cloud-apps/launcher build -ldflags="-s -w -H windowsgui" -o "$pwd/pkg/MangaCloud.exe" .
+          if (!(Test-Path pkg/MangaCloud.exe)) { throw 'Missing controller' }
+          Compress-Archive -Path pkg/* -DestinationPath MangaCloud-Windows-${{ matrix.label }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-${{ matrix.label }}
+          path: MangaCloud-Windows-*.zip
 
-      - name: Smoke test x64 phase 2 — internal browser (regression for v1.14.330)
-        shell: pwsh
-        working-directory: cloud-apps/desktop/win32
-        run: |
-          $env:MANGA_SMOKE = "2"
-          $exe = Join-Path (Get-Location) "MangaCloud.exe"
-          if (-not (Test-Path $exe)) { throw "MangaCloud.exe missing" }
-          $p = Start-Process -FilePath $exe -PassThru -WorkingDirectory (Get-Location)
-          Start-Sleep -Seconds 50
-          $alive = -not $p.HasExited
-          $log = Join-Path (Get-Location) "run.log"
-          if (Test-Path $log) {
-            echo "=== run.log (phase 2 — internal browser) ==="
-            Get-Content $log
-            if (Select-String -Path $log -Pattern "CRASH" -Quiet) {
-              echo "!! CRASH detected in run.log (internal browser path)"
-              Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-              exit 1
-            }
-            if (-not (Select-String -Path $log -Pattern "br webview created" -Quiet)) {
-              echo "!! browser webview was never created — lazy controller path broken"
-              Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-              exit 1
-            }
-          } else {
-            echo "no run.log produced"
-            exit 1
-          }
-          if (-not $alive) {
-            echo "!! APP EXITED EARLY with code $($p.ExitCode)"
-            exit 1
-          }
-          echo "APP ALIVE with internal browser open — smoke phase 2 OK"
-          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-          Start-Sleep -Seconds 2
-          Stop-Process -Name "msedgewebview2" -Force -ErrorAction SilentlyContinue
-          Remove-Item $log -ErrorAction SilentlyContinue
-          Get-ChildItem -Filter "*.dmp" | Remove-Item -ErrorAction SilentlyContinue
-
-      - name: Build x86 32bit (MSVC)
-        shell: cmd
-        working-directory: cloud-apps/desktop/win32
-        run: |
-          set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
-          for /f "usebackq delims=" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSPATH=%%i"
-          call "%VSPATH%\VC\Auxiliary\Build\vcvarsall.bat" x86
-          where cl || exit /b 1
-          del /q MangaCloud.exe 2>nul
-          rc /nologo /fo app86.res app.rc || exit /b 1
-          cl /nologo /std:c++17 /EHsc /O2 /Zi /MT /W3 /D_CRT_SECURE_NO_WARNINGS /DUNICODE /D_UNICODE /I"%GITHUB_WORKSPACE%\wv2sdk\build\native\include" app.cpp app86.res /Fe:MangaCloud.exe /Fo:app86.obj /link /SUBSYSTEM:WINDOWS /MANIFEST:NO /DEBUG /LIBPATH:"%GITHUB_WORKSPACE%\wv2sdk\build\native\x86" WebView2LoaderStatic.lib user32.lib gdi32.lib ole32.lib oleaut32.lib shell32.lib advapi32.lib uuid.lib crypt32.lib bcrypt.lib
-          if not exist MangaCloud.exe exit /b 1
-          mkdir pkg86 2>nul
-          copy /y MangaCloud.exe pkg86\ >nul
-          dir pkg86
-
-      - name: Zip Windows packages
-        shell: pwsh
-        working-directory: cloud-apps/desktop/win32
-        run: |
-          New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE\dist" | Out-Null
-          Compress-Archive -Path pkg64\* -DestinationPath "$env:GITHUB_WORKSPACE\dist\MangaCloud-Windows-x64.zip" -Force
-          Compress-Archive -Path pkg86\* -DestinationPath "$env:GITHUB_WORKSPACE\dist\MangaCloud-Windows-x86.zip" -Force
-          Get-ChildItem "$env:GITHUB_WORKSPACE\dist"
-
-      - name: Publish to clouds release
+  release:
+    needs: [build,windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: packages-*
+          merge-multiple: true
+          path: dist
+      - name: Publish Cloud packages
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload clouds dist/MangaCloud-Windows-* --repo $env:GITHUB_REPOSITORY --clobber 2>$null
-          if ($LASTEXITCODE -ne 0) {
-            gh release create clouds dist/MangaCloud-Windows-* --repo $env:GITHUB_REPOSITORY --title "clouds" --target main --notes "Windows x64 + x86" 2>$null
-            if ($LASTEXITCODE -ne 0) {
-              Start-Sleep -Seconds 5
-              gh release upload clouds dist/MangaCloud-Windows-* --repo $env:GITHUB_REPOSITORY --clobber
-            }
-          }
-
-      - name: Upload clouds (win) to amirwolf5122
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.PAT_5122 }}
-        run: |
-          gh release view app --repo amirwolf5122/Manga-AutoTranslate *> $null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload clouds dist/MangaCloud-Windows-* --repo amirwolf5122/Manga-AutoTranslate --clobber 2>$null
-            if ($LASTEXITCODE -ne 0) {
-              gh release create clouds dist/MangaCloud-Windows-* --repo amirwolf5122/Manga-AutoTranslate --title "clouds" --target main --notes "Windows" 2>$null
-              if ($LASTEXITCODE -ne 0) {
-                Start-Sleep -Seconds 5
-                gh release upload clouds dist/MangaCloud-Windows-* --repo amirwolf5122/Manga-AutoTranslate --clobber
-              }
-            }
-          } else {
-            echo "app release not ready on 5122 yet - skipping win upload (will retry next run)"
-          }
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: cloud-apps-windows
-          path: dist/
-          if-no-files-found: error
+          test "$(find dist -type f | wc -l)" = 6
+          if gh release view clouds --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload clouds dist/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit clouds --repo "$GITHUB_REPOSITORY" --notes "Manga Cloud · GitHub login · Android, Linux, Windows"
+          else
+            gh release create clouds dist/* --repo "$GITHUB_REPOSITORY" --target main --title "Manga Cloud" --notes "GitHub login · Android, Linux, Windows"
+          fi

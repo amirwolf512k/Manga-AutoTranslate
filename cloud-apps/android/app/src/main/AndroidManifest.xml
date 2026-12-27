@@ -8,7 +8,8 @@
         android:label="مانگا کلود"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:networkSecurityConfig="@xml/network"
         android:largeHeap="true"
         android:usesCleartextTraffic="false"
         android:theme="@style/AppTheme">

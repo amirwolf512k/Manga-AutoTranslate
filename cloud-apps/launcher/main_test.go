@@ -1,0 +1,103 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestControllerOriginAndIsolation(t *testing.T) {
+	c := &controller{host: "127.0.0.1:8000", key: nonce(), base: t.TempDir()}
+	for i := range c.slots {
+		c.slots[i] = &account{dir: t.TempDir()}
+	}
+	req := func(key, site, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "http://"+c.host+"/api", strings.NewReader(body))
+		r.Header.Set("X-Cloud", key)
+		r.Header.Set("Origin", site)
+		w := httptest.NewRecorder()
+		c.ServeHTTP(w, r)
+		return w
+	}
+	local := "http://" + c.host
+	if req(c.key, "https://other.invalid", "{}").Code != 403 || req("", local, "{}").Code != 403 {
+		t.Fatal("untrusted request")
+	}
+	if req(c.key, local, `{"op":"status","slot":3}`).Code != 400 {
+		t.Fatal("invalid slot")
+	}
+	for i, n := range []string{"alice", "bob"} {
+		c.slots[i].Name = n
+		c.slots[i].Endpoint = endpoint{URL: "https://test.gradio.live", Expires: time.Now().Unix() + 60}
+	}
+	if req(c.key, local, `{"op":"save","url":"https://test.gradio.live","data":{"mtV2Library":"story","manga_sid":"not-shared","manga_autotranslate_form_v2":"{\"sid\":\"not-shared\",\"model\":\"test\"}"}}`).Code != 200 {
+		t.Fatal("save")
+	}
+	own := req(c.key, local, `{"op":"load","url":"https://test.gradio.live"}`).Body.String()
+	if strings.Contains(own, "not-shared") || !strings.Contains(own, "story") || !strings.Contains(own, "model") {
+		t.Fatal("allowlist")
+	}
+	if req(c.key, local, `{"op":"load","url":"https://test.gradio.live","slot":1}`).Body.String() != "{}" {
+		t.Fatal("account leak")
+	}
+	c.slots[0].Endpoint.Expires = 1
+	if req(c.key, local, `{"op":"load","url":"https://test.gradio.live"}`).Code != 403 {
+		t.Fatal("expired")
+	}
+}
+func TestPrivateURL(t *testing.T) {
+	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	for _, u := range []string{"https://test.gradio.live", "https://test.gradio.live.bad", "http://test.gradio.live", "https://test.gradio.live/redirect"} {
+		data, _ := json.Marshal(endpoint{u, time.Now().Unix() + 7200, nonce()})
+		ct, err := rsa.EncryptOAEP(sha256.New(), rand.Reader, &key.PublicKey, data, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = decodeEndpoint(key, ct)
+		if (err == nil) != (u == "https://test.gradio.live") {
+			t.Fatal(u)
+		}
+	}
+}
+func TestLoginForkAndPolicy(t *testing.T) {
+	t.Setenv("GH_TOKEN", "must-not-pass")
+	old := cli
+	defer func() { cli = old }()
+	cli = t.TempDir() + "/gh"
+	a := &account{dir: t.TempDir()}
+	err := os.WriteFile(cli, []byte(`#!/bin/sh
+[ -z "$GH_TOKEN" ] && [ "$GH_CONFIG_DIR" -ef "$PWD" ] || exit 1
+case "$*" in
+ "auth login --web"*) echo 'First copy your one-time code: AAAA-FFFF' >&2;;
+ "api user") echo '{"login":"Reader"}';;
+ *actions/permissions) echo '{"enabled":false}';;
+ *commits/main) echo '{"sha":"1111111111111111111111111111111111111111"}';;
+ "api repos/Reader/Manga-AutoTranslate") echo '{"full_name":"Reader/Manga-AutoTranslate","parent":{"full_name":"amirwolf5122/Manga-AutoTranslate"}}';;
+ *actions/workflows*) echo 'HTTP 403' >&2;exit 1;;
+ *) exit 2;;
+esac
+`), 0700)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err = a.login(ctx); err == nil || a.Name != "Reader" || !strings.Contains(err.Error(), "غیرفعال") {
+		t.Fatal(err)
+	}
+	if _, err = a.syncFork(ctx, a.Name); err != nil {
+		t.Fatal(err)
+	}
+	if err = a.get(ctx, "repos/x"+workflow, nil); err != access {
+		t.Fatal("403")
+	}
+	if !deviceCode.MatchString("! First copy your one-time code: 1234-ABCD") {
+		t.Fatal("device login")
+	}
+}

@@ -5,13 +5,13 @@
   "port": 0,
   "documentRoot": "/resources/",
   "enableServer": true,
-  "enableNativeAPI": true,
+  "enableNativeAPI": false,
   "tokenSecurity": "one-time",
   "logging": {
     "enabled": false,
     "writeToLogFile": false
   },
-  "nativeAllowList": ["os.*", "app.*", "window.*"],
+  "nativeAllowList": [],
   "modes": {
     "window": {
       "title": "مانگا کلود — مترجم مانگا",

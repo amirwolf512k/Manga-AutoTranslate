@@ -100,6 +100,21 @@ def target_name(code):
     return LANGUAGES.get(code, [code])[0]
 
 
+DIALOGUE_RULES = {
+    "professional": (
+        "Read each scene for intent, emotion and relationships. Write dialogue as a native "
+        "comic translator would, using the everyday rhythm and level of politeness each "
+        "character would naturally choose. Keep narration distinct, preserve the meaning "
+        "and timing of jokes, and maintain names and voices through the last page. "
+        "Read adjoining bubbles together for context, then fit each line to its own bubble."
+    ),
+    "lite": (
+        "Write concise, natural spoken dialogue. Preserve the meaning, each speaker's "
+        "voice, names and the tone of the scene throughout the chapter."
+    ),
+}
+
+
 def system(code, plain=False):
     return (f"You are a professional comic translator writing exclusively in {target_name(code)}. "
             "Write dialogue as native speakers would actually speak in this scene. "
@@ -805,7 +820,7 @@ def reader_script(data=None):
 
 def web_js(ui):
     rtl = sorted(RTL | {name for name, code in _NAMES.items() if direction(code) == "rtl"})
-    return "(lang,target)=>{" + _UI_RUNTIME + """
+    return "(lang,target,draft,mode)=>{" + _UI_RUNTIME + """
       installLanguage();
       const rtl=new Set(""" + json.dumps(rtl) + """);
       window.mtSetTarget=value=>{
@@ -825,7 +840,11 @@ def web_js(ui):
         target=localStorage.getItem('mt.target')||target;
       }catch{}
       window.mtSetTarget(target);
-      return [lang,target];
+      try{
+        draft=localStorage.getItem('mt.userPrompt')??draft;
+        mode=localStorage.getItem('mt.promptStyle')||mode;
+      }catch{}
+      return [lang,target,draft,mode];
     }"""
 
 

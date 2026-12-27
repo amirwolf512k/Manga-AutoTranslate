@@ -151,6 +151,7 @@ jobs:
             gh release create models dist/waasolver-linux-amd64 dist/waasolver-linux-arm64 dist/waasolver-windows-amd64.exe dist/aistudio-cookie-extension.zip --repo amirwolf512k/Manga-AutoTranslate --title "models" --target main --notes "Models and waasolver binaries"
           fi
       - name: Upload waasolver + extension to release models (5122)
+        if: github.event_name == 'workflow_dispatch'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.PAT_5122 }}
@@ -360,6 +361,7 @@ jobs:
           fi
 
       - name: Attach to amirwolf5122 release `app`
+        if: github.event_name == 'workflow_dispatch'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.PAT_5122 }}
@@ -381,6 +383,7 @@ jobs:
             --repo amirwolf5122/Manga-AutoTranslate --clobber
 
       - name: Attach extension ZIP to amirwolf5122 release `models`
+        if: github.event_name == 'workflow_dispatch'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.PAT_5122 }}

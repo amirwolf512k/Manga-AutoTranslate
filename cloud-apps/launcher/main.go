@@ -1,0 +1,330 @@
+package main
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed index.html
+var page []byte
+var cli string
+
+type state struct {
+	Name, Code, Message, Busy string
+	Run                       int64
+	Endpoint                  endpoint
+}
+type account struct {
+	sync.Mutex
+	state
+	dir    string
+	cancel context.CancelFunc
+}
+
+func (a *account) view() state {
+	a.Lock()
+	defer a.Unlock()
+	if a.Endpoint.Expires > 0 && a.Endpoint.Expires <= time.Now().Unix() {
+		a.Endpoint = endpoint{}
+		a.Message = "زمان نشست تمام شد"
+		a.Run = 0
+	}
+	return a.state
+}
+func writePrivate(path string, b []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".tmp-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(b)
+	if e := f.Close(); err == nil {
+		err = e
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	return err
+}
+func (a *account) update(fn func(*state)) {
+	a.Lock()
+	defer a.Unlock()
+	fn(&a.state)
+	stored := a.state
+	stored.Code = ""
+	stored.Busy = ""
+	data, _ := json.Marshal(stored)
+	if writePrivate(filepath.Join(a.dir, "session.json"), data) != nil {
+		a.Message = "ذخیرهٔ وضعیت ممکن نشد"
+	}
+}
+func (a *account) say(s string) { a.update(func(v *state) { v.Message = s }) }
+func (a *account) stop(ctx context.Context) error {
+	v := a.view()
+	if v.Run > 0 {
+		path := "repos/" + v.Name + "/" + project + "/actions/runs/" + strconv.FormatInt(v.Run, 10)
+		var j run
+		if err := a.get(ctx, path, &j); err != nil {
+			return err
+		}
+		if j.Status != "completed" {
+			if !strings.HasPrefix(j.Title, "Manga Web ") {
+				return access
+			}
+			if err := a.call(ctx, nil, "api", "-X", "POST", path+"/cancel"); err != nil {
+				return err
+			}
+		}
+	}
+	a.update(func(s *state) { s.Endpoint = endpoint{}; s.Run = 0; s.Message = "نشست بسته شد" })
+	return nil
+}
+func (a *account) action(op string) bool {
+	a.Lock()
+	defer a.Unlock()
+	if a.Busy != "" {
+		if op == "stop" && a.cancel != nil {
+			a.cancel()
+			return true
+		}
+		return false
+	}
+	var fn func(context.Context) error
+	switch op {
+	case "login":
+		if a.Name != "" {
+			return false
+		}
+		fn = a.login
+	case "start":
+		if a.Name == "" || a.Run != 0 {
+			return false
+		}
+		fn = a.start
+	case "stop":
+		fn = a.stop
+	case "logout":
+		if a.Name == "" || a.Run != 0 {
+			return false
+		}
+		fn = func(ctx context.Context) error {
+			if err := a.call(ctx, nil, "auth", "logout", "--hostname", "github.com", "--user", a.view().Name); err != nil {
+				return err
+			}
+			a.update(func(s *state) { *s = state{Busy: "logout"} })
+			return nil
+		}
+	default:
+		return false
+	}
+	ctx, done := context.WithTimeout(context.Background(), 20*time.Minute)
+	a.cancel = done
+	a.Busy = op
+	a.Message = "در حال اتصال…"
+	go func() {
+		defer done()
+		err := fn(ctx)
+		if ctx.Err() != nil {
+			err = errors.New("اتصال لغو شد")
+			if ctx.Err() == context.DeadlineExceeded {
+				err = errors.New("مهلت اتصال تمام شد")
+			}
+			if a.view().Run != 0 {
+				err = a.stop(context.Background())
+			}
+		}
+		a.update(func(s *state) {
+			s.Busy = ""
+			s.Code = ""
+			if err != nil {
+				s.Message = err.Error()
+			}
+		})
+	}()
+	return true
+}
+
+var savedKeys = strings.Fields("mt.ui mt.target mt.targetDir mt.promptStyle mt.userPrompt mtV2Library mtV2Read mtV2History mtV2Lang mtV2Status mtV2Sort mtV2Order mtPinnedSources mtPinnedMeta manga_keys_v1 manga_custom_models manga_autotranslate_form_v2")
+
+func sanitize(data map[string]string) map[string]string {
+	result := map[string]string{}
+	for _, k := range savedKeys {
+		v, ok := data[k]
+		if !ok {
+			continue
+		}
+		if k == "manga_autotranslate_form_v2" {
+			var form map[string]any
+			if json.Unmarshal([]byte(v), &form) != nil || form == nil {
+				continue
+			}
+			for _, name := range []string{"sid", "inp", "_jobLog", "_jobBtn", "_jobRunning", "cookies", "cookie"} {
+				delete(form, name)
+			}
+			b, _ := json.Marshal(form)
+			v = string(b)
+		}
+		result[k] = v
+	}
+	return result
+}
+func openURL(raw string) {
+	if runtime.GOOS == "windows" {
+		exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", raw).Run()
+	} else {
+		exec.Command("xdg-open", raw).Run()
+	}
+}
+
+type controller struct {
+	slots           [3]*account
+	host, key, base string
+}
+
+func (c *controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-src https://*.gradio.live; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+	if r.Host != c.host {
+		http.Error(w, "", 403)
+		return
+	}
+	if r.URL.Path == "/" && r.Method == "GET" {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write(page)
+		return
+	}
+	if r.URL.Path != "/api" || r.Method != "POST" || r.Header.Get("Origin") != "http://"+c.host || r.Header.Get("X-Cloud") != c.key {
+		http.Error(w, "", 403)
+		return
+	}
+	var in struct {
+		Op   string
+		Slot int
+		URL  string
+		Data map[string]string
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&in) != nil || in.Slot < 0 || in.Slot >= len(c.slots) {
+		http.Error(w, "", 400)
+		return
+	}
+	a := c.slots[in.Slot]
+	w.Header().Set("Content-Type", "application/json")
+	v := a.view()
+	switch in.Op {
+	case "status":
+		var all []state
+		for _, s := range c.slots {
+			all = append(all, s.view())
+		}
+		json.NewEncoder(w).Encode(map[string]any{"slots": all, "keys": savedKeys, "android": runtime.GOOS == "android"})
+		return
+	case "device":
+		if v.Code == "" {
+			http.Error(w, "", 403)
+			return
+		}
+		go openURL("https://github.com/login/device")
+	case "site":
+		u, err := url.Parse(in.URL)
+		if err != nil || u.Hostname() == "" || u.User != nil || u.Scheme != "https" || v.Endpoint.URL == "" {
+			http.Error(w, "", 400)
+			return
+		}
+		go openURL(u.String())
+	case "load", "save":
+		if v.Endpoint.URL == "" || in.URL != v.Endpoint.URL || !username.MatchString(v.Name) {
+			http.Error(w, "", 403)
+			return
+		}
+		file := filepath.Join(c.base, "data-"+v.Name+".json")
+		if in.Op == "load" {
+			b, err := os.ReadFile(file)
+			if os.IsNotExist(err) {
+				b = []byte("{}")
+			} else if err != nil {
+				http.Error(w, "", 500)
+				return
+			}
+			w.Write(b)
+			return
+		}
+		raw, _ := json.Marshal(sanitize(in.Data))
+		if writePrivate(file, raw) != nil {
+			http.Error(w, "", 500)
+			return
+		}
+	default:
+		if !a.action(in.Op) {
+			http.Error(w, "", 409)
+			return
+		}
+	}
+	fmt.Fprint(w, "{}")
+}
+func main() {
+	exe, err := os.Executable()
+	if err != nil {
+		panic(err)
+	}
+	dir := filepath.Dir(exe)
+	base, err := os.UserConfigDir()
+	if err != nil {
+		panic(err)
+	}
+	c := &controller{base: filepath.Join(base, "MangaCloud"), key: nonce() + nonce()}
+	for i := range c.slots {
+		a := &account{dir: filepath.Join(c.base, strconv.Itoa(i))}
+		if err = os.MkdirAll(a.dir, 0700); err != nil {
+			panic(err)
+		}
+		if b, e := os.ReadFile(filepath.Join(a.dir, "session.json")); e == nil {
+			json.Unmarshal(b, &a.state)
+		}
+		c.slots[i] = a
+	}
+	cli = filepath.Join(dir, "gh")
+	if runtime.GOOS == "windows" {
+		cli += ".exe"
+	} else if runtime.GOOS == "android" {
+		cli = filepath.Join(dir, "libgh.so")
+	}
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		panic(err)
+	}
+	c.host = ln.Addr().String()
+	link := "http://" + c.host + "/#" + c.key
+	srv := &http.Server{Handler: c, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second}
+	if runtime.GOOS == "android" || os.Getenv("MANGA_CLOUD_TEST") == "1" {
+		fmt.Println(link)
+		srv.Serve(ln)
+		return
+	}
+	go srv.Serve(ln)
+	var shell *exec.Cmd
+	if runtime.GOOS == "windows" {
+		shell = exec.Command(filepath.Join(dir, "MangaShell.exe"), link)
+	} else {
+		shell = exec.Command(filepath.Join(dir, "MangaShell"), "--url="+link, "--enable-native-api=false")
+	}
+	shell.Dir = dir
+	if shell.Run() != nil {
+		openURL(link)
+		select {}
+	}
+}

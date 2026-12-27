@@ -3,7 +3,7 @@
 from __future__ import annotations
 import time as _time_t0
 _T0_IMPORT = _time_t0.time()
-APP_VER = "1.14.642"
+APP_VER = "1.14.643"
 
 
 _SPOKEN_CORE = """فرض کن داری دیالوگ یه کمیک رو برای اجرای بازیگرای ایرانی می‌نویسی. اول کل صحنه رو بگیر. کی داره با کی حرف می‌زنه؟ از گفتن این حرف چی می‌خواد؟ اگه این آدم ایرانی بود، توی این موقعیت چطوری منظورش رو می‌رسوند؟ همون رو بنویس. سؤال و جواب‌ها رو با هم بسنج تا جواب درست به حرف قبلی بشینه.
@@ -198,7 +198,7 @@ def mt_user_prompt(rules: str, pages, japanese: bool = False,
                              separators=(",", ":"))
     if target_lang != "fa":
         return _langs.prompt(target_lang, pages_json,
-                             "" if is_known_default_instruction(rules) else rules,
+                             localized_instruction(rules),
                              style_ref, context)
     rules = append_hidden_id_rule(rules)
     _style = ""
@@ -250,6 +250,12 @@ def visible_prompt_presets() -> dict:
     except Exception:
         return dict(PROMPT_PRESETS)
 
+def localized_instruction(rules):
+    if rules and not is_known_default_instruction(rules):
+        return rules
+    lite = (PROMPT_PRESETS["lite"], visible_prompt_presets()["lite"], _langs.DIALOGUE_RULES["lite"])
+    return _langs.DIALOGUE_RULES["lite" if rules in lite else "professional"]
+
 def is_known_default_instruction(text: str) -> bool:
     t = (text or "").strip()
     if not t:
@@ -264,6 +270,7 @@ def is_known_default_instruction(text: str) -> bool:
                   if isinstance(v, str)]
     except Exception:
         pass
+    cands.extend(_langs.DIALOGUE_RULES.values())
     cands += [p for p in PROMPT_PRESETS_LEGACY if isinstance(p, str)]
     for c in cands:
         if c and _norm_prompt_text(c) == tn:

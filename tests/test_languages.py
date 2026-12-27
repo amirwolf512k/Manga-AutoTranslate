@@ -62,6 +62,14 @@ class Languages(unittest.TestCase):
         with self.assertRaises(ValueError):
             lang.normalize("../test")
 
+    def test_localized_preview_is_the_applied_style(self):
+        for style, visible in lang.DIALOGUE_RULES.items():
+            self.assertTrue(visible.strip())
+            self.assertTrue(m.is_known_default_instruction(visible))
+            for default in (visible, m.PROMPT_PRESETS[style], m.visible_prompt_presets()[style]):
+                self.assertIn(visible, m.mt_user_prompt(default, [], target_lang="de"))
+        self.assertEqual(m.localized_instruction("Custom voice"), "Custom voice")
+
     def test_prompt_and_schema_are_isolated(self):
         original = str(m.MT_JSON_SCHEMA)
         for code in ("ar", "ru", "ja", "Tunisian Arabic"):

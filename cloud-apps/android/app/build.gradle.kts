@@ -14,6 +14,8 @@ android {
         versionName = (findProperty("cloudVersionName") as String?) ?: "1.0"
     }
 
+    packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/lib*.so" } }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
