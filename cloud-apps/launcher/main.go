@@ -197,6 +197,7 @@ func openURL(raw string) bool {
 }
 
 type controller struct {
+	updates         updater
 	slots           [3]*account
 	host, key, base string
 }
@@ -232,6 +233,12 @@ func (c *controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	v := a.view()
 	switch in.Op {
+	case "updateCheck", "updateDownload", "updateState":
+		if in.Op != "updateState" {
+			c.updates.begin(in.Op == "updateDownload")
+		}
+		json.NewEncoder(w).Encode(c.updates.view())
+		return
 	case "status":
 		var all []state
 		for _, s := range c.slots {
@@ -297,6 +304,7 @@ func main() {
 		panic(err)
 	}
 	c := &controller{base: filepath.Join(base, "MangaCloud"), key: nonce() + nonce()}
+	c.updates.dir = dir
 	for i := range c.slots {
 		a := &account{dir: filepath.Join(c.base, strconv.Itoa(i))}
 		if err = os.MkdirAll(a.dir, 0700); err != nil {
@@ -340,4 +348,7 @@ func main() {
 		openURL(link)
 		select {}
 	}
+	// Wait for any in-progress file replacement before leaving the process.
+	c.updates.install.Lock()
+	c.updates.install.Unlock()
 }

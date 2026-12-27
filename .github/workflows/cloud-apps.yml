@@ -51,7 +51,9 @@ jobs:
           dest="$PWD/out/${{ matrix.abi }}"
           mkdir -p "$dest"
           (cd gh-src && go build -buildmode=pie -trimpath -ldflags="-s -w -extldflags=-Wl,-z,max-page-size=16384" -o "$dest/libgh.so" ./cmd/gh)
-          (cd cloud-apps/launcher && go build -buildmode=pie -trimpath -ldflags="-s -w -extldflags=-Wl,-z,max-page-size=16384" -o "$dest/libcloud.so" .)
+          VC=$(sed -n 's/^versionCode=//p' VERSION | tr -d '[:space:]')
+          VN=$(sed -n 's/^versionName=//p' VERSION | tr -d '[:space:]')
+          (cd cloud-apps/launcher && go build -buildmode=pie -trimpath -ldflags="-s -w -X main.buildCode=$VC -X main.buildName=$VN -extldflags=-Wl,-z,max-page-size=16384" -o "$dest/libcloud.so" .)
       - uses: actions/upload-artifact@v4
         with:
           name: runtime-${{ matrix.abi }}
@@ -120,6 +122,8 @@ jobs:
           npx neu update
           npx neu build --release
           ls -la dist/MangaCloud
+          VC=$(sed -n 's/^versionCode=//p' "$GITHUB_WORKSPACE/VERSION" | tr -d '[:space:]')
+          VN=$(sed -n 's/^versionName=//p' "$GITHUB_WORKSPACE/VERSION" | tr -d '[:space:]')
           package_linux() {
             local label=$1 arch=$2 cpu=$3 hash=$4
             local dest="$PWD/pkg/$label"
@@ -131,7 +135,7 @@ jobs:
             cp "dist/MangaCloud/MangaCloud-linux_$label" "$dest/MangaShell"
             chmod +x "$dest/MangaShell" "$dest/tools/gh"
             cp dist/MangaCloud/resources.neu "$dest/"
-            (cd ../launcher && GOARCH="$arch" CGO_ENABLED=0 go build -ldflags="-s -w" -o "$dest/MangaCloud" .)
+            (cd ../launcher && GOARCH="$arch" CGO_ENABLED=0 go build -ldflags="-s -w -X main.buildCode=$VC -X main.buildName=$VN" -o "$dest/MangaCloud" .)
             tar -C "$dest" -czf "$GITHUB_WORKSPACE/dist/MangaCloud-Linux-$label.tar.gz" .
           }
           package_linux x64 amd64 amd64 09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e
@@ -178,7 +182,8 @@ jobs:
       - name: Package controller
         run: |
           $env:GOARCH='${{ matrix.arch }}'
-          go -C cloud-apps/launcher build -ldflags="-s -w -H windowsgui" -o "$pwd/pkg/MangaCloud.exe" .
+          $version = ConvertFrom-StringData (Get-Content VERSION -Raw)
+          go -C cloud-apps/launcher build -ldflags="-s -w -H windowsgui -X main.buildCode=$($version.versionCode) -X main.buildName=$($version.versionName)" -o "$pwd/pkg/MangaCloud.exe" .
           if (!(Test-Path pkg/MangaCloud.exe)) { throw 'Missing controller' }
           Compress-Archive -Path pkg/* -DestinationPath MangaCloud-Windows-${{ matrix.label }}.zip
       - uses: actions/upload-artifact@v4
@@ -192,6 +197,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: packages-*
@@ -202,9 +210,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(find dist -type f | wc -l)" = 6
+          python3 cloud-apps/release_manifest.py VERSION dist > cloud-update.json
           if gh release view clouds --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload clouds dist/* --repo "$GITHUB_REPOSITORY" --clobber
             gh release edit clouds --repo "$GITHUB_REPOSITORY" --notes "Manga Cloud · GitHub login · Android, Linux, Windows"
           else
             gh release create clouds dist/* --repo "$GITHUB_REPOSITORY" --target main --title "Manga Cloud" --notes "GitHub login · Android, Linux, Windows"
           fi
+          # Publish the manifest only after every signed/packaged asset is available.
+          gh release upload clouds cloud-update.json --repo "$GITHUB_REPOSITORY" --clobber

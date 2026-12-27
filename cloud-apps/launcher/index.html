@@ -25,6 +25,13 @@ nav{flex-wrap:wrap;margin-bottom:18px}nav button{padding:7px 12px;font-size:14px
 #dial{pointer-events:none;position:absolute;z-index:2;right:max(6px,env(safe-area-inset-right));top:max(5px,env(safe-area-inset-top));width:42px;height:42px;border-radius:50%;display:grid;place-items:center;
 background:radial-gradient(closest-side,#151820 89%,transparent 92%),conic-gradient(#8ce4c1 var(--left,100%),#383b45 0);
 font:600 10px/1 system-ui,sans-serif;font-variant-numeric:tabular-nums;color:#e3fff6}
+#updates{margin:14px 0 0;padding:12px 14px;border:1px solid #ffffff15;background:#1a1b24;border-radius:17px}
+#updates .line{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#updates button{font-size:13px;padding:5px 10px;min-height:36px}
+#updates.available{border-color:#8ce4c17a}
+#updates.available #upText{color:#8ce4c1}
+#upText{font-size:13px}#upVersion{color:#979aac;font:12px monospace}
+#upProgress{width:100%;height:6px;accent-color:#8ce4c1}
 </style>
 <main>
 <header><span class="logo">漫</span><strong>Manga Cloud</strong></header>
@@ -39,6 +46,11 @@ font:600 10px/1 system-ui,sans-serif;font-variant-numeric:tabular-nums;color:#e3
 <button id="logout" class="text" hidden>خروج از حساب</button>
 <div id="notice" role="alert"></div>
 </article>
+<section id="updates" hidden>
+ <div class="line"><div><div id="upText" role="status"></div><span id="upVersion" dir="ltr"></span></div>
+ <button id="upAction">بررسی آپدیت</button></div>
+ <progress id="upProgress" hidden max="100"></progress>
+</section>
 </main>
 <section id="reader" hidden><div id="bar"><button id="home">‹ حساب‌ها</button><button id="back">بازگشت به وب</button><button id="browser">مرورگر</button><span id="warning"></span><span id="remain" dir="ltr"></span></div><span id="dial" dir="ltr" role="timer" aria-label="زمان باقی‌مانده"></span></section>
 <script>
@@ -151,6 +163,39 @@ window.cloudLinks=links=>{
  if(frame&&dest?.URL)frame.contentWindow.postMessage({type:'mtChapterLinks',proof:dest.Proof,links},dest.URL);
 };
 async function poll(){await refresh();setTimeout(poll,statusData?.slots.some(s=>s.Busy)?1200:5000)}
-poll();setInterval(clock,1000);
+let updateTimer,updateState='';
+async function update(op){
+ clearTimeout(updateTimer);
+ $('upAction').disabled=true;
+ let u;
+ try{u=await api(op)}catch{u={State:'offline'}}
+ const state=updateState=u.State;
+ const busy=state==='checking'||state==='downloading';
+ const available=state==='available'||state==='retry';
+ const words={
+   checking:'بررسی نسخه…',current:'نسخهٔ شما به‌روز است',offline:'بررسی نسخه فعلاً ممکن نیست',
+   available:'نسخهٔ جدید مانگا کلود آماده است',retry:'دریافت یا نصب انجام نشد. اینترنت و دسترسی پوشه را بررسی کنید.',
+   downloading:'دریافت و بررسی بسته · '+u.Percent+'٪',ready:'بسته آمادهٔ نصب است',
+   installed:'آپدیت نصب شد. برنامه را ببندید و دوباره باز کنید.'
+ };
+ $('updates').hidden=false;
+ $('updates').classList.toggle('available',available||state==='ready');
+ $('upText').textContent=words[state]||'مانگا کلود';
+ $('upVersion').textContent=(u.Current||'')+(u.Version?' → '+u.Version:'');
+ $('upProgress').hidden=state!=='downloading';
+ $('upProgress').value=u.Percent||0;
+ $('upAction').disabled=busy;
+ $('upAction').hidden=busy||state==='installed';
+ $('upAction').className=available||state==='ready'?'start':'';
+ $('upAction').textContent=state==='ready'?'نصب آپدیت':available?
+   (statusData?.android?'دریافت آپدیت':'دریافت و نصب'):'بررسی آپدیت';
+ if(busy)updateTimer=setTimeout(()=>update('updateState'),650);
+ else if(!available && state!=='ready' && state!=='installed')updateTimer=setTimeout(()=>update('updateCheck'),6*3600000);
+}
+$('upAction').onclick=()=>{
+ if(updateState==='ready'){location.href='mangacloud://install';return}
+ update(updateState==='available'||updateState==='retry'?'updateDownload':'updateCheck')
+};
+poll();setInterval(clock,1000);update('updateCheck');
 </script>
 </html>

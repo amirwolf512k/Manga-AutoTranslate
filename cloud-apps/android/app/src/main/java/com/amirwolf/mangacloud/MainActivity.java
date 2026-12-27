@@ -3,6 +3,13 @@ package com.amirwolf.mangacloud;
 import android.app.Activity;
 import android.app.DownloadManager;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.os.Build;
+import android.provider.Settings;
+import androidx.core.content.FileProvider;
+import java.util.Arrays;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
@@ -31,6 +38,10 @@ public class MainActivity extends Activity {
                 if(!r.isForMainFrame())return false;
                 Uri uri=r.getUrl();
                 if(uri.toString().equals(home))return false;
+                if ("mangacloud://install".equals(uri.toString())) {
+                    if (r.hasGesture() && home!=null && home.equals(w.getUrl())) installUpdate(true);
+                    return true;
+                }
                 if(!"https".equals(uri.getScheme()))return true;
                 try{
                     if("github.com".equals(uri.getHost())&&"/login/device".equals(uri.getPath())){
@@ -84,9 +95,63 @@ public class MainActivity extends Activity {
             }catch(Exception e){runOnUiThread(()->notice("راه‌اندازی مانگا کلود ممکن نشد"));}
         }).start();
     }
+    @SuppressWarnings("deprecation")
+    private Signature[] signatures(PackageInfo info) {
+        if (Build.VERSION.SDK_INT >= 28) {
+            return info.signingInfo == null ? null : info.signingInfo.getApkContentsSigners();
+        }
+        return info.signatures;
+    }
+
+    private boolean installing;
+    @SuppressWarnings("deprecation")
+    private void installUpdate(boolean canAsk) {
+        if (installing) return;
+        installing = true;
+        new Thread(() -> {
+            File apk = new File(getCacheDir(), "cloud-update/MangaCloud.apk");
+            try {
+                PackageManager pm = getPackageManager();
+                int flags = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+                PackageInfo installed = pm.getPackageInfo(getPackageName(), flags);
+                PackageInfo next = pm.getPackageArchiveInfo(apk.getAbsolutePath(), flags);
+                Signature[] current = signatures(installed);
+                if (next == null || !getPackageName().equals(next.packageName)
+                        || next.versionCode <= installed.versionCode || current == null
+                        || current.length == 0 || !Arrays.equals(current, signatures(next))) {
+                    throw new SecurityException();
+                }
+                runOnUiThread(() -> {
+                    installing = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    try {
+                        if (Build.VERSION.SDK_INT >= 26 && !pm.canRequestPackageInstalls()) {
+                            if (canAsk) {
+                                notice("برای نصب به‌روزرسانی، اجازهٔ نصب را تأیید کنید.");
+                                startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:" + getPackageName())), 4);
+                            } else notice("اجازهٔ نصب داده نشد.");
+                            return;
+                        }
+                        Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".updates", apk);
+                        startActivity(new Intent(Intent.ACTION_VIEW)
+                            .setDataAndType(uri, "application/vnd.android.package-archive")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                    } catch (Exception e) { notice("نصب‌کنندهٔ اندروید باز نشد."); }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    installing = false;
+                    notice("نسخه یا امضای بسته با مانگا کلود نصب‌شده سازگار نیست.");
+                });
+            }
+        }).start();
+    }
+
     private void notice(String t){Toast.makeText(this,t,Toast.LENGTH_LONG).show();}
     @Override protected void onActivityResult(int req,int result,Intent data){
         super.onActivityResult(req,result,data);
+        if(req==4){installUpdate(false);return;}
         if(req==2&&picker!=null){
             Uri[] files=null;
             if(result==RESULT_OK&&data!=null){
