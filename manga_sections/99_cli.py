@@ -18,8 +18,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
                    help="کلید API. چندبار یا با کاما. env متناظر هم خوانده می‌شود")
     p.add_argument("--api-base", default=None,
                    help="آدرس پایه API (اختیاری)")
-    p.add_argument("--font", required=True,
-                   help="فونت پیش‌فرض فارسی / بالن عادی (کودک) و fallback")
+    p.add_argument("--font", help="Optional TTF or OTF. Missing scripts use Noto Regular.")
     p.add_argument("--font-normal", default=None, help="بالن عادی گرد — کودک")
     p.add_argument("--font-shout", default=None, help="داد خشم دندانه — افسانه")
     p.add_argument("--font-comedy-shout", default=None, help="داد کمدی — کروش")

@@ -1056,6 +1056,7 @@ def api(op, params):
 
 
 def _api_open(params):
+    from manga_sections.languages import direction
     token = secrets.token_hex(16)
     ctx = dict(params.get("ctx") or {})
     cfg = dict(params.get("cfg") or {})
@@ -1064,6 +1065,7 @@ def _api_open(params):
         _BY_TOKEN[token] = sess
     sess._emit({"kind": "open"})
     return {"ok": True, "token": token,
+            "direction": direction(cfg.get("target_lang") or "fa"),
             "models": sess.models,
             "cur": sess.cfg.get("model") or ""}
 

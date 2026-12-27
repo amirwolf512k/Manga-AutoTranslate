@@ -399,7 +399,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("افزودن") { _, _ ->
                 val nm = input.text.toString().trim()
                 if (nm.isEmpty()) {
-                    Toast.makeText(this, "نامِ مدل خالی است", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, homeLabel("نامِ مدل خالی است"), Toast.LENGTH_SHORT).show()
                     return@setPositiveButton
                 }
                 showModelTempDialog(nm)
@@ -550,7 +550,7 @@ class MainActivity : AppCompatActivity() {
         stateListAnimator = null
         minWidth = 0; minimumWidth = 0
         minHeight = 0; minimumHeight = 0
-        setOnClickListener { v -> showTip(v, text) }
+        setOnClickListener { v -> showTip(v, homeLabel(text)) }
     }
 
     private fun addModeCell(grid: LinearLayout, f: JSONObject, idx: Int) {
@@ -832,7 +832,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener {
                 val cb = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 cb.setPrimaryClip(android.content.ClipData.newPlainText("log", logBox.text))
-                Toast.makeText(this@MainActivity, "لاگ کپی شد", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, homeLabel("لاگ کپی شد"), Toast.LENGTH_SHORT).show()
             }
         })
         logTitle.addView(logArrow)
@@ -958,7 +958,7 @@ class MainActivity : AppCompatActivity() {
                 ui.post {
                     loadingRow.visibility = View.GONE
                     setLog("❌ خطای موتور:\n" + e.message)
-                    Toast.makeText(this, "خطای موتور پایتون", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, homeLabel("خطای موتور پایتون"), Toast.LENGTH_LONG).show()
                 }
             } catch (e: Throwable) {
                 ui.post {
@@ -966,7 +966,7 @@ class MainActivity : AppCompatActivity() {
                     val sw = java.io.StringWriter()
                     e.printStackTrace(java.io.PrintWriter(sw))
                     setLog("❌ خطای غیرمنتظره در آماده‌سازی:\n" + sw.toString().take(2500))
-                    Toast.makeText(this, "خطای غیرمنتظره", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, homeLabel("خطای غیرمنتظره"), Toast.LENGTH_LONG).show()
                 }
             }
         }.start()
@@ -1770,7 +1770,18 @@ class MainActivity : AppCompatActivity() {
     private val labelPrefix = Regex("^[^\\p{L}\\p{N}]+")
     private fun labelKey(s: String) = s.replace(labelPrefix, "").trim()
 
+    private val selectedFiles = Regex("[✓✔] ([0-9]+) فایل (?:انتخاب شد|— برای تغییر دوباره کلیک کن)")
+    private var detailedLanguage = ""
+    private val detailedLabels = HashMap<String, String>()
+    private val originalHints = java.util.WeakHashMap<EditText, String>()
     private fun homeLabel(text: String): String {
+        if (text.startsWith("✓ ") || text.startsWith("✔ ")) {
+            val files = selectedFiles.matchEntire(text)
+            if (files != null && detailedLanguage != "fa")
+                return "✓ " + files.groupValues[1] + " · " + homeLabel("انتخاب فایل‌ها")
+        }
+        detailedLabels[text.trim()]?.let { return it }
+        detailedLabels[labelKey(text)]?.let { return it }
         val idx = labelKeys[labelKey(text)] ?: return text
         val code = prefs.getString("ui_lang", "fa") ?: "fa"
         return homeLanguages.optJSONObject("labels")?.optJSONArray(code)?.optString(idx, text) ?: text
@@ -1778,6 +1789,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateHomeLanguage() {
         val code = prefs.getString("ui_lang", "fa") ?: "fa"
+        if (detailedLanguage != code && ::bridge.isInitialized) {
+            detailedLabels.clear()
+            try {
+                val strings = JSONObject(bridge.callAttr("interface_pack", code).toString()).getJSONObject("strings")
+                strings.keys().forEach { s ->
+                    detailedLabels[s] = strings.getString(s)
+                    val key = labelKey(s)
+                    if (key.isNotEmpty() && !strings.has(key)) detailedLabels[key] = strings.getString(s)
+                }
+                detailedLanguage = code
+            } catch (_: Exception) { detailedLanguage = "" }
+        }
         val rtl = homeLanguages.getJSONArray("rtl")
         val dir = if ((0 until rtl.length()).any { rtl.getString(it) == code })
             View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
@@ -1786,12 +1809,16 @@ class MainActivity : AppCompatActivity() {
         fun translate(v: View) {
             if (v is ViewGroup) {
                 for (i in 0 until v.childCount) translate(v.getChildAt(i))
-            } else if (v is TextView && v !is EditText && v !== logBox) {
+            } else if (v is EditText) {
+                val hint = v.hint?.toString() ?: return
+                val src = originalHints.getOrPut(v) { hint }
+                v.hint = homeLabel(src)
+            } else if (v is TextView && v !== logBox) {
                 val current = v.text.toString()
                 val saved = originalLabels[v]
                 val src = if (saved != null && saved.second == current) saved.first else current
-                if (labelKeys.containsKey(labelKey(src))) {
-                    val localized = homeLabel(src)
+                val localized = homeLabel(src)
+                if (localized != src || saved != null) {
                     originalLabels[v] = src to localized
                     if (current != localized) v.text = localized
                 }
@@ -1870,7 +1897,10 @@ class MainActivity : AppCompatActivity() {
             return {
                 val saved = prefs.getString(key, "fa") ?: "fa"
                 val name = items.firstOrNull { it.second == saved }?.first?.substringBefore(" · ") ?: saved
-                btn.text = homeLabel(title) + "\n" + name + " ▾"
+                val flow = if (field == "targets") try {
+                    if (bridge.callAttr("target_direction", saved).toString() == "rtl") " · RTL" else " · LTR"
+                } catch (_: Exception) { "" } else ""
+                btn.text = homeLabel(title) + "\n" + name + flow + " ▾"
             }
         }
         val language = option("ui_lang", "interface", "🌐 زبان رابط / Interface language")
@@ -2867,7 +2897,7 @@ class MainActivity : AppCompatActivity() {
             openAisLogin()
             return
         }
-        Toast.makeText(this, "در حال گرفتن فهرست مدل‌ها…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, homeLabel("در حال گرفتن فهرست مدل‌ها…"), Toast.LENGTH_SHORT).show()
         Thread {
             var offline = false
             var models: List<String> = emptyList()
@@ -4233,18 +4263,18 @@ class MainActivity : AppCompatActivity() {
                     }
                     startActivityForResult(
                         Intent.createChooser(intent,
-                            if (isFontField) "انتخاب فونت" else "انتخاب فایل (می‌توانی چندتا بزنی)"),
+                            homeLabel(if (isFontField) "انتخاب فونت" else "انتخاب فایل‌ها")),
                         REQ_FILE)
                 }
 
                 clearBtn.setOnClickListener {
                     pickedFiles.remove(id)
                     prefs.edit().remove(id + "_path").apply()
-                    nameView.text = "فایلی انتخاب نشده"
-                    btn.text = if (isFontField) "⬆  آپلود فونت — کلیک کن"
-                               else "⬆  آپلود فایل‌ها (چندتایی) — کلیک کن"
+                    nameView.text = homeLabel("فایلی انتخاب نشده")
+                    btn.text = if (isFontField) homeLabel("⬆  آپلود فونت — کلیک کن")
+                               else homeLabel("⬆  آپلود فایل‌ها (چندتایی) — کلیک کن")
                     clearBtn.visibility = View.GONE
-                    Toast.makeText(this, "انتخاب فایل لغو شد", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, homeLabel("انتخاب فایل لغو شد"), Toast.LENGTH_SHORT).show()
                 }
 
                 btn.layoutParams = LinearLayout.LayoutParams(
@@ -4489,7 +4519,7 @@ class MainActivity : AppCompatActivity() {
             }
             if ((p.optString("src") ?: "").isBlank() ||
                 (p.optString("src") ?: "").equals("null", true)) {
-                Toast.makeText(this, "فایل یا لینک ورودی بده", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, homeLabel("فایل یا لینک ورودی بده"), Toast.LENGTH_SHORT).show()
                 return
             }
             if (p.optString("provider") == "aistudio" &&
@@ -4752,7 +4782,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun resBtn(text: String, primary: Boolean, onClick: () -> Unit): Button =
         Button(this).apply {
-            this.text = text
+            this.text = homeLabel(text)
             setTextColor(if (primary) Color.WHITE else TXT)
             textSize = 13.5f
             typeface = Typeface.DEFAULT_BOLD
@@ -5357,6 +5387,11 @@ class MainActivity : AppCompatActivity() {
                     "<script>window.UI_T=" + uj + ";</script></head>")
         } catch (_: Exception) { }
 
+        try {
+            val script = bridge.callAttr("interface_script", prefs.getString("ui_lang", "fa"),
+                prefs.getString("target_lang", "fa")).toString()
+            html = html.replaceFirst("</head>", script + "</head>")
+        } catch (_: Exception) { }
         val htmlFinal = html
         val entryUrl = "https://localhost/$runTok/reader.html"
         val corsHdr = mapOf(
@@ -6372,7 +6407,7 @@ override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) 
                 try { dst.delete() } catch (_: Exception) {}
             } else {
                 setBackupStatus("❌ خواندنِ فایلِ بکاپ ناموفق بود.", true)
-                Toast.makeText(this, "❌ خواندنِ فایل ناموفق بود", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, homeLabel("❌ خواندنِ فایل ناموفق بود"), Toast.LENGTH_LONG).show()
             }
             return
         }
@@ -6425,14 +6460,14 @@ override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) 
             saveVal(fid + "_path", pickedFiles[fid] ?: "")
             (fieldViews[fid] as? TextView)?.text =
                 if (copied.size == 1) "✔ ${File(copied[0]).name}"
-                else "✔ ${copied.size} فایل انتخاب شد"
+                else homeLabel("✔ ${copied.size} فایل انتخاب شد")
             if (isFontField) {
                 (fieldViews[fid + "_btn"] as? Button)?.text =
                     "✓ ${File(copied[0]).name}"
             } else {
                 (fieldViews[fid + "_btn"] as? Button)?.text =
                     if (copied.size == 1) "✓ ${File(copied[0]).name}"
-                    else "✓ ${copied.size} فایل — برای تغییر دوباره کلیک کن"
+                    else homeLabel("✓ ${copied.size} فایل — برای تغییر دوباره کلیک کن")
             }
             (fieldViews[fid + "_clear"] as? Button)?.visibility = View.VISIBLE
             saveVal("last_file_name", File(copied[0]).name)

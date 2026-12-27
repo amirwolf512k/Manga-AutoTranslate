@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.640"
+APP_VER = "1.14.641"
 
 
 
@@ -37,7 +37,7 @@ _NEKO2D_JS = r"""/* Neko2D v18 — خوراکی، پروانه، برف و گل�
   var NECK = [238, 240], HIP = [238, 645], TAIL_ROOT = [336, 644], EAR_LB = [157, 78], EAR_RB = [299, 74];
 
   var FAD = '\u06f0\u06f1\u06f2\u06f3\u06f4\u06f5\u06f6\u06f7\u06f8\u06f9';
-  function fa(v) { return String(v).replace(/[0-9]/g, function (d) { return FAD[+d]; }); }
+  function fa(v) { if(document.documentElement.lang!=='fa')return String(v);return String(v).replace(/[0-9]/g, function (d) { return FAD[+d]; }); }
   function rnd(a, b) { return a + Math.random() * (b - a); }
   function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
@@ -806,9 +806,11 @@ _NEKO2D_JS = r"""/* Neko2D v18 — خوراکی، پروانه، برف و گل�
     function speakFa(txt) {
       try {
         if (!window.speechSynthesis) return;
+        const locale = document.documentElement.lang || 'fa';
+        if (window.mtTranslate) txt = window.mtTranslate(txt);
         var u = new SpeechSynthesisUtterance(txt.replace(/[🧶💗🐾♪~…]/g, ''));
-        u.lang = 'fa-IR'; u.rate = 0.95; u.pitch = 1.35;
-        var vs = speechSynthesis.getVoices().filter(function (v) { return v.lang && v.lang.indexOf('fa') === 0; });
+        u.lang = locale === 'fa' ? 'fa-IR' : locale; u.rate = 0.95; u.pitch = 1.35;
+        var vs = speechSynthesis.getVoices().filter(function (v) { return v.lang && v.lang.toLowerCase().split('-')[0] === locale.toLowerCase().split('-')[0]; });
         if (vs.length) u.voice = vs[0];
         speechSynthesis.cancel(); speechSynthesis.speak(u);
       } catch (e) {}
@@ -1666,7 +1668,7 @@ def _ui_t_head():
     out = ""
     if _j and _j != "{}":
         out += "<script>window.UI_T=" + _j + ";</script>\n"
-    out += _UT_JS_HELPER + "\n"
+    out += _UT_JS_HELPER + _langs.reader_script() + "\n"
     return out
 
 
@@ -1705,6 +1707,17 @@ _WEB_PROG_COUNT_RES = (
     (r"استریم[:：]\s*(\d{1,4})\s*/\s*(\d{1,4})\s*دیالوگ",
      "ترجمه", "ناحیه"),
 )
+
+SLOT_LABELS = {
+    "normal": "کودک (عادی)", "shout": "افسانه (خشم)",
+    "comedy_shout": "کروش (کمدی)", "whisper": "زمزمه",
+    "thought": "تفکر", "system": "سیستم/تگ",
+    "letter": "نامه/طومار", "narrator": "راوی", "free_text": "متن آزاد",
+    "monster": "هیولا (رکاس)", "cry": "گریه (بالو)",
+    "fear": "ترس (کتیبه)", "broadcast": "بی‌سیم (چنگا)",
+    "sun_thought": "تفکر خورشیدی (پرستو)",
+    "square_thought": "فکر مربعی (کوفی)", "black": "دارک (تنها)",
+}
 
 FONT_BUNDLES = [
     ("normal",       "Vazirmatn-Bold.ttf", "کودک — متن عادی حباب", [
@@ -3187,7 +3200,7 @@ def run_cli_interactive():
                 return
         print(f"  ✔ دامنه: {api_base_v} | مدل: {model}")
 
-    font_v = cfg.get("font") or find_font()
+    font_v = cfg.get("font") or find_font() or _langs.default_font("fa")
     if not font_v or not os.path.isfile(font_v):
         print("❌ فونت فارسی پیدا نشد — fonts/ را آماده کنید.")
         return
@@ -7396,13 +7409,14 @@ img{display:block}
 <div class="toast" id="toast"></div>
 
 </dialog>`;
+  if(window.mtAttachLanguage)window.mtAttachLanguage(root);
   var dlg=root.querySelector('dialog');
   var native=location.hash==='#sources-native'||!!window.__mtNativeBridge;
 
 'use strict';
 var $=function(s,r){return (r||root).querySelector(s)};
 function h(tag,attrs,kids){var n=document.createElement(tag);if(attrs)for(var k in attrs){var v=attrs[k];if(v==null||v===false)continue;if(k==='class')n.className=v;else if(k==='text')n.textContent=v;else if(k.slice(0,2)==='on')n[k]=v;else n.setAttribute(k,v===true?'':v)}(kids||[]).forEach(function(c){if(c!=null)n.append(c.nodeType?c:document.createTextNode(c))});return n}
-var FA='۰۱۲۳۴۵۶۷۸۹';function fa(n){return String(n).replace(/\d/g,function(d){return FA[d]})}
+var FA='۰۱۲۳۴۵۶۷۸۹';function fa(n){if(document.documentElement.lang!=='fa')return String(n);return String(n).replace(/\d/g,function(d){return FA[d]})}
 function until(ms){var d=(ms-Date.now())/1000;if(d<3600)return fa(Math.max(1,Math.round(d/60)))+' دقیقهٔ دیگر';if(d<86400)return fa(Math.round(d/3600))+' ساعت دیگر';return fa(Math.round(d/86400))+' روز دیگر'}
 function ago(ms){if(!ms)return'';var d=(Date.now()-ms)/1000;if(d<3600)return fa(Math.max(1,Math.round(d/60)))+' دقیقه پیش';if(d<86400)return fa(Math.round(d/3600))+' ساعت پیش';if(d<86400*30)return fa(Math.round(d/86400))+' روز پیش';if(d<86400*365)return fa(Math.round(d/86400/30))+' ماه پیش';return fa(Math.round(d/86400/365))+' سال پیش'}
 function chNo(c){if(!c)return'';if(c.number!=null&&c.number>=0)return fa(String(+c.number.toFixed(1)));var m=String(c.name||'').match(/[\d.]+/);return m?fa(m[0]):'•'}
@@ -11623,7 +11637,8 @@ window.MT_RT = (function () {
     if(!s.sel || s.boxes.length)return message('برای نوشتن متن فقط یک کادر بکشید');
     dialog('ویرایش متن کادر');
     node(panel,'div','متن جدید در همین کادر جایگزین می‌شود. هیچ درخواستی به مدل ترجمه ارسال نمی‌شود.','rtNote');
-    const input=el('textarea','mtRtManual',panel,'ترجمهٔ فارسی');
+    const input=el('textarea','mtRtManual',panel,'ترجمه');
+    input.style.direction=window.mtOutputDirection?.()||'auto';
     input.maxLength=1500;input.value=text;input.placeholder='ترجمه‌تان را اینجا بنویسید';
     const apply=node(panel,'button','اعمال روی تصویر','rtAccent');
     input.oninput=()=>apply.disabled=!input.value.trim();input.oninput();
@@ -11724,7 +11739,10 @@ window.MT_RT = (function () {
           for(const row of matches.slice(start,start+40)){
             const btn=node(list,'button','');
             node(btn,'small',['صفحهٔ '+row.slot,...row.flags].join(' · '));
-            node(btn,'span',row.src);node(btn,'div',row.fa||'بدون ترجمه');
+            node(btn,'span',row.src).setAttribute('data-no-i18n','');
+            const translated=node(btn,'div',row.fa||'بدون ترجمه');
+            if(row.fa)translated.setAttribute('data-no-i18n','');
+            translated.dir=window.mtOutputDirection?.()||'auto';
             btn.onclick=()=>jump(row);
           }
           start+=40;
@@ -11860,6 +11878,7 @@ window.MT_RT = (function () {
     try {
       if(android) s.map=(await api('map')).map||[];
       const result=await api('open',android?{}:{run:'__RUN__'});
+      if(result.direction)window.mtChapterDir=result.direction;
       s.token=result.token; s.off=0; s.models=result.models||[];
       select.replaceChildren(new Option(result.cur||'مدل فعلی','__initial__'));
       for(const model of s.models) select.add(new Option(model.g ? model.label+' · '+model.g : model.label,model.v));
@@ -12992,10 +13011,21 @@ window.MT_RT = (function () {
                                       label="زبان خروجی / Translation language",
                                       info="زبان را انتخاب کن یا نام زبان دیگری بنویس",
                                       filterable=True, allow_custom_value=True, elem_id="mt_target_lang")
-        demo.load(None, [ui_lang, target_lang], [ui_lang, target_lang], js=_langs.web_js(UI_TEXTS))
-        ui_lang.change(None, [ui_lang], None, js="v=>{window.mtSetLanguage?.(v);return []}")
-        target_lang.change(None, [target_lang], None,
-                           js="v=>{try{localStorage.setItem('mt.target',v||'fa')}catch{}return []}")
+        ui_dictionary = gr.Textbox(value="", container=False, elem_classes=["manga-hide-channel"],
+                                   elem_id="mt_dictionary")
+        def _language_pack(code):
+            return _langs.interface_json(UI_TEXTS, code, FONT_BUNDLES, SLOT_LABELS)
+
+        def _init_languages(code, target):
+            return code, target, _language_pack(code)
+
+        demo.load(_init_languages, [ui_lang, target_lang], [ui_lang, target_lang, ui_dictionary],
+                  js=_langs.web_js(UI_TEXTS), queue=False, show_progress="hidden")
+        ui_lang.input(_language_pack, inputs=[ui_lang], outputs=[ui_dictionary], queue=False,
+                      show_progress="hidden", trigger_mode="always_last")
+        ui_dictionary.change(None, inputs=[ui_dictionary, ui_lang], outputs=[], js=_langs.APPLY_LOCALE)
+        target_lang.input(None, inputs=[target_lang], outputs=[],
+                          js="v=>{window.mtSetTarget?.(v);return []}")
 
         bore_banner = gr.HTML(_bore_banner_value(), elem_id="mt_bore_banner")
 
@@ -14007,16 +14037,6 @@ window.__mangaAis = {
                                   file_types=[".ttf", ".otf"],
                                   elem_id="manga_font_upload",
                                   elem_classes=["compact-upload"])
-            SLOT_LABELS = {
-                "normal": "کودک (عادی)", "shout": "افسانه (خشم)",
-                "comedy_shout": "کروش (کمدی)", "whisper": "زمزمه",
-                "thought": "تفکر", "system": "سیستم/تگ",
-                "letter": "نامه/طومار", "narrator": "راوی", "free_text": "متن آزاد",
-                "monster": "هیولا (رکاس)", "cry": "گریه (بالو)",
-                "fear": "ترس (کتیبه)", "broadcast": "بی‌سیم (چنگا)",
-                "sun_thought": "تفکر خورشیدی (پرستو)",
-                "square_thought": "فکر مربعی (کوفی)", "black": "دارک (تنها)",
-            }
             tone_uploads = []
             tone_slots = []
             tone_enables = []
@@ -15751,10 +15771,10 @@ window.__mangaAis = {
             except Exception:
                 pass
 
-            font_v = font_up or find_font()
+            font_v = font_up or find_font() or _langs.default_font(target_lang_v)
             if not font_v or not os.path.isfile(font_v):
                 return _pack("🚀  شروع ترجمه",
-                             "❌ فونت فارسی روی سرور نیست — یک .ttf آپلود کنید.")
+                             "❌ " + _langs.font_message(ui_lang_v))
 
             prov_s = _effective_provider(provider_v, gemini_mode_v)
             provider_v = prov_s or provider_v

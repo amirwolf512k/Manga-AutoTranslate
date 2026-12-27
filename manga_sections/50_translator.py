@@ -654,6 +654,8 @@ class MangaTranslator:
                     self.provider_cfg["type"] = _ftype
             self.api_base = _fbase if _fbase else self.api_base
 
+        if not font_path:
+            font_path = _langs.default_font(self.target_lang)
         self.font_path = font_path
 
         _DEFAULT_STYLE_FONTS = {
@@ -739,8 +741,7 @@ class MangaTranslator:
 
         if not font_path or not os.path.isfile(font_path):
             raise FileNotFoundError(
-                "یک فونت معتبر فارسی (ttf) با --font مشخص کنید. "
-                "پیشنهاد: فونت Vazirmatn (رایگان و متن‌باز)."
+                "No usable font found. Check the network or specify a TTF or OTF with --font."
             )
 
         if self.style_fonts:

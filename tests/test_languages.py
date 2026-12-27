@@ -105,3 +105,80 @@ class Languages(unittest.TestCase):
     def test_non_spaced_clusters(self):
         self.assertEqual(lang._clusters("किताब"), ["कि", "ता", "ब"])
         self.assertEqual(lang._clusters("雨です"), ["雨", "で", "す"])
+
+    def test_target_direction_independent_of_ui_and_first_word(self):
+        for target in ("fa", "ar-EG", "he", "ur", "Tunisian Arabic", "ps", "ckb", "az-Arab"):
+            self.assertEqual(lang.direction(target, "Alex 42"), "rtl", target)
+        for target in ("en", "ja", "zh-Hant", "hi", "en-GB", "pt-BR", "ar-Latn"):
+            self.assertEqual(lang.direction(target, "علی"), "ltr", target)
+        self.assertEqual(lang.direction("custom", "2026 שלום"), "rtl")
+
+    def test_full_locale_packs(self):
+        for code in locales.LABELS:
+            rows = locales.extra_labels(code)
+            self.assertEqual(len(rows), len(locales.EXTRA_KEYS), code)
+            self.assertTrue(all(x.strip() for x in rows), code)
+            data = lang.interface_data({}, code)
+            self.assertEqual(data["code"], code)
+            for key in ("Drop File Here", "Click to Upload", "منابع", "کتابخانه",
+                        "نکو", "حالت‌ها", "لباس", "تنظیمات", "بازبینی فصل"):
+                self.assertTrue(data["strings"][key], (code, key))
+        en = lang.interface_data({}, "en")["strings"]
+        self.assertEqual(en["کتابخانه"], "Library")
+        self.assertEqual(en["منوی نکو"], "Neko menu")
+        self.assertEqual(lang.interface_data({}, "ar")["strings"]["منابع"], "المصادر")
+        self.assertIn("آپلود", lang.interface_data({}, "fa")["strings"]["Click to Upload"])
+        self.assertNotIn("</script><script>", lang.reader_script({"text": "</script><script>"}))
+
+    def test_regular_script_selection(self):
+        for ch, code, name in [("ह", "hi", "Devanagari"), ("س", "ar", "Arabic"),
+                               ("漢", "zh-Hant", "CJK-TC"), ("語", "ja", "CJK-JP"),
+                               ("汉", "zh", "CJK-SC"), ("한", "ko", "CJK-KR"),
+                               ("ก", "th", "Thai"), ("অ", "bn", "Bengali")]:
+            self.assertEqual(lang._script(ch, code), name)
+        for name in set(lang._BLOCKS.values()) | {r[-1] for r in lang._RANGES}:
+            self.assertIn(name, lang._NOTO)
+
+    def test_verified_download_cache_and_offline(self):
+        import hashlib
+        import io
+        import os
+        from unittest.mock import patch
+        content = b"sample regular font"
+        spec = ("notofonts/test/Regular.ttf", hashlib.sha256(content).hexdigest())
+        with TemporaryDirectory() as d, patch.dict(lang._NOTO, {"Test": spec}), \
+                patch.dict(os.environ, MANGA_FONT_CACHE=d, MANGA_FONT_OFFLINE="0"), \
+                patch("urllib.request.urlopen", return_value=io.BytesIO(content)) as fetch:
+            path = Path(lang._regular("Test"))
+            self.assertEqual(path.read_bytes(), content)
+            self.assertEqual(lang._regular("Test"), str(path))
+            fetch.assert_called_once()
+            os.environ["MANGA_FONT_OFFLINE"] = "1"
+            self.assertEqual(lang._regular("Test"), str(path))
+            path.unlink()
+            self.assertFalse(lang._regular("Test"))
+            fetch.assert_called_once()
+            os.environ["MANGA_FONT_OFFLINE"] = "0"
+            fetch.return_value = io.BytesIO(b"wrong file")
+            self.assertFalse(lang._regular("Test"))
+            self.assertFalse(path.exists())
+
+    def test_mixed_script_fallback_keeps_both_runs(self):
+        from unittest.mock import patch
+        font = str(Path(__file__).resolve().parents[1] / "fonts" / "Amiri-Regular.ttf")
+
+        def choose(preferred, code, letters, main):
+            if any(c.isascii() for c in letters) and any(not c.isascii() for c in letters):
+                raise ValueError("No single font contains both scripts")
+            # Two distinct paths to the fixture simulate separate font faces.
+            return (font if letters.isascii() else str(Path(font).parent) + "/./Amiri-Regular.ttf", 0)
+
+        img = Image.new("L", (380, 160))
+        draw = ImageDraw.Draw(img)
+        with patch.object(lang, "_choose_font", side_effect=choose), \
+                patch.object(draw, "text", wraps=draw.text) as render:
+            lang.draw_text(draw, (10, 10, 360, 140), "مرحبا Alex", "ar", None, 36, 255, 255)
+        self.assertEqual(len(render.call_args_list), 2)
+        self.assertIn("Alex", render.call_args_list[0].args[1])
+        x, y, r, b = img.getbbox()
+        self.assertTrue(10 <= x < r <= 370 and 10 <= y < b <= 150)

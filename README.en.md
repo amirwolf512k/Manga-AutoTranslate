@@ -58,7 +58,7 @@ python manga.py -i chapter.zip -o chapter-ar.pdf --font fonts/Amiri-Regular.ttf 
 | `-i` and `-o` | Input path or URL and output path. Use PDF, ZIP, HTML or PSD on desktop. |
 | `--ocr-lang` | One or more source codes separated by spaces. The default is `en`. |
 | `--target-lang` | One output code from the table below or a quoted language name. The default is `fa`. |
-| `--font` | Required font path. Choose a font that includes the characters of your target language. |
+| `--font` | Optional TTF or OTF path. The app checks glyph coverage before drawing. |
 | `--clean-only` | Remove the text without translating it. |
 | `--device` | Choose `auto`, `cpu` or `gpu`. Acceleration depends on the installed runtime and hardware. |
 | `--help` | Show all options. |
@@ -66,8 +66,10 @@ python manga.py -i chapter.zip -o chapter-ar.pdf --font fonts/Amiri-Regular.ttf 
 ## Supported languages
 
 - **OCR** has four source choices in the main interface. English (`en`), Chinese (`zh`), Japanese (`ja`) and Korean (`ko`).
-- **Translation** offers 254 language and regional choices, plus custom names. Quality and availability depend on your translation model. For missing characters or incorrect shaping, try a compatible TTF or OTF font.
-- **Home screen** offers 163 interface choices, including Persian. These labels are bundled with the app. Many are machine translated. Some advanced dialogs, logs and reader controls may still appear in Persian.
+- **Translation** offers 254 language and regional choices, plus custom names. Quality and availability depend on your translation model. The target controls the direction of translated text, including pencil edits. The interface and the order used to read the original panels remain independent.
+- **Interface** offers 163 choices, including Persian. Labels for uploads, sources, the reader and Neko are bundled with the app. Many are machine translated. Some labels fall back to English, particularly in Zulu. Technical logs and some native dialogs may appear in Persian.
+
+The renderer tries the selected font and installed fonts first. For unsupported scripts it fetches a matching regular font from [Noto](https://github.com/notofonts/noto-fonts) or [Noto CJK](https://github.com/notofonts/noto-cjk) (SIL OFL), checks its SHA-256 digest and caches it on the machine that renders the chapter. Only the font is requested. The first download needs internet access and CJK fonts can be about 16 MB each. Set `MANGA_FONT_CACHE` to choose a cache directory or `MANGA_FONT_OFFLINE=1` to disable these fallback downloads. You can also supply your own font. Complex shaping depends on the platform’s Pillow build and available glyphs.
 
 Every row is a preset translation target. **OCR** and **Home** show which entries are also available as image input and home screen languages. The two Chinese writing systems share one Chinese OCR setting.
 

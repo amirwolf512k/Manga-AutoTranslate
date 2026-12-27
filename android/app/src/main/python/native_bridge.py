@@ -169,6 +169,26 @@ def manifest():
     import bridge
     return bridge.manifest()
 
+def language_error(source, target, clean_only=False, ui="fa"):
+    import bridge
+    return bridge.language_error(source, target, clean_only, ui)
+
+
+def interface_pack(ui):
+    import bridge
+    return bridge.interface_pack(ui)
+
+
+def interface_script(ui, target="fa"):
+    import bridge
+    return bridge.interface_script(ui, target)
+
+
+def target_direction(target):
+    import bridge
+    return bridge.target_direction(target)
+
+
 def _ollama_base(p):
     b = str(p.get("api_base") or "").strip().rstrip("/")
     if b and not b.endswith("/v1"):

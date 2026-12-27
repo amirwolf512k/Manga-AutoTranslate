@@ -245,7 +245,11 @@ object SourceDirectory {
                     "window.__mtNativeBridge = true;\ntry{var _sl=" + savedLs + ";for(var _k in _sl){localStorage.setItem(_k,_sl[_k])}}catch(e){}"
                 )
             } else html
-            web.loadDataWithBaseURL(LOCAL_ORIGIN, seededHtml, "text/html", "UTF-8", null)
+            val script = try {
+                val ui = activity.getSharedPreferences("manga_settings", Context.MODE_PRIVATE).getString("ui_lang", "fa")
+                bridge?.callAttr("interface_script", ui)?.toString().orEmpty()
+            } catch (_: Exception) { "" }
+            web.loadDataWithBaseURL(LOCAL_ORIGIN, seededHtml.replaceFirst("</head>", script + "</head>"), "text/html", "UTF-8", null)
         } else {
             dialog.dismiss()
             offline(activity, open, fill)

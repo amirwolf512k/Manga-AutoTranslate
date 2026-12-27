@@ -182,6 +182,19 @@ def _fix_input_ext(path):
     except Exception:
         return path
 
+def interface_pack(ui):
+    return _langs.interface_json(manga_app.UI_TEXTS, ui, _bundles(), manga_app.SLOT_LABELS)
+
+
+def target_direction(target):
+    return _langs.direction(target or "fa")
+
+
+def interface_script(ui, target="fa"):
+    return ('<script>window.mtChapterDir="' + target_direction(target) + '";</script>'
+            + _langs.reader_script(_langs.interface_data(manga_app.UI_TEXTS, ui, _bundles(), manga_app.SLOT_LABELS)))
+
+
 def _bundles():
     try:
         b = list(manga_app.FONT_BUNDLES)
@@ -569,7 +582,7 @@ def _resolve_main_font(job):
         fp = manga_app.find_font() or ""
     except Exception:
         fp = ""
-    return fp
+    return fp or _langs.default_font(job["params"].get("target_lang", "fa"))
 
 def _resolve_tones(job, mf):
 
@@ -1281,7 +1294,7 @@ def _run(job):
 
         fp = _resolve_main_font(job)
         if not fp:
-            _log(job, "[!] فونت اصلی پیدا نشد — اینترنت را چک کن یا فونت .ttf آپلود کن.")
+            _log(job, "[!] " + _langs.font_message(job["params"].get("ui_lang", "fa")))
             with STATE["lock"]:
                 job["done"] = True
                 job["error"] = True

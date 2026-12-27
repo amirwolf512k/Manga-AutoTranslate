@@ -25,12 +25,14 @@
 
 از نسخهٔ ۱.۱۴.۶۴۰ اگر زبان خروجی با یکی از زبان‌های انتخاب‌شدهٔ OCR یکسان باشد، برنامه پیش از شروع ترجمه هشدار می‌دهد. مثلاً برای تصویر انگلیسی نمی‌شود خروجی انگلیسی بریتانیایی گرفت. برای تصویر چینی هم هر دو گزینهٔ چینی ساده و سنتی مسدود می‌شوند. اگر فقط پاک‌سازی می‌خواهید، نیازی به تغییر زبان نیست.
 
-Choose **Interface language** at the top to change the home screen. **Translation language** sets the language of the chapter and pencil corrections. Search by native or English name, or enter another language or dialect. **OCR** refers to the language in the original images. Translation quality depends on your model. If the device has no suitable font, upload a compatible TTF or OTF.
+Choose **Interface language** at the top to change the home screen. **Translation language** sets the language of the chapter and pencil corrections. Search by native or English name, or enter another language or dialect. **OCR** refers to the language in the original images. Translation quality depends on your model. The target sets text direction automatically. Missing fonts are fetched and cached as needed.
 
-از بالای صفحه، **زبان رابط** و **زبان خروجی** را جدا انتخاب کنید. در کادر خروجی می‌توانید نام زبان یا گویش دلخواه را هم بنویسید. زبان OCR را مطابق متن تصاویر اصلی تنظیم کنید. اگر حروف نمایش داده نشد، فونت سازگار با زبان مقصد را در بخش فونت‌ها بارگذاری کنید.
+از بالای صفحه، **زبان رابط** و **زبان خروجی** را جدا انتخاب کنید. در کادر خروجی می‌توانید نام زبان یا گویش دلخواه را هم بنویسید. زبان OCR را مطابق متن تصاویر اصلی تنظیم کنید. جهت متن ترجمه و ویرایش با مداد از زبان خروجی تعیین می‌شود. زبان منو و ترتیب خواندن حباب‌های تصویر اصلی مستقل می‌مانند. زبان رابط در آپلود، منابع، نمایشگر و منوی نکو هم اعمال می‌شود. بخشی از برچسب‌ها ترجمهٔ ماشینی دارند و بعضی پیام‌ها ممکن است انگلیسی یا فارسی بمانند.
+
+اگر فونت انتخابی و فونت‌های دستگاه حروف لازم را نداشته باشند، برنامه فونت معمولی مناسب را از خانوادهٔ [Noto](https://github.com/notofonts/noto-fonts) یا [Noto CJK](https://github.com/notofonts/noto-cjk) می‌گیرد و بعد از بررسی SHA-256 برای دفعات بعد نگه می‌دارد. دریافت اول اینترنت لازم دارد. برای تغییر مسیر ذخیره از `MANGA_FONT_CACHE` و برای غیرفعال کردن دانلود فونت جایگزین از `MANGA_FONT_OFFLINE=1` استفاده کنید. بارگذاری فونت شخصی هم امکان‌پذیر است.
 
 ```sh
-python manga.py -i chapter.zip -o chapter.pdf --ocr-lang en --target-lang ja --font fonts/Amiri-Regular.ttf
+python manga.py -i chapter.zip -o chapter.pdf --ocr-lang en --target-lang ja
 ```
 
 ## 🖼️ نمونه خروجی
@@ -162,7 +164,7 @@ python manga_app.py --cli      # CLI تعاملی
 | پارامتر | توضیح | پیش‌فرض |
 |---|---|---|
 | `-i` / `-o` | ورودی / خروجی (`.pdf` `.zip` `.html` `.psd`) | اجباری |
-| `--font` | فونت مناسب زبان خروجی | اجباری |
+| `--font` | فونت مناسب زبان خروجی | اختیاری |
 | `--api-key` | کلید API (چندتایی با کاما = چرخش) | یا env `GEMINI_API_KEY` |
 | `--model` | لیست مدل‌ها با کاما = فال‌بک خودکار | لیست رایگان Gemini |
 | `--provider` | gemini / custom (+ سایر در CLI) | gemini |

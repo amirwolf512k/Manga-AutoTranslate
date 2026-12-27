@@ -3,12 +3,14 @@ import hashlib
 import json
 import os
 import re
+import threading
+import time
 import unicodedata
 from functools import lru_cache
 
 from .locales import LANGUAGES, KEYS, LABELS
 
-RTL = set("ar azb bal ckb dv fa glk he ks lrc mzn nqo prs ps sd syr ug ur yi".split())
+RTL = set("ae ar azb bal ckb dv fa glk he ks lrc mzn nqo prs ps sd syr ug ur yi".split())
 _NAMES = {name.casefold(): c for c, names in LANGUAGES.items() for name in names}
 _NAMES.update({c.casefold(): c for c in LANGUAGES})
 
@@ -36,6 +38,23 @@ _TARGET_ALIASES = {
     "american english": "en", "us english": "en", "انگلیسی": "en",
     "ژاپنی": "ja", "کره‌ای": "ko", "کره ای": "ko",
 }
+
+
+def direction(code, text=""):
+    """Target controls paragraph direction even when a line starts with a name."""
+    key = _base_language(code)
+    name = str(code or "").strip().lower().replace("_", "-")
+    if "-latn" in name:
+        return "ltr"
+    if key in RTL or "-arab" in name or "-hebr" in name or name.endswith((" arabic", " hebrew", " persian", " urdu")):
+        return "rtl"
+    if key in LANGUAGES:
+        return "ltr"
+    for ch in text or code or "":
+        bidi = unicodedata.bidirectional(ch)
+        if bidi in ("AL", "R", "L"):
+            return "ltr" if bidi == "L" else "rtl"
+    return "ltr"
 
 
 def _base_language(name):
@@ -134,6 +153,230 @@ def _has_char(path, index, ch):
     return bytes(font.getmask(ch)) != bytes(font.getmask(chr(0x10ffff)))
 
 
+# Noto Regular, SIL OFL 1.1. The checksums cover the upstream files.
+_NOTO = {
+    'Avestan': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansAvestan/NotoSansAvestan-Regular.ttf',
+        'd21ee63985d96de80e89dd7c378dcd13b839aabafd940f56ebd1e051f4a69839'),
+    'Adlam': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansAdlam/NotoSansAdlam-Regular.ttf',
+        'bcf1e6842ae5c669dbbac6adab220662eecdcda1738dd7bea67b6f63fdf3aefe'),
+    'Arabic': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansArabic/NotoSansArabic-Regular.ttf',
+        'ceea25b464a656dc3b26849bab9356740401af62aedf1bfa8b7f0d9b75925b1b'),
+    'Armenian': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansArmenian/NotoSansArmenian-Regular.ttf',
+        'c3332abfe298018517d7f5b687a9c0f5c92f163ea9258f23934eaa7a9378f40e'),
+    'Balinese': ('notofonts/noto-fonts/main/hinted/ttf/NotoSerifBalinese/NotoSerifBalinese-Regular.ttf',
+        '2aa9ad14eb57285703096a705a219b95b406533d56bff3793a9dac82c231697b'),
+    'Bamum': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansBamum/NotoSansBamum-Regular.ttf',
+        '7215685b39f19cbd142d73e4f4f81f4a2586cdeed0d6c0de43f84b7ef060fe6c'),
+    'Bengali': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansBengali/NotoSansBengali-Regular.ttf',
+        '6300c5370cd688b0641343de4c786de6d412bb6c578d129dae75e93a0322dcab'),
+    'Buginese': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansBuginese/NotoSansBuginese-Regular.ttf',
+        '6aa800f208a1ccd3c54f9dac8c8877ac9f6997a4d5b84a179aba1e914ad4ae22'),
+    'CJK-JP': ('notofonts/noto-cjk/main/Sans/OTF/Japanese/NotoSansCJKjp-Regular.otf',
+        '68a3fc98800b2a27b371f2fb79991daf3633bd89309d4ffaa6946fd587f375b5'),
+    'CJK-KR': ('notofonts/noto-cjk/main/Sans/OTF/Korean/NotoSansCJKkr-Regular.otf',
+        '6bcb2a0703aa137e874fc2dffa85f6c21ba9a67fa329e81b8c801663af7e992a'),
+    'CJK-SC': ('notofonts/noto-cjk/main/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf',
+        '2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b'),
+    'CJK-TC': ('notofonts/noto-cjk/main/Sans/OTF/TraditionalChinese/NotoSansCJKtc-Regular.otf',
+        'dce08bd4fd91aa8aa76ed8fea4b694c2dfb8550f67871e326843212ddbeb88b4'),
+    'CanadianAboriginal': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansCanadianAboriginal/NotoSansCanadianAboriginal-Regular.ttf',
+        '70735441641a0a90f9f1baa45c7340deea77f19c5829fc71162bb443acad2ca7'),
+    'Cham': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansCham/NotoSansCham-Regular.ttf',
+        'eac19ce3bd7fee897717b4ffeaed344abe35e453d2833b6dc5f334a8fdef1c2f'),
+    'Cherokee': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansCherokee/NotoSansCherokee-Regular.ttf',
+        'b1fc4e947c0647dc79e88a6583c3b50d81d533732cd9be821d4d4999def842cd'),
+    'Default': ('notofonts/noto-fonts/main/hinted/ttf/NotoSans/NotoSans-Regular.ttf',
+        'b85c38ecea8a7cfb39c24e395a4007474fa5a4fc864f6ee33309eb4948d232d5'),
+    'Devanagari': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansDevanagari/NotoSansDevanagari-Regular.ttf',
+        '385e78e6359a9d88a0f243d53b1209d7548361ba2194e2b9ec779bcaa7e8949d'),
+    'Ethiopic': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansEthiopic/NotoSansEthiopic-Regular.ttf',
+        'e3a81ca66eb6d6b1a50a287c1dba18195541f69e0986f8b49a42658aa592ff0d'),
+    'Georgian': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansGeorgian/NotoSansGeorgian-Regular.ttf',
+        'b36ab61cbdd820ffd32f957f704f5bf0c53655e820b7a64001091058919a11a6'),
+    'Gothic': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansGothic/NotoSansGothic-Regular.ttf',
+        'a3ff9d9e48bbd509746439bdabd2528182e81c9690120fad051827cde85da84a'),
+    'Gujarati': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansGujarati/NotoSansGujarati-Regular.ttf',
+        '8d5c22d7b729ef2839e6d1fe2cde77b2d083907be3659bca63676baa76e01fd6'),
+    'Gurmukhi': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansGurmukhi/NotoSansGurmukhi-Regular.ttf',
+        'bbde4d85fdfb998eff6921cb2c7a9a7924a1c95560a6aa9a06172530e4f596da'),
+    'Hanunoo': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansHanunoo/NotoSansHanunoo-Regular.ttf',
+        'b999adabf149b3d82a4710e90b42b1a5edf85580377ce66300d158e92349efe3'),
+    'Hebrew': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansHebrew/NotoSansHebrew-Regular.ttf',
+        'a7fa16fffb27bedb060a0866267c29e9859aeb9c21cc33f5b3aaf6eb062eca85'),
+    'Javanese': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansJavanese/NotoSansJavanese-Regular.ttf',
+        '58aea15bea7a0d14752e786927b08cd8598a83dc1308e63f3196dfe9d4814c6a'),
+    'Kannada': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansKannada/NotoSansKannada-Regular.ttf',
+        '5c804033c57f2c2844b1cd425f45b9a78d81d2f71bf358351b24258ebe168aea'),
+    'Khmer': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansKhmer/NotoSansKhmer-Regular.ttf',
+        '5c1ec068352f1e1fe8e7a3218230360d054e104d377ef40c0423b17c34c3c259'),
+    'Lao': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansLao/NotoSansLao-Regular.ttf',
+        '4a64d40850990992913d4be44b2e87a93d52f76882c1f0c0755edcb12ec57aa2'),
+    'Limbu': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansLimbu/NotoSansLimbu-Regular.ttf',
+        '94595e1545f6ee745405c6cab3d0f9ebe97b8bcad0578dd0f874c29e7cdf86d5'),
+    'Lisu': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansLisu/NotoSansLisu-Regular.ttf',
+        '7e06cb8eb69b5b10641eee665e82770ad361aefffa752b1dcae467bb1e661f09'),
+    'Malayalam': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansMalayalam/NotoSansMalayalam-Regular.ttf',
+        '42eb462ff13e820ebbeaaec4e7b426bd1de145d02cef8b634f5a3efd376b513c'),
+    'MeeteiMayek': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansMeeteiMayek/NotoSansMeeteiMayek-Regular.ttf',
+        'b68597a00e21d3ad873f937f36552d63f1cbad457f251ab1c3654e41d5dc24fa'),
+    'Mongolian': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansMongolian/NotoSansMongolian-Regular.ttf',
+        'f82ad19e5653e710e0c30a031eebac2fc9d108a0406ca8bbc458559ef26136d4'),
+    'Myanmar': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansMyanmar/NotoSansMyanmar-Regular.ttf',
+        '9dd2bc76a822a974efce803a4b07302d14d01d5c1fa9e33a258d15a9cb513a7d'),
+    'NKo': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansNKo/NotoSansNKo-Regular.ttf',
+        '389f4082894bf1833dc5f140a282496114366b410779fbb16b3486f4660e9313'),
+    'NewTaiLue': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansNewTaiLue/NotoSansNewTaiLue-Regular.ttf',
+        '22e5e23a4bfade05d8edab913ee48b0213f0b4f787055e52906242e6ea6d7d33'),
+    'OlChiki': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansOlChiki/NotoSansOlChiki-Regular.ttf',
+        '8aa3fe0d4cafc878023061ff4db4de90a4334153716d7b69d60e9a2c8e06e18d'),
+    'Oriya': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansOriya/NotoSansOriya-Regular.ttf',
+        'b8d8bd784b9d09c0668233437359913c93a3a83bf37d92ecde859e2bc728a0e0'),
+    'Osmanya': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansOsmanya/NotoSansOsmanya-Regular.ttf',
+        '7a2fc546845fe675c0615646027f1227b5df85400aa4efe54e0c56d71468bcb9'),
+    'Sinhala': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansSinhala/NotoSansSinhala-Regular.ttf',
+        'a966549310b2d3046ba25bbeef11985428ff9356fa656fd6118bc90fb82df031'),
+    'Sundanese': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansSundanese/NotoSansSundanese-Regular.ttf',
+        '9677854a1c823e965c6f9501e5a5e792f50c516e2487c44b1d818676b8c07b78'),
+    'Syriac': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansSyriac/NotoSansSyriac-Regular.ttf',
+        '7e05622602dd5333006807f61b30452a94cca0a0791047a120edff00cf189082'),
+    'Tagalog': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansTagalog/NotoSansTagalog-Regular.ttf',
+        'd4ce7fcbe74ea4b5c8cbe01438203079d6b9a4a35b86db63d380a12eef7ad666'),
+    'TaiLe': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansTaiLe/NotoSansTaiLe-Regular.ttf',
+        '2092a21441a2c0045a47b975379efb5dc83aa660cb9221c6bbe35a9d86b27034'),
+    'TaiTham': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansTaiTham/NotoSansTaiTham-Regular.ttf',
+        'b40b1edf8f7898da994ba316acc6eb29f5b701c25ef123677d7ac8897f7caf4c'),
+    'TaiViet': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansTaiViet/NotoSansTaiViet-Regular.ttf',
+        '5021a4483fe2d8900ca4412e76196e70f253fc842ab5bdd32c418cf3fc1ff624'),
+    'Tamil': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansTamil/NotoSansTamil-Regular.ttf',
+        '6532db33b8b264abe3a098a40619feb489b5ddf5ab1d2b46e72b51eeb548001b'),
+    'Telugu': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansTelugu/NotoSansTelugu-Regular.ttf',
+        '2c05072e8018a9be1cb0582953d9edf9a0cf129cdfb74e611de763b09c411f7f'),
+    'Thaana': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansThaana/NotoSansThaana-Regular.ttf',
+        'bb219bc7cbe681caab69bda873e38d088c723a565adb8c823d5923dade24aa63'),
+    'Thai': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansThai/NotoSansThai-Regular.ttf',
+        '404ddfb5ed0aaa6b6ec8a85700d682978992062d67da93903967b56cbd9a4acc'),
+    'Tibetan': ('notofonts/noto-fonts/main/hinted/ttf/NotoSerifTibetan/NotoSerifTibetan-Regular.ttf',
+        '3dd3876c670008cef5e29a79392fc8874d9bb9e349fc54755b2861c050c0fd7c'),
+    'Tifinagh': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansTifinagh/NotoSansTifinagh-Regular.ttf',
+        '72066fbbf300dc08644b1f1a30fa25b205c9c15c82e1566d1f4aae2ebf00659c'),
+    'Vai': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansVai/NotoSansVai-Regular.ttf',
+        '856da71a5593f62298fac5cdeb3bd8b3332ceebd8cca3cfd590250602dcb706b'),
+    'Yi': ('notofonts/noto-fonts/main/hinted/ttf/NotoSansYi/NotoSansYi-Regular.ttf',
+        '6cf1952d73528dd20f1238184054e0f2c36e039941d46400dc9ca865b73a1cb4'),
+}
+_BLOCKS = {
+    0x05: "Hebrew", 0x06: "Arabic", 0x07: "Syriac", 0x08: "Arabic", 0x09: "Devanagari",
+    0x0a: "Gurmukhi", 0x0b: "Oriya", 0x0c: "Telugu", 0x0d: "Malayalam", 0x0e: "Thai",
+    0x0f: "Tibetan", 0x10: "Myanmar", 0x12: "Ethiopic", 0x13: "Cherokee",
+    0x14: "CanadianAboriginal", 0x15: "CanadianAboriginal", 0x16: "CanadianAboriginal",
+    0x17: "Tagalog", 0x18: "Mongolian", 0x19: "Limbu", 0x1a: "Buginese",
+    0x1b: "Balinese", 0x1c: "OlChiki", 0x2d: "Tifinagh", 0xa5: "Vai", 0xa6: "Bamum",
+    0xa9: "Javanese", 0xaa: "Cham", 0xab: "MeeteiMayek", 0x103: "Gothic",
+    0x104: "Osmanya", 0x1e9: "Adlam",
+}
+_RANGES = (
+    (0x10b00, 0x10b3f, "Avestan"),
+    (0x0530, 0x058f, "Armenian"), (0x0750, 0x077f, "Arabic"),
+    (0x0780, 0x07bf, "Thaana"), (0x07c0, 0x07ff, "NKo"),
+    (0x0980, 0x09ff, "Bengali"), (0x0a80, 0x0aff, "Gujarati"), (0x0b80, 0x0bff, "Tamil"),
+    (0x0c80, 0x0cff, "Kannada"), (0x0d80, 0x0dff, "Sinhala"), (0x0e80, 0x0eff, "Lao"),
+    (0x10a0, 0x10ff, "Georgian"), (0x1100, 0x11ff, "CJK-KR"), (0x1300, 0x139f, "Ethiopic"),
+    (0x1720, 0x173f, "Hanunoo"), (0x1780, 0x17ff, "Khmer"), (0x1950, 0x197f, "TaiLe"),
+    (0x1980, 0x19df, "NewTaiLue"), (0x1a20, 0x1aaf, "TaiTham"), (0x1b80, 0x1bbf, "Sundanese"),
+    (0x1c90, 0x1cbf, "Georgian"), (0x3040, 0x30ff, "CJK-JP"), (0x3130, 0x318f, "CJK-KR"),
+    (0xa000, 0xa4cf, "Yi"), (0xa4d0, 0xa4ff, "Lisu"), (0xaa80, 0xaadf, "TaiViet"),
+    (0xac00, 0xd7ff, "CJK-KR"), (0xfb50, 0xfdff, "Arabic"), (0xfe70, 0xfeff, "Arabic"),
+)
+
+
+def _script(char, code):
+    cp = ord(char)
+    if cp < 0x530:
+        return "Default"
+    for start, end, name in _RANGES:
+        if start <= cp <= end:
+            return name
+    if 0x2e80 <= cp <= 0x9fff or 0xf900 <= cp <= 0xfaff or 0x20000 <= cp <= 0x323af:
+        if code in ("zh-Hant", "yue", "hak", "nan") or code.lower() in ("zh-tw", "zh-hk"):
+            return "CJK-TC"
+        return {"ja": "CJK-JP", "ko": "CJK-KR"}.get(_base_language(code), "CJK-SC")
+    return _BLOCKS.get(cp >> 8, "Default")
+
+
+_download_lock = threading.Lock()
+_retry_after = {}
+
+
+def _font_cache():
+    root = os.getenv("MANGA_FILES_DIR") or os.getenv("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    return os.getenv("MANGA_FONT_CACHE") or os.path.join(root, "manga-translator", "fonts")
+
+
+def _regular(script):
+    """Fetch only a known font. No page text or credentials are sent."""
+    import tempfile
+    from http.client import HTTPException
+    from pathlib import Path
+    from urllib.request import urlopen
+
+    source, digest = _NOTO[script]
+    path = Path(_font_cache()) / source.split("/")[-1]
+    with _download_lock:
+        if _retry_after.get(path, 0) > time.monotonic():
+            return ""
+        tmp = None
+        try:
+            if path.is_file() and _verified(str(path), path.stat().st_mtime_ns, digest):
+                return str(path)
+            if os.getenv("MANGA_FONT_OFFLINE") == "1":
+                return ""
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with urlopen("https://raw.githubusercontent.com/" + source, timeout=16) as r:
+                data = r.read(20 * 1024 * 1024)
+            if hashlib.sha256(data).hexdigest() != digest:
+                raise ValueError("Unexpected Noto font checksum")
+            with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+                tmp = f.name
+                f.write(data)
+            os.replace(tmp, path)
+            tmp = None
+            return str(path)
+        except (OSError, ValueError, HTTPException) as exc:
+            _retry_after[path] = time.monotonic() + 120
+            print(f"[!] Noto {script}: {type(exc).__name__}. Check network or upload a font.")
+            return ""
+        finally:
+            if tmp:
+                Path(tmp).unlink(missing_ok=True)
+
+
+@lru_cache(maxsize=128)
+def _verified(path, stamp, digest):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read(20 * 1024 * 1024)).hexdigest() == digest
+
+
+def font_message(ui):
+    if ui == "fa" or ui not in LABELS:
+        return "فونت مناسب پیدا نشد. اینترنت را بررسی کنید یا فونت TTF یا OTF بارگذاری کنید."
+    return LABELS[ui][KEYS.index("font_upload")] + " (TTF / OTF)"
+
+
+def default_font(code):
+    base = os.path.join(os.path.dirname(os.path.dirname(__file__)), "fonts")
+    for filename in ("Vazirmatn-Regular.ttf", "Amiri-Regular.ttf"):
+        path = os.path.join(base, filename)
+        if os.path.isfile(path):
+            return path
+    # Select a usable base even on offline machines without bundled fonts.
+    sample = LANGUAGES.get(code, ("", ""))[1]
+    letter = next((c for c in sample if c.isalpha()), "A")
+    try:
+        return _choose_font("", code, letter, "")[0]
+    except ValueError:
+        return _regular("Default")
+
+
 @lru_cache(maxsize=128)
 def _choose_font(preferred, code, letters, main):
     cjk = {"ja": 0, "ko": 1, "zh": 2, "zh-Hant": 3, "yue": 3}
@@ -146,10 +389,15 @@ def _choose_font(preferred, code, letters, main):
             continue
         index = cjk.get(code, 0) if "NotoSansCJK-Regular.ttc" in path else 0
         try:
-            if all(_has_char(path, index, c) for c in letters):
+            if all(_has_char(path, index, c) for c in (letters or " ")):
                 return path, index
         except (OSError, ValueError):
             continue
+    scripts = {_script(c, code) for c in letters} or {"Default"}
+    for script in sorted(scripts, key=lambda x: x == "Default"):
+        path = _regular(script)
+        if path and all(_has_char(path, 0, c) for c in letters):
+            return path, 0
     raise ValueError(f"Upload a font supporting {target_name(code)}")
 
 
@@ -169,11 +417,43 @@ def draw_text(draw, box, text, code, preferred, max_font, fill, outline, main=No
     """Fit shaped lines to the original bubble. Preserve explicit line breaks."""
     from PIL import ImageFont
     x, y, w, h = box
-    letters = "".join(sorted({c for c in text if c.isalpha() or c.isdigit()}, reverse=True))
-    path, index = _choose_font(str(preferred or ""), code, letters, str(main or ""))
-    rtl = code.split("-")[0] in RTL or any(unicodedata.bidirectional(c) in ("R", "AL") for c in text)
-    raqm = _font(path, index, 16).layout_engine == ImageFont.Layout.RAQM
-    options = {"direction": "rtl"} if rtl and raqm else {}
+    rtl = direction(code, text) == "rtl"
+    preferred, main = str(preferred or ""), str(main or "")
+
+    def choose(s):
+        letters = {c for c in s if c.isalnum() or
+                   (unicodedata.category(c) in ("Mn", "Mc", "Po", "Ps", "Pe", "Pd")
+                    and ord(c) not in (0xfe0e, 0xfe0f))}
+        return _choose_font(preferred, code, "".join(sorted(letters, reverse=True)), main)
+
+    # Keep one shaping pass when possible. A name or number in another script
+    # should never force the entire bubble into an unsupported font.
+    try:
+        primary = choose(text)
+        fonts = {}
+    except ValueError:
+        fonts = {}
+        for cluster in dict.fromkeys(_clusters(text)):
+            if not cluster.isspace():
+                fonts[cluster] = choose(cluster)
+        if not fonts:
+            raise
+        primary = next(iter(fonts.values()))
+
+    def chunks(s):
+        if not fonts:
+            return [(primary, s)]
+        result = []
+        for cluster in _clusters(s):
+            face = fonts.get(cluster, result[-1][0] if result else primary)
+            if result and result[-1][0] == face:
+                result[-1] = (face, result[-1][1] + cluster)
+            else:
+                result.append((face, cluster))
+        return result[::-1] if rtl else result
+
+    raqm = _font(*primary, 16).layout_engine == ImageFont.Layout.RAQM
+    options = {"direction": "rtl" if rtl else "ltr"} if raqm else {}
     if raqm and code in LANGUAGES:
         options["language"] = code
 
@@ -182,18 +462,30 @@ def draw_text(draw, box, text, code, preferred, max_font, fill, outline, main=No
             return s
         import arabic_reshaper
         from bidi.algorithm import get_display
-        return get_display(arabic_reshaper.reshape(s))
+        return get_display(arabic_reshaper.reshape(s), base_dir="R")
 
     def layout(size):
-        font = _font(path, index, size)
         sw, gap = max(1, round(size * .05)), max(1, round(size * .15))
         rows = []
 
+        @lru_cache(maxsize=64)
         def measure(s):
-            return font.getbbox(shape(s), stroke_width=sw, **options)
+            pen = 0
+            bounds = []
+            runs = []
+            for face, value in chunks(s):
+                font = _font(*face, size)
+                shaped = shape(value)
+                l, t, r, b = font.getbbox(shaped, anchor="ls", stroke_width=sw, **options)
+                bounds.append((pen + l, t, pen + r, b))
+                runs.append((pen, shaped, font))
+                if fonts:
+                    pen += round(font.getlength(shaped, **options))
+            left, top, right, bottom = zip(*bounds)
+            return runs, (min(left), min(top), max(right), max(bottom))
 
         def fits(s):
-            a, _, b, _ = measure(s)
+            _, (a, _, b, _) = measure(s)
             return b - a <= w
 
         for para in text.splitlines():
@@ -217,10 +509,10 @@ def draw_text(draw, box, text, code, preferred, max_font, fill, outline, main=No
                         line += part
             if line:
                 rows.append(line)
-        lines = [(shape(s), measure(s)) for s in rows]
+        lines = [measure(s) for s in rows]
         total = sum(b - t + gap for _, (_, t, _, b) in lines) - gap
         if lines and total <= h:
-            return font, sw, gap, lines, total
+            return size, sw, gap, lines, total
 
     low, high, best = 4, min(h, int(max_font or 72)), None
     while low <= high:
@@ -232,13 +524,14 @@ def draw_text(draw, box, text, code, preferred, max_font, fill, outline, main=No
             high = size - 1
     if not best:
         raise ValueError("Text does not fit the speech bubble")
-    font, sw, gap, lines, total = best
+    size, sw, gap, lines, total = best
     top = y + (h - total) // 2
-    for s, (l, t, r, b) in lines:
-        draw.text((x + (w - r + l) // 2 - l, top - t), s, font=font, fill=fill,
-                  stroke_width=sw, stroke_fill=outline, **options)
+    for runs, (l, t, r, b) in lines:
+        for pen, value, font in runs:
+            draw.text((x + (w - r + l) // 2 - l + pen, top - t), value, font=font, fill=fill,
+                      anchor="ls", stroke_width=sw, stroke_fill=outline, **options)
         top += b - t + gap
-    return font.size
+    return size
 
 
 def choices(interface=False):
@@ -258,6 +551,7 @@ def home_data(ui):
         "خودکار (پیش‌فرض)": "auto", "auto (خودکار)": "auto", "انتخاب فونت": "uploadFont",
         "مانگا مترجم": "title", "ترجمهٔ خودکار مانهوا": "subtitle",
         "ترجمه خودکار مانهوا — اپ اندروید": "subtitle",
+        "🌐 زبان رابط / Interface language": "interface",
         "زبان رابط / Interface language": "interface", "زبان خروجی / Translation language": "target",
         "زبان را انتخاب کن یا نام زبان دیگری بنویس": "outHint",
         "ورودی — فایل یا لینک مانهوا": "input", "مترجم هوش مصنوعی": "translator",
@@ -286,71 +580,217 @@ def home_data(ui):
     return dict(keys=KEYS, labels=LABELS, aliases=aliases, rtl=sorted(RTL))
 
 
+def interface_data(ui, code, bundles=(), slots=None):
+    """Build just the selected dictionary, shared by Gradio and native WebViews."""
+    from .locales import EXTRA_KEYS, extra_labels
+    if code not in LABELS:
+        code = "fa"
+    base = home_data(ui)
+    words = dict(zip(KEYS, LABELS.get(code, LABELS["en"])))
+    strings = {}
+    if code != "fa":
+        strings.update(zip(EXTRA_KEYS, extra_labels(code)))
+        strings.update({label: words[k] for label, k in base["aliases"].items() if k in words})
+        styles = {"normal": "speech", "shout": "shout", "whisper": "whisper",
+                  "thought": "thought", "narrator": "narration"}
+        for slot, filename, desc, *_ in bundles:
+            # Keep each style identifiable even when it has no localized name.
+            name = (slots or {}).get(slot, slot)
+            style = words[styles[slot]] if slot in styles else strings.get(name, slot.replace("_", " ").title())
+            strings[name] = style
+            strings[desc] = style
+            strings[name + " (" + desc + ")"] = style + " · " + os.path.splitext(filename)[0]
+            strings["فعال: " + name] = strings.get("فعال", "✓") + " · " + style
+        strings["انتخاب فایل‌ها"] = words["upload"]
+        strings["آپلود فایل‌ها (چندتایی) — کلیک کن"] = words["upload"]
+        strings["آپلود فونت — کلیک کن"] = words["font_upload"]
+        strings["؟"] = "؟" if code in RTL else "?"
+    upload = {
+        "Drop File Here": ("drag", "فایل را اینجا رها کن"),
+        "Drop Files Here": ("drag", "فایل‌ها را اینجا رها کن"),
+        "Drop Image Here": ("drag", "تصویر را اینجا رها کن"),
+        "Click to Upload": ("click", "برای آپلود کلیک کن"),
+        "Upload a File": ("upload", "انتخاب فایل"),
+        "Upload File": ("upload", "انتخاب فایل"),
+        "Upload": ("upload", "آپلود"),
+        "Remove All": ("delete", "حذف همه"),
+        "Remove": ("delete", "حذف"),
+        "Clear": ("delete", "پاک کردن"),
+        "Download": ("download", "دانلود"),
+        "No file chosen": ("no_file", "فایلی انتخاب نشده"),
+        "Uploading": ("loading", "در حال آپلود"),
+        "- or -": ("or", "یا"), "or": ("or", "یا"),
+    }
+    for key, (kind, fa) in upload.items():
+        strings[key] = fa if code == "fa" else words[kind]
+    return dict(code=code, rtl=direction(code) == "rtl", strings=strings)
+
+
+def interface_json(ui, code, bundles=(), slots=None):
+    return json.dumps(interface_data(ui, code, bundles, slots), ensure_ascii=False, separators=(",", ":"))
+
+
+# Shared by standalone and live readers, Android WebViews, Gradio and its source
+# directory shadow root. Keep the original label to allow changing language back.
+_UI_RUNTIME = r"""
+function installLanguage(initial) {
+  if(window.mtApplyLocale){if(initial)window.mtApplyLocale(initial);return}
+  let active='fa', dir='rtl', labels=new Map(), fragments, raw={};
+  const known=new WeakMap(), roots=new Set(), remembered=new WeakMap();
+  const clean=s=>s.replace(/\s+/gu,' ').trim();
+  const strip=s=>clean(s).replace(/^[^\p{L}\p{N}]+/u,'');
+  const excluded='script,style,noscript,textarea,input,pre,code,[contenteditable=true],.file-name,.file-preview a,.card .cT,.hTx h2,.cS,.kick .ltr,.rt-src,.rt-fa,.rt-original,.rt-translated,.rt-row-src,.rt-row-fa,[data-no-i18n],.manga-hide-channel';
+  function translate(s) {
+    if(typeof s!=='string'||!s.trim()||s.length>650) return s;
+    let normalized=clean(s);
+    let value=labels.get(normalized);
+    if(value==null && /[آ-ی]/.test(s)) value=labels.get(strip(normalized));
+    if(value!=null)return s.match(/^\s*/)[0]+value+s.match(/\s*$/)[0];
+    if(active==='fa')return s;
+    if(/^[۰-۹٪. /]+$/.test(s))return s.replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776)).replace(/٪/g,'%');
+    if(!/[آ-ی]/.test(s))return s;
+    return s.replace(fragments, token=>raw[token]||token)
+      .replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776));
+  }
+  window.mtTranslate=translate;
+  function patch(node, attr) {
+    const current=attr?node.getAttribute(attr):node.nodeValue;
+    if(!current||current.length>650)return;
+    const owner=attr?node:node.parentElement;
+    if(!owner||owner.closest(excluded) && !attr)return;
+    if(owner.closest('[data-no-i18n],.manga-hide-channel'))return;
+    if(!attr && owner.closest('[role=option]') && !/[آ-ی]/.test(current) && !known.has(node))return;
+    const slot=attr||'_';
+    const record=known.get(node)||{};
+    const prev=record[slot];
+    const original=prev && prev.last===current?prev.src:current;
+    let translated=translate(original);
+    if(translated===current)return;
+    record[slot]={src:original,last:translated};known.set(node,record);
+    if(attr)node.setAttribute(attr,translated);
+    else node.nodeValue=translated;
+  }
+  function attributes(n){
+    for(const a of ['placeholder','title','aria-label','alt'])if(n.hasAttribute(a))patch(n,a);
+    if(n.shadowRoot && n.id==='mt_source_mount') attach(n.shadowRoot);
+  }
+  function scan(n){
+    if(n.nodeType===3){patch(n);return}
+    if(n.nodeType!==1 && n.nodeType!==11)return;
+    if(n.nodeType===1)attributes(n);
+    const it=document.createTreeWalker(n,NodeFilter.SHOW_ELEMENT|NodeFilter.SHOW_TEXT);
+    while(it.nextNode()){
+      const x=it.currentNode;
+      if(x.nodeType===3)patch(x);
+      else attributes(x);
+    }
+  }
+  const obs=new MutationObserver(changes=>{
+    for(const ch of changes){
+      if(ch.type==='attributes')patch(ch.target,ch.attributeName);
+      else if(ch.type==='characterData')patch(ch.target);
+      else for(const n of ch.addedNodes)scan(n);
+    }
+  });
+  function align(root){
+    if(root.host){
+      const dialog=root.querySelector('dialog');
+      if(dialog){dialog.dir=dir;dialog.lang=active}
+      if(!remembered.has(root)){
+        const style=document.createElement('style');
+        style.textContent='dialog[dir=ltr],dialog[dir=ltr] .app,dialog[dir=ltr] .body,dialog[dir=ltr] .view,dialog[dir=ltr] .rail,dialog[dir=ltr] .top,dialog[dir=ltr] .tabs,dialog[dir=ltr] input{direction:ltr!important;text-align:start}';
+        root.appendChild(style); remembered.set(root,style);
+      }
+    }else{
+      const app=document.querySelector('.gradio-container');
+      if(app)app.dir=dir;
+    }
+  }
+  function attach(root){
+    if(!root||roots.has(root))return;
+    roots.add(root);align(root);scan(root);
+    obs.observe(root,{childList:true,subtree:true,characterData:true,attributes:true,
+                      attributeFilter:['title','aria-label','placeholder','alt']});
+  }
+  window.mtAttachLanguage=attach;
+  window.mtApplyLocale=function(data){
+    if(!data||typeof data.strings!=='object'||!data.strings)return;
+    active=data.code;dir=data.rtl?'rtl':'ltr';raw=data.strings;
+    labels=new Map();
+    const parts=[];
+    for(const [k,v] of Object.entries(raw)){
+      if(!k||typeof v!=='string') continue;
+      labels.set(clean(k),v);
+      if(/[آ-ی]/.test(k)){
+        if(strip(k) && !raw[strip(k)])labels.set(strip(k),v);
+        if(k.length>=2)parts.push(k);
+      }
+    }
+    // Match complete labels inside captions with a changing counter or title.
+    const re=parts.sort((a,b)=>b.length-a.length).map(k=>k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|');
+    fragments=re?new RegExp('(?<![آ-ی])(?:'+re+')(?![آ-ی])','gu'):/(?!)/g;
+    document.documentElement.lang=active;document.documentElement.dir=dir;
+    for(const root of roots){align(root);scan(root)}
+  };
+  window.mtOutputDirection=function(){
+    if(window.mtChapterDir)return window.mtChapterDir;
+    try{return localStorage.getItem('mt.targetDir')||'rtl'}catch{return 'rtl'}
+  };
+  if(!initial)try{initial=JSON.parse(localStorage.getItem('mt.labels')||'null')}catch{}
+  window.mtApplyLocale(initial||{code:'fa',rtl:true,strings:{}});
+  function ready(){
+    const css=document.createElement('style');
+    css.textContent='html[dir=ltr] .gradio-container,html[dir=ltr] .steptitle,html[dir=ltr] .nav,html[dir=ltr] .gradio-container label,html[dir=ltr] .gradio-container .block,html[dir=ltr] .nk-say,html[dir=ltr] #nk2d-menu,html[dir=ltr] .rdr-bar,html[dir=ltr] #mtRtPanel,html[dir=ltr] #mtRtBar,html[dir=ltr] #mtRtInfo,html[dir=ltr] .nk-pill span{direction:ltr!important;text-align:start} #mtRtResults button div[dir],#mtRtManual{text-align:start!important} #mt_target_lang[data-flow]::after{content:attr(data-flow);direction:ltr;align-self:flex-end;font-size:12px;font-weight:600;opacity:.85} #nk2d-menu button,.nk-say{overflow-wrap:anywhere}';
+    document.head.append(css);
+    attach(document.body);
+    attach(document.querySelector('#mt_source_mount')?.shadowRoot);
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ready);
+  else ready();
+}
+"""
+
+
+def reader_script(data=None):
+    value = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+    return "<script>(" + _UI_RUNTIME + ")(" + value + ");</script>"
+
+
 def web_js(ui):
-    # Only localize known labels. Never rewrite input values, filenames or the log.
-    data = json.dumps(home_data(ui), ensure_ascii=False, separators=(",", ":"))
-    return r"""(lang, target) => {
-      const data = __HOME__;
-      const root = document.querySelector('.gradio-container') || document.body;
-      const normalize = s => s.replace(/^[^\p{L}\p{N}]+/u,'').replace(/\s+/g,' ').trim();
-      const names = new Map(Object.entries(data.aliases).map(([s,k])=>[normalize(s),data.keys.indexOf(k)]));
-      const originals = new WeakMap();
-      const style = document.createElement('style');
-      style.textContent = 'html[dir=ltr] .gradio-container,html[dir=ltr] .steptitle,html[dir=ltr] .nav,html[dir=ltr] .gradio-container label,html[dir=ltr] .gradio-container .block{direction:ltr!important;text-align:start}';
-      document.head.append(style);
-      let active = 'fa';
-      const selector = 'button,label,[data-testid=block-info],.gradio-dropdown span,#mt_languages p,.credit a,.mt-brand,.label-wrap,.steptitle,.nav-brand,.nav-sub,.label,.block-title,.info,.launch b,.launch small';
-      function patch(node, attr) {
-        const s = attr ? node.getAttribute(attr) : node.nodeValue;
-        if(!s) return;
-        const old = originals.get(node);
-        const src = old && s===old.last ? old.src : s;
-        const index = names.get(normalize(src));
-        if(index == null || index < 0) return;
-        const value = active==='fa' ? src : (src.match(/^\s*/)[0] + data.labels[active][index] + src.match(/\s*$/)[0]);
-        originals.set(node,{src,last:value});
-        if(value!==s) {
-          if(attr) node.setAttribute(attr,value);
-          else node.nodeValue=value;
-        }
-      }
-      function scan(el) {
-        if(el.nodeType===3) {
-          if(el.parentElement?.closest(selector) && !el.parentElement.closest('[role=option],.file-preview,.file-name')) patch(el);
-          return;
-        }
-        if(!el.querySelectorAll) return;
-        for(const label of [el,...el.querySelectorAll(selector)]) {
-          if(!label.matches?.(selector) || label.closest('[role=option],.file-preview,.file-name')) continue;
-          const nodes = document.createTreeWalker(label,NodeFilter.SHOW_TEXT);
-          while(nodes.nextNode()) patch(nodes.currentNode);
-        }
-        for(const field of el.querySelectorAll('[placeholder]')) patch(field,'placeholder');
-        const launch=document.querySelector('#mt_source_mount')?.shadowRoot?.querySelector('.launch');
-        if(el===root && launch) scan(launch);
-      }
-      window.mtLanguageObserver?.disconnect();
-      const observer=window.mtLanguageObserver=new MutationObserver(changes=>{
-        for(const ch of changes) {
-          if(ch.type==='characterData') scan(ch.target);
-          else for(const n of ch.addedNodes) scan(n);
-        }
-      });
-      observer.observe(root,{childList:true,subtree:true,characterData:true});
-      function setLanguage(code) {
-        active = Object.prototype.hasOwnProperty.call(data.labels,code) ? code : 'fa';
-        document.documentElement.lang=active;
-        document.documentElement.dir=data.rtl.includes(active)?'rtl':'ltr';
-        root.dir=document.documentElement.dir;
-        scan(root);
-        try {localStorage.setItem('mt.ui',active)} catch {}
-      }
-      window.mtSetLanguage=setLanguage;
-      try {
-        lang=localStorage.getItem('mt.ui') || lang;
-        target=localStorage.getItem('mt.target') || target;
-      } catch {}
-      setLanguage(lang);
-      setTimeout(()=>scan(root),900);
-      return [active,target];
-    }""".replace("__HOME__", data.replace("</", "<\\/"))
+    rtl = sorted(RTL | {name for name, code in _NAMES.items() if direction(code) == "rtl"})
+    return "(lang,target)=>{" + _UI_RUNTIME + """
+      installLanguage();
+      const rtl=new Set(""" + json.dumps(rtl) + """);
+      window.mtSetTarget=value=>{
+        const target=String(value||'fa').trim();
+        const key=target.toLowerCase().replaceAll('_','-');
+        const right=!key.includes('-latn') && (rtl.has(key) || rtl.has(key.split('-')[0]) ||
+          /-arab|-hebr|(?:^| )(?:arabic|persian|hebrew|urdu)$|^[א-תء-ی]/.test(key));
+        const dir=right?'rtl':'ltr';
+        const el=document.querySelector('#mt_target_lang');
+        if(el)el.dataset.flow=right?'RTL ←':'LTR →';
+        try{
+          localStorage.setItem('mt.target',target);
+          localStorage.setItem('mt.targetDir',dir);
+        }catch{}
+      };
+      try{
+        lang=localStorage.getItem('mt.ui')||lang;
+        target=localStorage.getItem('mt.target')||target;
+      }catch{}
+      window.mtSetTarget(target);
+      return [lang,target];
+    }"""
+
+
+APPLY_LOCALE = """(packed,requested)=>{
+  if(!packed)return [];
+  const data=JSON.parse(packed);
+  if(data.code!==requested)return [];
+  window.mtApplyLocale?.(data);
+  try{
+    localStorage.setItem('mt.ui',data.code);
+    localStorage.setItem('mt.labels',packed);
+  }catch{}
+  return [];
+}"""
