@@ -479,7 +479,7 @@ class MangaTranslator:
         model_name: Optional[str] = None,
         api_base: Optional[str] = None,
         font_path: Optional[str] = None,
-        reading_order: str = "rtl",
+        reading_order: Optional[str] = None,
         gpu: Optional[bool] = None,
         force_lama: bool = False,
         clean_method: Optional[str] = None,
@@ -679,7 +679,7 @@ class MangaTranslator:
         self.font_by_style: Dict[str, str] = {
             k: font_path for k in _DEFAULT_STYLE_FONTS
         }
-        self.reading_order = reading_order
+        self.reading_order = reading_order or _langs.direction(self.target_lang)
         self.group_margin = group_margin
         self.inpaint_radius = inpaint_radius
         self.mask_padding = mask_padding

@@ -45,7 +45,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
                    help="زبان‌های OCR. en | ko en | ja en")
     p.add_argument("--model", default=None,
                    help="نام مدل. اگر ندهی از پیش‌فرض provider استفاده می‌شود")
-    p.add_argument("--reading-order", choices=["rtl", "ltr"], default="rtl")
+    p.add_argument("--reading-order", choices=["rtl", "ltr"], default=None,
+                   help="Reading order of bubbles. Defaults to the target language direction.")
     p.add_argument("--gpu", dest="gpu", action="store_true", default=None,
                    help="اجبار به GPU برای OCR و LaMa ONNX")
     p.add_argument("--cpu", dest="gpu", action="store_false",
@@ -301,7 +302,7 @@ def main():
         model_name=args.model,
         api_base=args.api_base,
         font_path=args.font,
-        reading_order=args.reading_order,
+        reading_order=args.reading_order or _langs.direction(args.target_lang),
         gpu=args.gpu,
         force_lama=bool(getattr(args, "lama", False)),
         clean_method=(getattr(args, "clean_method", None)

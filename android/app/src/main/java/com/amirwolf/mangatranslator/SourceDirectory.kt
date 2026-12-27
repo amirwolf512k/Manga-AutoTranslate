@@ -41,11 +41,12 @@ object SourceDirectory {
     fun show(
         activity: Activity,
         bridge: PyObject?,
+        label: (String) -> String,
         open: (String) -> Unit,
         fill: (String) -> Unit,
     ) {
         if (bridge == null) {
-            offline(activity, open, fill)
+            offline(activity, open, fill, label)
             return
         }
         val web = WebView(activity)
@@ -63,7 +64,7 @@ object SourceDirectory {
             }
         }
         val offlineBtn = android.widget.Button(activity).apply {
-            text = "فهرست آفلاین"
+            text = label("فهرست آفلاین")
             setTextColor(android.graphics.Color.WHITE)
             textSize = 13f
             stateListAnimator = null
@@ -112,7 +113,7 @@ object SourceDirectory {
         close.setOnClickListener { dialog.dismiss() }
         offlineBtn.setOnClickListener {
             try { dialog.dismiss() } catch (_: Exception) {}
-            offline(activity, open, fill)
+            offline(activity, open, fill, label)
         }
         web.settings.apply {
             javaScriptEnabled = true
@@ -121,6 +122,7 @@ object SourceDirectory {
             allowContentAccess = false
         }
 
+        val failure = label("خطا")
         val jsBridge = object {
             @JavascriptInterface
             fun callLibrary(payloadJson: String, callbackId: String) {
@@ -130,7 +132,7 @@ object SourceDirectory {
                     } catch (e: Throwable) {
                         JSONObject()
                             .put("ok", false)
-                            .put("error", "خطا در موتور محلی گوشی: ${e.message ?: "نامشخص"}")
+                            .put("error", "$failure · ${e.message.orEmpty()}")
                             .toString()
                     }
                     if (destroyed.get()) return@Thread
@@ -252,11 +254,12 @@ object SourceDirectory {
             web.loadDataWithBaseURL(LOCAL_ORIGIN, seededHtml.replaceFirst("</head>", script + "</head>"), "text/html", "UTF-8", null)
         } else {
             dialog.dismiss()
-            offline(activity, open, fill)
+            offline(activity, open, fill, label)
         }
     }
 
-    private fun offline(activity: Activity, open: (String) -> Unit, fill: (String) -> Unit) {
+    private fun offline(activity: Activity, open: (String) -> Unit, fill: (String) -> Unit,
+                        label: (String) -> String) {
         val records = activity.assets.open("sources.json").bufferedReader().use { JSONArray(it.readText()) }
         val names = mutableListOf<String>()
         val links = mutableMapOf<String, String>()
@@ -269,7 +272,7 @@ object SourceDirectory {
             links[text] = url
         }
         val search = EditText(activity).apply {
-            hint = "جست‌وجوی نام، زبان یا دامنه"
+            hint = label("جست‌وجوی نام، زبان یا دامنه")
             setSingleLine()
         }
         val results = ListView(activity)
@@ -291,19 +294,19 @@ object SourceDirectory {
             addView(search)
             addView(results, LinearLayout.LayoutParams(-1, 0, 1f))
         }
-        val dialog = AlertDialog.Builder(activity).setTitle("منابع و سایت‌ها")
-            .setView(box).setNegativeButton("بستن", null).show()
+        val dialog = AlertDialog.Builder(activity).setTitle(label("منابع و سایت‌ها"))
+            .setView(box).setNegativeButton(label("بستن"), null).show()
         dialog.window?.setLayout(-1, (activity.resources.displayMetrics.heightPixels * .86).toInt())
         results.setOnItemClickListener { _, _, index, _ ->
             val url = links[rows.getItem(index)] ?: return@setOnItemClickListener
             AlertDialog.Builder(activity).setTitle(url)
-                .setItems(arrayOf("باز کردن در مرورگر داخلی", "کپی لینک", "قرار دادن در ورودی")) { _, action ->
+                .setItems(arrayOf(label("باز کردن در مرورگر داخلی"), label("کپی لینک"), label("قرار دادن در ورودی"))) { _, action ->
                     when (action) {
                         0 -> { dialog.dismiss(); open(url) }
                         1 -> {
                             val cb = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             cb.setPrimaryClip(ClipData.newPlainText("URL", url))
-                            Toast.makeText(activity, "لینک کپی شد", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(activity, label("لینک کپی شد"), Toast.LENGTH_SHORT).show()
                         }
                         2 -> { dialog.dismiss(); fill(url) }
                     }

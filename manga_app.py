@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.641"
+APP_VER = "1.14.642"
 
 
 
@@ -3200,11 +3200,6 @@ def run_cli_interactive():
                 return
         print(f"  ✔ دامنه: {api_base_v} | مدل: {model}")
 
-    font_v = cfg.get("font") or find_font() or _langs.default_font("fa")
-    if not font_v or not os.path.isfile(font_v):
-        print("❌ فونت فارسی پیدا نشد — fonts/ را آماده کنید.")
-        return
-
     sources = _ocr_lang_norm(input("OCR [en, ja, ko, zh] (default en): "))
     while True:
         try:
@@ -3212,6 +3207,10 @@ def run_cli_interactive():
             break
         except ValueError as exc:
             print(exc)
+    font_v = cfg.get("font") or find_font() or _langs.default_font(target)
+    if not font_v or not os.path.isfile(font_v):
+        print("❌ " + _langs.font_message("fa"))
+        return
     base = smart_output_base(src) + _langs.suffix(target)
     out_v = os.path.join(OUT_DIR, base + ext)
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -3227,7 +3226,7 @@ def run_cli_interactive():
            "--request-delay", str(float(cfg.get("request_delay", 0))),
            "--temperature", "auto",
            "--top-p", "auto",
-           "--reading-order", str(cfg.get("reading_order", "rtl"))]
+           "--reading-order", _langs.direction(target)]
     cmd += font_args()
     if provider == "aistudio":
         cmd += ["--api-key", str(keys or "")]
@@ -13013,20 +13012,6 @@ window.MT_RT = (function () {
                                       filterable=True, allow_custom_value=True, elem_id="mt_target_lang")
         ui_dictionary = gr.Textbox(value="", container=False, elem_classes=["manga-hide-channel"],
                                    elem_id="mt_dictionary")
-        def _language_pack(code):
-            return _langs.interface_json(UI_TEXTS, code, FONT_BUNDLES, SLOT_LABELS)
-
-        def _init_languages(code, target):
-            return code, target, _language_pack(code)
-
-        demo.load(_init_languages, [ui_lang, target_lang], [ui_lang, target_lang, ui_dictionary],
-                  js=_langs.web_js(UI_TEXTS), queue=False, show_progress="hidden")
-        ui_lang.input(_language_pack, inputs=[ui_lang], outputs=[ui_dictionary], queue=False,
-                      show_progress="hidden", trigger_mode="always_last")
-        ui_dictionary.change(None, inputs=[ui_dictionary, ui_lang], outputs=[], js=_langs.APPLY_LOCALE)
-        target_lang.input(None, inputs=[target_lang], outputs=[],
-                          js="v=>{window.mtSetTarget?.(v);return []}")
-
         bore_banner = gr.HTML(_bore_banner_value(), elem_id="mt_bore_banner")
 
         with gr.Group(elem_classes=["stepcard"]):
@@ -14088,7 +14073,7 @@ window.__mangaAis = {
                                  step=0.5, label=TX("app.delay", "تأخیر بین درخواست‌ها (ثانیه)"),
                                  elem_id="manga_sl_delay")
             with gr.Row():
-                readord = gr.Radio(["rtl", "ltr"], value=str(cfg.get("reading_order", "rtl")),
+                readord = gr.Radio(["rtl", "ltr"], value="rtl",
                                    label=TX("app.order", "ترتیب خواندن حباب‌ها"),
                                    elem_id="manga_readord")
             with gr.Row():
@@ -14202,6 +14187,26 @@ window.__mangaAis = {
                 placeholder=TX("app.prompt_ph", "خالی = پرامپتِ خودکارِ بر اساسِ سبک و مدل…"),
                 value=_pp_body0,
                 elem_id="manga_prompt_body")
+
+        # Dropdown input values are controlled by Gradio. Translate display
+        # labels here, keeping the values submitted to the worker unchanged.
+        def _language_pack(code):
+            packed = _langs.interface_json(UI_TEXTS, code, FONT_BUNDLES, SLOT_LABELS)
+            tokens, devices = _langs.option_labels(code, _gpu_nm)
+            return packed, gr.update(choices=tokens), gr.update(choices=devices)
+
+        def _init_languages(code, target):
+            return code, target, _langs.direction(target), *_language_pack(code)
+
+        language_outputs = [ui_dictionary, max_tokens, device]
+        demo.load(_init_languages, [ui_lang, target_lang],
+                  [ui_lang, target_lang, readord, *language_outputs],
+                  js=_langs.web_js(UI_TEXTS), queue=False, show_progress="hidden")
+        ui_lang.input(_language_pack, inputs=[ui_lang], outputs=language_outputs, queue=False,
+                      show_progress="hidden", trigger_mode="always_last")
+        ui_dictionary.change(None, inputs=[ui_dictionary, ui_lang], outputs=[], js=_langs.APPLY_LOCALE)
+        target_lang.input(None, inputs=[target_lang], outputs=[readord],
+                          js="v=>[window.mtSetTarget(v)]")
 
         with gr.Accordion("💾 بکاپ و بازیابی — مدلها + تنظیمات", open=False,
                           elem_classes=["stepcard"],
@@ -14934,7 +14939,7 @@ window.__mangaAis = {
             log_box = _safe(gr.Textbox, lines=16, max_lines=50, autoscroll=True,
                             show_label=False, interactive=True,
                             elem_id="manga_live_log",
-                            value=TX("app.log_ph", "— لاگ بعد از شروع ترجمه اینجا می‌آید —"))
+                            value="", placeholder=TX("app.log_ph", "— لاگ بعد از شروع ترجمه اینجا می‌آید —"))
             prog_html = _safe(gr.HTML, elem_id="manga_prog_row",
                               visible=True, value="")
 
@@ -17915,7 +17920,7 @@ window.__mangaAis = {
                 sid,
                 gr.update(value=sid),
                 gr.update(value=btn),
-                gr.update(value=log),
+                gr.update(value="" if log == default_log else log),
                 gr.update(value=dl, label=_dl_label(dl), visible=vis) if vis else gr.update(),
                 gr.update(visible=False),
                 gr.update(visible=vis),
@@ -17936,7 +17941,7 @@ window.__mangaAis = {
                 u_num("batchw"),
                 u_num("maxre"),
                 u_num("reqdelay"),
-                u_str("readord"),
+                gr.update(),  # The restored target selects the initial reading order.
                 u_cleanm(),
                 u_dev(),
                 u_bool("twopass"),

@@ -182,3 +182,20 @@ class Languages(unittest.TestCase):
         self.assertIn("Alex", render.call_args_list[0].args[1])
         x, y, r, b = img.getbbox()
         self.assertTrue(10 <= x < r <= 370 and 10 <= y < b <= 150)
+
+    def test_browser_locale_does_not_determine_upload_and_log_language(self):
+        for code in ("en", "ar", "de", "ja"):
+            strings = lang.interface_data({}, code)["strings"]
+            self.assertEqual(strings["فایل را اینجا رها کنید"], strings["Drop File Here"])
+            self.assertEqual(strings["برای آپلود کلیک کنید"], strings["Click to Upload"])
+            self.assertEqual(strings["یا"], strings["or"])
+            self.assertEqual(strings["— لاگ بعد از شروع ترجمه اینجا می‌آید —"],
+                             locales.LABELS[code][locales.KEYS.index("log_ph")])
+
+    def test_dropdown_values_survive_locale_changes(self):
+        for code in ["fa", *locales.LABELS]:
+            tokens, devices = lang.option_labels(code, "T4")
+            self.assertEqual([v for _, v in tokens], ["auto", "8192", "16384", "32768", "65536", "custom"])
+            self.assertEqual([v for _, v in devices], ["auto", "cpu", "gpu"])
+        self.assertEqual(lang.option_labels("en")[0][0], ("Automatic", "auto"))
+        self.assertEqual(lang.option_labels("fa")[0][0], ("خودکار (پیش‌فرض)", "auto"))

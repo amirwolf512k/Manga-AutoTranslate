@@ -776,7 +776,7 @@ tick()
     }
 
     private fun shortFolder(f: String): String {
-        if (f == "blob:") return "درون صفحه (رمزگشایی‌شده)"
+        if (f == "blob:") return browserText("درون صفحه (رمزگشایی‌شده)")
         var s = f.removePrefix("https://").removePrefix("http://")
         if (s.length > 46) s = s.substring(0, 20) + "…" + s.substring(s.length - 24)
         return s
@@ -815,8 +815,21 @@ tick()
         }
     }
 
+    private var browserLabels = JSONObject()
+    private fun browserText(original: String) = browserLabels.optString(original, original)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val ui = getSharedPreferences("manga_settings", MODE_PRIVATE).getString("ui_lang", "fa")
+        if (ui != "fa" && com.chaquo.python.Python.isStarted()) {
+            try {
+                val bridge = com.chaquo.python.Python.getInstance().getModule("native_bridge")
+                val pack = JSONObject(bridge.callAttr("interface_pack", ui).toString())
+                browserLabels = pack.getJSONObject("strings")
+                window.decorView.layoutDirection = if (pack.optBoolean("rtl"))
+                    android.view.View.LAYOUT_DIRECTION_RTL else android.view.View.LAYOUT_DIRECTION_LTR
+            } catch (_: Exception) { /* Original labels are available offline. */ }
+        }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -839,7 +852,7 @@ tick()
         urlBox = EditText(this).apply {
             setTextColor(TXT)
             setHintTextColor(MUT)
-            hint = "آدرس سایت مانهوا…"
+            hint = browserText("آدرس سایت مانهوا…")
             textSize = 13f
             setSingleLine(true)
             imeOptions = EditorInfo.IME_ACTION_GO
@@ -856,7 +869,7 @@ tick()
             }
         }
         val goBtn = TextView(this).apply {
-            text = "برو"
+            text = browserText("برو")
             setTextColor(Color.WHITE)
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
@@ -901,13 +914,13 @@ tick()
             setPadding(12, 10, 12, 10)
         }
         countLbl = TextView(this).apply {
-            text = "اول فصل را باز کن، بعد «شروع ضبط» را بزن"
+            text = browserText("اول فصل را باز کن، بعد «شروع ضبط» را بزن")
             setTextColor(MUT)
             textSize = 12f
             setPadding(4, 0, 4, 0)
         }
         extractBtn = TextView(this).apply {
-            text = "▶ شروع ضبط"
+            text = browserText("▶ شروع ضبط")
             setTextColor(Color.WHITE)
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
@@ -963,10 +976,10 @@ tick()
                     s.any { it.isWhitespace() }) return
             }
             android.app.AlertDialog.Builder(this)
-                .setTitle("دریافت ${urls.size} فصل از ${origin.host}")
-                .setMessage("لینک این فصل‌ها برای پردازش محلی روی گوشی وارد فرم ترجمه می‌شود.")
-                .setPositiveButton("افزودن به ورودی") { _, _ -> finishWithLinks(urls) }
-                .setNegativeButton("لغو", null).show()
+                .setTitle("${browserText("دریافت")} · ${urls.size} ${browserText("فصل")} · ${origin.host}")
+                .setMessage(browserText("لینک این فصل‌ها برای پردازش محلی روی گوشی وارد فرم ترجمه می‌شود."))
+                .setPositiveButton(browserText("افزودن به ورودی")) { _, _ -> finishWithLinks(urls) }
+                .setNegativeButton(browserText("لغو"), null).show()
         } catch (_: Exception) {}
     }
 
@@ -1284,7 +1297,7 @@ tick()
     private fun startRecording() {
         val cur = try { web.url ?: "" } catch (_: Exception) { "" }
         if (cur.isEmpty() || cur == "about:blank") {
-            Toast.makeText(this, "اول یک سایت را باز کن",
+            Toast.makeText(this, browserText("اول یک سایت را باز کن"),
                 Toast.LENGTH_SHORT).show()
             return
         }
@@ -1293,16 +1306,16 @@ tick()
         synchronized(netLog) { netLog.clear() }
         chapterKeyNow = chapterKey(cur)
         try { web.evaluateJavascript(CLEAR_STORE_JS, null) } catch (_: Exception) {}
-        extractBtn.text = "🖼 استخراج"
-        countLbl.text = "در حال ضبط… صفحه فصل را ورق بزن"
+        extractBtn.text = browserText("🖼 استخراج")
+        countLbl.text = browserText("در حال ضبط… صفحه فصل را ورق بزن")
         try { web.reload() } catch (_: Exception) {}
     }
 
     private fun showExtractChoice() {
         val cur = try { web.url ?: "" } catch (_: Exception) { "" }
-        extractBtn.text = "… در حال آماده‌سازی"
+        extractBtn.text = browserText("… در حال آماده‌سازی")
         extractWithScroll { arr ->
-            extractBtn.text = "🖼 استخراج"
+            extractBtn.text = browserText("🖼 استخراج")
             try {
                 val all = ArrayList<String>()
                 if (arr != null) {
@@ -1316,15 +1329,15 @@ tick()
                         showLinkDownloadChoice(listOf(cur), mpMode = true)
                         return@extractWithScroll
                     }
-                    countLbl.text = "هیچ عکسی ضبط نشد — فصل را باز کن و ورق بزن"
+                    countLbl.text = browserText("هیچ عکسی ضبط نشد — فصل را باز کن و ورق بزن")
                     Toast.makeText(this,
-                        "هیچ عکسی ضبط نشد — صفحه فصل را باز کن و ورق بزن",
+                        browserText("هیچ عکسی ضبط نشد — صفحه فصل را باز کن و ورق بزن"),
                         Toast.LENGTH_LONG).show()
                     return@extractWithScroll
                 }
                 showFolderDialog(all)
             } catch (e: Exception) {
-                Toast.makeText(this, "خطا در استخراج: ${e.message}",
+                Toast.makeText(this, "${browserText("خطا")} · ${e.message}",
                     Toast.LENGTH_LONG).show()
             }
         }
@@ -1349,12 +1362,12 @@ tick()
             showLinkDownloadChoiceImpl(sel, mpMode)
         } catch (e: Exception) {
             val b = android.app.AlertDialog.Builder(this)
-            b.setTitle(if (mpMode) "فصلِ مانگاپلاس"
-                       else "استخراج (${sel.size} عکس)")
-            b.setItems(arrayOf("استخراج با لینک", "استخراج با دانلود")) { _, which ->
+            b.setTitle(if (mpMode) browserText("فصلِ مانگاپلاس")
+                       else "${browserText("استخراج")} · ${sel.size} ${browserText("عکس")}")
+            b.setItems(arrayOf(browserText("استخراج با لینک"), browserText("استخراج با دانلود"))) { _, which ->
                 if (mpMode || which == 0) finishWithLinks(sel) else downloadSelected(sel)
             }
-            b.setNegativeButton("انصراف", null)
+            b.setNegativeButton(browserText("انصراف"), null)
             b.show()
         }
     }
@@ -1373,7 +1386,7 @@ tick()
         root.background = rootBg
 
         val title = TextView(this)
-        title.text = if (mpMode) "فصلِ مانگاپلاس" else "استخراج (${sel.size} عکس)"
+        title.text = if (mpMode) browserText("فصلِ مانگاپلاس") else "${browserText("استخراج")} · ${sel.size} ${browserText("عکس")}"
         title.setTextColor(Color.parseColor("#e7ebf3"))
         title.textSize = 15f
         title.typeface = Typeface.DEFAULT_BOLD
@@ -1381,8 +1394,8 @@ tick()
 
         val sub = TextView(this)
         sub.text = if (mpMode)
-            "موتور خودش عکس‌ها را از API رسمی می‌گیرد و رمزگشایی می‌کند"
-        else "روشِ استخراج را انتخاب کن"
+            browserText("موتور خودش عکس‌ها را از API رسمی می‌گیرد و رمزگشایی می‌کند")
+        else browserText("روشِ استخراج را انتخاب کن")
         sub.setTextColor(Color.parseColor("#8a93a8"))
         sub.textSize = 11.5f
         val subLp = LinearLayout.LayoutParams(
@@ -1393,11 +1406,11 @@ tick()
         root.addView(sub, subLp)
 
         val items = if (mpMode) arrayOf(
-            Triple("🖼", "استخراج با لینک", "لینکِ فصل در فیلدِ ورودی می‌نشیند"),
-            Triple("⬇", "استخراج با دانلود", "همان لینک — موتور عکس‌ها را می‌گیرد"))
+            Triple("🖼", browserText("استخراج با لینک"), browserText("لینکِ فصل در فیلدِ ورودی می‌نشیند")),
+            Triple("⬇", browserText("استخراج با دانلود"), browserText("همان لینک — موتور عکس‌ها را می‌گیرد")))
         else arrayOf(
-            Triple("🖼", "استخراج با لینک", "فقط لینک‌ها در فیلدِ ورودی می‌نشینند"),
-            Triple("⬇", "استخراج با دانلود", "عکس‌ها همین‌جا دانلود و ذخیره می‌شوند"))
+            Triple("🖼", browserText("استخراج با لینک"), browserText("فقط لینک‌ها در فیلدِ ورودی می‌نشینند")),
+            Triple("⬇", browserText("استخراج با دانلود"), browserText("عکس‌ها همین‌جا دانلود و ذخیره می‌شوند")))
         items.forEachIndexed { idx, it ->
             val card = LinearLayout(this)
             card.orientation = LinearLayout.HORIZONTAL
@@ -1446,7 +1459,7 @@ tick()
         }
 
         val cancel = TextView(this)
-        cancel.text = "انصراف"
+        cancel.text = browserText("انصراف")
         cancel.setTextColor(Color.parseColor("#c8ceda"))
         cancel.textSize = 13f
         cancel.typeface = Typeface.DEFAULT_BOLD
@@ -1487,30 +1500,30 @@ tick()
         val entries = folders.entries.sortedByDescending { it.value.size }
         val labels = Array(entries.size) { i ->
             "\u200E" + shortFolder(entries[i].key) +
-                    "  —  " + entries[i].value.size + " عکس"
+                    "  —  " + entries[i].value.size + " " + browserText("عکس")
         }
         val checked = BooleanArray(entries.size) { i ->
             entries[i].value.size >= 2
         }
         if (checked.none { it } && entries.isNotEmpty()) checked[0] = true
         val b = android.app.AlertDialog.Builder(this)
-        b.setTitle("پوشه‌های عکس (${entries.size}) — انتخاب کن")
+        b.setTitle("📁 ${browserText("عکس")} (${entries.size}) · ${browserText("انتخاب")}")
         b.setMultiChoiceItems(labels, checked) { _, which, isChecked ->
             checked[which] = isChecked
         }
-        b.setPositiveButton("ادامه") { _, _ ->
+        b.setPositiveButton(browserText("ادامه")) { _, _ ->
             val sel = ArrayList<String>()
             val checkedKeys = HashSet<String>()
             for (i in entries.indices) if (checked[i]) checkedKeys.add(entries[i].key)
             for (u in all) if (checkedKeys.contains(keyBy[u])) sel.add(u)
             if (sel.isEmpty()) {
-                Toast.makeText(this, "هیچ پوشه‌ای انتخاب نشد",
+                Toast.makeText(this, browserText("هیچ پوشه‌ای انتخاب نشد"),
                     Toast.LENGTH_SHORT).show()
                 return@setPositiveButton
             }
             showLinkDownloadChoice(sel)
         }
-        b.setNegativeButton("انصراف", null)
+        b.setNegativeButton(browserText("انصراف"), null)
         b.show()
     }
 
@@ -1575,20 +1588,20 @@ tick()
         val headTxt = LinearLayout(this)
         headTxt.orientation = LinearLayout.VERTICAL
         val t1 = TextView(this)
-        t1.text = "پوشه‌های عکس (${order.size})"
+        t1.text = "📁 ${browserText("عکس")} (${order.size})"
         t1.setTextColor(Color.parseColor("#e7ebf3"))
         t1.textSize = 15f
         t1.typeface = Typeface.DEFAULT_BOLD
         val t2 = TextView(this)
-        t2.text = "کلیک = انتخاب • نگه‌داشتن روی عکس = پیش‌نمایش کامل"
+        t2.text = browserText("کلیک = انتخاب • نگه‌داشتن روی عکس = پیش‌نمایش کامل")
         t2.setTextColor(Color.parseColor("#8a93a8"))
         t2.textSize = 11.5f
         headTxt.addView(t1)
         headTxt.addView(t2)
         head.addView(headTxt, LinearLayout.LayoutParams(
             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val allBtn = makeMiniBtn("همه")
-        val noneBtn = makeMiniBtn("هیچ")
+        val allBtn = makeMiniBtn(browserText("همه"))
+        val noneBtn = makeMiniBtn(browserText("هیچ"))
         head.addView(allBtn, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -1632,7 +1645,7 @@ tick()
                 val on = p.isNotEmpty()
                 cbViews[fk]?.isChecked = on
                 cntViews[fk]?.text = if (p.size == arr.size)
-                    "${arr.size} عکس" else "${p.size}/${arr.size}"
+                    "${arr.size} ${browserText("عکس")}" else "${p.size}/${arr.size}"
                 rowBgs[fk]?.setStroke(dp(2), Color.parseColor(
                     if (on) "#e8590c" else "#232b3b"))
                 grids[fk]?.let { cells ->
@@ -1694,7 +1707,7 @@ tick()
             topRow.addView(cnt, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT))
-            val exp = makeMiniBtn("پیش‌نمایش")
+            val exp = makeMiniBtn(browserText("پیش‌نمایش"))
             val expLp = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -1797,7 +1810,7 @@ tick()
                     val open = grid.visibility != View.VISIBLE
                     grid.visibility = if (open) View.VISIBLE else View.GONE
                     strip.visibility = if (open) View.GONE else View.VISIBLE
-                    exp.text = if (open) "بستن" else "پیش‌نمایش"
+                    exp.text = if (open) browserText("بستن") else browserText("پیش‌نمایش")
                 } catch (_: Exception) {}
             }
             row.setOnClickListener {
@@ -1831,7 +1844,7 @@ tick()
         btnsLp.topMargin = dp(4)
         btns.layoutParams = btnsLp
         val okBtn = TextView(this)
-        okBtn.text = "ادامه"
+        okBtn.text = browserText("ادامه")
         okBtn.setTextColor(Color.WHITE)
         okBtn.textSize = 13.5f
         okBtn.typeface = Typeface.DEFAULT_BOLD
@@ -1843,7 +1856,7 @@ tick()
         okBg.cornerRadius = dp(12).toFloat()
         okBtn.background = okBg
         val noBtn = TextView(this)
-        noBtn.text = "انصراف"
+        noBtn.text = browserText("انصراف")
         noBtn.setTextColor(Color.parseColor("#c8ceda"))
         noBtn.textSize = 13.5f
         noBtn.typeface = Typeface.DEFAULT_BOLD
@@ -1880,7 +1893,7 @@ tick()
                 if (picks[fk]?.contains(u) == true) sel.add(u)
             }
             if (sel.isEmpty()) {
-                Toast.makeText(this, "هیچ عکسی انتخاب نشد",
+                Toast.makeText(this, browserText("هیچ عکسی انتخاب نشد"),
                     Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
@@ -2120,7 +2133,7 @@ tick()
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT))
             val ld = TextView(this)
-            ld.text = "… در حال بارگذاری"
+            ld.text = browserText("… در حال بارگذاری")
             ld.setTextColor(Color.parseColor("#8a93a8"))
             ld.textSize = 12.5f
             ld.gravity = Gravity.CENTER
@@ -2129,7 +2142,7 @@ tick()
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.CENTER_HORIZONTAL))
             val errm = TextView(this)
-            errm.text = "تصویر بارگذاری نشد — سایت اجازه‌ی نمایش مستقیم نمی‌دهد"
+            errm.text = browserText("تصویر بارگذاری نشد — سایت اجازه‌ی نمایش مستقیم نمی‌دهد")
             errm.setTextColor(Color.parseColor("#ffb4ad"))
             errm.textSize = 12.5f
             errm.gravity = Gravity.CENTER
@@ -2140,7 +2153,7 @@ tick()
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER))
             val tip = TextView(this)
-            tip.text = "برای بستن لمس کن"
+            tip.text = browserText("برای بستن لمس کن")
             tip.setTextColor(Color.parseColor("#8a93a8"))
             tip.textSize = 11.5f
             tip.gravity = Gravity.CENTER
@@ -2355,10 +2368,10 @@ tick()
     private fun finishWithLinks(sel: List<String>) {
         try {
             if (sel.any { it.startsWith("blob:") }) {
-                countLbl.text = "${sel.size} عکس — در حال دانلود…"
+                countLbl.text = "${sel.size} ${browserText("عکس")} · ${browserText("… در حال دانلود")}"
                 Toast.makeText(this,
-                    "این سایت عکس‌ها را داخل مرورگر رمزگشایی می‌کند " +
-                    "(${sel.size} صفحه) — به‌جای لینک، خودکار دانلود می‌کنم",
+                    browserText("این سایت عکس‌ها را داخل مرورگر رمزگشایی می‌کند") + " " +
+                    "(${sel.size} ${browserText("صفحه")}) · ${browserText("… در حال دانلود")}",
                     Toast.LENGTH_LONG).show()
                 downloadSelected(sel)
                 return
@@ -2367,24 +2380,24 @@ tick()
             if (outList.size > 400) {
                 outList = outList.subList(0, 400)
                 Toast.makeText(this,
-                    "برای پایداری فقط ۴۰۰ لینکِ اول منتقل شد",
+                    browserText("برای پایداری فقط ۴۰۰ لینکِ اول منتقل شد"),
                     Toast.LENGTH_SHORT).show()
             }
             val out = Intent()
             out.putExtra(EXTRA_LINKS, outList.joinToString("\n"))
             setResult(RESULT_OK, out)
             Toast.makeText(this,
-                "✅ ${outList.size} لینک عکس گرفته شد",
+                "✅ ${outList.size} URL",
                 Toast.LENGTH_SHORT).show()
             finish()
         } catch (e: Exception) {
-            Toast.makeText(this, "خطا در استخراج: ${e.message}",
+            Toast.makeText(this, "${browserText("خطا")} · ${e.message}",
                 Toast.LENGTH_LONG).show()
         }
     }
 
     private fun downloadSelected(sel: List<String>) {
-        extractBtn.text = "… در حال دانلود"
+        extractBtn.text = browserText("… در حال دانلود")
         countLbl.text = "⬇ 0/${sel.size}"
         startDownloadAll(sel)
     }
@@ -2400,9 +2413,9 @@ tick()
                         mergeFound(arr)
                         val n = snapshotCount()
                         countLbl.text = if (n > 0) {
-                            "● $n عکس ضبط شد"
+                            "● $n ${browserText("عکس ضبط شد")}"
                         } else {
-                            "در حال ضبط… صفحه فصل را ورق بزن"
+                            browserText("در حال ضبط… صفحه فصل را ورق بزن")
                         }
                     }
                 } catch (_: Exception) {}
@@ -2558,7 +2571,7 @@ tick()
                             finishWithDomOrder(snapshot, then)
                             return@evaluateJavascript
                         }
-                        countLbl.text = "… در حال آماده‌سازی صفحه (اسکرول خودکار)"
+                        countLbl.text = browserText("… در حال آماده‌سازی صفحه (اسکرول خودکار)")
                         startAutoScroll {
                             try {
                                 syncChapterKey()
@@ -2785,10 +2798,10 @@ tick()
                     val out = android.content.Intent()
                     out.putExtra(EXTRA_LINKS, files.joinToString("\n") { it.absolutePath })
                     setResult(RESULT_OK, out)
-                    Toast.makeText(this, "✅ ${files.size} عکس دانلود شد",
+                    Toast.makeText(this, "✅ ${files.size} ${browserText("عکس")} · ${browserText("ذخیره شد")}",
                         Toast.LENGTH_SHORT).show()
                 } else {
-                    Toast.makeText(this, "هیچ عکسی دانلود نشد",
+                    Toast.makeText(this, browserText("هیچ عکسی دانلود نشد"),
                         Toast.LENGTH_LONG).show()
                 }
                 finish()
@@ -2805,7 +2818,7 @@ tick()
             dlOk = 0
             dlParts.clear()
         } catch (e: Exception) {
-            Toast.makeText(this, "خطا در آماده‌سازی دانلود: ${e.message}",
+            Toast.makeText(this, "${browserText("خطا")} · ${browserText("دانلود")} · ${e.message}",
                 Toast.LENGTH_LONG).show()
             return
         }
@@ -2889,7 +2902,7 @@ tick()
         try {
             web.evaluateJavascript(js, null)
         } catch (e: Exception) {
-            Toast.makeText(this, "خطا در شروع دانلود: ${e.message}",
+            Toast.makeText(this, "${browserText("خطا")} · ${browserText("دانلود")} · ${e.message}",
                 Toast.LENGTH_LONG).show()
         }
     }

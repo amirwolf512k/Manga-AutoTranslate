@@ -856,7 +856,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 false
             }
-            text = "— لاگ بعد از شروع ترجمه اینجا می‌آید —"
+            hint = "— لاگ بعد از شروع ترجمه اینجا می‌آید —"
         }
         logContent.addView(logBox, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(230)).apply { topMargin = dp(4) })
@@ -1724,7 +1724,7 @@ class MainActivity : AppCompatActivity() {
                 text = "منابع، فصل‌ها و نشانک‌ها"
                 setOnClickListener {
                     val br = if (::bridge.isInitialized) bridge else null
-                    SourceDirectory.show(this@MainActivity, br,
+                    SourceDirectory.show(this@MainActivity, br, label = { homeLabel(it) },
                         open = { url ->
                             val intent = Intent(this@MainActivity, BrowserActivity::class.java)
                             intent.putExtra(BrowserActivity.EXTRA_URL, url)
@@ -1775,6 +1775,7 @@ class MainActivity : AppCompatActivity() {
     private val detailedLabels = HashMap<String, String>()
     private val originalHints = java.util.WeakHashMap<EditText, String>()
     private fun homeLabel(text: String): String {
+        if (text.endsWith(" ▾")) return homeLabel(text.dropLast(2).trimEnd()) + " ▾"
         if (text.startsWith("✓ ") || text.startsWith("✔ ")) {
             val files = selectedFiles.matchEntire(text)
             if (files != null && detailedLanguage != "fa")
@@ -1825,6 +1826,14 @@ class MainActivity : AppCompatActivity() {
             }
         }
         translate(mainScroll)
+        logBox.hint = homeLabel("— لاگ بعد از شروع ترجمه اینجا می‌آید —")
+        for ((key, choices) in selectMaps) {
+            val button = fieldViews[key] as? Button ?: continue
+            if (key == "manga_max_tokens" || key == "max_tokens" || key == "manga_device") {
+                val name = choices.firstOrNull { it.second == values[key]?.toString() }?.first ?: continue
+                button.text = homeLabel(name) + " ▾"
+            }
+        }
     }
 
     private fun addLanguages(data: JSONObject) {
@@ -1867,6 +1876,7 @@ class MainActivity : AppCompatActivity() {
                     }.create()
                 fun choose(code: String) {
                     prefs.edit().putString(key, code).apply()
+                    if (field == "targets") syncReadingOrder(code)
                     updateHomeLanguage()
                     refreshLanguages()
                     dialog.dismiss()
@@ -1910,6 +1920,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var refreshLanguages: () -> Unit = {}
+    private var syncReadingOrder: (String) -> Unit = {}
 
     private fun buildForm() {
         loadingRow.visibility = View.GONE
@@ -4007,9 +4018,9 @@ class MainActivity : AppCompatActivity() {
                 btn.setOnClickListener {
                     AlertDialog.Builder(this)
                         .setTitle(lbl)
-                        .setItems(items.map { it.first }.toTypedArray()) { _, w ->
+                        .setItems(items.map { homeLabel(it.first) }.toTypedArray()) { _, w ->
                             saveVal(id, items[w].second)
-                            btn.text = selText(items[w].first)
+                            btn.text = selText(homeLabel(items[w].first))
                         }.show()
                 }
                 if (selected >= 0) values[id] = items[selected].second
@@ -4095,6 +4106,14 @@ class MainActivity : AppCompatActivity() {
                     val match = items.firstOrNull { it.second == v }
                     if (match != null) saveVal(id, match.second)
                     else if (items.isNotEmpty()) saveVal(id, items[0].second)
+                }
+                if (id == "manga_readord" || id == "readord") {
+                    syncReadingOrder = { target ->
+                        val order = bridge.callAttr("target_direction", target).toString()
+                        saveVal(id, order)
+                        syncRows()
+                    }
+                    syncReadingOrder(prefs.getString("target_lang", "fa") ?: "fa")
                 }
                 syncRows()
                 row.addView(listCol)

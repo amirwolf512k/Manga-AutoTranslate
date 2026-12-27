@@ -580,6 +580,20 @@ def home_data(ui):
     return dict(keys=KEYS, labels=LABELS, aliases=aliases, rtl=sorted(RTL))
 
 
+def option_labels(code, gpu_name=""):
+    """Translate the visible choices without changing API or saved values."""
+    words = dict(zip(KEYS, LABELS.get(code, LABELS["en"])))
+    fa = code == "fa"
+    numbers = ("8192", "16384", "32768", "65536")
+    digits = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+    tokens = [("خودکار (پیش‌فرض)" if fa else words["auto"], "auto")]
+    tokens.extend((n.translate(digits) if fa else n, n) for n in numbers)
+    tokens.append(("دلخواه" if fa else words["custom"], "custom"))
+    devices = [("auto (خودکار)" if fa else words["auto"], "auto"),
+               ("CPU", "cpu"), (f"GPU · {gpu_name}" if gpu_name else "GPU", "gpu")]
+    return tokens, devices
+
+
 def interface_data(ui, code, bundles=(), slots=None):
     """Build just the selected dictionary, shared by Gradio and native WebViews."""
     from .locales import EXTRA_KEYS, extra_labels
@@ -605,7 +619,31 @@ def interface_data(ui, code, bundles=(), slots=None):
         strings["آپلود فایل‌ها (چندتایی) — کلیک کن"] = words["upload"]
         strings["آپلود فونت — کلیک کن"] = words["font_upload"]
         strings["؟"] = "؟" if code in RTL else "?"
+        strings["— لاگ بعد از شروع ترجمه اینجا می‌آید —"] = words["log_ph"]
+    if code == "en":
+        strings.update({"📋 کپی لاگ": "📋 Copy log", "کپی لاگ": "Copy log",
+                        "⬇ دانلود لاگ": "⬇ Download log", "دانلود لاگ": "Download log"})
+        for key, text in {
+            "app.glossary_info": "Use the same translation for each saved name or term. New names are saved in glossary.json for future chapters.",
+            "app.brief_info": "Ask the model to summarize the story and character voices before translating. This uses one extra request.",
+        }.items():
+            if ui.get(key):
+                strings[ui[key]] = text
     upload = {
+        "فایل را اینجا رها کنید": ("drag", "فایل را اینجا رها کنید"),
+        "فایل را اینجا رها کن": ("drag", "فایل را اینجا رها کن"),
+        "فایل‌ها را اینجا رها کنید": ("drag", "فایل‌ها را اینجا رها کنید"),
+        "فایل را اینجا بکشید": ("drag", "فایل را اینجا بکشید"),
+        "فایل را اینجا بیندازید": ("drag", "فایل را اینجا بیندازید"),
+        "تصویر را اینجا رها کنید": ("drag", "تصویر را اینجا رها کنید"),
+        "برای آپلود کلیک کنید": ("click", "برای آپلود کلیک کنید"),
+        "برای آپلود کلیک کن": ("click", "برای آپلود کلیک کن"),
+        "برای بارگذاری کلیک کنید": ("click", "برای بارگذاری کلیک کنید"),
+        "یا": ("or", "یا"), "- یا -": ("or", "- یا -"),
+        "در حال آپلود...": ("loading", "در حال آپلود..."),
+        "در حال بارگذاری": ("loading", "در حال بارگذاری"),
+        "File upload": ("upload", "آپلود فایل"),
+        "Click to upload or drop files": ("click", "برای آپلود کلیک کنید"),
         "Drop File Here": ("drag", "فایل را اینجا رها کن"),
         "Drop Files Here": ("drag", "فایل‌ها را اینجا رها کن"),
         "Drop Image Here": ("drag", "تصویر را اینجا رها کن"),
@@ -665,6 +703,15 @@ function installLanguage(initial) {
     const prev=record[slot];
     const original=prev && prev.last===current?prev.src:current;
     let translated=translate(original);
+    // Gradio localizes the drop zone using the browser locale. Select the
+    // controls by role so a third browser language never leaks into the form.
+    if(!attr && original.trim() && !/^[-–—]+$/.test(original.trim()) && owner.closest('button[aria-dropeffect="copy"]')){
+      const separator=owner.querySelector(':scope > .or');
+      const key=owner.classList.contains('or')?'- or -':separator?
+        ((node.compareDocumentPosition(separator)&Node.DOCUMENT_POSITION_FOLLOWING)?
+          'Drop File Here':'Click to Upload'):null;
+      if(key && raw[key])translated=' '+raw[key]+' ';
+    }
     if(translated===current)return;
     record[slot]={src:original,last:translated};known.set(node,record);
     if(attr)node.setAttribute(attr,translated);
@@ -740,7 +787,7 @@ function installLanguage(initial) {
   window.mtApplyLocale(initial||{code:'fa',rtl:true,strings:{}});
   function ready(){
     const css=document.createElement('style');
-    css.textContent='html[dir=ltr] .gradio-container,html[dir=ltr] .steptitle,html[dir=ltr] .nav,html[dir=ltr] .gradio-container label,html[dir=ltr] .gradio-container .block,html[dir=ltr] .nk-say,html[dir=ltr] #nk2d-menu,html[dir=ltr] .rdr-bar,html[dir=ltr] #mtRtPanel,html[dir=ltr] #mtRtBar,html[dir=ltr] #mtRtInfo,html[dir=ltr] .nk-pill span{direction:ltr!important;text-align:start} #mtRtResults button div[dir],#mtRtManual{text-align:start!important} #mt_target_lang[data-flow]::after{content:attr(data-flow);direction:ltr;align-self:flex-end;font-size:12px;font-weight:600;opacity:.85} #nk2d-menu button,.nk-say{overflow-wrap:anywhere}';
+    css.textContent='html[dir=ltr] .gradio-container,html[dir=ltr] .steptitle,html[dir=ltr] .nav,html[dir=ltr] .gradio-container label,html[dir=ltr] .gradio-container .block,html[dir=ltr] .nk-say,html[dir=ltr] #nk2d-menu,html[dir=ltr] .rdr-bar,html[dir=ltr] #mtRtPanel,html[dir=ltr] #mtRtBar,html[dir=ltr] #mtRtInfo,html[dir=ltr] .nk-pill span{direction:ltr!important;text-align:start} #mtRtResults button div[dir],#mtRtManual{text-align:start!important} @media(max-width:600px){#mt_languages{flex-direction:column!important}#mt_languages>*{width:100%!important;min-width:0!important;flex-basis:auto!important}} #nk2d-menu button,.nk-say{overflow-wrap:anywhere}';
     document.head.append(css);
     attach(document.body);
     attach(document.querySelector('#mt_source_mount')?.shadowRoot);
@@ -767,12 +814,11 @@ def web_js(ui):
         const right=!key.includes('-latn') && (rtl.has(key) || rtl.has(key.split('-')[0]) ||
           /-arab|-hebr|(?:^| )(?:arabic|persian|hebrew|urdu)$|^[א-תء-ی]/.test(key));
         const dir=right?'rtl':'ltr';
-        const el=document.querySelector('#mt_target_lang');
-        if(el)el.dataset.flow=right?'RTL ←':'LTR →';
         try{
           localStorage.setItem('mt.target',target);
           localStorage.setItem('mt.targetDir',dir);
         }catch{}
+        return dir;
       };
       try{
         lang=localStorage.getItem('mt.ui')||lang;

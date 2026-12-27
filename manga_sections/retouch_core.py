@@ -389,7 +389,7 @@ class _Session:
                 ocr_langs=langs,
                 gpu=None, device_pref=cfg.get("device") or "auto",
                 clean_method=cfg.get("clean_method") or "lama-manga",
-                reading_order=str(cfg.get("reading_order") or "rtl"),
+                reading_order=cfg.get("reading_order") or None,
                 retouch_mode=True, target_lang=cfg.get("target_lang", "fa"),
             )
             if cfg.get("prompt_mode") is not None:

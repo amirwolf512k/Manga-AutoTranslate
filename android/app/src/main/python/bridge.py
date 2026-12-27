@@ -183,7 +183,62 @@ def _fix_input_ext(path):
         return path
 
 def interface_pack(ui):
-    return _langs.interface_json(manga_app.UI_TEXTS, ui, _bundles(), manga_app.SLOT_LABELS)
+    data = _langs.interface_data(manga_app.UI_TEXTS, ui, _bundles(), manga_app.SLOT_LABELS)
+    if data["code"] != "fa":
+        t = data["strings"]
+        words = dict(zip(_langs.KEYS, _langs.LABELS[data["code"]]))
+        # Native screens use the same labels as the source directory. Keep URLs,
+        # selected counts and filenames outside the translation dictionary.
+        t.update({
+            "فهرست آفلاین": "📁 " + t["سایت‌ها"],
+            "منابع و سایت‌ها": words["sources"],
+            "جست‌وجوی نام، زبان یا دامنه": t["جست‌وجو در اسم سایت…"],
+            "باز کردن در مرورگر داخلی": words["browser"],
+            "کپی لینک": words["copy"] + " URL",
+            "قرار دادن در ورودی": words["add"] + " URL",
+            "لینک کپی شد": t["کپی شد"],
+            "آدرس سایت مانهوا…": t["جستجو یا آدرس سایت…"],
+            "اول فصل را باز کن، بعد «شروع ضبط» را بزن": t["فصل"] + " → " + t["▶ شروع ضبط"],
+            "لینک این فصل‌ها برای پردازش محلی روی گوشی وارد فرم ترجمه می‌شود.": "URL → " + words["input"],
+            "افزودن به ورودی": words["add"] + " URL",
+            "اول یک سایت را باز کن": t["باز کردن سایت"],
+            "… در حال آماده‌سازی": t["در حال آماده‌سازی…"],
+            "هیچ عکسی ضبط نشد — فصل را باز کن و ورق بزن": "0 · " + t["عکس"] + " · " + t["تلاش دوباره"],
+            "هیچ عکسی ضبط نشد — صفحه فصل را باز کن و ورق بزن": "0 · " + t["عکس"] + " · " + t["تلاش دوباره"],
+            "فصلِ مانگاپلاس": "MANGA Plus · " + t["فصل"],
+            "موتور خودش عکس‌ها را از API رسمی می‌گیرد و رمزگشایی می‌کند": "MANGA Plus API → " + t["عکس"],
+            "روشِ استخراج را انتخاب کن": words["select"] + " · " + words["extract"],
+            "لینکِ فصل در فیلدِ ورودی می‌نشیند": t["فصل"] + " URL → " + words["input"],
+            "همان لینک — موتور عکس‌ها را می‌گیرد": "URL → " + words["download"],
+            "فقط لینک‌ها در فیلدِ ورودی می‌نشینند": "URL → " + words["input"],
+            "عکس‌ها همین‌جا دانلود و ذخیره می‌شوند": words["download"] + " · " + words["save"],
+            "هیچ پوشه‌ای انتخاب نشد": "📁 · " + words["none"],
+            "کلیک = انتخاب • نگه‌داشتن روی عکس = پیش‌نمایش کامل": "👆 " + words["select"] + " · ⏱ " + t["پیش‌نمایش"],
+            "… در حال بارگذاری": words["loading"],
+            "تصویر بارگذاری نشد — سایت اجازه‌ی نمایش مستقیم نمی‌دهد": t["پیش‌نمایش"] + " · " + t["خطا"],
+            "برای بستن لمس کن": words["close"],
+            "این سایت عکس‌ها را داخل مرورگر رمزگشایی می‌کند": t["درون صفحه (رمزگشایی‌شده)"],
+            "برای پایداری فقط ۴۰۰ لینکِ اول منتقل شد": "⚠ URL · " + t["حداکثر"] + " 400",
+            "… در حال دانلود": words["download"] + "…",
+            "… در حال آماده‌سازی صفحه (اسکرول خودکار)": words["page"] + " · " + words["loading"],
+            "هیچ عکسی دانلود نشد": words["download"] + " · 0",
+            "انصراف": t["لغو"],
+            "استخراج با لینک": words["extract"] + " · URL",
+            "استخراج با دانلود": words["extract"] + " · " + words["download"],
+            "برای سایت‌هایی که کپچا دارند: خودت وارد شو، فصل را باز کن و «🖼 استخراج عکس» را بزن — لینکِ عکس‌ها خودکار اینجا می‌آید.":
+                "CAPTCHA → " + t["فصل"] + " → " + words["extract"] + " → URL",
+        })
+        localized = {value: name for name, value in _langs.option_labels(ui)[0]}
+        for name, value in _langs.option_labels("fa")[0]:
+            t[name] = localized[value]
+        if ui == "en":
+            t.update({"فهرست آفلاین": "Offline directory", "افزودن به ورودی": "Add to input",
+                      "قرار دادن در ورودی": "Add to input", "استخراج با لینک": "Extract links",
+                      "استخراج با دانلود": "Download images", "کپی لینک": "Copy link",
+                      "اول فصل را باز کن، بعد «شروع ضبط» را بزن": "Open a chapter, then tap Start capture.",
+                      "▶ شروع ضبط": "▶ Start capture",
+                      "کلیک = انتخاب • نگه‌داشتن روی عکس = پیش‌نمایش کامل": "Tap to select, hold for a full preview."})
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
 
 def target_direction(target):
@@ -474,7 +529,7 @@ def manifest():
                 f.pop("choices_from", None)
             if f.get("id") in ("manga_api_base", "api_base"):
                 f["visible_if"] = {"field": "provider", "equals": "custom"}
-                f["label"] = "دامنهٔ API سفارشی (فقط برای custom — مثال: https://api.example.com/v1)"
+                f["label"] = manga_app.UI_TEXTS.get("app.api_base", f.get("label", ""))
             if f.get("id") in ("manga_gemini_mode", "gemini_mode",
                                "manga_aistudio_cookie", "aistudio_cookie"):
 
@@ -1407,7 +1462,7 @@ def _run(job):
                               or _cfg("api_base") or None) or None,
                     ocr_langs=langs, target_lang=p.get("target_lang", "fa"),
                     font_path=fp,
-                    reading_order=str(p.get("readord") or "rtl"),
+                    reading_order=str(p.get("readord") or _langs.direction(p.get("target_lang") or "fa")),
                     gpu=False if (p.get("force_cpu") and not p.get("clean_method")) else None,
                     clean_method=_clean_method_of(p),
                     two_pass_ocr=bool(p.get("two_pass", True)),
@@ -1843,7 +1898,7 @@ def _retouch_open_ctx():
     cfg = {"provider": prov, "api_key": keys, "api_base": base,
            "model": model, "temperature": temp, "top_p": top_p,
            "ocr_langs": langs, "font": font or "", "target_lang": p.get("target_lang", "fa"),
-           "reading_order": str(p.get("readord") or "rtl"),
+           "reading_order": str(p.get("readord") or _langs.direction(p.get("target_lang") or "fa")),
            "font_by_style": job.get("reader_fonts", {}),
            "active_tones": job.get("reader_tones"),
            "prompt_mode": _pmode,
