@@ -342,7 +342,11 @@ def _defaults(mf):
                 if _preset_map:
                     _mode_fid = ("manga_prompt_mode"
                                  if _fid.startswith("manga_") else "prompt_mode")
-                    f["value_if"] = {"field": _mode_fid, "values": _preset_map}
+                    f["value_if"] = {
+                        "field": _mode_fid, "values": _preset_map,
+                        "international": dict(_langs.DIALOGUE_RULES),
+                        "visible": _mg.visible_prompt_presets(),
+                    }
             elif _base == "readord":
                 cur = f.get("default")
                 if isinstance(cur, dict):

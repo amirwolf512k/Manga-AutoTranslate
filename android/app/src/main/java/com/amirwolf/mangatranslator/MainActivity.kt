@@ -1876,7 +1876,10 @@ class MainActivity : AppCompatActivity() {
                     }.create()
                 fun choose(code: String) {
                     prefs.edit().putString(key, code).apply()
-                    if (field == "targets") syncReadingOrder(code)
+                    if (field == "targets") {
+                        syncReadingOrder(code)
+                        refreshPrompt()
+                    }
                     updateHomeLanguage()
                     refreshLanguages()
                     dialog.dismiss()
@@ -1920,6 +1923,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var refreshLanguages: () -> Unit = {}
+    private var refreshPrompt: () -> Unit = {}
     private var syncReadingOrder: (String) -> Unit = {}
 
     private fun buildForm() {
@@ -3640,23 +3644,30 @@ class MainActivity : AppCompatActivity() {
                     val depId = vi.optString("field")
                     val vals = vi.optJSONObject("values")
                     if (depId.isNotBlank() && vals != null && vals.length() > 0) {
+                        val international = vi.optJSONObject("international")
+                        val visible = vi.optJSONObject("visible") ?: vals
                         fun applyValIf(initial: Boolean) {
                             val cur = (values[depId] ?: prefs.getString(depId, null))
-                                ?.toString() ?: ""
-                            if (!vals.has(cur)) return
-                            val mapped = vals.optString(cur)
-                            if (mapped.isEmpty()) return
+                                ?.toString() ?: if (international != null) "professional" else ""
+                            val preset = if (international != null &&
+                                prefs.getString("target_lang", "fa") != "fa") international else visible
+                            val mapped = preset.optString(cur)
+                            if (mapped.isBlank()) return
                             val curText = et.text.toString()
                             if (curText == mapped) return
-                            if (initial) {
-                                var isPreset = false
-                                for (k in vals.keys()) {
-                                    if (vals.optString(k) == curText) { isPreset = true; break }
+                            if ((initial || international != null) && curText.isNotBlank()) {
+                                // Only replace an automatic preset, including older stored defaults.
+                                val previous = curText.trim().replace("\r\n", "\n")
+                                val known = listOfNotNull(vals, visible, international).any { group ->
+                                    group.keys().asSequence().any { key ->
+                                        group.optString(key).trim().replace("\r\n", "\n") == previous
+                                    }
                                 }
-                                if (!(curText.isBlank() || isPreset)) return
+                                if (!known) return
                             }
                             et.setText(mapped)
                         }
+                        if (international != null) refreshPrompt = { applyValIf(false) }
                         applyValIf(true)
                         depListeners.getOrPut(depId) { mutableListOf() }
                             .add { applyValIf(false) }
