@@ -13023,6 +13023,15 @@ window.MT_RT = (function () {
                 if(e.data?.type!=='mtRestore'||e.data.proof!=='PROOF'||!initial)return;
                 initial=false;
                 const keys=e.data.keys, origin=e.origin;
+                let wasReading=false;
+                const reportReader=()=>{
+                  const open=!!document.getElementById('mangaReaderOverlay');
+                  if(open===wasReading)return;
+                  wasReading=open;
+                  parent.postMessage({type:'mtReading',open,proof:'PROOF'},origin);
+                };
+                new MutationObserver(reportReader).observe(document.body,{childList:true});
+                reportReader();
                 try{
                   let changed=false;
                   for(const k of keys){
@@ -18823,6 +18832,12 @@ window.__mangaAis = {
       if (!d) return;
       if (d.getElementById('mangaOvClose')) { injected = true; return; }
       const bar = d.querySelector('.bar') || d.body;
+      if (window.__mtCloudShell && bar!==d.body) {
+        bar.style.paddingRight="52px";
+        bar.style.minHeight="52px";
+        const title=bar.querySelector('.t');
+        if(title)title.style.minWidth="0";
+      }
       if (!bar) return;
       const b = d.createElement('button');
       b.type = 'button';

@@ -17,10 +17,14 @@ nav{flex-wrap:wrap;margin-bottom:18px}nav button{padding:7px 12px;font-size:14px
 .selected{border-color:#ff776c;background:#472c35}.muted{color:#c3c4d2;font-size:14px}.text{background:none;color:#ffaba2}
 #code{font:700 29px monospace;letter-spacing:3px;display:block;text-align:center;padding:16px;color:#ffaba2}
 #msg{min-height:25px;margin-bottom:18px;overflow-wrap:anywhere}#notice{color:#ffb6ab}
-#clock{font:600 36px monospace;text-align:center;color:#8ce4c1;margin:20px auto}
+#clock{font:600 30px monospace;text-align:center;color:#8ce4c1;margin:20px auto}
 #reader{position:fixed;inset:0;display:flex;flex-direction:column;background:#11121b}
-[hidden]{display:none!important}iframe{display:block;width:100%;flex:1;border:0}#bar{padding:4px 10px;display:flex;align-items:center;justify-content:space-between;font-size:14px}
-#warning:empty{display:none}#bar{flex-wrap:wrap;gap:3px}#bar button{font-size:12px;padding:4px 7px;min-height:34px}#remain{font-family:monospace;color:#8ce4c1}
+[hidden]{display:none!important}iframe{display:block;width:100%;flex:1;border:0}#bar{padding:3px 8px;display:flex;align-items:center;justify-content:space-between;font-size:12px}
+#warning:empty{display:none}#bar{flex-wrap:wrap;gap:3px}#bar button{font-size:12px;padding:2px 7px;min-height:30px}#remain{font:600 12px monospace;color:#8ce4c1}
+#reader.reading #bar,#reader:not(.reading) #dial{display:none}
+#dial{pointer-events:none;position:absolute;z-index:2;right:max(6px,env(safe-area-inset-right));top:max(5px,env(safe-area-inset-top));width:42px;height:42px;border-radius:50%;display:grid;place-items:center;
+background:radial-gradient(closest-side,#151820 89%,transparent 92%),conic-gradient(#8ce4c1 var(--left,100%),#383b45 0);
+font:600 10px/1 system-ui,sans-serif;font-variant-numeric:tabular-nums;color:#e3fff6}
 </style>
 <main>
 <header><span class="logo">漫</span><strong>Manga Cloud</strong></header>
@@ -36,7 +40,7 @@ nav{flex-wrap:wrap;margin-bottom:18px}nav button{padding:7px 12px;font-size:14px
 <div id="notice" role="alert"></div>
 </article>
 </main>
-<section id="reader" hidden><div id="bar"><button id="home">‹ حساب‌ها</button><button id="back">بازگشت به وب</button><button id="browser">مرورگر</button><span id="warning"></span><span id="remain" dir="ltr"></span></div></section>
+<section id="reader" hidden><div id="bar"><button id="home">‹ حساب‌ها</button><button id="back">بازگشت به وب</button><button id="browser">مرورگر</button><span id="warning"></span><span id="remain" dir="ltr"></span></div><span id="dial" dir="ltr" role="timer" aria-label="زمان باقی‌مانده"></span></section>
 <script>
 const $=id=>document.getElementById(id);
 const secret=location.hash.slice(1);
@@ -51,7 +55,7 @@ function showFrame(){
  const url=statusData.slots[slot].Endpoint.URL;
  if(!url)return;
  if(active!==slot||frame.src!==url+'/'){
-  frame?.remove();active=slot;frame=document.createElement('iframe');
+  $('reader').classList.remove('reading');frame?.remove();active=slot;frame=document.createElement('iframe');
   frame.setAttribute('sandbox','allow-forms allow-scripts allow-same-origin allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox');
   frame.referrerPolicy='no-referrer';frame.src=url;$('reader').append(frame)
  }
@@ -66,7 +70,10 @@ $('confirm').onclick=async()=>{
 };
 function clock(){
  const t=Math.max(0,(statusData?.slots[slot]?.Endpoint.Expires||0)-Math.floor(Date.now()/1000));
- $('remain').textContent=$('clock').textContent=[Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(n=>('0'+n).slice(-2)).join(':')
+ $('remain').textContent=$('clock').textContent=[Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(n=>('0'+n).slice(-2)).join(':');
+ const dial=$('dial');
+ dial.textContent=Math.floor(t/60)+':'+String(t%60).padStart(2,'0');
+ dial.style.setProperty('--left',Math.min(100,t/72)+'%')
 }
 function render(){
  const all=statusData.slots, a=all[slot],ready=!!a.Endpoint.URL;
@@ -111,7 +118,10 @@ addEventListener('message',async e=>{
  if(!frame||e.source!==frame.contentWindow||!a||e.origin!==a.Endpoint.URL||!d)return;
  const info={Slot:active,URL:e.origin};
  try{
-  if(d.type==='mtReady'){
+  if(d.type==='mtReading' && d.proof===a.Endpoint.Proof){
+   $('reader').classList.toggle('reading',d.open===true)
+  }else if(d.type==='mtReady'){
+   $('reader').classList.remove('reading');
    const data=await api('load',info);
    e.source.postMessage({type:'mtRestore',proof:a.Endpoint.Proof,keys:statusData.keys,data},e.origin)
   }else if(d.type==='mtSave')await api('save',{...info,Data:d.data});

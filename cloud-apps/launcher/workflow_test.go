@@ -174,3 +174,17 @@ func TestOnlyEnableWebOnDisabledFork(t *testing.T) {
 		t.Fatal("already enabled")
 	}
 }
+
+func TestClockUpgrade(t *testing.T) {
+	a := fakeCLI(t, `case "$*" in
+   *"PUT repos/me/custom/contents/"*"sha=`+beforeClockBlob+`"*) echo '{"commit":{"sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}';;
+   *"manga-cloud.yml?ref=aa"*) echo '{"sha":"`+beforeClockBlob+`"}';;
+   *"manga-cloud.yml?ref=bb"*) echo '{"content":"`+base64.StdEncoding.EncodeToString([]byte(previewTemplate))+`"}';;
+   *"/compare/"*) echo '{"status":"ahead","files":[{"filename":".github/workflows/manga-cloud.yml","status":"modified"}]}';;
+   *) exit 2 ;;
+ esac`)
+	rev, err := a.ensureBridge(context.Background(), "repos/me/custom", strings.Repeat("a", 40))
+	if err != nil || rev != strings.Repeat("b", 40) {
+		t.Fatal(err)
+	}
+}

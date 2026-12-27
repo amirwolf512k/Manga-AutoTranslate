@@ -114,19 +114,25 @@ func (a *account) prepareActions(ctx context.Context, repo string, personal bool
 }
 
 // Add a standalone dispatch-only workflow once to a known legacy fork.
-// Omitting the blob SHA makes GitHub reject updates to any existing file.
+// A create omits the blob SHA so GitHub rejects overwriting existing files.
 func (a *account) ensureBridge(ctx context.Context, repo, rev string) (string, error) {
 	if strings.EqualFold(repo, "repos/"+upstream) {
 		return "", access
 	}
-	if err := a.checkBridge(ctx, repo, rev); err != missing {
+	args := []string{"api", "-X", "PUT", repo + "/contents/" + bridgePath, "-f", "branch=main"}
+	switch err := a.checkBridge(ctx, repo, rev); err {
+	case missing:
+		a.say("افزودن گردش‌کار سازگاری به main فورک شخصی")
+	case upgradeBridge:
+		a.say("به‌روزرسانی گردش‌کار Cloud روی main")
+		args = append(args, "-f", "sha="+beforeClockBlob)
+	default:
 		return rev, err
 	}
-	a.say("افزودن گردش‌کار سازگاری به main فورک شخصی")
 	var result struct{ Commit struct{ SHA string } }
-	err := a.call(ctx, &result, "api", "-X", "PUT", repo+"/contents/"+bridgePath,
-		"-f", "branch=main", "-f", "message=Add Manga Cloud compatibility workflow",
+	args = append(args, "-f", "message=Set up Manga Cloud compatibility workflow",
 		"-f", "content="+base64.StdEncoding.EncodeToString([]byte(previewTemplate)))
+	err := a.call(ctx, &result, args...)
 	if err != nil {
 		return "", fmt.Errorf("افزودن گردش‌کار روی main انجام نشد. %w", err)
 	}

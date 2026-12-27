@@ -51,6 +51,7 @@ jobs:
           source = source.replace('fab.addEventListener("click", openBrowser);','window.__mtOpenBrowser = openBrowser;\n          fab.addEventListener("click", () => openBrowser());')
           source = source.replace('window.__mtCloudShell = ev.data.shell || true;','window.__mtCloudShell = ev.data.shell || true;\n                window.__mtAndroidShell = !!ev.data.android;')
           source = source.replace('if(window.MtAndroid&&window.MtAndroid.openSite)','if(window.__mtCloudShell && window.__mtOpenBrowser)return window.__mtOpenBrowser(url);\n    if(window.MtAndroid&&window.MtAndroid.openSite)')
+          source = source.replace("      const bar = d.querySelector('.bar') || d.body;",'      const bar = d.querySelector(\'.bar\') || d.body;\n      if (window.__mtCloudShell && bar!==d.body) {\n        bar.style.paddingRight="52px";\n        bar.style.minHeight="52px";\n        const title=bar.querySelector(\'.t\');\n        if(title)title.style.minWidth="0";\n      }')
           anchor = "    with gr.Blocks(title=APP_NAME, **blocks_kw) as demo:\n"
           if source.count(anchor) != 1:
               raise RuntimeError("Unsupported web application version")
@@ -75,6 +76,15 @@ jobs:
               if(e.data.type!=="mtRestore" || initialized)return;
               initialized=true;
               const {keys,data}=e.data, origin=e.origin;
+              let wasReading=false;
+              const reportReader=()=>{
+                const open=!!document.getElementById('mangaReaderOverlay');
+                if(open===wasReading)return;
+                wasReading=open;
+                parent.postMessage({type:'mtReading',open,proof:'PROOF'},origin);
+              };
+              new MutationObserver(reportReader).observe(document.body,{childList:true});
+              reportReader();
               try{
                 if(!sessionStorage.getItem("cloudLoaded") && Object.keys(data).length){
                   for(const k of keys)if(typeof data[k]==="string")localStorage.setItem(k,data[k]);
@@ -99,6 +109,7 @@ jobs:
           }""".replace("PROOF",os.environ["MANGA_CLOUD_PROOF"]))
           '''
           if "window.mtCloudReady=true;" in source:
+              source = source.replace('                const keys=e.data.keys, origin=e.origin;\n',"                const keys=e.data.keys, origin=e.origin;\n                let wasReading=false;\n                const reportReader=()=>{\n                  const open=!!document.getElementById('mangaReaderOverlay');\n                  if(open===wasReading)return;\n                  wasReading=open;\n                  parent.postMessage({type:'mtReading',open,proof:'PROOF'},origin);\n                };\n                new MutationObserver(reportReader).observe(document.body,{childList:true});\n                reportReader();\n")
               hook = "                if(e.data?.type==='mtChapterLinks'"
               source = source.replace(hook, "                if(e.data?.proof!=='PROOF')return;\n                if(e.data.type==='mtBack'){\n                  if(document.getElementById('mangaReaderOverlay'))window.__mangaCloseReader?.();\n                  else if(document.getElementById('mtWbrOv'))window.__mtCloseBrowser?.();\n                  else window.__mtCloseSources?.();\n                  return;\n                }\n                if(e.data.type==='mtBrowser'){\n                  if(!document.getElementById('mangaReaderOverlay'))window.__mtOpenBrowser?.();\n                  return;\n                }\n" + hook)
           else:

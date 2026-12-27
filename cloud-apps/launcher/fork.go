@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"regexp"
 	"strconv"
 	"strings"
@@ -152,10 +153,19 @@ func (a *account) selectFork(ctx context.Context, owner string) (string, error) 
 const bridgePath = ".github/workflows/manga-cloud.yml"
 const bridgeWorkflow = "/actions/workflows/manga-cloud.yml"
 
+// Exact GitHub blob of the pre-clock compatibility workflow. Only this
+// previous managed revision can be upgraded without touching user edits.
+const beforeClockBlob = "7bf6dd7dd62743317a0717f2402c009a784a9268"
+
+var upgradeBridge = errors.New("Cloud workflow upgrade available")
+
 func (a *account) checkBridge(ctx context.Context, repo, rev string) error {
 	var f sourceFile
 	if err := a.get(ctx, repo+"/contents/"+bridgePath+"?ref="+rev, &f); err != nil {
 		return err
+	}
+	if f.SHA == beforeClockBlob {
+		return upgradeBridge
 	}
 	raw, err := base64.StdEncoding.DecodeString(f.Content)
 	if err != nil || string(raw) != previewTemplate {
@@ -179,10 +189,13 @@ func (a *account) compareFork(ctx context.Context, repo, base, head string) (boo
 	if comp.Status == "behind" {
 		return true, nil
 	}
-	if (comp.Status != "ahead" && comp.Status != "diverged") || len(comp.Files) != 1 || comp.Files[0].Filename != bridgePath || comp.Files[0].Status != "added" {
+	if (comp.Status != "ahead" && comp.Status != "diverged") || len(comp.Files) != 1 || comp.Files[0].Filename != bridgePath || (comp.Files[0].Status != "added" && comp.Files[0].Status != "modified") {
 		return false, conflict
 	}
-	if err := a.checkBridge(ctx, repo, head); err != nil {
+	if comp.Files[0].Status == "modified" && a.checkBridge(ctx, repo, base) != upgradeBridge {
+		return false, conflict
+	}
+	if err := a.checkBridge(ctx, repo, head); err != nil && err != upgradeBridge {
 		return false, err
 	}
 	return comp.Status == "diverged", nil
