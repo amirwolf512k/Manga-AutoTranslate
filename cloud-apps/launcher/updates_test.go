@@ -13,7 +13,9 @@ import (
 
 func TestCloudPackages(t *testing.T) {
 	for _, c := range [][3]string{
-		{"android", "arm", "Android-universal.apk"}, {"windows", "386", "Windows-x86.zip"},
+		{"android", "arm", "Android-armeabi-v7a.apk"},
+		{"android", "arm64", "Android-arm64-v8a.apk"}, {"android", "386", "Android-x86.apk"},
+		{"android", "amd64", "Android-x86_64.apk"}, {"android", "other", "Android-universal.apk"}, {"windows", "386", "Windows-x86.zip"},
 		{"windows", "amd64", "Windows-x64.zip"}, {"linux", "amd64", "Linux-x64.tar.gz"},
 		{"linux", "arm", "Linux-armhf.tar.gz"}, {"linux", "arm64", "Linux-arm64.tar.gz"},
 	} {

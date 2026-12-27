@@ -24,6 +24,7 @@ var buildCode = "0"
 var buildName = "dev"
 
 const releaseBase = "https://github.com/" + upstream + "/releases/download/clouds/"
+const universalAPK = "MangaCloud-Android-universal.apk"
 const maxPackage = 240 << 20
 
 type packageInfo struct {
@@ -38,18 +39,24 @@ type manifest struct {
 type updateStatus struct {
 	Current, Version, State string
 	Percent                 int
+	Variant                 string
+	Size, UniversalSize     int64
 }
 type updater struct {
 	sync.Mutex
-	status  updateStatus
-	asset   packageInfo
-	dir     string
-	install sync.Mutex
+	status    updateStatus
+	asset     packageInfo
+	universal packageInfo
+	dir       string
+	install   sync.Mutex
 }
 
 func packageName(osName, arch string) string {
 	if osName == "android" {
-		return "MangaCloud-Android-universal.apk"
+		if abi := map[string]string{"arm64": "arm64-v8a", "arm": "armeabi-v7a", "386": "x86", "amd64": "x86_64"}[arch]; abi != "" {
+			return "MangaCloud-Android-" + abi + ".apk"
+		}
+		return universalAPK
 	}
 	if osName == "windows" {
 		if tag := map[string]string{"amd64": "x64", "386": "x86"}[arch]; tag != "" {
@@ -114,7 +121,7 @@ func (u *updater) view() updateStatus {
 	return s
 }
 
-func (u *updater) begin(download bool) {
+func (u *updater) begin(download, universal bool) {
 	u.Lock()
 	defer u.Unlock()
 	switch u.status.State {
@@ -132,7 +139,12 @@ func (u *updater) begin(download bool) {
 		}
 		u.status.State = "downloading"
 		u.status.Percent = 0
-		go u.download(name, u.asset)
+		asset := u.asset
+		if runtime.GOOS == "android" && (universal || u.status.Variant == "universal") && u.universal.Size > 0 {
+			name = universalAPK
+			asset = u.universal
+		}
+		go u.download(name, asset)
 	} else {
 		u.status = updateStatus{State: "checking"}
 		go u.check(name)
@@ -143,8 +155,8 @@ func (u *updater) check(name string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	result := updateStatus{State: "offline"}
-	var choice packageInfo
-	defer func() { u.Lock(); defer u.Unlock(); u.status = result; u.asset = choice }()
+	var choice, fallback packageInfo
+	defer func() { u.Lock(); defer u.Unlock(); u.status = result; u.asset = choice; u.universal = fallback }()
 	body, err := releaseFile(ctx, "cloud-update.json")
 	if err != nil {
 		return
@@ -156,6 +168,14 @@ func (u *updater) check(name string) {
 		return
 	}
 	current, _ := strconv.Atoi(buildCode)
+	if strings.HasPrefix(name, "MangaCloud-Android-") {
+		if f, newer, e := m.selectAsset(current, universalAPK); e == nil && newer {
+			fallback = f
+			if _, present := m.Assets[name]; !present {
+				name = universalAPK
+			}
+		}
+	}
 	asset, newer, err := m.selectAsset(current, name)
 	if err != nil {
 		return
@@ -165,6 +185,13 @@ func (u *updater) check(name string) {
 		result.State = "available"
 		result.Version = m.VersionName
 		choice = asset
+		result.Size = asset.Size
+		if strings.HasPrefix(name, "MangaCloud-Android-") {
+			result.Variant = strings.TrimSuffix(strings.TrimPrefix(name, "MangaCloud-Android-"), ".apk")
+			if name != universalAPK {
+				result.UniversalSize = fallback.Size
+			}
+		}
 	}
 }
 

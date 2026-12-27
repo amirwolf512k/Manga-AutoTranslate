@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// Only the six packaged distributions are supported. Never unpack arbitrary
+// Only the packaged desktop distributions are supported. Never unpack arbitrary
 // archive paths, links or user configurations into the application directory.
 func extractDesktop(file, stage, system string) ([]string, error) {
 	exe := ""

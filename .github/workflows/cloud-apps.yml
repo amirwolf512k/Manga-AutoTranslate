@@ -92,7 +92,7 @@ jobs:
         with:
           gradle-version: "8.10.2"
 
-      - name: Build Android cloud APK (release — universal)
+      - name: Build four Android Cloud APKs and Universal
         working-directory: cloud-apps/android
         run: |
           VC=$(sed -n 's/^versionCode=//p' "$GITHUB_WORKSPACE/VERSION" | tr -d '[:space:]')
@@ -101,8 +101,7 @@ jobs:
           gradle :app:assembleRelease \
             -PcloudVersionCode="$VC" -PcloudVersionName="$VN"
           mkdir -p "$GITHUB_WORKSPACE/dist"
-          cp app/build/outputs/apk/release/app-release-unsigned.apk \
-            "$GITHUB_WORKSPACE/dist/MangaCloud-Android-universal.apk"
+          python3 ../package_apks.py app/build/outputs/apk/release "$GITHUB_WORKSPACE/dist"
 
       - name: Sign and verify Android releases
         env:
@@ -209,7 +208,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$(find dist -type f | wc -l)" = 6
+          test "$(find dist -type f | wc -l)" = 10
           python3 cloud-apps/release_manifest.py VERSION dist > cloud-update.json
           if gh release view clouds --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload clouds dist/* --repo "$GITHUB_REPOSITORY" --clobber

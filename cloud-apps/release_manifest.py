@@ -7,7 +7,7 @@ import sys
 
 def build(version, directory):
     props = dict(line.strip().split("=", 1) for line in version.read_text().splitlines() if "=" in line)
-    names = ["MangaCloud-Android-universal.apk"]
+    names = [f"MangaCloud-Android-{abi}.apk" for abi in ("arm64-v8a", "armeabi-v7a", "x86", "x86_64", "universal")]
     names.extend(f"MangaCloud-Windows-{arch}.zip" for arch in ("x64", "x86"))
     names.extend(f"MangaCloud-Linux-{arch}.tar.gz" for arch in ("x64", "arm64", "armhf"))
     assets = {}

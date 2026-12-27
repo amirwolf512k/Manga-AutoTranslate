@@ -233,9 +233,9 @@ func (c *controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	v := a.view()
 	switch in.Op {
-	case "updateCheck", "updateDownload", "updateState":
+	case "updateCheck", "updateDownload", "updateUniversal", "updateState":
 		if in.Op != "updateState" {
-			c.updates.begin(in.Op == "updateDownload")
+			c.updates.begin(in.Op != "updateCheck", in.Op == "updateUniversal")
 		}
 		json.NewEncoder(w).Encode(c.updates.view())
 		return

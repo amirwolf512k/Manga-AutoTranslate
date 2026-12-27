@@ -49,6 +49,7 @@ font:600 10px/1 system-ui,sans-serif;font-variant-numeric:tabular-nums;color:#e3
 <section id="updates" hidden>
  <div class="line"><div><div id="upText" role="status"></div><span id="upVersion" dir="ltr"></span></div>
  <button id="upAction">بررسی آپدیت</button></div>
+ <label id="upChoice" hidden style="font-size:12px;color:#c3c4d2"><input type="checkbox" id="upAll"> دریافت نسخهٔ کامل <bdi id="upAllSize"></bdi></label>
  <progress id="upProgress" hidden max="100"></progress>
 </section>
 </main>
@@ -182,6 +183,12 @@ async function update(op){
  $('updates').classList.toggle('available',available||state==='ready');
  $('upText').textContent=words[state]||'مانگا کلود';
  $('upVersion').textContent=(u.Current||'')+(u.Version?' → '+u.Version:'');
+ const mb=n=>(n/1e6).toFixed(1)+' MB';
+ $('upChoice').hidden=!(available&&u.UniversalSize);
+ if(available&&u.Size){
+  $('upVersion').textContent+=' · '+(u.Variant||'')+' '+mb(u.Size);
+  $('upAllSize').textContent='Universal · '+mb(u.UniversalSize||0)
+ }
  $('upProgress').hidden=state!=='downloading';
  $('upProgress').value=u.Percent||0;
  $('upAction').disabled=busy;
@@ -194,7 +201,8 @@ async function update(op){
 }
 $('upAction').onclick=()=>{
  if(updateState==='ready'){location.href='mangacloud://install';return}
- update(updateState==='available'||updateState==='retry'?'updateDownload':'updateCheck')
+ const all=!$('upChoice').hidden && $('upAll').checked;
+ update(updateState==='available'||updateState==='retry'?(all?'updateUniversal':'updateDownload'):'updateCheck')
 };
 poll();setInterval(clock,1000);update('updateCheck');
 </script>
