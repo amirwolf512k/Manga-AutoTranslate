@@ -830,6 +830,7 @@ def web_js(ui):
           /-arab|-hebr|(?:^| )(?:arabic|persian|hebrew|urdu)$|^[א-תء-ی]/.test(key));
         const dir=right?'rtl':'ltr';
         try{
+          if(window.mtCloudSwitching)return dir;
           localStorage.setItem('mt.target',target);
           localStorage.setItem('mt.targetDir',dir);
         }catch{}
@@ -849,7 +850,7 @@ def web_js(ui):
 
 
 APPLY_LOCALE = """(packed,requested)=>{
-  if(!packed)return [];
+  if(!packed || window.mtCloudSwitching)return [];
   const data=JSON.parse(packed);
   if(data.code!==requested)return [];
   window.mtApplyLocale?.(data);

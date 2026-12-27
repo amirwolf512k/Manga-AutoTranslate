@@ -13012,6 +13012,8 @@ window.MT_RT = (function () {
                     }
                   }
                   if(changed&&!sessionStorage.getItem('mtCloudLoaded')){
+                    // Ignore outstanding first-load callbacks until the new page reads the restored settings.
+                    window.mtCloudSwitching=true;
                     sessionStorage.setItem('mtCloudLoaded','1');location.reload();return;
                   }
                   const save=()=>{
