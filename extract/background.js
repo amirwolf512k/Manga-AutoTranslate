@@ -64,7 +64,10 @@ async function ensurePageHook() {
 }
 ensurePageHook()
 try {
-  chrome.runtime.onInstalled.addListener(function () { ensurePageHook() })
+  chrome.runtime.onInstalled.addListener(function () {
+    chrome.storage.local.remove('chapterTarget')
+    ensurePageHook()
+  })
 } catch (err) {}
 
 function ensureRestore() {
@@ -360,11 +363,8 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
       if (!sender.tab || !Array.isArray(links) || !links.length || links.length > 30 ||
           !links.every(s => typeof s === 'string' && s.length <= 2048 && /^https?:/.test(s) &&
             new URL(s).origin === origin && !new URL(s).username && !new URL(s).password)) throw Error()
-      chrome.storage.local.get('chapterTarget').then(r=>{
-        const site = r.chapterTarget==='test' ? 'https://amirwolf512-test.hf.space/' :
-          r.chapterTarget==='pc' ? 'http://127.0.0.1:7860/' : 'https://amirwolf512-manga-autotranslate.hf.space/'
-        return chrome.tabs.create({url:site+'#imgs='+encodeURIComponent([...new Set(links)].join('\n'))})
-      })
+      const chapters = encodeURIComponent([...new Set(links)].join('\n'))
+      chrome.tabs.create({url: 'http://127.0.0.1:7860/#imgs=' + chapters})
         .then(()=>sendResponse({ok:true}),()=>sendResponse({ok:false}))
       return true
     } catch (_) { sendResponse({ok:false}); return }

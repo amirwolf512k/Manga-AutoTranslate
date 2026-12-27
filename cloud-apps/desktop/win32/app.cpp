@@ -31,7 +31,7 @@
 #endif
 
 static const WCHAR APP_URL[] =
-    L"https://amirwolf512-manga-autotranslate.hf.space/";
+    L"about:blank";
 static const WCHAR BROWSER_HOME[] = L"https://www.google.com";
 static const WCHAR MT_AIS_URL[] = L"https://aistudio.google.com/";
 static const WCHAR APP_TITLE[] =
