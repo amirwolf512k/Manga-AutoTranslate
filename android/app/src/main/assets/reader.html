@@ -2449,6 +2449,15 @@ window.MT_RT = (function () {
       z-index:93;display:grid;place-items:center;padding:0;cursor:pointer;touch-action:manipulation}
     .rt-fab svg{width:23px;height:23px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
     #mtRtFab{bottom:calc(90px + env(safe-area-inset-bottom));background:#285ac4}
+    #mtRtCompare{position:fixed;z-index:93;right:calc(max(15px,env(safe-area-inset-right)) + 57px);
+      bottom:calc(92px + env(safe-area-inset-bottom));direction:rtl;padding:3px;background:#111b2df5;
+      border:1px solid #ffffff44;box-shadow:0 3px 14px #0005;border-radius:24px}
+    #mtRtCompare:not([hidden]){display:flex}
+    #mtRtCompare button{min-width:49px;min-height:38px;border:0;border-radius:22px;cursor:pointer;
+      color:#e4ecfc;font:600 14px system-ui;background:transparent;touch-action:manipulation}
+    #mtRtCompare button[aria-pressed=true]{color:#102a31;background:#87ecd7}
+    #mtRtCompare[aria-busy=true] button[aria-pressed=true]{opacity:.64}
+    .mtRtOriginal{position:fixed;z-index:1;pointer-events:none;background-size:100% 100%;background-repeat:no-repeat}
     #mtRtFab[aria-pressed=true]{background:#067d69;box-shadow:0 0 0 3px #78ffcf7a}
     #mtRtRefresh{bottom:calc(30px + env(safe-area-inset-bottom))}
     #mtRtBar,#mtRtInfo{position:fixed;z-index:94;left:50%;transform:translateX(-50%);direction:rtl;
@@ -2458,7 +2467,8 @@ window.MT_RT = (function () {
     #mtRtBar select{color:#ecf2ff;background:#24324f;border:1px solid #91acdb70;border-radius:10px;padding:7px;
       font:inherit;max-width:min(40vw,300px);direction:ltr}
     #mtRtSend{background:#057559;color:#fff;border:1px solid #ffffff44;border-radius:10px;padding:5px 10px;font:inherit;cursor:pointer;touch-action:manipulation}
-    #mtRtInfo{bottom:calc(92px + env(safe-area-inset-bottom));max-width:calc(100vw - 155px);pointer-events:none}
+    #mtRtInfo{bottom:calc(150px + env(safe-area-inset-bottom));max-width:88vw;width:max-content;
+      overflow-wrap:anywhere;pointer-events:none;unicode-bidi:plaintext}
     #mtRtBox,.mtRtQBox{position:fixed;z-index:90;box-sizing:border-box;border:2px solid #52d8ff;border-radius:6px;
       background:#3c9eff26;pointer-events:none}
     #mtRtBox{box-shadow:0 0 0 1px #16325190,0 0 0 200vmax #0004}
@@ -2484,6 +2494,11 @@ window.MT_RT = (function () {
     btn.innerHTML='<svg viewBox="0 0 24 24"><path d="'+path+'"/></svg>'; return btn;
   }
   const pencil=fab('mtRtFab','انتخاب متن برای ترجمه','M15 5l4 4M4 16L17 3q1-1 2 0l2 2q1 1 0 2L8 20l-5 1z');
+  const compare=el('div','mtRtCompare',document.body,'مقایسهٔ تصویر اصلی و ترجمه');
+  compare.setAttribute('role','group'); compare.hidden=true;
+  const before=el('button','mtRtBefore',compare,'قبل از ترجمه · تصویر اصلی');
+  const after=el('button','mtRtAfter',compare,'بعد از ترجمه');
+  before.textContent='قبل'; after.textContent='بعد';
   const refresh=fab('mtRtRefresh','تازه‌سازی تصویر','M20 11a8 8 0 1 0-1.6 6M20 4v7h-7');
   const qlayer=el('div','mtRtQueueLayer'), bar=el('div','mtRtBar'), box=el('div','mtRtBox'), acts=el('div','mtRtActs');
   const info=el('div','mtRtInfo'); info.setAttribute('role','status');
@@ -2545,12 +2560,65 @@ window.MT_RT = (function () {
     if(!reply || !reply.ok) throw Error((reply||{}).error||'درخواست ناموفق بود');
     return reply;
   }
+  // Keep the live images (including Android's blob URLs) untouched. Only
+  // request visible originals and discard late replies from a previous view.
+  const previews=new Map();
+  function updateOriginals(){
+    s.frame=0;
+    const visible=new Set();
+    if(s.on && s.before) for(const im of images()){
+      const r=im.getBoundingClientRect();
+      if(!r.width || !r.height || r.bottom<=0 || r.top>=innerHeight ||
+         r.right<=0 || r.left>=innerWidth)continue;
+      visible.add(im);
+      let layer=previews.get(im);
+      if(!layer){
+        const part=android ? {i:indexOfImage(im)} : slot(im);
+        if(!android && part.page<0)continue;
+        layer=el('div',''); layer.className='mtRtOriginal';
+        layer.setAttribute('aria-hidden','true');
+        previews.set(im,layer);
+        api('original',{token:s.token,...part}).then(({jpeg})=>{
+          if(previews.get(im)!==layer)return;
+          layer.style.backgroundImage='url("data:image/jpeg;base64,'+jpeg+'")';
+          layer.ready=true;
+          compare.setAttribute('aria-busy',String([...previews.values()].some(p=>!p.ready)));
+        }).catch(err=>{
+          if(previews.get(im)!==layer)return;
+          showBefore(false); message(err.message);
+        });
+      }
+      Object.assign(layer.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});
+    }
+    for(const [im,layer] of previews){
+      if(!visible.has(im)){layer.remove();previews.delete(im);}
+    }
+    compare.setAttribute('aria-busy',String([...previews.values()].some(p=>!p.ready)));
+  }
+  function queueOriginals(){
+    if(s.before && !s.frame)s.frame=requestAnimationFrame(updateOriginals);
+  }
+  function showBefore(value){
+    s.before=value;
+    before.setAttribute('aria-pressed',String(value));
+    after.setAttribute('aria-pressed',String(!value));
+    if(s.frame)cancelAnimationFrame(s.frame);
+    updateOriginals();
+  }
+  before.onclick=()=>showBefore(true);
+  after.onclick=()=>showBefore(false);
+  document.addEventListener('load',queueOriginals,true);
+  document.addEventListener('scroll',queueOriginals,true);
+  window.addEventListener('resize',queueOriginals);
+  const sizeObserver=typeof ResizeObserver==='function' ? new ResizeObserver(queueOriginals) : null;
   function cancel(){ s.draw=s.sel=null; box.hidden=acts.hidden=true; }
   function clearBoxes(){ s.boxes=[]; paintBoxes(); status(); }
   function drawing(on){
     cancel(); if(!on) clearBoxes(); else paintBoxes();
-    s.on=on; bar.hidden=!on; pencil.setAttribute('aria-pressed',String(on));
+    s.on=on; compare.hidden=bar.hidden=!on; pencil.setAttribute('aria-pressed',String(on));
     document.documentElement.classList.toggle('rt-drawing',on);
+    if(sizeObserver){sizeObserver.disconnect();if(on && view())sizeObserver.observe(view());}
+    showBefore(on);
     status();
   }
   async function open(){
@@ -2564,7 +2632,7 @@ window.MT_RT = (function () {
       select.replaceChildren(new Option(result.cur||'مدل فعلی','__initial__'));
       for(const model of s.models) select.add(new Option(model.g ? model.label+' · '+model.g : model.label,model.v));
       s.choice=select.value;
-      drawing(true); schedule(); message('روی متن کادر بکشید · با + چند کادر را یکجا بفرستید');
+      drawing(true); schedule(); message('دور کل متن اصلی کادر بکشید · با «قبل» و «بعد» مقایسه کنید');
     } catch(err){ message(err.message); } finally {s.opening=false;}
   }
   pencil.onclick=open;
@@ -2614,6 +2682,7 @@ window.MT_RT = (function () {
     if(e.target.tagName!=='IMG')return;
     e.preventDefault(); e.stopPropagation(); cancel();
     const im=e.target;
+    if(s.before && !previews.get(im)?.ready)return message('تصویر اصلی در حال دریافت است');
     s.draw={im,id:e.pointerId,x:e.clientX,y:e.clientY,r:im.getBoundingClientRect()};
     try{im.setPointerCapture(e.pointerId);}catch(_){}
   },true);
@@ -2636,6 +2705,9 @@ window.MT_RT = (function () {
       const left=Math.max(d.left,r.left), top=Math.max(d.top,r.top);
       const w=Math.min(d.left+d.w,r.right)-left, h=Math.min(d.top+d.h,r.bottom)-top;
       if(w<=0 || h<=0)continue;
+      if(s.before && !previews.get(im)?.ready){
+        message('صبر کنید تا تصویر اصلی هر دو قسمت نمایش داده شود');return cancel();
+      }
       const area={fx:(left-r.left)/r.width,fy:(top-r.top)/r.height,fw:w/r.width,fh:h/r.height};
       if(android){
         for(const key of Object.keys(area)) area[key]=Math.round(area[key]*10000);
@@ -2698,6 +2770,7 @@ window.MT_RT = (function () {
         const ev=JSON.parse(line);
         if(ev.kind==='page')reload(ev);
         if(ev.kind!=='region')continue;
+        if(ev.phase==='translating' && ev.src)message(ev.src.slice(0,240));
         if(ev.phase==='rendered'||ev.phase==='error'){
           s.pending.delete(ev.rid);
           message(ev.phase==='rendered'?'ترجمه روی صفحه نشست ✓':ev.msg||'ترجمه ناموفق بود');

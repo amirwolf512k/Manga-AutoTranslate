@@ -1574,6 +1574,7 @@ class _MangaTranslatorBody_95:
         _page_of_src: Dict[str, int] = {}
         _page_status: Dict[int, str] = {}
         for page_i, f in enumerate(image_files):
+            _live_original(f, page_i + 1)
             _src_of_page[page_i] = f
             _page_of_src[f] = page_i
             _base_f = os.path.splitext(os.path.basename(f))[0]

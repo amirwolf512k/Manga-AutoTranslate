@@ -5283,7 +5283,7 @@ class MainActivity : AppCompatActivity() {
                                         out.toByteArray(Charsets.UTF_8)))
                             } else {
                                 val pj = org.json.JSONObject()
-                                if (op == "add") {
+                                if (op == "add" || op == "original") {
                                     pj.put("token", u.getQueryParameter("token") ?: "")
                                     val rawItems = u.getQueryParameter("items")
                                     fun buildItemObj(ii: Int, fx: Double, fy: Double, fw: Double, fh: Double): org.json.JSONObject? {

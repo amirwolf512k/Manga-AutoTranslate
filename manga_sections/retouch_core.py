@@ -1,6 +1,7 @@
 
 """Reader corrections. One worker per viewer, one provider call per ready batch."""
 from collections import deque
+import base64
 import secrets
 import json
 import os
@@ -111,10 +112,10 @@ def _rect_from_fractions_web(page_img, live_img, k, fx, fy, fw, fh, sliced=True)
     ry1 = int(max(0, round(y1 * sy)))
     ry2 = int(round(y2 * sy))
     ph, pw = page_img.shape[:2]
-    rx1 = max(0, min(pw - 8, rx1))
-    rx2 = max(rx1 + 8, min(pw, rx2))
-    ry1 = max(0, min(ph - 8, ry1))
-    ry2 = max(ry1 + 8, min(ph, ry2))
+    rx1 = max(0, min(pw - 1, rx1))
+    rx2 = max(rx1 + 1, min(pw, rx2))
+    ry1 = max(0, min(ph - 1, ry1))
+    ry2 = max(ry1 + 1, min(ph, ry2))
     return (rx1, ry1, rx2, ry2), scale
 
 
@@ -204,23 +205,73 @@ class _Session:
     def _out_page_android(self, page_path):
         j = self.ctx.get("job") or {}
         imgs = list(j.get("images") or [])
-        for p in imgs:
-            if p and os.path.abspath(str(p)) == os.path.abspath(str(page_path)):
-                return str(p), imgs.index(p) + 1
-        if page_path and os.path.isfile(str(page_path)):
-            return str(page_path), 0
+        path = os.path.abspath(page_path)
+        # During streaming the reader opens live pages before job.images exists.
+        match = re.fullmatch(r"live_(\d+)\.jpg", os.path.basename(path))
+        if match:
+            slot = int(match[1])
+            live = self._live_page(slot-1)
+            if live and os.path.abspath(live) == path:
+                return live, slot
+        for i, p in enumerate(imgs, 1):
+            if p and os.path.abspath(str(p)) == path:
+                # The output list can omit failed pages. Keep the actual slot.
+                match = re.match(r"^(\d{4,})_", os.path.basename(path))
+                return str(p), int(match[1]) if match else i
         return "", 0
 
-    def _slot_of_page(self, page_i):
+    def _original(self, page_i):
+        live = self._live_dir()
+        if live and page_i >= 0:
+            src = os.path.join(live, ".originals", "%04d.src" % (page_i+1))
+            if os.path.isfile(src):
+                image = self._imread(src)
+                if image is not None:
+                    return image
+        raise ValueError("اصل این صفحه موجود نیست. فصل را دوباره پردازش کنید.")
 
+    def original_preview(self, params):
+        """Return just the visible source slice. No client-supplied file reads."""
         if self.ctx.get("platform") == "android":
-            j = self.ctx.get("job") or {}
-            imgs = list(j.get("images") or [])
-            if 0 <= page_i < len(imgs):
-                return page_i + 1
-            return 0
-        return page_i + 1
-
+            path, slot = self._out_page_android(str(params.get("page") or ""))
+            page_i = slot-1
+        else:
+            page_i = _fint(params.get("page"), -1)
+            path = self._live_page(page_i) if page_i >= 0 else ""
+        if not path:
+            raise ValueError("صفحه پیدا نشد")
+        # A preview needs just the display dimensions, not a second bitmap.
+        try:
+            from PIL import Image
+            with Image.open(path) as display:
+                height = display.height
+        except (OSError, ImportError):
+            page = self._imread(path)
+            if page is None:
+                raise ValueError("صفحه پیدا نشد")
+            height = page.shape[0]
+        if self.ctx.get("platform") == "android":
+            start = _fint(params.get("y0"))
+            end = _fint(params.get("y1")) or height
+        elif params.get("sliced", True):
+            start = _fint(params.get("k")) * 2000
+            end = min(start + 2000, height)
+        else:
+            start, end = 0, height
+        if not 0 <= start < end <= height:
+            raise ValueError("برش تصویر معتبر نیست")
+        src = self._original(page_i)
+        h, w = src.shape[:2]
+        crop = src[round(start*h/height):round(end*h/height)]
+        cv2 = _cv2()
+        scale = min(1., 1000/w, 4096/max(1, len(crop)))
+        if scale < 1:
+            crop = cv2.resize(crop, (max(1, round(w*scale)), max(1, round(len(crop)*scale))),
+                              interpolation=cv2.INTER_AREA)
+        ok, data = cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        if not ok:
+            raise ValueError("نمایش تصویر اصلی ممکن نشد")
+        return {"ok": True, "jpeg": base64.b64encode(data).decode("ascii")}
 
     def _emit(self, obj):
         with self.event_lock:
@@ -446,23 +497,9 @@ class _Session:
         inst = self._engine()
 
 
-        by_page = {}
-        spanning = []
-        for it in batch:
-            if it.get("parts"):
-                spanning.append(it)
-                continue
-            pk = it["page_key"]
-            by_page.setdefault(pk, []).append(it)
-
+        # One gesture = one source crop and one translation, even on one page.
         page_states = []
-        for pk, items in by_page.items():
-            st = self._page_ocr_clean(inst, items)
-            if st is not None:
-                page_states.append(st)
-
-
-        for it in spanning:
+        for it in batch:
             try:
                 page_states.append(self._selection_state(inst, it))
             except Exception as exc:
@@ -496,7 +533,7 @@ class _Session:
         self._emit({"kind": "region", "rid": rid, "phase": "ocr"})
         crops, offsets = [], []
         width = height = 0
-        for part in item["parts"]:
+        for part in item.get("parts") or [item]:
             img = self._imread(part["page_path"])
             if img is None:
                 raise ValueError("تصویر صفحه در دسترس نیست")
@@ -509,19 +546,25 @@ class _Session:
                     img, live, part["k"], part["fx"], part["fy"],
                     part["fw"], part["fh"], part["sliced"])
             x, y, r, b = rect
-            width = width or r-x
-            h = max(1, round((b-y)*width/(r-x)))
+            # Map from output coordinates, but recognize at source resolution.
+            src = self._original(part["page_i"])
+            sy = src.shape[0] / img.shape[0]
+            sx = src.shape[1] / img.shape[1]
+            crop = src[round(y*sy):round(b*sy), round(x*sx):round(r*sx)]
+            if not crop.size:
+                raise ValueError("کادر انتخاب‌شده خالی است")
+            width = width or crop.shape[1]
+            h = max(1, round(crop.shape[0]*width/crop.shape[1]))
             if (height+h)*width > 16000000:
                 raise ValueError("ناحیهٔ کوچک‌تری انتخاب کنید")
-            crop = img[y:b, x:r]
-            if r-x != width:
+            if crop.shape[1] != width:
                 crop = _cv2().resize(crop, (width, h))
             crops.append(crop.copy())
             offsets.append((part, rect, height, height+h))
             height += h
-        canvas = _np().concatenate(crops, axis=0)
+        canvas = crops[0] if len(crops) == 1 else _np().concatenate(crops, axis=0)
         rect = (0, 0, width, height)
-        regs = self._ocr_region(inst, canvas, rect, one_balloon=True)
+        regs = self._ocr_region(inst, canvas, rect)
         if not regs:
             raise ValueError("متنی در این ناحیه پیدا نشد")
         self._emit({"kind": "region", "rid": rid, "phase": "translating",
@@ -529,118 +572,29 @@ class _Session:
         return {"img": canvas, "offsets": offsets,
                 "entries": [{"rid": rid, "rect": rect, "regions": regs}]}
 
-    def _page_ocr_clean(self, inst, items):
-        first = items[0]
-        page_path = first["page_path"]
-        page_i = first["page_i"]
-        live_path = first.get("live_path") or ""
-        img = self._imread(page_path)
-        if img is None:
-            for it in items:
-                self._emit({"kind": "region", "rid": it["rid"], "phase": "error",
-                            "msg": "صفحه پیدا نشد"})
-            return None
-        live_img = None
-        if live_path and os.path.isfile(live_path):
-            live_img = self._imread(live_path)
-        entries = []
-        for it in items:
-            rid = it["rid"]
-            try:
-                rect = it.get("rect")
-                if rect is None and it.get("from_live"):
-                    if live_img is None:
-                        self._emit({"kind": "region", "rid": rid,
-                                    "phase": "error",
-                                    "msg": "تصویر زندهٔ این صفحه در دسترس نیست"})
-                        entries.append({"rid": rid, "rect": None,
-                                        "regions": []})
-                        continue
-                    rect, _sc = _rect_from_fractions_web(
-                        img, live_img, it.get("k", 0),
-                        it.get("fx", 0), it.get("fy", 0),
-                        it.get("fw", 0), it.get("fh", 0), it.get("sliced", True))
-                self._emit({"kind": "region", "rid": rid, "phase": "ocr"})
-                regs = self._ocr_region(inst, img, rect)
-                if not regs:
-                    self._emit({"kind": "region", "rid": rid, "phase": "error",
-                                "msg": "متنی در این ناحیه پیدا نشد"})
-                    entries.append({"rid": rid, "rect": rect, "regions": []})
-                    continue
-                self._emit({"kind": "region", "rid": rid, "phase": "translating",
-                            "src": "\n".join(r.source_text for r in regs)})
-                entries.append({"rid": rid, "rect": rect, "regions": regs})
-            except Exception as e:
-                self._emit({"kind": "region", "rid": rid, "phase": "error",
-                            "msg": str(e)[:160]})
-        return {"page_i": page_i, "page_path": page_path,
-                "live_path": live_path, "img": img, "entries": entries,
-                "slices": first.get("slices") or []}
-
-    def _ocr_region(self, inst, img, rect, one_balloon=False):
-        m = _manga()
-        try:
-            h, w = img.shape[:2]
-            x0, y0, x1, y1 = map(int, rect)
-            rect = (max(0, x0), max(0, y0), min(w, x1), min(h, y1))
-            if rect[2] - rect[0] < 5 or rect[3] - rect[1] < 5:
-                return []
-            res = tuple(inst._ocr_crop(img, rect, page_cache={}))
-        except Exception:
+    def _ocr_region(self, inst, img, rect):
+        # The crop is already bounded by the gesture. Use the recognizer's
+        # complete reading order, even when per-line metadata is incomplete.
+        if min(img.shape[:2]) < 5:
             return []
-        try:
-            text, polys, angs, ltexts, blks = (res + ("", [], [], [], []))[:5]
-        except Exception:
+        text, polys = inst._ocr_crop(img, rect, page_cache={})[:2]
+        text = str(text or "").strip()
+        if not text or _looks_farsi(text) or polys is None:
             return []
-        if not polys or not str(text).strip():
-            return []
-        if not ltexts or len(ltexts) != len(polys):
-            ltexts = [text] + [""] * (len(polys) - 1)
-            blks = []
-        if one_balloon or not blks or len(blks) != len(polys):
-            blks = [0] * len(polys)
-        groups = {}
-        for i, b in enumerate(blks):
-            try:
-                bid = int(b)
-            except Exception:
-                bid = 0
-            groups.setdefault(bid, []).append(i)
         np = _np()
-        out = []
-        for bid, idxs in groups.items():
-            try:
-                pp = [np.asarray(polys[i], dtype=np.int32)
-                      for i in idxs if i < len(polys)]
-                pp = [p for p in pp if getattr(p, "size", 0) >= 6]
-                txt = " ".join(
-                    str(ltexts[i] or "").strip() for i in idxs
-                    if i < len(ltexts)).strip()
-                if not txt or not pp:
-                    continue
-                if _looks_farsi(txt):
-                    continue
-                xs = [float(p[:, 0].min()) for p in pp]
-                ys = [float(p[:, 1].min()) for p in pp]
-                xe = [float(p[:, 0].max()) for p in pp]
-                ye = [float(p[:, 1].max()) for p in pp]
-                x0, y0 = int(min(xs)), int(min(ys))
-                x1, y1 = int(max(xe)), int(max(ye))
-                r = m.TextRegion(
-                    id=1000 + bid,
-                    boxes=[pp[0]],
-                    source_text=txt,
-                    rect=(x0, y0, max(8, x1 - x0), max(8, y1 - y0)),
-                    angle=0.0,
-                    kind="dialogue",
-                    bubble_style="normal",
-                    det_class="text_bubble",
-                    ocr_polys=pp,
-                )
-                out.append(r)
-            except Exception:
-                continue
-        return out
+        pp = [np.asarray(p, dtype=np.int32).reshape(-1, 2)
+              for p in polys if np.size(p) >= 6]
+        if not pp:
+            return []
+        points = np.concatenate(pp)
+        x, y = map(int, points.min(axis=0))
+        right, bottom = map(int, points.max(axis=0))
+        return [_manga().TextRegion(
+            id=1000, boxes=[pp[0]], source_text=text,
+            rect=(x, y, max(8, right-x), max(8, bottom-y)),
+            angle=0.0, kind="dialogue", bubble_style="normal",
+            det_class="text_bubble", ocr_polys=pp,
+        )]
 
     def _translate_turn(self, inst, all_items):
         m = _manga()
@@ -747,32 +701,24 @@ class _Session:
         cleaned = inst.clean_image(img, regs)
         self.phase = "render"
         result = inst.render_translations(cleaned, regs, img)
-        rendered = img.copy()
-        rids = []
-        for ent in entries:
-            x, y, r, b = ent["rect"]
-            rendered[y:b, x:r] = result[y:b, x:r]
-            rids.append(ent["rid"])
         if self.closed:
             return
-        if "offsets" in st:
-            # Reload after earlier selections so each patch preserves the rest.
-            pages = {}
-            for part, rect, start, end in st["offsets"]:
-                path = part["page_path"]
-                if path not in pages:
-                    pages[path] = (part, self._imread(path))
-                page = pages[path][1]
-                x, y, r, b = rect
-                patch = rendered[start:end]
-                if patch.shape[:2] != (b-y, r-x):
-                    patch = _cv2().resize(patch, (r-x, b-y))
-                page[y:b, x:r] = patch
-            for part, page in pages.values():
-                self._store_page(inst, part, page)
-        else:
-            self._store_page(inst, st, rendered)
-        for rid in rids:
+        # Reload after earlier selections so each patch preserves the rest.
+        pages = {}
+        for part, rect, start, end in st["offsets"]:
+            path = part["page_path"]
+            if path not in pages:
+                pages[path] = (part, self._imread(path))
+            page = pages[path][1]
+            x, y, r, b = rect
+            patch = result[start:end]
+            if patch.shape[:2] != (b-y, r-x):
+                patch = _cv2().resize(patch, (r-x, b-y))
+            page[y:b, x:r] = patch
+        for part, page in pages.values():
+            self._store_page(inst, part, page)
+        for ent in entries:
+            rid = ent["rid"]
             self._emit({"kind": "region", "rid": rid, "phase": "rendered"})
 
     def _store_page(self, inst, st, rendered):
@@ -789,7 +735,7 @@ class _Session:
                 os.unlink(tmp)
 
 
-        slot = self._slot_of_page(st["page_i"])
+        slot = st["page_i"] + 1
         live_path = st.get("live_path") or ""
         live_dir = self._live_dir()
         updated_live = None
@@ -911,6 +857,8 @@ def api(op, params):
         sess = _get(tok)
         if sess is None:
             return {"ok": False, "error": "سشن یافت نشد — دوباره مداد را بزن"}
+        if op == "original":
+            return sess.original_preview(params)
         if op == "add":
             return _api_add(sess, params)
         if op == "model":
@@ -947,9 +895,9 @@ def _api_open(params):
 def _normalize_add_item(sess, params, platform):
     if platform == "android":
         page_path = str(params.get("page") or params.get("img") or "")
-        if not page_path or not os.path.isfile(page_path):
-            raise ValueError("صفحهٔ هدف پیدا نشد")
         out_path, page_i = sess._out_page_android(page_path)
+        if not out_path or page_i < 1 or not os.path.isfile(out_path):
+            raise ValueError("صفحهٔ هدف پیدا نشد")
         live_path = sess._live_page(page_i - 1) if page_i > 0 else ""
         img = sess._imread(out_path or page_path)
         if img is None:
@@ -964,10 +912,10 @@ def _normalize_add_item(sess, params, platform):
         x2 = (_fsj(params.get("fx")) + _fsj(params.get("fw"))) * w
         yy1 = y0 + _fsj(params.get("fy")) * sh
         yy2 = y0 + (_fsj(params.get("fy")) + _fsj(params.get("fh"))) * sh
-        x1 = int(max(0, min(w - 8, x1)))
-        x2 = int(min(w, max(x1 + 8, x2)))
-        yy1 = int(max(0, min(h - 8, yy1)))
-        yy2 = int(min(h, max(yy1 + 8, yy2)))
+        x1 = max(0, min(w-1, round(x1)))
+        x2 = min(w, max(x1+1, round(x2)))
+        yy1 = max(0, min(h-1, round(yy1)))
+        yy2 = min(h, max(yy1+1, round(yy2)))
         return {
             "rid": None, "page_key": "p%s" % out_path,
             "page_path": out_path or page_path,
@@ -976,6 +924,8 @@ def _normalize_add_item(sess, params, platform):
             "slices": _slices_of(params),
         }
     page_i = _fint(params.get("page"), -1)
+    if page_i < 0:
+        raise ValueError("صفحه پیدا نشد")
     live_path = sess._live_page(page_i)
     page_path = sess._out_page_web(page_i) or live_path
     if not page_path:

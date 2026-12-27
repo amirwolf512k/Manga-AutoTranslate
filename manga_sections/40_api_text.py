@@ -1847,6 +1847,32 @@ def _live_dump(src, dbg: bool = False, key: Optional[str] = None,
     except Exception:
         pass
 
+def _live_original(source: str, slot: int) -> None:
+    """Keep the exact pre-OCR strip with the live run, including resumed pages."""
+    live = (os.environ.get("MANGA_LIVE_DIR") or "").strip()
+    if not live:
+        return
+    import shutil
+    import uuid
+    folder = os.path.join(live, ".originals")
+    dest = os.path.join(folder, "%04d.src" % slot)
+    tmp = dest + "." + uuid.uuid4().hex
+    try:
+        os.makedirs(folder, exist_ok=True)
+        try:
+            os.link(source, tmp)
+        except (OSError, AttributeError):
+            shutil.copyfile(source, tmp)
+        os.replace(tmp, dest)
+    except OSError as exc:
+        print(f"[!] ذخیرهٔ اصل صفحهٔ {slot} برای مداد انجام نشد ({exc.errno})")
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
 def _live_page_dump(out_file: str, key: Optional[str] = None,
                     slot: Optional[int] = None) -> None:
     _live_dump(out_file, dbg=False, key=key, slot=slot)
