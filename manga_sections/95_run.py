@@ -194,7 +194,7 @@ class _MangaTranslatorBody_95:
                 "adaptive-strips-v2", self._ocr_cache_tag(), self._clean_model_signature(),
                 str(self._strip_target_height()),
                 str(APP_VER),
-                trans_sig or "-",
+                trans_sig or "-", getattr(self, "target_lang", "fa"),
                 ",".join(sorted(str(x) for x in (
                     getattr(self, "ocr_langs", None) or []))),
                 "%.3f" % float(getattr(self, "det_confidence", 0.16) or 0.16),
@@ -438,6 +438,10 @@ class _MangaTranslatorBody_95:
             self._cleanup_previous_artifacts(output_path, keep_outputs=False)
 
         cache_dir = MangaTranslator._cache_dir_for(output_path)
+        # Web and Android already use language-specific filenames. Isolate CLI resumes too.
+        suffix = _langs.suffix(getattr(self, "target_lang", "fa"))
+        if suffix and not cache_dir.endswith(suffix + ".cache"):
+            cache_dir = cache_dir[:-6] + suffix + ".cache"
         if not resume:
             shutil.rmtree(cache_dir, ignore_errors=True)
 
@@ -1300,10 +1304,12 @@ class _MangaTranslatorBody_95:
         _state_path = os.path.join(cache_dir, "state.json")
         _sig_prev = ""
         _fake_prev = None
+        _target_changed = False
         try:
             with open(_state_path, encoding="utf-8") as _fh:
                 _st_j = json.load(_fh) or {}
             _sig_prev = str(_st_j.get("trans_sig") or "")
+            _target_changed = _st_j.get("target", "fa") != getattr(self, "target_lang", "fa")
             _fake_prev = _st_j.get("fake")
             if _fake_prev is not None:
                 _fake_prev = bool(_fake_prev)
@@ -1318,7 +1324,7 @@ class _MangaTranslatorBody_95:
         _fake_toggled = (_fake_prev is not None
                          and _fake_prev != bool(getattr(self, "fake_translate", False)))
         _fresh_translate = (bool(getattr(self, "translate_retranslate", False))
-                            or _fake_toggled)
+                            or _fake_toggled or _target_changed)
         if _fake_toggled:
             print("[*] حالتِ تست عوض شد — ترجمه‌ها با حالتِ تازه از نو "
                   "ساخته میشوند (استخراج/پاکسازی از کش می‌ماند).")
@@ -1371,7 +1377,7 @@ class _MangaTranslatorBody_95:
         if (_sig_cur and not getattr(self, "clean_only", False)):
             try:
                 with open(_state_path, "w", encoding="utf-8") as _fh:
-                    json.dump({"trans_sig": _sig_cur,
+                    json.dump({"trans_sig": _sig_cur, "target": getattr(self, "target_lang", "fa"),
                                "fake": bool(getattr(self, "fake_translate", False)),
                                "ts": int(time.time())}, _fh)
             except Exception:
@@ -3296,6 +3302,12 @@ class _MangaTranslatorBody_95:
             pass
 
         text_rgb, stroke_rgb = self._pick_text_and_stroke(image, original_image, region)
+        if getattr(self, "target_lang", "fa") != "fa":
+            preferred = (getattr(self, "font_by_style", {}) or {}).get(style)
+            region._review_size = _langs.draw_text(
+                draw, (x + pad, y + pad, box_w, box_h), region.translated_text,
+                self.target_lang, preferred, max_font, text_rgb, stroke_rgb, self.font_path)
+            return
         level = self._level_dialogue(region)
         if level:
             margin = max(2, round(min(w, h) * .045))

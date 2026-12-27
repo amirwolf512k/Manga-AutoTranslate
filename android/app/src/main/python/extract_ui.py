@@ -439,6 +439,9 @@ def extract(path_or_source, is_source=False):
 
         if kind in _WIDGETS:
             fid = _lit(kw.get("elem_id")) or _assign_name(stack) or ("f%d" % node.lineno)
+            # Android builds the two searchable language selectors natively.
+            if fid in ("mt_ui_lang", "mt_target_lang"):
+                continue
             if tag and not str(fid).endswith("_" + tag):
                 fid = "%s_%s" % (fid, tag)
             label = _str_of(kw.get("label"), env_snap) or ""

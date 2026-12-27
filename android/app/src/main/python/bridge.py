@@ -15,6 +15,7 @@ except Exception:
 from extract_ui import extract
 
 import manga_app
+from manga_sections import languages as _langs
 
 def _manga():
     global manga
@@ -532,6 +533,8 @@ def manifest():
         _defaults(mf)
     except Exception:
         traceback.print_exc()
+    mf["languages"] = dict(_langs.home_data(manga_app.UI_TEXTS),
+                           interface=_langs.choices(True), targets=_langs.choices())
     _MF_CACHE["mf"] = mf
     try:
         mf["aistudio_supported"] = _ais_ok
@@ -733,7 +736,7 @@ def start_job(params_json, files_dir):
             p["fmt"] = "PDF"
         ext = "pdf" if fmt == "PDF" else fmt.lower()
         _stem = _out_stem_from_src(p.get("src") or p.get("url") or "")
-        out_file = os.path.join(out, (_stem or "manga") + "." + ext)
+        out_file = os.path.join(out, (_stem or "manga") + _langs.suffix(_langs.normalize(p.get("target_lang"))) + "." + ext)
         job = {
             "done": False, "log": "آماده‌سازی…", "error": None,
             "out_file": None, "images": [], "debug_images": [],
@@ -826,7 +829,7 @@ def trans_sig_check(params_json, files_dir):
         ext = "pdf" if fmt == "PDF" else fmt.lower()
         _stem = _out_stem_from_src(p.get("src") or p.get("url") or "")
         out_file = os.path.join(files_dir, "work", "out",
-                                (_stem or "manga") + "." + ext)
+                                (_stem or "manga") + _langs.suffix(_langs.normalize(p.get("target_lang"))) + "." + ext)
         _cdf = getattr(manga_app, "_cache_dir_for", None)
         cache_dir = (_cdf(out_file) if _cdf else out_file + ".cache")
         _sigf = getattr(manga_app, "_trans_sig_of", None)
@@ -1331,7 +1334,7 @@ def _run(job):
                     _files_dir = str(job.get("files_dir")
                                      or os.environ.get("MANGA_FILES_DIR")
                                      or os.getcwd())
-                    _glos_dir = os.path.join(_files_dir, "glossary")
+                    _glos_dir = os.path.join(_files_dir, "glossary" + _langs.suffix(_langs.normalize(p.get("target_lang"))))
                     os.makedirs(_glos_dir, exist_ok=True)
                     _guser = os.path.join(_glos_dir, "glossary_user.txt")
                     _learned = os.path.join(_glos_dir, "glossary.json")
@@ -1381,7 +1384,7 @@ def _run(job):
                     model_name=(str(p.get("model") or "").strip() or None),
                     api_base=(str(p.get("api_base") or "").strip()
                               or _cfg("api_base") or None) or None,
-                    ocr_langs=langs,
+                    ocr_langs=langs, target_lang=p.get("target_lang", "fa"),
                     font_path=fp,
                     reading_order=str(p.get("readord") or "rtl"),
                     gpu=False if (p.get("force_cpu") and not p.get("clean_method")) else None,
@@ -1820,7 +1823,7 @@ def _retouch_open_ctx():
     _pmode, _instr = _prompt_params(p)
     cfg = {"provider": prov, "api_key": keys, "api_base": base,
            "model": model, "temperature": temp, "top_p": top_p,
-           "ocr_langs": langs, "font": font or "",
+           "ocr_langs": langs, "font": font or "", "target_lang": p.get("target_lang", "fa"),
            "reading_order": str(p.get("readord") or "rtl"),
            "font_by_style": job.get("reader_fonts", {}),
            "active_tones": job.get("reader_tones"),

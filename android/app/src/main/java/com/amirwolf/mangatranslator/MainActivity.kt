@@ -1764,12 +1764,130 @@ class MainActivity : AppCompatActivity() {
         return ""
     }
 
+    private var homeLanguages = JSONObject()
+    private val labelKeys = HashMap<String, Int>()
+    private val originalLabels = java.util.WeakHashMap<TextView, Pair<String, String>>()
+    private val labelPrefix = Regex("^[^\\p{L}\\p{N}]+")
+    private fun labelKey(s: String) = s.replace(labelPrefix, "").trim()
+
+    private fun homeLabel(text: String): String {
+        val idx = labelKeys[labelKey(text)] ?: return text
+        val code = prefs.getString("ui_lang", "fa") ?: "fa"
+        return homeLanguages.optJSONObject("labels")?.optJSONArray(code)?.optString(idx, text) ?: text
+    }
+
+    private fun updateHomeLanguage() {
+        val code = prefs.getString("ui_lang", "fa") ?: "fa"
+        val rtl = homeLanguages.getJSONArray("rtl")
+        val dir = if ((0 until rtl.length()).any { rtl.getString(it) == code })
+            View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        mainScroll.layoutDirection = dir
+        mainScroll.getChildAt(0).layoutDirection = dir
+        fun translate(v: View) {
+            if (v is ViewGroup) {
+                for (i in 0 until v.childCount) translate(v.getChildAt(i))
+            } else if (v is TextView && v !is EditText && v !== logBox) {
+                val current = v.text.toString()
+                val saved = originalLabels[v]
+                val src = if (saved != null && saved.second == current) saved.first else current
+                if (labelKeys.containsKey(labelKey(src))) {
+                    val localized = homeLabel(src)
+                    originalLabels[v] = src to localized
+                    if (current != localized) v.text = localized
+                }
+            }
+        }
+        translate(mainScroll)
+    }
+
+    private fun addLanguages(data: JSONObject) {
+        homeLanguages = data
+        val keys = data.getJSONArray("keys")
+        val indices = (0 until keys.length()).associateBy { keys.getString(it) }
+        val aliases = data.getJSONObject("aliases")
+        aliases.keys().forEach { s ->
+            indices[aliases.getString(s)]?.let { labelKeys[labelKey(s)] = it }
+        }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        formBox.addView(row)
+        fun option(key: String, field: String, title: String): () -> Unit {
+            val choices = data.getJSONArray(field)
+            val items = (0 until choices.length()).map {
+                val pair = choices.getJSONArray(it)
+                pair.getString(0) to pair.getString(1)
+            }
+            val btn = Button(this).apply {
+                setTextColor(TXT)
+                background = rounded(CARD, 14, 1)
+                isAllCaps = false
+                textSize = 13f
+                setPadding(dp(6), dp(10), dp(6), dp(10))
+            }
+            row.addView(btn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { setMargins(dp(2), dp(8), dp(2), 0) })
+            btn.setOnClickListener {
+                val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                val search = EditText(this).apply {
+                    hint = if (field == "targets") homeLabel("زبان را انتخاب کن یا نام زبان دیگری بنویس") else "🔎"
+                    setSingleLine()
+                }
+                val list = android.widget.ListView(this)
+                box.addView(search)
+                box.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(328)))
+                val dialog = AlertDialog.Builder(this).setTitle(homeLabel(title)).setView(box)
+                    .setNegativeButton(android.R.string.cancel, null).apply {
+                        if (field == "targets") setPositiveButton(android.R.string.ok, null)
+                    }.create()
+                fun choose(code: String) {
+                    prefs.edit().putString(key, code).apply()
+                    updateHomeLanguage()
+                    refreshLanguages()
+                    dialog.dismiss()
+                }
+                fun filter(query: String) {
+                    val results = items.filter { it.first.contains(query, true) || it.second.contains(query, true) }
+                    list.adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_list_item_1,
+                        results.map { it.first })
+                    list.setOnItemClickListener { _, _, i, _ -> choose(results[i].second) }
+                }
+                search.addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun afterTextChanged(s: android.text.Editable?) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                        filter(s.toString().trim())
+                    }
+                })
+                filter("")
+                dialog.show()
+                if (field == "targets") dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                    val raw = search.text.toString().trim()
+                    val exact = items.firstOrNull { it.first.equals(raw, true) || it.second.equals(raw, true) }
+                    if (exact != null) choose(exact.second)
+                    else if (raw.matches(Regex("[\\p{L}][\\p{L}\\p{M} '’()‌-]{0,63}"))) choose(raw)
+                    else search.error = search.hint
+                }
+            }
+            return {
+                val saved = prefs.getString(key, "fa") ?: "fa"
+                val name = items.firstOrNull { it.second == saved }?.first?.substringBefore(" · ") ?: saved
+                btn.text = homeLabel(title) + "\n" + name + " ▾"
+            }
+        }
+        val language = option("ui_lang", "interface", "🌐 زبان رابط / Interface language")
+        val target = option("target_lang", "targets", "زبان خروجی / Translation language")
+        refreshLanguages = { language(); target() }
+        refreshLanguages()
+    }
+
+    private var refreshLanguages: () -> Unit = {}
+
     private fun buildForm() {
         loadingRow.visibility = View.GONE
         try {
             val mf = JSONObject(bridge.callAttr("manifest").toString())
             manifestAppVer = mf.optString("app_ver", "")
             aisSupported = mf.optBoolean("aistudio_supported", false)
+            mf.optJSONObject("languages")?.let { addLanguages(it) }
             val sections = mf.getJSONArray("sections")
             var step = 0
             for (s in 0 until sections.length()) {
@@ -1853,6 +1971,7 @@ class MainActivity : AppCompatActivity() {
             }
             formReady = true
             refreshProviderBtn()
+            if (homeLanguages.has("rtl")) updateHomeLanguage()
         } catch (e: Exception) {
             loadingRow.visibility = View.GONE
             setLog("❌ ساخت فرم:\n" + (e.message ?: e.toString()))
@@ -4226,6 +4345,7 @@ class MainActivity : AppCompatActivity() {
         } else modelPickRaw)
         map.put("ml", mlJson())
         map.put("api_base", firstNonEmpty(o, "manga_api_base", "api_base") ?: "")
+        map.put("target_lang", prefs.getString("target_lang", "fa"))
         map.put("ocr_lang", firstNonEmpty(o, "manga_ocr_lang", "ocr_lang") ?: "en")
         map.put("ocr_engine", firstNonEmpty(o, "ocr_engine")
             ?: prefs.getString("ocr_engine", null) ?: "")
@@ -4337,7 +4457,7 @@ class MainActivity : AppCompatActivity() {
         if (cancelPending) return
         cancelPending = true
         runBtn.isEnabled = false
-        runBtn.text = "⏳ در حال توقف…"
+        runBtn.text = homeLabel("⏳ در حال توقف…")
         runBtn.background = rounded(Color.parseColor("#241009"), 14, 2, MUT)
         setLog(logBox.text.toString() + "\n⏹ درخواست لغو ثبت شد — توقف فوری…")
         Thread {
@@ -4422,7 +4542,7 @@ class MainActivity : AppCompatActivity() {
             Thread { deleteAllMangaLogsInDownloads() }.start()
 
             runBtn.isEnabled = true
-            runBtn.text = "⏹  لغو ترجمه"
+            runBtn.text = homeLabel("⏹  لغو ترجمه")
             runBtn.setTextColor(Color.WHITE)
             runBtn.background = rounded(Color.parseColor("#3a1210"), 14, 2, ACC)
             acquireKeepAwake()
@@ -4482,7 +4602,7 @@ class MainActivity : AppCompatActivity() {
         jobRunning = false
         cancelPending = false
         runBtn.isEnabled = true
-        runBtn.text = "🚀  شروع ترجمه"
+        runBtn.text = homeLabel("🚀  شروع ترجمه")
         runBtn.setTextColor(Color.WHITE)
         runBtn.background = gradBtn()
         releaseKeepAwake()
@@ -4541,7 +4661,7 @@ class MainActivity : AppCompatActivity() {
                         !cancelPending) {
                         cancelPending = true
                         runBtn.isEnabled = false
-                        runBtn.text = "⏳ در حال توقف…"
+                        runBtn.text = homeLabel("⏳ در حال توقف…")
                     }
                     if (s.optBoolean("done")) {
                         if (s.optBoolean("cancelled")) {

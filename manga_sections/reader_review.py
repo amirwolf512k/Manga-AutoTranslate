@@ -64,11 +64,11 @@ def mark_residue(original, cleaned, regions):
                 break
 
 
-def issues(src, fa, font=0, width=0, residue=False, failed=False):
+def issues(src, fa, font=0, width=0, residue=False, failed=False, target="fa"):
     flags = []
     if not fa and any(c.isalpha() for c in src):
         flags.append("بدون ترجمه")
-    if fa and (re.search(r"[A-Za-z]{3,}|[ぁ-ヿ一-鿿가-힣]{2,}", fa)
+    if fa and ((target == "fa" and re.search(r"[A-Za-z]{3,}|[ぁ-ヿ一-鿿가-힣]{2,}", fa))
                or (src.casefold() == fa.casefold() and any(c.isalpha() for c in src))):
         flags.append("متن اصلی")
     if width and 0 < font < width / 52:
@@ -92,7 +92,8 @@ def rows_for(regions, width, height):
         if w < 1 or h < 1 or y >= height:
             continue
         flags = issues(src, fa, getattr(r, "_review_size", 0), width,
-                       getattr(r, "_review_residue", False), getattr(r, "_review_failed", False))
+                       getattr(r, "_review_residue", False), getattr(r, "_review_failed", False),
+                       getattr(r, "_target_lang", "fa"))
         rows.append(dict(src=src, fa=fa, flags=flags, box=[x/width, y/height, w/width, h/height]))
     return rows
 

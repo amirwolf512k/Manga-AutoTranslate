@@ -521,7 +521,9 @@ class MangaTranslator:
         glossary_path: Optional[str] = None,
         story_brief: bool = False,
         retouch_mode: bool = False,
+        target_lang: str = "fa",
     ):
+        self.target_lang = _langs.normalize(target_lang)
         self.retouch_mode = bool(retouch_mode)
         self.fake_translate = bool(fake_translate)
         self.clean_only = bool(clean_only)

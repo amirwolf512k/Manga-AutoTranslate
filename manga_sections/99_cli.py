@@ -41,6 +41,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
     p.add_argument("--font-explosion", default=None, help="[قدیمی] → shout")
     p.add_argument("--font-sfx", default=None, help="[قدیمی] → comedy_shout")
+    p.add_argument("--target-lang", default="fa", help="Output language code or name")
     p.add_argument("--ocr-lang", nargs="+", default=["en"],
                    help="زبان‌های OCR. en | ko en | ja en")
     p.add_argument("--model", default=None,
@@ -292,6 +293,7 @@ def main():
         api_key=unique_keys or ["ollama"],
         provider=provider,
         ocr_langs=args.ocr_lang,
+        target_lang=args.target_lang,
         model_name=args.model,
         api_base=args.api_base,
         font_path=args.font,

@@ -637,6 +637,7 @@ class _MangaTranslatorBody_90:
             _rboxes = {}
 
         for region in regions:
+            region._target_lang = getattr(self, "target_lang", "fa")
             if not region.translated_text:
                 continue
             if id(region) in _skip_echo:
@@ -666,7 +667,7 @@ class _MangaTranslatorBody_90:
                     print(f"  [+] ناحیه {region.id} در تلاشِ دوم رندر شد.")
                 except Exception:
                     pass
-                if not _done:
+                if not _done and region._target_lang == "fa":
                     try:
                         self._render_one_region_fallback(
                             pil_img, draw, image, original_image, region)

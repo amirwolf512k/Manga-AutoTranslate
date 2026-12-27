@@ -40,7 +40,7 @@ class _MangaTranslatorBody_80:
         except Exception:
             _jp = False
         return mt_system_instruction(
-            japanese=_jp,
+            japanese=_jp, target_lang=getattr(self, "target_lang", "fa"),
             uncensored=not bool(getattr(self, "safety_settings", False)))
 
     def _get_plain_system_instruction(self) -> str:
@@ -49,7 +49,7 @@ class _MangaTranslatorBody_80:
         except Exception:
             _jp = False
         return mt_plain_system_instruction(
-            japanese=_jp,
+            japanese=_jp, target_lang=getattr(self, "target_lang", "fa"),
             uncensored=not bool(getattr(self, "safety_settings", False)))
 
     @staticmethod
@@ -160,7 +160,10 @@ class _MangaTranslatorBody_80:
         return bool(PROMO_RE.search(text) or DOMAIN_RE.search(text))
 
     @staticmethod
-    def _cleanup_translation(t: str) -> str:
+    def _cleanup_translation(t: str, target_lang="fa") -> str:
+        if t and target_lang != "fa":
+            t = t.replace("\\n", "\n").replace("\\r", "").replace("\\t", " ").strip()
+            return t.replace("?", "؟") if target_lang.split("-")[0] in ("ar", "ur", "ps") else t
 
         if not t:
             return t
@@ -455,7 +458,7 @@ class _MangaTranslatorBody_80:
                         if id(_cand) not in done:
                             reg = _cand
                 if reg is not None:
-                    reg.translated_text = self._cleanup_translation(fa)
+                    reg.translated_text = self._cleanup_translation(fa, getattr(self, "target_lang", "fa"))
                     done.add(id(reg))
                     used_items.add(i)
                     applied += 1
@@ -470,7 +473,7 @@ class _MangaTranslatorBody_80:
                             and "censor" not in _src_hint.lower():
                         _censored += 1
                         continue
-                    r.translated_text = self._cleanup_translation(fa)
+                    r.translated_text = self._cleanup_translation(fa, getattr(self, "target_lang", "fa"))
                     done.add(id(r))
                     applied += 1
         if _censored:
@@ -873,7 +876,7 @@ class _MangaTranslatorBody_80:
                     pass
             config_args["response_mime_type"] = "application/json"
             if not getattr(self, "_g_schema_off", False):
-                config_args["response_schema"] = MT_JSON_SCHEMA
+                config_args["response_schema"] = _langs.schema(MT_JSON_SCHEMA, getattr(self, "target_lang", "fa"))
             if getattr(self, "deep_thinking", True):
                 try:
                     _think = "low" if getattr(self, "retouch_mode", False) else "high"
@@ -991,9 +994,9 @@ class _MangaTranslatorBody_80:
     _AIS_OUT_CONTRACT = (
         "\r\n\r\nOUTPUT CONTRACT (MANDATORY — reply with ONE raw JSON array only, "
         "one object per input page, same order):\r\n"
-        '[{"filename": "p1", "translations": [{"id": 1, "fa": "متنِ فارسی"}]}]\r\n'
+        '[{"filename": "p1", "translations": [{"id": 1, "fa": "…"}]}]\r\n'
         "Keys are exactly filename/translations/id/fa; every input id appears "
-        "exactly once with its exact id; fa holds ONLY the Persian translation; "
+        "exactly once with its exact id; fa holds ONLY the requested translation; "
         "no other keys, no markdown, no comments, no explanations.\r\n"
     )
 
@@ -1853,6 +1856,8 @@ class _MangaTranslatorBody_80:
                 return "ok"
 
     def _style_retry_bookish(self, regions) -> bool:
+        if getattr(self, "target_lang", "fa") != "fa":
+            return False
 
 
 
@@ -1974,6 +1979,8 @@ class _MangaTranslatorBody_80:
         return out
 
     def _dub_review_pass(self, regions) -> set:
+        if getattr(self, "target_lang", "fa") != "fa":
+            return set()
         rewritten: set = set()
         if not self._dub_review_enabled():
             return rewritten
@@ -2081,6 +2088,9 @@ class _MangaTranslatorBody_80:
             print(f"[!] خواندن واژه‌نامه ناموفق ({e})")
 
     def set_glossary_output_dir(self, out_dir: str) -> None:
+        if out_dir and getattr(self, "target_lang", "fa") != "fa":
+            out_dir = os.path.join(out_dir, "lang" + _langs.suffix(self.target_lang))
+            os.makedirs(out_dir, exist_ok=True)
         self._glossary_out_dir = out_dir or ""
         auto = os.path.join(self._glossary_out_dir, "glossary.json")
         if not (self.glossary_path and os.path.isfile(self.glossary_path)) \
@@ -2166,7 +2176,7 @@ class _MangaTranslatorBody_80:
         return (
             "\r\n\r\nGLOSSARY (mandatory):\r\n"
             "These equivalents are final — use exactly these forms in all "
-            "translations and never change their Persian spelling:\r\n"
+            "translations and never change their spelling:\r\n"
             f"{lines}\r\n"
         )
 
@@ -2180,6 +2190,8 @@ class _MangaTranslatorBody_80:
         )
 
     def _build_chapter_brief(self, corpus: List[str]) -> None:
+        if getattr(self, "target_lang", "fa") != "fa":
+            return None
         if not getattr(self, "story_brief_enabled", False) or self._chapter_brief:
             return
         texts = [t for t in corpus if t and len(t.strip()) > 2][:400]
@@ -2293,6 +2305,11 @@ class _MangaTranslatorBody_80:
                 "این فکر تستی است و داخل حباب ابری رندر می‌شود.",
                 "متن تستی برای حباب گفت‌وگوی عادی.",
             ]
+            if getattr(self, "target_lang", "fa") != "fa":
+                from manga_sections.locales import KEYS, LABELS
+                labels = LABELS.get(self.target_lang) or LABELS.get(self.target_lang.split("-")[0])
+                samples = ([labels[KEYS.index(k)] for k in ("fake_test", "outHint", "ready", "reviewHint")]
+                           if labels else [_langs.LANGUAGES.get(self.target_lang, [self.target_lang])[-1]])
             styles = ["normal", "normal", "normal", "normal", "shout", "whisper", "thought", "normal"]
             for i, r in enumerate(regions):
                 r.source_text = self._fix_ocr_text(uncensor_swears(r.source_text or ""))
@@ -2528,7 +2545,7 @@ class _MangaTranslatorBody_80:
             _sref = self._style_ref_samples()
             _ctx = (self._glossary_prompt_block() + self._brief_prompt_block())
             _out = mt_user_prompt(rules, pages, _jp, style_ref=_sref,
-                                  context=_ctx)
+                                  context=_ctx, target_lang=getattr(self, "target_lang", "fa"))
             try:
                 _n_dlg = sum(len(p.get("dialogues") or []) for p in pages)
                 print(f"    [*] پرامپت: {len(_out):,} نویسه "
@@ -2751,7 +2768,8 @@ class _MangaTranslatorBody_80:
 
 
                 try:
-                    self._print_style_halves(regions)
+                    if getattr(self, "target_lang", "fa") == "fa":
+                        self._print_style_halves(regions)
                 except Exception:
                     pass
                 if once:
@@ -3385,6 +3403,7 @@ class _MangaTranslatorBody_80:
                 pages, region_page = self._mt_pages_payload(_missing_u)
                 p_batch = mt_user_prompt(
                     _rules0, pages, _jp0, style_ref=self._style_ref_samples(),
+                    target_lang=getattr(self, "target_lang", "fa"),
                     context=self._glossary_prompt_block() + self._brief_prompt_block())
                 if _round == 1:
                     print(f"    {_total_missing} حبابِ بدونِ ترجمه — نجاتِ دسته‌ای "

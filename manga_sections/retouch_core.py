@@ -11,7 +11,7 @@ import re
 import threading
 import time
 
-APP_VER = "1.14.574"
+APP_VER = "1.14.639"
 BATCH_WINDOW = 0.32
 SESSION_TTL = 3600
 
@@ -390,7 +390,7 @@ class _Session:
                 gpu=None, device_pref=cfg.get("device") or "auto",
                 clean_method=cfg.get("clean_method") or "lama-manga",
                 reading_order=str(cfg.get("reading_order") or "rtl"),
-                retouch_mode=True,
+                retouch_mode=True, target_lang=cfg.get("target_lang", "fa"),
             )
             if cfg.get("prompt_mode") is not None:
                 kw["prompt_mode"] = str(cfg.get("prompt_mode") or "professional")
@@ -701,12 +701,12 @@ class _Session:
         try:
             prompt = m.mt_user_prompt(
                 rules or "", pages, japanese=_jp, style_ref=_sref or None,
-                context=self.context)
+                context=self.context, target_lang=getattr(inst, "target_lang", "fa"))
         except Exception:
             prompt = json.dumps([["p1", payload]])
         sys_i = ""
         try:
-            sys_i = m.mt_system_instruction(japanese=_jp, uncensored=_uncens)
+            sys_i = m.mt_system_instruction(japanese=_jp, uncensored=_uncens, target_lang=getattr(inst, "target_lang", "fa"))
         except Exception:
             sys_i = ""
 
@@ -812,7 +812,7 @@ class _Session:
             if part is st["offsets"][0][0]:
                 r = regs[0]
                 flags = review.issues(r.source_text, r.translated_text,
-                                      getattr(r, "_review_size", 0), width)
+                                      getattr(r, "_review_size", 0), width, target=getattr(r, "_target_lang", "fa"))
                 rows.append(dict(box=[x,y,right-x,bottom-y], src=r.source_text,
                                  fa=r.translated_text, flags=flags))
             data["rows"] = sorted(rows, key=lambda row: row["box"][1])

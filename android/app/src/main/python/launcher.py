@@ -166,6 +166,8 @@ def _update_engine_sections(upd_dir, engine_ver, bundled_ver):
         _log("MANIFEST خالی بود — بخشها دستنخورده ماندند.")
         return
     names = [os.path.basename(n) for n in names]
+    if _cmp_ver(engine_ver, "1.14.639") >= 0:
+        names.extend(["reader_review.py", "languages.py", "locales.py"])
     os.makedirs(sec_dir, exist_ok=True)
     staged = []
     for n in names:

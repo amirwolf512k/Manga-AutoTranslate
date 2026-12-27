@@ -17,11 +17,14 @@ $mirrors = @(
     "https://gh-proxy.com/raw.githubusercontent.com/$Repo/main/",
     "https://cdn.jsdelivr.net/gh/$Repo@main/"
 )
-$appFiles = 'manga.py', 'manga_app.py', 'manga_sections/retouch_core.py', 'requirements.txt', 'VERSION'
+$appFiles = 'manga.py', 'manga_app.py', 'manga_sections/retouch_core.py', 'manga_sections/reader_review.py', 'manga_sections/languages.py', 'manga_sections/locales.py', 'requirements.txt', 'VERSION'
 $mark = @{
     'manga.py'        = 'APP_VER'
     'manga_app.py'    = 'def run_web'
     'manga_sections/retouch_core.py' = 'def retouch_api'
+    'manga_sections/reader_review.py' = 'def rows_for'
+    'manga_sections/languages.py' = 'def target_name'
+    'manga_sections/locales.py' = 'LANGUAGES ='
     'requirements.txt' = 'numpy'
     'VERSION'         = 'versionCode'
 }

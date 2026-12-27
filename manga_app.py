@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.638"
+APP_VER = "1.14.639"
 
 
 
@@ -1607,6 +1607,7 @@ def _load_ui_texts():
             pass
         return {}
 
+from manga_sections import languages as _langs
 UI_TEXTS = _load_ui_texts()
 
 def TX(k, d=None):
@@ -2597,7 +2598,7 @@ def download_fonts(log=print) -> int:
 
 GITHUB_RAW_BASE = ("https://raw.githubusercontent.com/"
                    "amirwolf5122/Manga-AutoTranslate/main/")
-UPDATE_FILES = ("manga.py", "manga_app.py", "manga_sections/retouch_core.py", "manga_sections/reader_review.py", "Manga.bat", "manga.sh")
+UPDATE_FILES = ("manga.py", "manga_app.py", "manga_sections/retouch_core.py", "manga_sections/reader_review.py", "manga_sections/languages.py", "manga_sections/locales.py", "Manga.bat", "manga.sh")
 UPDATE_INTERVAL_S = 30 * 60
 UPD_DIR = os.path.join(WORK_DIR, "updates")
 
@@ -3193,12 +3194,13 @@ def run_cli_interactive():
         print("❌ فونت فارسی پیدا نشد — fonts/ را آماده کنید.")
         return
 
-    base = smart_output_base(src)
+    target = _langs.normalize(input("🌐 زبان خروجی / Target language [fa]: "))
+    base = smart_output_base(src) + _langs.suffix(target)
     out_v = os.path.join(OUT_DIR, base + ext)
     os.makedirs(OUT_DIR, exist_ok=True)
 
     cmd = [sys.executable, MANGA_PY, "-i", src, "-o", out_v, "--font", font_v,
-           "--provider", provider,
+           "--provider", provider, "--target-lang", target,
            "--workers", str(int(cfg.get("workers", 2))),
            "--bubbles-per-request", str(int(cfg.get("bubbles", 6))),
            "--api-timeout", str(int(cfg.get("timeout", 40))),
@@ -12978,6 +12980,19 @@ window.MT_RT = (function () {
 """
         )
 
+        with gr.Row(elem_id="mt_languages"):
+            ui_lang = gr.Dropdown(choices=_langs.choices(interface=True), value="fa",
+                                  label="🌐 زبان رابط / Interface language", filterable=True,
+                                  elem_id="mt_ui_lang")
+            target_lang = gr.Dropdown(choices=_langs.choices(), value="fa",
+                                      label="زبان خروجی / Translation language",
+                                      info="زبان را انتخاب کن یا نام زبان دیگری بنویس",
+                                      filterable=True, allow_custom_value=True, elem_id="mt_target_lang")
+        demo.load(None, [ui_lang, target_lang], [ui_lang, target_lang], js=_langs.web_js(UI_TEXTS))
+        ui_lang.change(None, [ui_lang], None, js="v=>{window.mtSetLanguage?.(v);return []}")
+        target_lang.change(None, [target_lang], None,
+                           js="v=>{try{localStorage.setItem('mt.target',v||'fa')}catch{}return []}")
+
         bore_banner = gr.HTML(_bore_banner_value(), elem_id="mt_bore_banner")
 
         with gr.Group(elem_classes=["stepcard"]):
@@ -15600,7 +15615,7 @@ window.__mangaAis = {
                             thinking_v, safety_v, max_tokens_v, max_tokens_custom_v,
                             models_v,
                             glossary_text_v, story_brief_v,
-                            gemini_mode_v="gemini-key",
+                            gemini_mode_v="gemini-key", target_lang_v="fa",
                             *tone_args):
             _t_prep = time.time()
             _eff_prov0 = _effective_provider(provider_v, gemini_mode_v)
@@ -15802,7 +15817,11 @@ window.__mangaAis = {
                 out_fmt_v = "PDF"
             ext = {"PDF": ".pdf", "ZIP": ".zip", "HTML": ".html",
                    "PSD": ".psd"}[out_fmt_v]
-            base = multi_base or smart_output_base(str(src))
+            try:
+                target_lang_v = _langs.normalize(target_lang_v)
+            except ValueError as exc:
+                return _pack("🚀  شروع ترجمه", str(exc))
+            base = (multi_base or smart_output_base(str(src))) + _langs.suffix(target_lang_v)
             user_out_dir = os.path.join(OUT_DIR, sid[:12])
             os.makedirs(user_out_dir, exist_ok=True)
             _prev_src = ""
@@ -16059,10 +16078,10 @@ window.__mangaAis = {
                 with open(instr_path, "w", encoding="utf-8") as _inf:
                     _inf.write(instr_text + "\n")
                 cmd += ["--instruction", instr_path]
-            cmd += ["--prompt-mode", sanitize_prompt_mode(prompt_mode_v)]
+            cmd += ["--prompt-mode", sanitize_prompt_mode(prompt_mode_v), "--target-lang", target_lang_v]
             _glos_txt = str(glossary_text_v or "").strip()
             try:
-                _glos_dir = os.path.join(WORK_DIR, "glossary")
+                _glos_dir = os.path.join(WORK_DIR, "glossary" + _langs.suffix(target_lang_v))
                 os.makedirs(_glos_dir, exist_ok=True)
                 _glos_path = os.path.join(_glos_dir, "glossary_user.txt")
                 _learned = os.path.join(_glos_dir, "glossary.json")
@@ -16183,7 +16202,7 @@ window.__mangaAis = {
                     "provider": prov_s, "api_base": str(api_base_v or ""),
                     "model": (_model_str(_mstr) or _model_str(model_v)).split(",")[0],
                     "api_key": str(api_keys_v or ""), "font": str(font_v or ""),
-                    "ocr_langs": str(ocr_lang_v or "en").split(),
+                    "ocr_langs": str(ocr_lang_v or "en").split(), "target_lang": target_lang_v,
                     "reading_order": str(readord_v or "rtl"),
                     "prompt_mode": sanitize_prompt_mode(prompt_mode_v),
                     "instruction_text": str(prompt_body_v or "").strip(),
@@ -17476,15 +17495,19 @@ window.__mangaAis = {
         except Exception:
             pass
 
-        def _prompt_preview_update(mode_v, prov_v, mdl_v, gm_v="gemini-key"):
+        def _prompt_preview_update(mode_v, prov_v, mdl_v, gm_v, language, current):
+            if is_custom_instruction(current):
+                return gr.update()
+            if language and language != "fa":
+                return gr.update(value="")
             try:
                 return gr.update(value=resolve_prompt_preview(
                     mode_v, _effective_provider(prov_v, gm_v), mdl_v, None))
             except Exception as e:
                 return gr.update(value=f"خطا در پیش‌نمایش پرامپت: {e}")
         try:
-            _pp_inputs = [prompt_mode, provider, model, gemini_mode]
-            for _pp_comp in (prompt_mode, provider, model, gemini_mode):
+            _pp_inputs = [prompt_mode, provider, model, gemini_mode, target_lang, prompt_preview_body]
+            for _pp_comp in _pp_inputs[:-1]:
                 _pp_comp.change(
                     _prompt_preview_update, inputs=_pp_inputs,
                     outputs=[prompt_preview_body],
@@ -17505,7 +17528,7 @@ window.__mangaAis = {
                     aistudio_active,
                     deep_thinking, safety_settings, max_tokens, max_tokens_custom,
                     custom_models_state,
-                    glossary_text, story_brief, gemini_mode,
+                    glossary_text, story_brief, gemini_mode, target_lang,
                 ] + tone_uploads + tone_enables,
             outputs=[session_id, sid_box, run_btn, log_box, dl_btn, btn_view, result_group, viewer_html, html_state,
                      dl_btn_debug, btn_view_debug, debug_row, html_debug_state,
@@ -19165,7 +19188,7 @@ try { window.__mangaUpdateProg('', ''); } catch (e) {}
 
         gr.Markdown(
             "<div style='text-align:center; opacity:.45; margin-top:16px'>"
-            f"مانگا مترجم PRO v{APP_VER} · RT-DETR + Gemini/… + LaMa-Manga · اجرا روی CPU</div>"
+            f"<span class='mt-brand'>مانگا مترجم</span> PRO v{APP_VER} · RT-DETR + Gemini/… + LaMa-Manga · CPU</div>"
         )
 
         gr.HTML(

@@ -41,6 +41,9 @@ files = {
     "manga.py": b"APP_VER",
     "manga_app.py": b"def run_web",
     "manga_sections/retouch_core.py": b"def retouch_api",
+    "manga_sections/reader_review.py": b"def rows_for",
+    "manga_sections/languages.py": b"def target_name",
+    "manga_sections/locales.py": b"LANGUAGES =",
     "requirements.txt": b"numpy",
     "VERSION": b"versionCode",
 }

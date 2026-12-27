@@ -81,6 +81,23 @@ class SingleStream(unittest.TestCase):
     def page(i):
         return json.dumps({'filename': f'p{i+1}', 'translations': [{'id': 1, 'fa': f'صفحه {i} کجاست؟'}]})
 
+    def test_language_is_part_of_the_same_stream(self):
+        for code, language, text in [("ja", "Japanese", "次のページは？"),
+                                     ("ar", "Arabic", "أين الصفحة؟"),
+                                     ("en", "English", "All good?")]:
+            self.requests.clear()
+            self.tr.target_lang = code
+            self.rows[0].translated_text = ""
+            self.reply = [json.dumps([{"filename": "p1", "translations": [{"id": 1, "fa": text}]}])]
+            self.tr.translate_regions(self.rows[:1])
+            self.assertEqual(len(self.requests), 1)
+            path, body = self.requests[0]
+            self.assertIn("streamGenerateContent", path)
+            self.assertIn(language, str(body["systemInstruction"]))
+            self.assertIn(language, str(body["contents"]))
+            self.assertNotIn("فارسی", str(body))
+            self.assertEqual(self.rows[0].translated_text, text)
+
     def test_long_chapter_one_stream(self):
         self.reply = ['[' + self.page(0), ',' + ','.join(map(self.page, range(1,100))) + ']']
         self.tr.translate_regions(self.rows)

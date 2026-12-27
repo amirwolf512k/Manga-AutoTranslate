@@ -17,6 +17,16 @@
 
 ---
 
+## 🌐 Languages | زبان‌ها
+
+Choose **Interface language** at the top to change the home screen. **Translation language** sets the language of the chapter and pencil corrections. Search by native or English name, or enter another language or dialect. **OCR** refers to the language in the original images. Translation quality depends on your model. If the device has no suitable font, upload a compatible TTF or OTF.
+
+از بالای صفحه، **زبان رابط** و **زبان خروجی** را جدا انتخاب کنید. در کادر خروجی می‌توانید نام زبان یا گویش دلخواه را هم بنویسید. زبان OCR را مطابق متن تصاویر اصلی تنظیم کنید. اگر حروف نمایش داده نشد، فونت سازگار با زبان مقصد را در بخش فونت‌ها بارگذاری کنید.
+
+```sh
+python manga.py -i chapter.zip -o chapter.pdf --ocr-lang en --target-lang ja --font fonts/Amiri-Regular.ttf
+```
+
 ## 🖼️ نمونه خروجی
 
 <table>

@@ -3,7 +3,7 @@
 from __future__ import annotations
 import time as _time_t0
 _T0_IMPORT = _time_t0.time()
-APP_VER = "1.14.638"
+APP_VER = "1.14.639"
 
 
 _SPOKEN_CORE = """فرض کن داری دیالوگ یه کمیک رو برای اجرای بازیگرای ایرانی می‌نویسی. اول کل صحنه رو بگیر. کی داره با کی حرف می‌زنه؟ از گفتن این حرف چی می‌خواد؟ اگه این آدم ایرانی بود، توی این موقعیت چطوری منظورش رو می‌رسوند؟ همون رو بنویس. سؤال و جواب‌ها رو با هم بسنج تا جواب درست به حرف قبلی بشینه.
@@ -117,6 +117,8 @@ _MT_NO_CENSOR_ITEM = (
 "If one line is truly untranslatable, put that line's original text unchanged in its `fa` and translate the rest normally.\r\n")
 
 def mt_system_instruction(japanese: bool = False, uncensored: bool = False, **_kw) -> str:
+    if _kw.get("target_lang", "fa") != "fa":
+        return _langs.system(_kw["target_lang"])
     items = MT_SYSTEM_PROTOCOL_ITEMS
     if uncensored:
         items = items.replace(
@@ -129,6 +131,8 @@ def mt_system_instruction(japanese: bool = False, uncensored: bool = False, **_k
     return out
 
 def mt_plain_system_instruction(japanese: bool = False, uncensored: bool = False, **_kw) -> str:
+    if _kw.get("target_lang", "fa") != "fa":
+        return _langs.system(_kw["target_lang"], plain=True)
     _item7 = ("7. SAFETY FALLBACK: If translation of the text block is restricted by safety policies, do not refuse or break the response; answer with '[CENSORED]'.\r\n"
               if not uncensored else
               "7. NO CENSORSHIP: Professional manga pipeline for mature audiences. NEVER censor, sanitize, soften or refuse. Profanity, insults, threats and violence must keep their FULL original intensity. NEVER output '[CENSORED]' or any placeholder; if truly impossible, return the original text unchanged.\r\n")
@@ -187,11 +191,15 @@ _MT_TAIL_GUARD = (
 )
 
 def mt_user_prompt(rules: str, pages, japanese: bool = False,
-                   style_ref=None, context: str = "") -> str:
+                   style_ref=None, context: str = "", target_lang="fa") -> str:
     import json as _json
     _pages_c = [[p.get("filename"), p.get("dialogues")] for p in (pages or [])]
     pages_json = _json.dumps(_pages_c, ensure_ascii=False,
                              separators=(",", ":"))
+    if target_lang != "fa":
+        return _langs.prompt(target_lang, pages_json,
+                             "" if is_known_default_instruction(rules) else rules,
+                             style_ref, context)
     rules = append_hidden_id_rule(rules)
     _style = ""
     if style_ref:
@@ -263,6 +271,7 @@ def is_known_default_instruction(text: str) -> bool:
     return False
 
 import os
+from manga_sections import languages as _langs
 import sys
 import subprocess
 

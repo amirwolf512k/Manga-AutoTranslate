@@ -22,6 +22,7 @@ with open(os.path.join(SRC_SEC, "MANIFEST"), "r", encoding="utf-8") as f:
         n = ln.strip()
         if n and not n.startswith("#") and n.endswith(".py"):
             names.append(n)
+names.extend(["reader_review.py", "languages.py", "locales.py"])
 for n in names:
     shutil.copy2(os.path.join(SRC_SEC, n), os.path.join(DST_SEC, n))
 shutil.copy2(os.path.join(SRC_SEC, "retouch_core.py"), os.path.join(DST_SEC, "retouch_core.py"))
