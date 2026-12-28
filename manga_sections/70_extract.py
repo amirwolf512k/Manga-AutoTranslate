@@ -6218,6 +6218,53 @@ class _MangaTranslatorBody_70:
                 pass
         return out
 
+    @staticmethod
+    def _is_free_sound_effect(region, image=None):
+        """Use script, repetition and visual scale. Leave ordinary dialogue alone."""
+        import unicodedata
+        if region.kind != "dialogue":
+            return False
+        raw = unicodedata.normalize("NFKC", region.source_text or "").strip()
+        style = getattr(region, "bubble_style", "")
+        detached = getattr(region, "det_class", "") == "text_free"
+        width = image.shape[1] if image is not None else 0
+        x, y, w, h = region.rect
+        # A painted scream may be detected as a bubble. Require the drawn
+        # lettering to cover a substantial fraction of the panel as well.
+        giant = width and w >= .46*width and h >= .22*width
+        if not (detached or style == "free_text" or giant):
+            return False
+        if not raw or len(raw) > 48 or any(c.isdigit() or c in "?。؟" for c in raw):
+            return False
+        # Keep normal words, sentences, counters and short natural reduplications.
+        words = re.findall(r"[^\W\d_]+", raw.casefold())
+        if not words or (len(words) > 1 and len(set(words)) > 1
+                         and any(len(w) > 1 for w in words)):
+            return False
+        text = "".join(words)
+        if len(text) > 24 or len(text) < 3:
+            return False
+        stylized = (abs(float(getattr(region, "angle", 0) or 0)) >= 15
+                    or "!" in raw or raw.isupper())
+        # Small OCR strings on large, irregular artwork (including CJK
+        # misread by the Latin recognizer). Do not use capitalization alone.
+        if (width and style == "free_text" and len(words) == 1 and len(text) <= 5
+                and w >= .24*width and h >= .16*width and w/len(text) >= .31*h
+                and not any(c in "!.…" for c in raw)):
+            roi = image[max(0,y):y+h:3, max(0,x):x+w:3]
+            if roi.size and np.mean(np.min(roi, axis=2) < 225) > .36:
+                return True
+        if re.search(r"(.)\1{3,}", text):
+            return True
+        if len(text) <= 9 and re.search(r"(.)\1{2,}", text):
+            return stylized or len(set(text)) <= 2
+        if re.fullmatch(r"(.{1,4})\1{2,}", text):
+            return True
+        kana = all("゠" <= c <= "ヿ" for c in text)
+        if re.fullmatch(r"(.{2,4})\1", text):
+            return kana or (stylized and (giant or "!" in raw or not text.isascii()))
+        return kana and len(text) <= 6 and "ー" in text and stylized
+
     def _discover_sfx_regions(self, image: np.ndarray,
                               regions: List["TextRegion"]) -> List["TextRegion"]:
         try:
@@ -7892,6 +7939,10 @@ class _MangaTranslatorBody_70:
                 self._classify_balloon_tones(image, unique_regions)
             except Exception:
                 pass
+            for _r in unique_regions:
+                if self._is_free_sound_effect(_r, image):
+                    _r.kind = "sfx"
+                    _r.no_touch = True
             if _latin_lang(self):
                 for _r in unique_regions:
                     if _r.kind != "dialogue":

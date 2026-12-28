@@ -182,19 +182,6 @@ func sanitize(data map[string]string) map[string]string {
 	}
 	return result
 }
-func openURL(raw string) bool {
-	cmds := []*exec.Cmd{exec.Command("xdg-open", raw), exec.Command("gio", "open", raw)}
-	if runtime.GOOS == "windows" {
-		cmds = []*exec.Cmd{exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", raw)}
-	}
-	for _, cmd := range cmds {
-		hideConsole(cmd)
-		if cmd.Run() == nil {
-			return true
-		}
-	}
-	return false
-}
 
 type controller struct {
 	storage         sync.Mutex
@@ -251,7 +238,7 @@ func (c *controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for _, s := range c.slots {
 			all = append(all, s.view())
 		}
-		json.NewEncoder(w).Encode(map[string]any{"slots": all, "keys": savedKeys, "android": runtime.GOOS == "android"})
+		json.NewEncoder(w).Encode(map[string]any{"slots": all, "keys": savedKeys, "android": runtime.GOOS == "android", "windows": runtime.GOOS == "windows"})
 		return
 	case "device":
 		if v.Code == "" {

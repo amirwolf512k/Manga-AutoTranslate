@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.648"
+APP_VER = "1.14.649"
 
 
 
@@ -8408,7 +8408,7 @@ def _browser_extract_js() -> str:
               if (old && old.parentNode) old.parentNode.removeChild(old);
             } catch (e) {}
             const start = typeof initial==="string" && /^https?:/.test(initial) ? initial : fieldTarget();
-            if(window.__mtAndroidShell){
+            if(window.__mtNativeBrowser){
               window.parent.postMessage({type:"mtOpenSite",url:start},"*");
               return;
             }
@@ -9287,7 +9287,7 @@ def _browser_extract_js() -> str:
             try {
               if (ev.source === window.parent && ev.data && ev.data.type === "mtShellPong") {
                 window.__mtCloudShell = ev.data.shell || true;
-                window.__mtAndroidShell = !!ev.data.android;
+                window.__mtNativeBrowser = !!(ev.data.nativeBrowser || ev.data.android);
                 window.__mtDirect = !!ev.data.direct;
                 hostToggle(); installWebBrowser(); reFab();
               }

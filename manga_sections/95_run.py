@@ -159,7 +159,7 @@ class _MangaTranslatorBody_95:
         return 4000 if os.getenv("MANGA_STRIP_HEIGHT") == "4000" else default
 
     def _ocr_cache_tag(self):
-        return "ocr7:%s:%s:%s:%s:%s:%s" % (
+        return "ocr8:%s:%s:%s:%s:%s:%s" % (
             getattr(getattr(self.ocr, "engine", None), "variant", "default"),
             self.repair_page_seams,
             self.det is not None, getattr(self.ocr, "_small_models", False),
@@ -2158,7 +2158,10 @@ class _MangaTranslatorBody_95:
             dialogue_buffer.sort(key=lambda r: page_of_region.get(r.id, 0))
             _groups = [dialogue_buffer]
             dialogue_buffer = []
-            print(f"[*] ترجمهٔ {n} دیالوگ در «یک» درخواست (سبکِ مرجع)…")
+            if self.provider_type == "gemini-free":
+                print(f"[*] ترجمهٔ {n} دیالوگ با Gemini Free در بسته‌های کوچک…")
+            else:
+                print(f"[*] ترجمهٔ {n} دیالوگ در «یک» درخواست (سبکِ مرجع)…")
             for _g in _groups:
                 _translate_chunk_bg(_g)
 
@@ -2209,7 +2212,7 @@ class _MangaTranslatorBody_95:
                     f"سشنِ GPU همزمان) و هر کارگرِ آزاد عکسِ بعدی را برمی‌دارد؛ "
                     f"پاکسازی هم هم‌زمان تک‌تک از عکسِ اول تا آخر فقط با "
                     f"LaMa روی GPU؛ بعد از اتمامِ کاملِ استخراج: ترجمهٔ همه "
-                    f"در «یک» درخواست."
+                    + ("در بسته‌های Gemini Free." if self.provider_type == "gemini-free" else "در «یک» درخواست.")
                 )
 
         quota_flag = {"dead": False}

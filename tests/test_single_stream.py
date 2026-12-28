@@ -131,3 +131,52 @@ class SingleStream(unittest.TestCase):
     def test_no_retry_on_empty_stream(self):
         self.tr.translate_regions(self.rows[:2])
         self.assertEqual(len(self.requests), 1)
+
+    def test_free_only_recovers_missing_dialogue_after_cut_stream(self):
+        self.tr.provider = self.tr.provider_type = 'gemini-free'
+        self.rows[0].translated_text = 'آماده'
+        payloads = []
+
+        def stream(prompt, **kwargs):
+            self.assertTrue(kwargs['single_request'])
+            data = prompt.split('PAGES (JSON):')[1].lstrip()
+            pages = json.JSONDecoder().raw_decode(data)[0]
+            payloads.append([s for _, ds in pages for _, s in ds])
+            result = [{'filename': name, 'translations': [
+                {'id': k, 'fa': 'ترجمه شد ' + str(i)} for k, _ in ds]}
+                for i, (name, ds) in enumerate(pages)]
+            if len(payloads) == 1:
+                yield {'text': json.dumps(result[:15])[:-1] + ',{"filename":'}
+                raise TimeoutError('interrupted')
+            yield {'text': json.dumps(result)}
+
+        with patch.object(m, 'gemini_free_client', return_value=SimpleNamespace(chat_stream=stream)), \
+                patch.object(m.time, 'sleep'):
+            self.tr.translate_regions(self.rows)
+        self.assertTrue(all(r.translated_text for r in self.rows))
+        self.assertEqual(self.rows[0].translated_text, 'آماده')
+        self.assertEqual([len(x) for x in payloads], [32, 32, 32, 3, 12, 5])
+        self.assertEqual(payloads[4] + payloads[5], payloads[0][15:])
+
+    def test_free_short_and_permanent_failure_are_bounded(self):
+        self.tr.provider = self.tr.provider_type = 'gemini-free'
+        self.tr._translate_via_provider = Mock(return_value='[' + self.page(0) + ']')
+        with patch.object(m.time, 'sleep'):
+            self.tr.translate_regions(self.rows[:1])
+            self.assertEqual(self.tr._translate_via_provider.call_count, 1)
+            self.tr._translate_via_provider = Mock(side_effect=TimeoutError())
+            self.tr.translate_regions(self.rows[:2])
+            self.assertEqual(self.tr._translate_via_provider.call_count, 3)
+            self.assertFalse(self.rows[1].translated_text)
+
+    def test_free_ignores_duplicate_and_unknown_ids(self):
+        self.tr.provider_type = 'gemini-free'
+        for r in self.rows[:2]:
+            r.page_index = 0
+        pages = [{'filename':'p5', 'translations':[{'id':2, 'fa':'اشتباه'}]},
+                 {'filename':'p1', 'translations':[{'id':1, 'fa':'اول'},
+                  {'id':1, 'fa':'تکراری'}, {'id':9,'fa':'اضافی'}]}]
+        regions = self.rows[:2]
+        _, mapping = self.tr._mt_pages_payload(regions)
+        self.tr._apply_mt_pages(pages, regions, mapping)
+        self.assertEqual([r.translated_text for r in regions], ['اول',''])

@@ -4,6 +4,7 @@
 #include <string>
 #include <WebView2.h>
 using namespace Microsoft::WRL;
+#include "reader.h"
 static ComPtr<ICoreWebView2Controller> control;
 static std::wstring target;
 static void resize(HWND h) {
@@ -33,17 +34,19 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int){
         Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
         [h](HRESULT result,ICoreWebView2Environment* env)->HRESULT{
             if(FAILED(result)||!env){PostQuitMessage(1);return E_FAIL;}
+            Reader::environment=env;
             return env->CreateCoreWebView2Controller(h,
                 Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
                 [h](HRESULT res,ICoreWebView2Controller* ctrl)->HRESULT{
                     if(FAILED(res)||!ctrl){PostQuitMessage(1);return E_FAIL;}
                     control=ctrl;resize(h);
                     ComPtr<ICoreWebView2> web;ctrl->get_CoreWebView2(&web);
+                    Reader::attach(h,web.Get(),target);
                     return web->Navigate(target.c_str());
                 }).Get());
         }).Get());
     if(FAILED(hr))return 1;
-    MSG msg={};while(GetMessage(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessage(&msg);}
+    MSG msg={};while(GetMessage(&msg,nullptr,0,0)>0){TranslateMessage(&msg);if(msg.message==WM_KEYDOWN&&msg.wParam==VK_RETURN&&msg.hwnd==Reader::address)SendMessageW(Reader::window,WM_COMMAND,3,0);else DispatchMessage(&msg);}
     if(control)control->Close();
     return int(msg.wParam);
 }

@@ -243,7 +243,7 @@ function render(){
  $('tabs').replaceChildren(...buttons);$('tabs').hidden=!buttons.length;
  $('msg').textContent=a.Message?message(a.Message):t('choose');
  $('code').textContent=a.Code;$('device').hidden=!a.Code;
- if(!statusData.android && a.Code && openedCode!==a.Code){
+ if(!statusData.android && !statusData.windows && a.Code && openedCode!==a.Code){
   openedCode=a.Code;
   api('device').catch(()=>warn('github.com/login/device'))
  }
@@ -267,6 +267,43 @@ for(const op of ['start','stop','login','logout'])$(op).onclick=async()=>{
  warn('');auto=op==='start'?slot:-1;
  try{await api(op);await refresh();if(op==='login')setTimeout(refresh,600)}catch{warn('failed')}
 };
+// The Windows host owns a separate top-level WebView. Never give the
+// untrusted reader the launcher's profile bridge or execute its messages.
+const winReader=window.chrome?.webview?.postMessage?window.chrome.webview:null;
+let readerOwner=null;
+function originalSite(raw){
+ const url=new URL(raw);
+ if(url.protocol!=='https:'||url.username||url.password)throw Error();
+ const match=url.hostname.match(/^([a-z0-9-]+)\.translate\.goog$/i);
+ if(match){
+  const host=match[1].replace(/--|-/g,x=>x==='--'?'-':'.');
+  if(!host.includes('.')||host.split('.').some(s=>!s||s.startsWith('-')||s.endsWith('-')))throw Error();
+  url.hostname=host;
+  for(const key of [...url.searchParams.keys()])if(key.startsWith('_x_tr_'))url.searchParams.delete(key)
+ }
+ return url.href
+}
+winReader?.addEventListener('message',e=>{
+ const dest=currentEndpoint();
+ if(!readerOwner||readerOwner.frame!==frame||readerOwner.proof!==dest?.Proof||$('reader').hidden)return;
+ try{
+  const chapters=e.data.startsWith('MTCHAPTER ');
+  const links=JSON.parse(chapters?e.data.slice(10):e.data);
+  if(!Array.isArray(links)||!links.length||links.length>(chapters?30:400))return;
+  for(const link of links){
+   if(typeof link!=='string'||link.length>4096||/\s/.test(link)||!/^https:\/\//.test(link))return;
+   const url=new URL(link);
+   if(url.username||url.password)return
+  }
+  const hosts=[...new Set(links.map(link=>new URL(link).host))];
+  if(hosts.length>16)return;
+  if(confirm(links.length+' × '+hosts.join(', ')+' → Manga Cloud\n'+links[0].slice(0,200)+'\n'+new URL(dest.URL).origin)){
+   readerOwner=null;
+   window.cloudLinks(links.join('\n'));
+   winReader.postMessage('close')
+  }
+ }catch{}
+});
 addEventListener('message',async e=>{
  const dest=currentEndpoint(),d=e.data,direct=active===DIRECT;
  if(!frame||e.source!==frame.contentWindow||!dest||e.origin!==dest.URL||!d)return;
@@ -290,11 +327,18 @@ addEventListener('message',async e=>{
    }
    if(d.ack&&d.proof===dest.Proof)pendingFlush?.();
   }else if(d.type==='mtStorageError')warn('storageError');
-  else if(d.type==='mtShellPing')e.source.postMessage({type:'mtShellPong',shell:'neutralino',android:statusData.android,direct},e.origin);
+  // Older web pages only understand the Android flag for native site opening.
+  else if(d.type==='mtShellPing')e.source.postMessage({type:'mtShellPong',shell:'neutralino',android:statusData.android||!!winReader,nativeBrowser:!!winReader,direct},e.origin);
   else if((d.type==='mtOpenSite'||d.type==='mtOpenSys')&&/^https:\/\//.test(d.url)){
-   if(direct&&!confirm(t('openSite')+'\n'+new URL(d.url).origin))return;
-   if(statusData.android)location.href=d.url;
-   else await api(direct?'directSite':'site',{...info,URL:d.url})
+   const address=d.type==='mtOpenSite'?originalSite(d.url):d.url;
+   if(direct&&!confirm(t('openSite')+'\n'+new URL(address).origin))return;
+   if(winReader&&d.type==='mtOpenSite'){
+    readerOwner={frame,proof:dest.Proof};
+    winReader.postMessage('open '+address);
+    return
+   }
+   if(statusData.android)location.href=address;
+   else await api(direct?'directSite':'site',{...info,URL:address})
   }
  }catch{warn('syncError')}
 });

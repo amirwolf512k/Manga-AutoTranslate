@@ -421,6 +421,10 @@ class _MangaTranslatorBody_80:
                 full_page = [r for r in regions
                              if region_page.get(id(r)) == fname]
                 if not full_page:
+                    # An unknown page or a duplicate ID must not take another
+                    # bubble's place. Gemini Free can retry the missing IDs.
+                    if fname and getattr(self, "provider_type", "") == "gemini-free":
+                        continue
                     full_page = [r for r in regions]
             else:
                 full_page = [r for r in regions]
@@ -464,6 +468,8 @@ class _MangaTranslatorBody_80:
                     applied += 1
             left_regs = [r for r in full_page if id(r) not in done]
             left_items = [i for i in range(len(trans)) if i not in used_items]
+            if getattr(self, "provider_type", "") == "gemini-free":
+                left_items = [i for i in left_items if trans[i].get("id") is None]
             for r, i in zip(left_regs, left_items):
                 fa = trans[i].get("fa_text") or trans[i].get("fa")
                 if isinstance(fa, str) and fa.strip():
@@ -823,7 +829,7 @@ class _MangaTranslatorBody_80:
             pass
 
     def _single_chapter_stream(self):
-        """One generation attempt per chapter, including incomplete streams."""
+        """One attempt per payload. Only Gemini Free may schedule follow-up payloads."""
         return (getattr(self, "chapter_one_request", False)
                 and not getattr(self, "retouch_mode", False))
 
@@ -2362,13 +2368,18 @@ class _MangaTranslatorBody_80:
         except Exception:
             pass
 
-        def _make_batches(items: List[TextRegion]):
+        # Keep the one-attempt stream/parser, including partial checkpoints.
+        # The free web client can stop before finishing long JSON responses.
+        free_chapter = self._single_chapter_stream() and self.provider_type == "gemini-free"
 
-            if getattr(self, "chapter_one_request", False):
+        def _make_batches(items: List[TextRegion], round_i: int):
+            if free_chapter:
+                max_items, max_chars = ((32, 2400), (12, 1100), (5, 550))[round_i - 1]
+            elif getattr(self, "chapter_one_request", False):
                 return [list(items)]
-
-            max_items = max(1, int(getattr(self, "bubbles_per_request", 6) or 6))
-            max_chars = 2200
+            else:
+                max_items = max(1, int(getattr(self, "bubbles_per_request", 6) or 6))
+                max_chars = 2200
             batches: List[List[TextRegion]] = []
             cur: List[TextRegion] = []
             cur_chars = 0
@@ -2405,7 +2416,7 @@ class _MangaTranslatorBody_80:
                 print(f"    [*] {len(pending) - len(_pending_u)} متنِ تکراری "
                       f"→ فقط یک‌بار به مدل داده می‌شود")
                 pending = _pending_u
-            batches = _make_batches(pending)
+            batches = _make_batches(pending, round_i)
             if len(batches) > 1 or round_i > 1:
                 print(
                     f"    [*] دور {round_i}: {len(pending)} دیالوگ → {len(batches)} بسته"
@@ -2462,6 +2473,12 @@ class _MangaTranslatorBody_80:
                 pass
             pending = [r for r in regions if not (r.translated_text or "").strip()]
             self._note_style_samples(regions)
+            if free_chapter:
+                if pending and round_i < 3:
+                    _raise_if_stop()
+                    print(f"    [Gemini Free] {len(pending)} متن باقی مانده، فقط همین موارد دوباره ارسال می‌شوند.")
+                    time.sleep(round_i)
+                continue
             if self._single_chapter_stream():
                 break
             try:
@@ -2800,8 +2817,9 @@ class _MangaTranslatorBody_80:
                     save = getattr(self, "_on_partial_save", None)
                     if callable(save) and any(r.translated_text for r in work_regions):
                         save(work_regions)
-                    print(f"    [!] استریم ترجمه کامل نشد ({type(e).__name__}). "
-                          "برای ادامه، ترجمه را دوباره شروع کنید.")
+                    print(f"    [!] استریم ترجمه کامل نشد ({type(e).__name__}).")
+                    if self.provider_type != "gemini-free":
+                        print("    برای ادامه، ترجمه را دوباره شروع کنید.")
                     return
                 last_err = e
                 err_str = str(e).lower()

@@ -34,6 +34,12 @@ async function library(msg, sender) {
       return { data: state.data, rev: state.rev }
     }
   }
+  // Only the isolated content script can request this after the user
+  // confirms. Opening a translator never grants persistent write access.
+  if (!popup && msg.op === 'offer') return { exists: !!state.rev, linked, rev: state.rev }
+  if (!popup && msg.op === 'restoreOnce' && state.rev && msg.rev === state.rev) {
+    return { fields, data: state.data, rev: state.rev }
+  }
   if (!linked && !popup) return null
   if (msg.op === 'read') return { fields, data: state.data, rev: state.rev }
   if (msg.op === 'update' || (popup && msg.op === 'save')) {

@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -104,9 +105,20 @@ func (a *account) login(ctx context.Context) error {
 		return errors.New("cli")
 	}
 	scan := bufio.NewScanner(r)
+	var opened string
 	for scan.Scan() {
 		if m := deviceCode.FindStringSubmatch(ansi.ReplaceAllString(scan.Text(), "")); m != nil {
 			a.update(func(s *state) { s.Code = strings.ToUpper(m[1]); s.Message = "waiting" })
+			// Start the Windows browser even when the launcher is minimized
+			// and WebView2 has suspended its status timer.
+			if runtime.GOOS == "windows" && opened != m[1] {
+				opened = m[1]
+				go func(code string) {
+					if !openURL("https://github.com/login/device") && a.view().Code == code {
+						a.say("noBrowser")
+					}
+				}(strings.ToUpper(opened))
+			}
 		}
 	}
 	if cmd.Wait() != nil {
