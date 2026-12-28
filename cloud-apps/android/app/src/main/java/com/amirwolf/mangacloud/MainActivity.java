@@ -51,7 +51,7 @@ public class MainActivity extends Activity {
                         it.putExtra(BrowserActivity.EXTRA_URL,uri.toString());
                         startActivityForResult(it,3);
                     }
-                }catch(Exception e){notice("مرورگر باز نشد");}
+                }catch(Exception e){notice("browserError", "Could not open the browser.");}
                 return true;
             }
         });
@@ -75,7 +75,7 @@ public class MainActivity extends Activity {
                 req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,file);
                 req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
                 getSystemService(DownloadManager.class).enqueue(req);
-            }catch(Exception e){notice("دریافت فایل انجام نشد");}
+            }catch(Exception e){notice("downloadError", "File download failed.");}
         });
         new Thread(()->{
             try{
@@ -92,7 +92,7 @@ public class MainActivity extends Activity {
                         home=link;web.loadUrl(home);
                     });
                 }
-            }catch(Exception e){runOnUiThread(()->notice("راه‌اندازی مانگا کلود ممکن نشد"));}
+            }catch(Exception e){runOnUiThread(()->notice("bootError", "Manga Cloud could not start."));}
         }).start();
     }
     @SuppressWarnings("deprecation")
@@ -127,28 +127,43 @@ public class MainActivity extends Activity {
                     try {
                         if (Build.VERSION.SDK_INT >= 26 && !pm.canRequestPackageInstalls()) {
                             if (canAsk) {
-                                notice("برای نصب به‌روزرسانی، اجازهٔ نصب را تأیید کنید.");
+                                notice("allowInstall", "Allow installation to install the update.");
                                 startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                                     Uri.parse("package:" + getPackageName())), 4);
-                            } else notice("اجازهٔ نصب داده نشد.");
+                            } else notice("deniedInstall", "Installation permission was denied.");
                             return;
                         }
                         Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".updates", apk);
                         startActivity(new Intent(Intent.ACTION_VIEW)
                             .setDataAndType(uri, "application/vnd.android.package-archive")
                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
-                    } catch (Exception e) { notice("نصب‌کنندهٔ اندروید باز نشد."); }
+                    } catch (Exception e) { notice("installerError", "Could not open the Android installer."); }
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     installing = false;
-                    notice("نسخه یا امضای بسته با مانگا کلود نصب‌شده سازگار نیست.");
+                    notice("badPackage", "The package version or signature does not match the installed Manga Cloud app.");
                 });
             }
         }).start();
     }
 
-    private void notice(String t){Toast.makeText(this,t,Toast.LENGTH_LONG).show();}
+    private void notice(String key, String fallback) {
+        if (isFinishing() || isDestroyed()) return;
+        // Only ask the local launcher for text. Never expose a Java interface to web frames.
+        if (home == null || !home.equals(web.getUrl())) {
+            Toast.makeText(this, fallback, Toast.LENGTH_LONG).show();
+            return;
+        }
+        web.evaluateJavascript("typeof t==='function'?t("+JSONObject.quote(key)+"):null", value -> {
+            String text = fallback;
+            try {
+                Object localized = new org.json.JSONTokener(value).nextValue();
+                if (localized instanceof String && !((String) localized).isEmpty()) text = (String) localized;
+            } catch (Exception ignored) {}
+            if (!isFinishing() && !isDestroyed()) Toast.makeText(this, text, Toast.LENGTH_LONG).show();
+        });
+    }
     @Override protected void onActivityResult(int req,int result,Intent data){
         super.onActivityResult(req,result,data);
         if(req==4){installUpdate(false);return;}

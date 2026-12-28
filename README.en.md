@@ -157,6 +157,8 @@ python manga_app.py --cli      # Interactive terminal
 
 ### ☁️ Manga Cloud and updates
 
+Use the globe at the top of Manga Cloud to select one of the [163 interface languages](LANGUAGES.md). The launcher uses the device language when available on first use and remembers your choice on this device. The home screen switches direction automatically. The same choice applies to new web sessions that share your profile. The output language stays independent. Translations are bundled for offline use. Many are machine translated and missing messages fall back to English.
+
 1. On desktop, extract the whole archive and start **MangaCloud** or **MangaCloud.exe**. Keep the `tools` folder beside it. Choose **Sign in with GitHub** and confirm the one-time code in the browser. You can connect up to three accounts.
 2. Select an account and tap **Start**. Cloud finds your fork, including a renamed one. If another repository has the same name, Cloud chooses a free name. It checks upstream changes and requests Actions activation on the verified fork. Independent edits or GitHub restrictions can prevent startup.
 3. The web workflow runs on **main**. A recognized older fork may receive `.github/workflows/manga-cloud.yml` for compatibility. The web session lasts up to two hours. Open the internal browser at the bottom left. In the reader, only a small countdown remains visible. Tap **×** or Android Back to return to the web app. **Accounts** opens the Cloud launcher.

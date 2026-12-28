@@ -20,8 +20,8 @@ const workflowFile = "/contents/.github/workflows/manga-web.yml"
 //go:embed legacy.yml.tmpl
 var previewTemplate string
 
-var invalidRequest = errors.New("درخواست GitHub معتبر نبود (۴۲۲)")
-var actionsOff = errors.New("GitHub Actions در این مخزن غیرفعال است")
+var invalidRequest = errors.New("invalidRequest")
+var actionsOff = errors.New("actionsOff")
 
 type sourceFile struct {
 	SHA     string
@@ -34,7 +34,7 @@ func (a *account) workflowSource(ctx context.Context, repo, sha string) (bool, e
 		err := a.get(ctx, repo+workflowFile+"?ref="+sha, &f)
 		if err == missing {
 			if i == 5 {
-				return false, errors.New("فایل manga-web.yml در نسخهٔ فعلی فورک وجود ندارد")
+				return false, errors.New("noFile")
 			}
 			if err = pause(ctx, 2*time.Second); err != nil {
 				return false, err
@@ -51,7 +51,7 @@ func (a *account) workflowSource(ctx context.Context, repo, sha string) (bool, e
 	}
 	raw, err := base64.StdEncoding.DecodeString(f.Content)
 	if err != nil || !strings.Contains(string(raw), "cloud_session:") || !strings.Contains(string(raw), "cloud_pub:") {
-		return false, errors.New("نسخهٔ گردش‌کار وب این فورک با Cloud سازگار نیست")
+		return false, errors.New("incompatible")
 	}
 	return false, nil
 }
@@ -81,14 +81,14 @@ func (a *account) prepareActions(ctx context.Context, repo string, personal bool
 					if !personal {
 						return actionsOff
 					}
-					a.say("فعال‌سازی گردش‌کار وب")
+					a.say("enable")
 					err = a.call(ctx, nil, "api", "-X", "PUT", repo+path+"/enable")
 					if err != nil && err != missing {
 						return err
 					}
 					continue
 				default:
-					return errors.New("گردش‌کار وب توسط مالک یا سیاست مخزن غیرفعال شده است")
+					return errors.New("disabled")
 				}
 			}
 			if err != missing {
@@ -98,19 +98,19 @@ func (a *account) prepareActions(ctx context.Context, repo string, personal bool
 		// GitHub may hide all workflow registrations while a new fork is disabled.
 		// Don't assume that a missing registration means the YAML itself is missing.
 		if personal && !enabledHere {
-			a.say("فعال‌سازی GitHub Actions در فورک شخصی")
+			a.say("enableActions")
 			err = a.call(ctx, nil, "api", "-X", "PUT", repo+"/actions/permissions", "-F", "enabled=true")
 			if err == access {
-				return errors.New("GitHub اجازهٔ فعال‌سازی Actions روی این فورک را نداد (۴۰۳)")
+				return errors.New("refused")
 			}
 			if err != nil && err != missing {
 				return err
 			}
 			enabledHere = err == nil
 		}
-		a.say("در انتظار ثبت گردش‌کار وب در GitHub")
+		a.say("registering")
 	}
-	return errors.New("فایل وب موجود است اما GitHub هنوز گردش‌کار فورک را ثبت نکرده است")
+	return errors.New("notRegistered")
 }
 
 // Add a standalone dispatch-only workflow once to a known legacy fork.
@@ -122,9 +122,9 @@ func (a *account) ensureBridge(ctx context.Context, repo, rev string) (string, e
 	args := []string{"api", "-X", "PUT", repo + "/contents/" + bridgePath, "-f", "branch=main"}
 	switch previous, err := a.checkBridge(ctx, repo, rev); err {
 	case missing:
-		a.say("افزودن گردش‌کار سازگاری به main فورک شخصی")
+		a.say("compat")
 	case upgradeBridge:
-		a.say("به‌روزرسانی گردش‌کار Cloud روی main")
+		a.say("updateWorkflow")
 		args = append(args, "-f", "sha="+previous)
 	default:
 		return rev, err
@@ -134,7 +134,7 @@ func (a *account) ensureBridge(ctx context.Context, repo, rev string) (string, e
 		"-f", "content="+base64.StdEncoding.EncodeToString([]byte(previewTemplate)))
 	err := a.call(ctx, &result, args...)
 	if err != nil {
-		return "", fmt.Errorf("افزودن گردش‌کار روی main انجام نشد. %w", err)
+		return "", fmt.Errorf("addFailed|%w", err)
 	}
 	if len(result.Commit.SHA) != 40 {
 		return "", missing
@@ -160,7 +160,7 @@ func (a *account) dispatch(ctx context.Context, wf, id, pub string) error {
 			return err
 		}
 		if i == 4 {
-			return fmt.Errorf("GitHub اجرای وب را روی main نپذیرفت. %w", err)
+			return fmt.Errorf("runFailed|%w", err)
 		}
 		if err = pause(ctx, 2*time.Second); err != nil {
 			return err

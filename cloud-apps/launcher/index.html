@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fa" dir="rtl">
+<html lang="en" dir="ltr">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Manga Cloud</title>
@@ -43,44 +43,121 @@ font:600 10px/1 system-ui,sans-serif;font-variant-numeric:tabular-nums;color:#e3
 #reader.direct #remain,#reader.direct #dial{display:none}
 #domain{direction:ltr;max-width:60%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#c3c4d2}
 @media(max-height:760px){main{margin:12px auto}header{margin-bottom:16px}article{padding:18px}}
+.language{display:flex;align-items:center;gap:7px;position:relative;max-width:100%;width:fit-content;margin-inline-start:auto;margin-bottom:16px;padding:0 10px;background:#1a1b24;border:1px solid #ffffff24;border-radius:22px;color:#dddde8}
+.language svg{flex:none;color:#ff938a}
+.language select{appearance:none;min-width:0;max-width:200px;field-sizing:content;cursor:pointer;background:transparent;color:inherit;font:inherit;font-size:14px;padding:8px 0;min-height:40px;border:0;outline:none}
+.language option{background:#1a1b24;color:#fff}
+.language:focus-within{outline:2px solid #ffaba2}
+.language:after{content:"";width:6px;height:6px;transform:rotate(45deg);border:solid currentColor;border-width:0 1.5px 1.5px 0;pointer-events:none;margin:-4px 3px 0}
+.language select{padding-inline-end:22px;margin-inline-end:-22px}
+header{margin-bottom:20px}
+.language select:disabled{opacity:.85}
+main{margin-block:clamp(10px,3vh,42px)}
+main,.row button,#updates .line>div{min-width:0;overflow-wrap:anywhere}
+.login svg{flex-shrink:0}
+#bar button,#updates button,nav button{max-width:100%;overflow-wrap:anywhere}
+#updates .line{flex-wrap:wrap}
+#updates .line>div{flex:1 1 152px}
+#direct .row button{max-width:45%;overflow-wrap:anywhere}
+#trust .row button{max-width:100%;flex:1 1 124px;padding-inline:8px}
+#home:before{content:'‹';margin-inline-end:4px}
+[dir=rtl] #home:before{content:'›'}
+@media(max-width:370px){article{padding:16px}.logo{width:38px;height:38px;font-size:24px}header{font-size:21px}.row button{padding-inline:8px}}
 </style>
 <main>
+<label class="language">
+<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M2.5 12h19M4 7h16M4 17h16"/></svg>
+<select id="locale" disabled aria-label="Interface language"><option>Language</option></select>
+</label>
 <header><span class="logo">漫</span><strong>Manga Cloud</strong></header>
 <article>
-<h1 id="title">ورود به حساب</h1>
+<h1 id="title" data-i18n="signIn">Sign in</h1>
 <nav id="tabs"></nav>
 <div class="muted" id="msg" role="status"></div>
 <div id="clock" dir="ltr" hidden></div>
-<div id="device" hidden><b id="code" dir="ltr"></b><button class="login" id="confirm">کپی کد و تأیید در GitHub ↗</button></div>
-<button id="login" class="login"><svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .7a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.56v-2.24c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.27-5.24-5.69 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.16 1.18a11 11 0 0 1 5.76 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.58.23 2.75.11 3.04.74.8 1.19 1.83 1.19 3.08 0 4.43-2.7 5.39-5.26 5.68.41.36.78 1.07.78 2.15v3.24c0 .31.21.67.79.56A11.5 11.5 0 0 0 12 .7"/></svg>ورود با GitHub</button>
-<div class="row"><button id="start" class="start" hidden>شروع</button><button id="resume" class="start" hidden>باز کردن وب</button><button id="stop" hidden>توقف</button></div>
-<button id="logout" class="text" hidden>خروج از حساب</button>
+<div id="device" hidden><b id="code" dir="ltr"></b><button class="login" id="confirm" data-i18n="confirm">Copy code and confirm on GitHub</button></div>
+<button id="login" class="login"><svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .7a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.56v-2.24c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.27-5.24-5.69 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.16 1.18a11 11 0 0 1 5.76 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.58.23 2.75.11 3.04.74.8 1.19 1.83 1.19 3.08 0 4.43-2.7 5.39-5.26 5.68.41.36.78 1.07.78 2.15v3.24c0 .31.21.67.79.56A11.5 11.5 0 0 0 12 .7"/></svg><span data-i18n="login">Sign in with GitHub</span></button>
+<div class="row"><button id="start" class="start" hidden data-i18n="start">Start</button><button id="resume" class="start" hidden data-i18n="resume">Open web app</button><button id="stop" hidden data-i18n="stop">End session</button></div>
+<button id="logout" class="text" hidden data-i18n="logout">Sign out</button>
 <div id="notice" role="alert"></div>
 </article>
 <section id="direct">
-<label for="webUrl">ورود با لینک مستقیم وب</label>
-<div class="row"><input type="url" id="webUrl" dir="ltr" placeholder="https://….gradio.live" autocomplete="off" spellcheck="false" inputmode="url"><button class="start" id="openUrl">باز کردن</button></div>
+<label for="webUrl" data-i18n="direct">Open a web link</label>
+<div class="row"><input type="url" id="webUrl" dir="ltr" placeholder="https://….gradio.live" autocomplete="off" spellcheck="false" inputmode="url"><button class="start" id="openUrl" data-i18n="open">Open</button></div>
 <div class="muted" id="trust" hidden>
-دسترسی به نشانک‌ها، تنظیمات و کلیدهای ترجمه فقط برای وب خودت مجازه.
+<span data-i18n="trust">Only trust your own site. It will have access to your bookmarks, settings and translation API keys.</span>
 <bdi dir="ltr" id="trustHost" style="display:block;overflow-wrap:anywhere;color:#fff"></bdi>
-<div class="row"><button id="accept">اعتماد و بارگذاری</button><button id="skip">بدون اطلاعات</button></div>
+<div class="row"><button id="accept" data-i18n="accept">Trust and load</button><button id="skip" data-i18n="skip">Open without sharing data</button></div>
 </div>
 <div id="urlError" role="alert"></div>
 </section>
 <section id="updates" hidden>
  <div class="line"><div><div id="upText" role="status"></div><span id="upVersion" dir="ltr"></span></div>
- <button id="upAction">بررسی آپدیت</button></div>
- <label id="upChoice" hidden style="font-size:12px;color:#c3c4d2"><input type="checkbox" id="upAll"> دریافت نسخهٔ کامل <bdi id="upAllSize"></bdi></label>
+ <button id="upAction" data-i18n="check">Check for updates</button></div>
+ <label id="upChoice" hidden style="font-size:12px;color:#c3c4d2"><input type="checkbox" id="upAll"> <span data-i18n="full">Download the universal version</span> <bdi id="upAllSize"></bdi></label>
  <progress id="upProgress" hidden max="100"></progress>
 </section>
 </main>
-<section id="reader" hidden><div id="bar"><button id="home">‹ حساب‌ها</button><bdi id="domain"></bdi><span id="warning"></span><span id="remain" dir="ltr"></span></div><span id="dial" dir="ltr" role="timer" aria-label="زمان باقی‌مانده"></span></section>
+<section id="reader" hidden><div id="bar"><button id="home" data-i18n="home">Accounts</button><bdi id="domain"></bdi><span id="warning"></span><span id="remain" dir="ltr"></span></div><span id="dial" dir="ltr" role="timer" aria-label="Time remaining"></span></section>
 <script>
 const $=id=>document.getElementById(id);
 const secret=location.hash.slice(1);
 let openedCode="";
 let slot=0,statusData,frame,active=-1,auto=-1,loading=false;
-const warn=msg=>{$('notice').textContent=msg;$('warning').textContent=msg};
+let options=[],messages={},fallback={},language='',notice='',linkError='',lastUpdate=null;
+const t=key=>Object.prototype.hasOwnProperty.call(messages,key)?messages[key]:Object.prototype.hasOwnProperty.call(fallback,key)?fallback[key]:'';
+function message(raw){
+ if(!raw)return '';
+ return raw.split('|').map(part=>{
+  const [key,arg]=part.split('#');
+  const label=t(key)||t('failed')||'Request failed.';
+  if(key==='noBrowser')return label+' github.com/login/device';
+  if(key==='noFile')return label+' (manga-web.yml)';
+  return arg?label+' · '+arg:label
+ }).join(' ')
+}
+function warn(key){
+ notice=key;
+ $('notice').textContent=$('warning').textContent=key==='github.com/login/device'?key:message(key)
+}
+function invalidLink(key){
+ linkError=key;
+ $('urlError').textContent=message(key)
+}
+async function setLanguage(code=''){
+ const picker=$('locale');
+ picker.disabled=true;
+ try{
+  const result=await api('language',{Language:code,Preferred:code?[]:navigator.languages||[navigator.language]});
+  if(!result.messages||!result.code)throw Error('Missing language');
+  if(result.options&&!options.length){
+   options=result.options;
+   fallback=result.fallback;
+   picker.replaceChildren(...options.map(item=>{
+    const option=new Option(item.name,item.code);
+    option.lang=item.code;option.dir=item.dir;return option
+   }))
+  }
+  language=result.code;
+  messages=result.messages;
+  picker.value=language;
+  document.documentElement.lang=language;
+  document.documentElement.dir=options.find(item=>item.code===language).dir;
+  picker.title=t('language');
+  picker.setAttribute('aria-label',picker.title);
+  $('dial').setAttribute('aria-label',t('remain'));
+  for(const node of document.querySelectorAll('[data-i18n]'))node.textContent=t(node.dataset.i18n);
+  warn(result.readError?'noSave':notice==='noSave'?'':notice);invalidLink(linkError);
+  if(statusData)render();
+  if(lastUpdate)renderUpdate(lastUpdate)
+ }catch{
+  picker.value=language;
+  if(!options.length){
+   setTimeout(()=>setLanguage(),3000);
+  }else warn('noSave')
+ }finally{picker.disabled=!options.length}
+}
+$('locale').onchange=e=>setLanguage(e.target.value);
 async function api(Op,extra={}){
  const r=await fetch('/api',{method:'POST',headers:{'X-Cloud':secret,'Content-Type':'application/json'},body:JSON.stringify({Op,Slot:slot,...extra})});
  if(!r.ok)throw Error('Cloud');return r.json()
@@ -119,14 +196,14 @@ $('home').onclick=async()=>{
 };
 $('resume').onclick=()=>showFrame();
 $('openUrl').onclick=()=>{
- $('urlError').textContent='';
+ invalidLink('');
  let url;
  try{
   const raw=$('webUrl').value.trim();
   url=new URL(raw);
   if(!/^https:\/\//i.test(raw)||url.protocol!=='https:'||url.username||url.password||!url.hostname)throw Error();
- }catch{$('urlError').textContent='لینک کامل و معتبر با https:// وارد کن.';return}
- if(!statusData){$('urlError').textContent='در حال اتصال به برنامه…';return}
+ }catch{invalidLink('urlError');return}
+ if(!statusData){invalidLink('connecting');return}
  $('trust').hidden=false;
  $('trustHost').textContent=url.origin;
  const open=share=>{
@@ -139,7 +216,7 @@ $('openUrl').onclick=()=>{
  $('skip').onclick=()=>open(false);
 };
 $('webUrl').onkeydown=e=>{if(e.key==='Enter')$('openUrl').click()};
-$('webUrl').oninput=()=>{$('trust').hidden=true;$('urlError').textContent=''};
+$('webUrl').oninput=()=>{$('trust').hidden=true;invalidLink('')};
 $('confirm').onclick=async()=>{
  try{await navigator.clipboard.writeText($('code').textContent)}catch{}
  if(statusData.android)location.href='https://github.com/login/device';
@@ -154,7 +231,7 @@ function clock(){
 }
 function render(){
  const all=statusData.slots, a=all[slot],ready=!!a.Endpoint.URL;
- $('title').textContent=a.Name?'حساب GitHub':'ورود به حساب';
+ $('title').textContent=t(a.Name?'gitAccount':'signIn')||'Sign in';
  const buttons=[];
  function tab(label,i){
   const b=document.createElement('button');b.textContent=label;b.className=i===slot?'selected':'';
@@ -162,9 +239,9 @@ function render(){
  }
  all.forEach((s,i)=>{if(s.Name||s.Busy||s.Code)tab((s.Name?'@'+s.Name:'GitHub')+(s.Endpoint.URL?' ●':''),i)});
  const free=all.findIndex(s=>!s.Name&&!s.Busy);
- if(buttons.length&&free>=0)tab('+ حساب',free);
+ if(buttons.length&&free>=0)tab('+ '+t('add'),free);
  $('tabs').replaceChildren(...buttons);$('tabs').hidden=!buttons.length;
- $('msg').textContent=a.Message||'حساب GitHub خودت رو انتخاب کن';
+ $('msg').textContent=a.Message?message(a.Message):t('choose');
  $('code').textContent=a.Code;$('device').hidden=!a.Code;
  if(!statusData.android && a.Code && openedCode!==a.Code){
   openedCode=a.Code;
@@ -173,7 +250,7 @@ function render(){
  $('login').hidden=!!(a.Name||a.Busy);$('start').hidden=!a.Name||!!(a.Busy||a.Run);
  $('logout').hidden=$('start').hidden;
  $('stop').hidden=!(a.Run||a.Busy);$('stop').disabled=a.Busy==='stop';
- $('stop').textContent=a.Busy?'لغو':'پایان نشست';
+ $('stop').textContent=t(a.Busy?'cancel':'stop');
  $('resume').hidden=$('clock').hidden=!ready;clock();
  if(active>=0&&!all[active].Endpoint.URL){$('reader').hidden=true;frame?.remove();frame=null;active=-1}
  if(ready&&auto===slot){auto=-1;showFrame()}
@@ -184,11 +261,11 @@ async function refresh(){
   statusData=await api('status');
   if(!window.initialized){window.initialized=true;slot=Math.max(0,statusData.slots.findIndex(s=>s.Name||s.Busy))}
   render()
- }catch{warn('ارتباط با برنامه قطع شد')}finally{loading=false}
+ }catch{warn('disconnected')}finally{loading=false}
 }
 for(const op of ['start','stop','login','logout'])$(op).onclick=async()=>{
  warn('');auto=op==='start'?slot:-1;
- try{await api(op);await refresh();if(op==='login')setTimeout(refresh,600)}catch{warn('درخواست انجام نشد')}
+ try{await api(op);await refresh();if(op==='login')setTimeout(refresh,600)}catch{warn('failed')}
 };
 addEventListener('message',async e=>{
  const dest=currentEndpoint(),d=e.data,direct=active===DIRECT;
@@ -202,20 +279,24 @@ addEventListener('message',async e=>{
    $('reader').classList.remove('reading');
    const keys=direct&&!dest.share?[]:statusData.keys;
    const data=direct&&!dest.share?{}:await api(direct?'directLoad':'load',info);
+   if((!direct||dest.share)&&!data['mt.ui']&&language)data['mt.ui']=language;
    if(e.source!==frame?.contentWindow||currentEndpoint()?.Proof!==dest.Proof)return;
    e.source.postMessage({type:'mtRestore',proof:dest.Proof,keys,data,direct},e.origin)
   }else if(d.type==='mtSave'){
-   if(!direct)await api('save',{...info,Data:d.data,Removed:d.removed});
-   else if(dest.share&&d.proof===dest.Proof)await api('directSave',{...info,Data:d.data,Removed:d.removed});
+   if(!direct||(dest.share&&d.proof===dest.Proof)){
+    await api(direct?'directSave':'save',{...info,Data:d.data,Removed:d.removed});
+    const webLanguage=d.data?.['mt.ui'];
+    if(webLanguage&&webLanguage!==language&&options.some(o=>o.code===webLanguage))await setLanguage()
+   }
    if(d.ack&&d.proof===dest.Proof)pendingFlush?.();
-  }else if(d.type==='mtStorageError')warn('ذخیره‌سازی در دسترس نیست');
+  }else if(d.type==='mtStorageError')warn('storageError');
   else if(d.type==='mtShellPing')e.source.postMessage({type:'mtShellPong',shell:'neutralino',android:statusData.android,direct},e.origin);
   else if((d.type==='mtOpenSite'||d.type==='mtOpenSys')&&/^https:\/\//.test(d.url)){
-   if(direct&&!confirm('باز کردن سایت؟\n'+new URL(d.url).origin))return;
+   if(direct&&!confirm(t('openSite')+'\n'+new URL(d.url).origin))return;
    if(statusData.android)location.href=d.url;
    else await api(direct?'directSite':'site',{...info,URL:d.url})
   }
- }catch{warn('همگام‌سازی انجام نشد')}
+ }catch{warn('syncError')}
 });
 function command(type){
  const dest=currentEndpoint();
@@ -236,18 +317,18 @@ async function update(op){
  $('upAction').disabled=true;
  let u;
  try{u=await api(op)}catch{u={State:'offline'}}
+ lastUpdate=u;
+ renderUpdate(u);
+ if(u.State==='checking'||u.State==='downloading')updateTimer=setTimeout(()=>update('updateState'),650);
+ else if(!['available','retry','ready','installed'].includes(u.State))updateTimer=setTimeout(()=>update('updateCheck'),6*3600000);
+}
+function renderUpdate(u){
  const state=updateState=u.State;
  const busy=state==='checking'||state==='downloading';
  const available=state==='available'||state==='retry';
- const words={
-   checking:'بررسی نسخه…',current:'نسخهٔ شما به‌روز است',offline:'بررسی نسخه فعلاً ممکن نیست',
-   available:'نسخهٔ جدید مانگا کلود آماده است',retry:'دریافت یا نصب انجام نشد. اینترنت و دسترسی پوشه را بررسی کنید.',
-   downloading:'دریافت و بررسی بسته · '+u.Percent+'٪',ready:'بسته آمادهٔ نصب است',
-   installed:'آپدیت نصب شد. برنامه را ببندید و دوباره باز کنید.'
- };
  $('updates').hidden=false;
  $('updates').classList.toggle('available',available||state==='ready');
- $('upText').textContent=words[state]||'مانگا کلود';
+ $('upText').textContent=(t(state)||'Manga Cloud')+(state==='downloading'?' · '+u.Percent+'%':'');
  $('upVersion').textContent=(u.Current||'')+(u.Version?' → '+u.Version:'');
  const mb=n=>(n/1e6).toFixed(1)+' MB';
  $('upChoice').hidden=!(available&&u.UniversalSize);
@@ -260,16 +341,13 @@ async function update(op){
  $('upAction').disabled=busy;
  $('upAction').hidden=busy||state==='installed';
  $('upAction').className=available||state==='ready'?'start':'';
- $('upAction').textContent=state==='ready'?'نصب آپدیت':available?
-   (statusData?.android?'دریافت آپدیت':'دریافت و نصب'):'بررسی آپدیت';
- if(busy)updateTimer=setTimeout(()=>update('updateState'),650);
- else if(!available && state!=='ready' && state!=='installed')updateTimer=setTimeout(()=>update('updateCheck'),6*3600000);
+ $('upAction').textContent=t(state==='ready'?'install':available?(statusData?.android?'download':'both'):'check')||'Check for updates';
 }
 $('upAction').onclick=()=>{
  if(updateState==='ready'){location.href='mangacloud://install';return}
  const all=!$('upChoice').hidden && $('upAll').checked;
  update(updateState==='available'||updateState==='retry'?(all?'updateUniversal':'updateDownload'):'updateCheck')
 };
-poll();setInterval(clock,1000);update('updateCheck');
+setLanguage().then(()=>{poll();setInterval(clock,1000);update('updateCheck')});
 </script>
 </html>

@@ -29,10 +29,10 @@ var deviceCode = regexp.MustCompile("(?i)one-time code: *([A-Z0-9]{4}-[A-Z0-9]{4
 var ansi = regexp.MustCompile("\x1b\\[[0-9;]*m")
 var origin = regexp.MustCompile("^https://[a-zA-Z0-9-]+[.]gradio[.]live$")
 var username = regexp.MustCompile("^[A-Za-z0-9-]{1,39}$")
-var missing = errors.New("مخزن یا گردش‌کار وب پیدا نشد")
-var access = errors.New("GitHub اجازهٔ این عملیات را نداد. وضعیت Actions و مجوز حساب را بررسی کنید")
-var offline = errors.New("ارتباط با GitHub برقرار نشد")
-var conflict = errors.New("فورک تغییرات مستقل دارد. برای حفظ تغییرات شما اجرا متوقف شد")
+var missing = errors.New("missing")
+var access = errors.New("access")
+var offline = errors.New("network")
+var conflict = errors.New("conflict")
 
 func nonce() string { b := make([]byte, 16); rand.Read(b); return hex.EncodeToString(b) }
 
@@ -70,13 +70,13 @@ func (a *account) call(ctx context.Context, out any, args ...string) error {
 			case strings.Contains(msg, "HTTP 422"):
 				return invalidRequest
 			case strings.Contains(msg, "HTTP 401"), strings.Contains(msg, "gh auth login"):
-				return errors.New("ورود به GitHub را تکرار کنید")
+				return errors.New("relogin")
 			}
 		}
 		return offline
 	}
 	if out != nil && json.Unmarshal(data, out) != nil {
-		return errors.New("پاسخ GitHub معتبر نبود")
+		return errors.New("invalidReply")
 	}
 	return nil
 }
@@ -101,22 +101,22 @@ func (a *account) login(ctx context.Context) error {
 	}
 	cmd.Stdout = cmd.Stderr
 	if cmd.Start() != nil {
-		return errors.New("GitHub CLI اجرا نشد")
+		return errors.New("cli")
 	}
 	scan := bufio.NewScanner(r)
 	for scan.Scan() {
 		if m := deviceCode.FindStringSubmatch(ansi.ReplaceAllString(scan.Text(), "")); m != nil {
-			a.update(func(s *state) { s.Code = strings.ToUpper(m[1]); s.Message = "در انتظار تأیید GitHub" })
+			a.update(func(s *state) { s.Code = strings.ToUpper(m[1]); s.Message = "waiting" })
 		}
 	}
 	if cmd.Wait() != nil {
-		return errors.New("ورود کامل نشد یا کد منقضی شد")
+		return errors.New("expiredCode")
 	}
 	name, err := a.user(ctx)
 	if err != nil {
 		return err
 	}
-	a.update(func(s *state) { s.Name = name; s.Code = ""; s.Message = "آمادهٔ شروع" })
+	a.update(func(s *state) { s.Name = name; s.Code = ""; s.Message = "readyStart" })
 	return nil
 }
 func (a *account) check(ctx context.Context, repo string) error {
@@ -179,7 +179,7 @@ func (a *account) syncFork(ctx context.Context, owner string) (string, error) {
 	if err != nil || !need {
 		return head.Sha, err
 	}
-	a.say("به‌روزرسانی فورک")
+	a.say("updatingFork")
 	if err = a.call(ctx, nil, "api", "-X", "POST", repo+"/merge-upstream", "-f", "branch=main"); err != nil {
 		return "", err
 	}
@@ -213,7 +213,7 @@ func decodeEndpoint(key *rsa.PrivateKey, encrypted []byte) (endpoint, error) {
 	var e endpoint
 	now := time.Now().Unix()
 	if err != nil || json.Unmarshal(raw, &e) != nil || !origin.MatchString(e.URL) || e.Expires <= now || e.Expires > now+7500 || len(e.Proof) != 32 {
-		return endpoint{}, errors.New("نشانی یا زمان نشست معتبر نیست")
+		return endpoint{}, errors.New("invalidSession")
 	}
 	return e, nil
 }
@@ -227,7 +227,7 @@ func (a *account) start(ctx context.Context) error {
 		return access
 	}
 
-	a.say("بررسی فورک")
+	a.say("checkingFork")
 	sha, err := a.syncFork(ctx, name)
 	if err != nil {
 		return err
@@ -261,14 +261,14 @@ func (a *account) start(ctx context.Context) error {
 	pub, _ := x509.MarshalPKIXPublicKey(&key.PublicKey)
 	id := nonce()
 	publicKey := base64.StdEncoding.EncodeToString(pub)
-	a.say("در صف GitHub Actions")
+	a.say("queued")
 	if err = a.dispatch(ctx, wf, id, publicKey); err != nil {
 		return err
 	}
 	var job run
 	for attempts := 0; job.ID == 0; attempts++ {
 		if attempts >= 30 {
-			return errors.New("اجرای متناظر روی main پیدا نشد. وضعیت Actions را بررسی کنید")
+			return errors.New("noRun")
 		}
 		if err = pause(ctx, 4*time.Second); err != nil {
 			return err
@@ -288,7 +288,7 @@ func (a *account) start(ctx context.Context) error {
 			}
 		}
 	}
-	a.update(func(s *state) { s.Run = job.ID; s.Message = "راه‌اندازی وب" })
+	a.update(func(s *state) { s.Run = job.ID; s.Message = "startingWeb" })
 	rid := strconv.FormatInt(job.ID, 10)
 	path := repo + "/actions/runs/" + rid
 	for {
@@ -301,7 +301,7 @@ func (a *account) start(ctx context.Context) error {
 			return err
 		}
 		if job.Status == "completed" {
-			return fmt.Errorf("اجرای شمارهٔ %d پیش از آماده شدن وب پایان یافت", job.ID)
+			return fmt.Errorf("ended#%d", job.ID)
 		}
 		var items struct{ Artifacts []struct{ Name string } }
 		if err = a.get(ctx, path+"/artifacts", &items); err == offline {
@@ -329,7 +329,7 @@ func (a *account) start(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			a.update(func(s *state) { s.Endpoint = e; s.Message = "وب آماده است" })
+			a.update(func(s *state) { s.Endpoint = e; s.Message = "webReady" })
 			return nil
 		}
 	}

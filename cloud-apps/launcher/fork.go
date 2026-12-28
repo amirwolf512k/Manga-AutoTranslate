@@ -116,7 +116,7 @@ func (a *account) selectFork(ctx context.Context, owner string) (string, error) 
 		if err != missing {
 			return "", err
 		}
-		a.say("ساخت فورک شخصی " + name)
+		a.say("creatingFork#" + name)
 		var made repository
 		err = a.call(ctx, &made, "api", "-X", "POST", "repos/"+upstream+"/forks", "-F", "default_branch_only=true", "-f", "name="+name)
 		if err == invalidRequest {

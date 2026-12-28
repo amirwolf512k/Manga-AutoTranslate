@@ -1,4 +1,5 @@
 """Language switching must not change source OCR, model protocol or other users."""
+import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -48,6 +49,20 @@ class Languages(unittest.TestCase):
                          {"en", "zh", "ja", "ko"})
         self.assertEqual({code for code, row in zip(codes, rows) if row[5].strip() == "Yes"},
                          {code for _, code in lang.choices(interface=True)})
+
+    def test_cloud_matches_interface_languages(self):
+        path = Path(__file__).resolve().parents[1] / "cloud-apps/launcher/locales.json"
+        catalog = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(catalog["options"], [
+            {"code": code, "name": label, "dir": lang.direction(code)}
+            for label, code in lang.choices(interface=True)
+        ])
+        messages = catalog["messages"]
+        self.assertEqual(set(messages), {item["code"] for item in catalog["options"]})
+        for code, labels in messages.items():
+            self.assertTrue(labels.keys() <= messages["en"].keys(), code)
+            self.assertTrue(all(isinstance(v, str) and v.strip() for v in labels.values()), code)
+        self.assertEqual(messages["fa"].keys(), messages["en"].keys())
 
     def test_selectors(self):
         codes = {code for _, code in lang.choices()}

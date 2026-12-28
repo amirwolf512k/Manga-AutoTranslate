@@ -40,7 +40,7 @@ func (a *account) view() state {
 	defer a.Unlock()
 	if a.Endpoint.Expires > 0 && a.Endpoint.Expires <= time.Now().Unix() {
 		a.Endpoint = endpoint{}
-		a.Message = "زمان نشست تمام شد"
+		a.Message = "expired"
 		a.Run = 0
 	}
 	return a.state
@@ -69,7 +69,7 @@ func (a *account) update(fn func(*state)) {
 	stored.Busy = ""
 	data, _ := json.Marshal(stored)
 	if writePrivate(filepath.Join(a.dir, "session.json"), data) != nil {
-		a.Message = "ذخیرهٔ وضعیت ممکن نشد"
+		a.Message = "noSave"
 	}
 }
 func (a *account) say(s string) { a.update(func(v *state) { v.Message = s }) }
@@ -90,7 +90,7 @@ func (a *account) stop(ctx context.Context) error {
 			}
 		}
 	}
-	a.update(func(s *state) { s.Endpoint = endpoint{}; s.Run = 0; s.Message = "نشست بسته شد" })
+	a.update(func(s *state) { s.Endpoint = endpoint{}; s.Run = 0; s.Message = "closed" })
 	return nil
 }
 func (a *account) action(op string) bool {
@@ -134,14 +134,14 @@ func (a *account) action(op string) bool {
 	ctx, done := context.WithTimeout(context.Background(), 20*time.Minute)
 	a.cancel = done
 	a.Busy = op
-	a.Message = "در حال اتصال…"
+	a.Message = "connectingGit"
 	go func() {
 		defer done()
 		err := fn(ctx)
 		if ctx.Err() != nil {
-			err = errors.New("اتصال لغو شد")
+			err = errors.New("cancelled")
 			if ctx.Err() == context.DeadlineExceeded {
-				err = errors.New("مهلت اتصال تمام شد")
+				err = errors.New("timeout")
 			}
 			if a.view().Run != 0 {
 				err = a.stop(context.Background())
@@ -221,11 +221,13 @@ func (c *controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Op      string
-		Slot    int
-		URL     string
-		Data    map[string]string
-		Removed []string
+		Op        string
+		Slot      int
+		URL       string
+		Data      map[string]string
+		Removed   []string
+		Language  string
+		Preferred []string
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&in) != nil || in.Slot < 0 || in.Slot >= len(c.slots) {
 		http.Error(w, "", 400)
@@ -235,6 +237,9 @@ func (c *controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	v := a.view()
 	switch in.Op {
+	case "language":
+		c.language(w, in.Language, in.Preferred)
+		return
 	case "updateCheck", "updateDownload", "updateUniversal", "updateState":
 		if in.Op != "updateState" {
 			c.updates.begin(in.Op != "updateCheck", in.Op == "updateUniversal")
@@ -255,7 +260,7 @@ func (c *controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		go func() {
 			if !openURL("https://github.com/login/device") && a.view().Code == v.Code {
-				a.say("مرورگر باز نشد. کد را در github.com/login/device وارد کنید")
+				a.say("noBrowser")
 			}
 		}()
 	case "site", "directSite":
@@ -314,6 +319,16 @@ func main() {
 		}
 		if b, e := os.ReadFile(filepath.Join(a.dir, "session.json")); e == nil {
 			json.Unmarshal(b, &a.state)
+			// Pre-648 saved localized prose, which cannot follow language switches.
+			if strings.IndexFunc(a.Message, func(r rune) bool { return r > 127 }) >= 0 {
+				a.Message = ""
+				if a.Name != "" {
+					a.Message = "readyStart"
+				}
+				if a.Endpoint.URL != "" {
+					a.Message = "webReady"
+				}
+			}
 		}
 		c.slots[i] = a
 	}
