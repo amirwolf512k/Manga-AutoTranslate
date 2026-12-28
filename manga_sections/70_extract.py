@@ -7700,6 +7700,84 @@ class _MangaTranslatorBody_70:
             r.rect = (min(a,x), min(b,y), max(a+c,x+w)-min(a,x), max(b+d,y+h)-min(b,y))
 
     @staticmethod
+    def _without_rim_fragments(regions):
+        multi = [r.rect for r in regions if r.kind == "dialogue"
+                 and r.det_class == "text_bubble" and len(r.ocr_polys or ()) >= 3]
+        rejected = set()
+        for r in regions:
+            if r.kind != "dialogue":
+                continue
+            x, y, w, h = map(int, r.rect)
+            if min(w, h) <= 0:
+                continue
+            score = getattr(r, "ocr_score", 1.)
+            # Some merges retain the geometry but lose the line-to-text
+            # mapping. Only discard an implausibly dense token when its
+            # small corner polygon shares a baseline with a wide first row.
+            if (len(r.ocr_polys or ()) >= 4 and not getattr(r, "line_texts", None)
+                    and r.det_class in ("", "text_bubble")):
+                token, _, rest = r.source_text.partition(" ")
+                if (rest.isupper() and len(rest) >= 24 and len(token) >= 3
+                        and (token.isdigit() or token.istitle())):
+                    a, b, c, d = cv2.boundingRect(np.int32(r.ocr_polys[0]))
+                    left, top, length, height = cv2.boundingRect(np.int32(r.ocr_polys[1]))
+                    if (c <= .13*w and d <= .85*height and c < .34*d*len(token)
+                            and b <= top < b+d and length >= .55*w
+                            and (a+c < left or a > left+length)
+                            and min(abs(a-x), abs(a+c-x-w)) < .07*w):
+                        r.source_text = rest
+                        r.ocr_polys = r.ocr_polys[1:]
+            # Single fragments near a measured multiline balloon. A narrow
+            # strip of the spiked outline may decode as a complete sentence.
+            if r.det_class == "text_bubble" and len(r.ocr_polys or ()) in (1, 2):
+                if any((w <= .13*c and h <= .24*d and w <= 1.3*h
+                        and min(abs(x-a), abs(x+w-a-c)) <= .07*c
+                        and min(abs(y-b), abs(y+h-b-d)) <= .11*d)
+                       or (score < .60 and w >= 8*h and .95*c < w < 1.9*c
+                           and abs(x+w/2-a-c/2) < .2*c and 0 <= y-b-d <= .4*d)
+                       for a, b, c, d in multi):
+                    rejected.add(id(r))
+        return [r for r in regions if id(r) not in rejected]
+
+    @staticmethod
+    def _protect_printed_art(image, regions):
+        """Guard Latin OCR against invented words on patterned art and balloon rims."""
+        width = image.shape[1]
+        for r in regions:
+            if r.kind != "dialogue":
+                continue
+            x, y, w, h = map(int, r.rect)
+            if min(w, h) <= 0:
+                continue
+            word = (r.source_text or "").strip()
+            score = getattr(r, "ocr_score", 1.)
+            # Mixed-height, illustrated logo and tiny credits in one detection.
+            logo = (r.det_class == "text_free" and w > .62*width and h > .34*width
+                    and 2 <= len(word.split()) <= 7 and len(r.ocr_polys or ()) >= 2)
+            symbols = sum(c in "+*$^|~" for c in word)
+            noisy = (score < .52 or (symbols >= 2 and (score < .8 or "++" in word
+                                                       or symbols >= .10*len(word)))
+                     or (score < .85 and symbols and len(word) <= 8)
+                     or (score < .70 and symbols and len(word) > 16))
+            if not (logo or noisy):
+                continue
+            roi = image[max(0,y):y+h:3, max(0,x):x+w:3]
+            if not roi.size:
+                continue
+            chroma = np.mean(np.ptp(roi, axis=2) > 45)
+            gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+            # Ordinary black or white lettering on a colored panel still
+            # has contrasting ink. Protect dense low-contrast textures.
+            contrast = np.mean((gray < 64) | (gray > 236))
+            if noisy and chroma > .65 and contrast < (.25 if score < .85 and symbols else .12):
+                r.kind, r.no_touch = "junk", True
+            elif logo and chroma > .12 and np.mean(gray > 236) > .3:
+                heights = [np.ptp(np.asarray(q).reshape(-1,2)[:,1]) for q in r.ocr_polys]
+                if (max(heights) >= 2.4*max(1, min(heights))
+                        or (len(heights) == 2 and min(heights) > .55*h)):
+                    r.kind, r.no_touch = "sfx", True
+
+    @staticmethod
     def _protect_title_art(image, regions):
         """Keep illustrated title lettering and its adjacent credit block intact."""
         height, width = image.shape[:2]
@@ -7862,8 +7940,10 @@ class _MangaTranslatorBody_70:
         engine = getattr(getattr(self, "ocr", None), "engine", None)
         japanese = getattr(engine, "_japanese", False)
         if _latin_lang(self) and not japanese:
+            unique_regions = self._without_rim_fragments(unique_regions)
             unique_regions = self._filter_bubble_rims(unique_regions)
             self._protect_title_art(image, unique_regions)
+            self._protect_printed_art(image, unique_regions)
         elif isinstance(engine, _Ov2ArOcrEngine):
             self._protect_cjk_art(image, unique_regions)
             if japanese:

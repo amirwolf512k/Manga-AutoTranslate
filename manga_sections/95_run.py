@@ -2782,8 +2782,7 @@ class _MangaTranslatorBody_95:
         if not getattr(self, "clean_only", False):
             print(
                 f"[✓] استخراجِ همهٔ {len(pending)} صفحه کامل شد — "
-                f"{_n_dlg_total} دیالوگ جمع شد؛ حالا ترجمهٔ همه در «یک» "
-                "درخواست (سبکِ مرجع) شروع میشود…"
+                f"{_n_dlg_total} دیالوگ آمادهٔ ترجمه است."
             )
         else:
             print(f"[✓] استخراجِ همهٔ {len(pending)} صفحه کامل شد "
