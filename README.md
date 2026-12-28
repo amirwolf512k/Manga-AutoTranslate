@@ -2,17 +2,17 @@
 
 # 📖 مترجم خودکار مانگا / مانهوا
 
-[English README](README.en.md) · [فهرست کامل زبان‌ها](README.en.md#supported-languages)
+[English README](README.en.md) · [فهرست کامل زبان‌ها](LANGUAGES.md)
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/amirwolf5122/Manga-AutoTranslate/blob/main/Manga_Translator_Colab.ipynb)
 [![Open In marimo](https://marimo.io/shield.svg)](https://molab.marimo.io/github/amirwolf5122/Manga-AutoTranslate/blob/main/Manga-AutoTranslate.py/server)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
 [![APK](https://img.shields.io/badge/APK-%D8%AF%D8%A7%D9%86%D9%84%D9%88%D8%AF-3DDC84?logo=android&logoColor=white)](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/tag/app)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-Non--Commercial-blue.svg)](LICENSE)
 
 ![app](examples/app.webp)
 
-**ورودی** (پوشه / عکس / ZIP / PDF / URL) · **تشخیص حباب** RT-DETR · **OCR** Paddle/Rapid · **ترجمهٔ کل فصل در یک درخواست** · **پاکسازی دو-عکسی** · **رندر فارسی** · **خروجی:** PDF / ZIP / HTML / PSD
+**ورودی** (پوشه / عکس / ZIP / PDF / URL) · **تشخیص حباب** RT-DETR · **OCR** Paddle / RapidOCR / OpenOCRv2 · **ترجمهٔ کل فصل در یک درخواست** · **پاکسازی دو-عکسی** · **رندر چندزبانه** · **خروجی:** PDF / ZIP / HTML / PSD
 
 </div>
 
@@ -20,11 +20,9 @@
 
 ## 🌐 Languages | زبان‌ها
 
-[جدول کامل زبان‌ها](README.en.md#supported-languages) شامل ۲۵۴ گزینهٔ خروجی و ۱۶۳ گزینهٔ زبان صفحهٔ اصلی است. برای تشخیص متن عکس می‌توانید انگلیسی، چینی، ژاپنی یا کره‌ای را انتخاب کنید.
+[جدول کامل زبان‌ها](LANGUAGES.md) شامل ۲۵۴ گزینهٔ خروجی و ۱۶۳ گزینهٔ زبان صفحهٔ اصلی است. برای تشخیص متن عکس می‌توانید انگلیسی، چینی، ژاپنی یا کره‌ای را انتخاب کنید.
 
 از نسخهٔ ۱.۱۴.۶۴۰ اگر زبان خروجی با یکی از زبان‌های انتخاب‌شدهٔ OCR یکسان باشد، برنامه پیش از شروع ترجمه هشدار می‌دهد. مثلاً برای تصویر انگلیسی نمی‌شود خروجی انگلیسی بریتانیایی گرفت. برای تصویر چینی هم هر دو گزینهٔ چینی ساده و سنتی مسدود می‌شوند. اگر فقط پاک‌سازی می‌خواهید، نیازی به تغییر زبان نیست.
-
-Choose **Interface language** at the top to change the home screen. **Translation language** sets the language of the chapter and pencil corrections. Search by native or English name, or enter another language or dialect. **OCR** refers to the language in the original images. Translation quality depends on your model. The target sets text direction automatically. Missing fonts are fetched and cached as needed.
 
 از بالای صفحه، **زبان رابط** و **زبان خروجی** را جدا انتخاب کنید. در کادر خروجی می‌توانید نام زبان یا گویش دلخواه را هم بنویسید. زبان OCR را مطابق متن تصاویر اصلی تنظیم کنید. جهت متن ترجمه و ویرایش با مداد از زبان خروجی تعیین می‌شود. با انتخاب زبان خروجی، گزینهٔ **ترتیب خواندن حباب‌ها** هم روی `rtl` یا `ltr` تنظیم می‌شود. در صورت نیاز می‌توانید بعد از انتخاب زبان آن را دستی تغییر دهید. تغییر زبان منو روی ترتیب خواندن اثر ندارد. زبان رابط در آپلود، منابع، نمایشگر و منوی نکو هم اعمال می‌شود. بخشی از برچسب‌ها ترجمهٔ ماشینی دارند و بعضی پیام‌ها ممکن است انگلیسی یا فارسی بمانند.
 
@@ -59,7 +57,7 @@ python manga.py -i chapter.zip -o chapter.pdf --ocr-lang en --target-lang ja
 - **یک درخواست برای کل فصل** + استریم با پیش‌نمایشِ زندهٔ «X/Y دیالوگ»
 - **بریف داستان** (`--brief`) — AI یک‌بار کل فصل را می‌خواند و خلاصهٔ داستان + لحن شخصیت‌ها را می‌سازد تا لحن‌ها ثابت بمانند
 - **واژه‌نامهٔ اسامی** (`--glossary`) — معادل‌های قفل‌شدهٔ `English=فارسی`؛ اسم‌های جدید خودکار یادشان می‌ماند و فصل بعد خودش خوانده می‌شود
-- **ضدسانسور** (`--safety-settings`) — فیلترهای گوگل BLOCK_NONE؛ خشونت و فحش با شدتِ اصلی، بدون `[CENSORED]`
+- **تنظیمات ایمنی** (`--safety-settings`) در مدل‌های سازگار، تنظیم `BLOCK_NONE` را درخواست می‌کند. قوانین سرویس‌دهنده همچنان اعمال می‌شوند.
 - **تفکر عمیق** (پیش‌فرض روشن) — Gemini: `thinkingLevel=high` · OpenAI-سازگارها: `reasoning_effort=high`
 - سبک پرامپت: `professional` / `lite` + قابل‌ویرایش کامل (`--instruction`)
 - لنگرِ سبک + ضدِ فیک · Temperature / Top-P قابل تنظیم
@@ -88,7 +86,7 @@ python manga.py -i chapter.zip -o chapter.pdf --ocr-lang en --target-lang ja
 </td>
 <td valign="top">
 
-**✍️ رندر فارسی**
+**✍️ رندر چندزبانه**
 
 - فونتِ جداگانه برای هر لحن (فریاد / زمزمه / فکر / system / …)؛ اندازه از ارتفاعِ واقعی خطوطِ OCR
 - متنِ چرخیده و تیترهای **خمیده (قوسی)** با قوسِ واقعی
@@ -106,7 +104,7 @@ python manga.py -i chapter.zip -o chapter.pdf --ocr-lang en --target-lang ja
 - ورودیِ چندفصل: `*` همه · `,` چند لینک · `1 > 14.jpg` بازه از اول · `1 < 14.jpg` از آخر
 - نشانکِ «استخراج عکس» برای سایت‌های کپچادار — لینکِ همهٔ عکس‌های فصل خودکار می‌نشیند (اندروید: دکمهٔ 🌐)
 - دیباگ (مربعِ رنگی + خروجی) · خوانندهٔ زنده با مقایسهٔ قبل/بعد
-- همهٔ متن‌های رابط در یک فایل: `manga_sections/05_ui_texts.py`
+- متن‌های مشترک رابط در [`manga_sections/05_ui_texts.py`](manga_sections/05_ui_texts.py) قرار دارند.
 
 </td>
 </tr>
@@ -128,7 +126,7 @@ python manga.py -i chapter.zip -o chapter.pdf --ocr-lang en --target-lang ja
 |---|---|
 | 📓 **Google Colab** (پیشنهادی) | [باز کردن نوت‌بوک](https://colab.research.google.com/github/amirwolf5122/Manga-AutoTranslate/blob/main/Manga_Translator_Colab.ipynb) ← `!bash manga.sh` |
 | 🌐 **Molab Marimo** (پیشنهادی) | [باز کردن](https://molab.marimo.io/github/amirwolf5122/Manga-AutoTranslate/blob/main/Manga-AutoTranslate.py/server) ← `bash manga.sh` |
-| 🤖 **اندروید — کامل** | [دانلود APK](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/tag/app) (arm64 ~۸۸MB / armv7a ~۷۱MB / universal ~۱۳۷MB) — راهنما: [`android/README.md`](android/README.md) |
+| 🤖 **اندروید — کامل** | [دانلود APK](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/tag/app) (arm64 ~۸۵٫۵MB / armv7a ~۶۶٫۶MB / universal ~۱۲۲٫۳MB) — راهنما: [`android/README.md`](android/README.md) |
 | ☁️ **مانگا کلود با ورود GitHub** | [Android · Windows x64/x86 · Linux x64/arm64/armhf](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/tag/clouds) |
 | 🛠 **Codespaces / Actions** | `bash manga.sh` — لینکِ عمومیِ خودکار |
 | 💻 **لوکال** | پایین ⬇️ |
@@ -151,10 +149,42 @@ python manga_app.py --cli      # CLI تعاملی
 
 | 🌐 **مرورگر** | ☁️ **کلود** | 🏋️ **کامل** | |
 |:---:|:---:|:---:|---|
-| بدون نصب | ~۰٫۱ MB | ~۸۸ MB | **حجم** |
+| بدون نصب | ۱۸ تا ۲۱ مگابایت یا ۷۵ برای نسخهٔ کامل | ۶۷ تا ۱۲۳ مگابایت | **حجم** |
 | روی سرور | روی سرور | داخل گوشی | **پردازش** |
-| لازم | لازم | اختیاری | **اینترنت** |
+| لازم | لازم | دریافت اولیه و سرویس‌های آنلاین | **اینترنت** |
 | سریع‌ترین امتحان | گوشیِ کم‌جا | استفادهٔ همیشگی | **مناسبِ** |
+
+### ☁️ مانگا کلود و به‌روزرسانی
+
+۱. در کامپیوتر، کل آرشیو را استخراج کنید. پوشهٔ `tools` باید کنار `MangaCloud` یا `MangaCloud.exe` باشد. ورود با GitHub را بزنید و کد یک‌بارمصرف را در مرورگر تأیید کنید. می‌توانید تا سه حساب اضافه کنید.
+
+۲. حساب را انتخاب کنید و «شروع» را بزنید. Cloud فورک شما را حتی با نام جدید پیدا می‌کند و در صورت تداخل، نام آزاد دیگری انتخاب می‌کند. تغییرات مخزن مبدا را بررسی می‌کند و برای فعال‌سازی Actions روی فورک درخواست می‌دهد. تغییرات مستقل یا محدودیت GitHub ممکن است مانع شروع شود.
+
+۳. گردش‌کار روی `main` اجرا می‌شود. در فورک‌های قدیمی شناخته‌شده ممکن است فایل `.github/workflows/manga-cloud.yml` برای سازگاری اضافه شود. نشست تا دو ساعت فعال است. مرورگر داخلی پایین سمت چپ قرار دارد. در نمایش، زمان باقی‌مانده در دایرهٔ کوچک دیده می‌شود. ضربدر یا برگشت اندروید شما را به وب می‌برد و «حساب‌ها» صفحهٔ اصلی Cloud را باز می‌کند.
+
+۴. از نسخهٔ ۱.۱۴.۶۴۷، نشانک‌ها، سابقه، پیشرفت خواندن، تنظیمات، پرامپت، مدل‌ها و کلیدهای ترجمه در پروفایل مشترک همین دستگاه ذخیره می‌شوند. ورود GitHub، کوکی‌ها، فایل‌های فصل و کارهای در حال اجرا منتقل نمی‌شوند. پردازش فصل در نشست وب انجام می‌شود.
+
+۵. اگر وب را خودتان اجرا کرده‌اید، لینک HTTPS آن را در «ورود با لینک مستقیم وب» وارد کنید. «اعتماد و بارگذاری» دسترسی وب به داده‌ها و کلیدهای ترجمه را می‌دهد. فقط دامنهٔ خودتان را تأیید کنید. با «بدون اطلاعات» پروفایل Cloud ارسال نمی‌شود. انتقال داده نیاز به نسخهٔ سازگار وب و اجازهٔ نمایش در قاب دارد.
+
+| مانگا کلود برای اندروید | حجم تقریبی در ۱.۱۴.۶۴۶ |
+|---|---:|
+| [arm64-v8a](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/clouds/MangaCloud-Android-arm64-v8a.apk) | 18.3 MB |
+| [armeabi-v7a](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/clouds/MangaCloud-Android-armeabi-v7a.apk) | 19.2 MB |
+| [x86](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/clouds/MangaCloud-Android-x86.apk) | 20.5 MB |
+| [x86_64](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/clouds/MangaCloud-Android-x86_64.apk) | 19.8 MB |
+| [universal](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/clouds/MangaCloud-Android-universal.apk) | 74.9 MB |
+
+برنامه هنگام اجرا و هر شش ساعت نسخه را بررسی می‌کند. دریافت و نصب را تأیید کنید. از نسخهٔ ۱.۱۴.۶۴۶ حتی اگر نسخهٔ کامل را نصب کرده باشید، به‌روزرسانی متناسب با معماری دستگاه پیشنهاد می‌شود. مثلاً برای گوشی ARM شصت‌وچهار بیتی گزینهٔ `arm64-v8a` می‌آید. برای بستهٔ کامل، Universal را بزنید. نسخهٔ ۱.۱۴.۶۴۵ فقط بستهٔ کامل را می‌گیرد و قدیمی‌ترها نیاز به نصب دستی دارند. در دسکتاپ، پوشهٔ نصب باید قابل نوشتن باشد. بعد از به‌روزرسانی، برنامه را دوباره باز کنید.
+
+از نسخهٔ ۱.۱۴.۶۴۷، شمارهٔ نسخه از [VERSION](VERSION) خوانده می‌شود و حجم و SHA-256 از GitHub Releases می‌آیند. هنگام انتشار عمومی، عنوان انتشار `clouds` باید `Manga Cloud <versionName>` باشد. برای نمونه `Manga Cloud 1.14.647`. فایل `cloud-update.json` برای انتقال نسخه‌های ۶۴۵ و ۶۴۶ است.
+
+### 🔖 منابع، نشانک‌ها و افزونه
+
+در «منابع» نام سایت یا اثر را جست‌وجو کنید. جلد را بزنید و یک، چند یا همهٔ فصل‌های نتیجه را انتخاب کنید. می‌توانید فصل را ببینید، لینک را کپی کنید یا دانلود روی سرور را انتخاب کنید. اولین انتخاب برای اثر دیگر، فهرست لینک قبلی را جایگزین می‌کند. با **+** اثر را نشانک بزنید و وضعیت مطالعه و پیشرفت را ثبت کنید. فیلتر بزرگسالان منابع قابل نمایش را کنترل می‌کند.
+
+[افزونهٔ Manga AutoExtract](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/models/manga-autoextract.zip) را استخراج کنید و در صفحهٔ افزونه‌های مرورگر Chromium با **Load unpacked** پوشهٔ حاوی `manifest.json` را انتخاب کنید. ضبط را روشن کنید، فصل را تا انتها ببینید و تصاویر را استخراج کنید. [راهنمای افزونه](extract/BUILD.md)
+
+با افزونهٔ ۱.۳.۰ و Chrome 106 به بالا، افزونه را روی مترجم مورد اعتماد در HTTPS یا localhost باز کنید. کتابخانه را از سایت اول ذخیره و در سایت دوم بازیابی کنید. نشانک‌ها، پیشرفت، سابقه، منابع منتخب و زبان‌ها به‌صورت محلی ذخیره می‌شوند. انتقال کلید ترجمه تأیید جداگانه می‌خواهد چون سایت مقصد می‌تواند از کلید استفاده کند.
 
 <details>
 <summary><b>⚙️ پارامترهای CLI — مرجع کامل</b></summary>
@@ -171,11 +201,11 @@ python manga_app.py --cli      # CLI تعاملی
 | `--target-lang` | کد یا نام زبان خروجی | fa |
 | `--brief` | بریف داستان قبل از ترجمه | خاموش |
 | `--glossary` | فایل واژه‌نامه `English=فارسی` | — |
-| `--safety-settings` | ضدسانسور (BLOCK_NONE) | خاموش |
+| `--safety-settings` | درخواست BLOCK_NONE در صورت پشتیبانی | خاموش |
 | `--deep-thinking` / `--no-deep-thinking` | تفکر عمیق | روشن |
 | `--max-tokens` | سقف توکن خروجی: auto/8192/16384/32768/65536/custom | auto |
-| `--temperature` / `--top-p` | خلاقیت مدل | 0.7 / 0.9 |
-| `--prompt-mode` | professional / lite | professional |
+| `--temperature` / `--top-p` | خلاقیت مدل | auto / auto |
+| `--prompt-mode` | professional / lite | خودکار |
 | `--instruction` | فایل دستور مترجم (جایگزین کامل پرامپت) | — |
 | `--clean-method` | lama-manga / lama-big / opencv | lama-manga |
 | `--clean-only` | فقط پاکسازی (بدون ترجمه و کلید) | — |
@@ -188,8 +218,25 @@ python manga_app.py --cli      # CLI تعاملی
 | `--max-retries` | حداکثر تلاش (پیمایش زنجیرهٔ مدل‌ها) | 8 |
 | `--api-timeout` | تایم‌اوت درخواست (ثانیه) | 30 |
 | `--no-resume` / `--translate-retranslate` | شروع دوباره / ترجمهٔ از نو | ادامه |
+| `--input` / `--output` | نام کامل گزینه‌های ورودی و خروجی | اجباری |
+| `--reading-order` | جهت خواندن rtl یا ltr | زبان خروجی |
+| `--device` | انتخاب پردازنده، cpu یا gpu یا auto | auto |
+| `--lama` / `--lama-all` | فعال‌سازی Big LaMa روی CPU یا LaMa ONNX برای همهٔ نواحی | خاموش |
+| `--keep-old` | نگهداری خروجی قبلی | خاموش |
+| `--request-delay` | فاصلهٔ درخواست‌ها بر حسب ثانیه | 0 |
+| `--bubbles-per-request` / `--min-translate-batch` | اندازهٔ دسته و حداقل دیالوگ در ترجمهٔ دسته‌ای | 15 / 15 |
+| `--det-confidence` / `--min-confidence` | آستانهٔ تشخیص و استخراج | 0.16 / 0.12 |
+| `--max-chunk-height` | حداکثر ارتفاع قطعه بر حسب پیکسل | 3500 |
+| `--no-seam-repair` | غیرفعال‌سازی ترمیم حباب بریده | خاموش |
+| `--img-format` / `--quality` / `--max-width` | فرمت، کیفیت و حداکثر عرض عکس. صفر عرض اصلی را حفظ می‌کند. | jpg / 90 / 0 |
+| `--mask-padding` / `--pad-ratio` / `--inpaint-radius` | حاشیهٔ ماسک، نسبت حاشیه و شعاع ترمیم | 3 / 0.06 / 3 |
+| `--mag-ratio` | نسبت بزرگ‌نمایی | 1.35 |
+| `--no-two-pass-ocr` | غیرفعال‌سازی دور دوم استخراج | خاموش |
+| `--no-brief` | غیرفعال‌سازی خلاصهٔ داستان | خاموش |
+| `--no-style-fonts` | غیرفعال‌سازی فونت‌های لحن | خاموش |
+| `--max-tokens-custom` | سقف توکن خروجی در حالت دلخواه | 4096 |
 
-فونت‌های لحن: `--font-normal` · `--font-shout` · `--font-whisper` · `--font-thought` · `--font-system` · `--font-letter` · `--font-narrator` · `--font-free` و…
+**فونت‌های لحن** — `--font-normal` · `--font-shout` · `--font-comedy-shout` · `--font-whisper` · `--font-sun-thought` · `--font-thought` · `--font-free` · `--font-free-text` · `--font-system` · `--font-monster` · `--font-cry` · `--font-fear` · `--font-broadcast` · `--font-letter` · `--font-narrator` · `--font-square-thought` · `--font-black` · `--font-explosion` · `--font-sfx`
 
 </details>
 
@@ -222,7 +269,7 @@ python manga_app.py --cli      # CLI تعاملی
 
 <div align="center">
 
-**MIT** — آزاد برای استفادهٔ شخصی و غیرتجاری · حقوقِ مانگا/مانهوا متعلق به ناشر و خالقِ اثر است؛ این ابزار فقط برای مطالعهٔ شخصی است.
+**[مجوز غیرتجاری و انتشار با مجوز یکسان](LICENSE)** — استفاده فقط برای اهداف غیرتجاری مجاز است. سورس نسخه‌های تغییریافته باید با همین مجوز عمومی شود. حقوق آثار متعلق به پدیدآورندگان و ناشران آن‌هاست. این ابزار برای مطالعهٔ شخصی است.
 
 **توسعه‌دهنده:** [amirwolf5122](https://github.com/amirwolf5122) · **تلگرام:** [@Amir_wolf512](https://t.me/Amir_wolf512)
 

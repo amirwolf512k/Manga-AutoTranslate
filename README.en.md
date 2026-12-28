@@ -1,331 +1,274 @@
-# Manga AutoTranslate
+<div align="center">
 
-[فارسی](README.md) · [Supported languages](#supported-languages) · [Local setup](#local-setup) · [Command line](#command-line)
+# 📖 Automatic Manga and Manhwa Translator
 
-Translate manga, manhwa and comics while keeping the dialogue in its original speech bubbles. The app detects text, reads it with OCR, removes the original lettering and draws the translation on the page.
+[راهنمای فارسی](README.md) · [Full list of supported languages](LANGUAGES.md)
 
-| Original | Text removed | Translated |
-| --- | --- | --- |
-| ![Original comic page](examples/before.jpg) | ![Page after cleanup](examples/clear.jpg) | ![Page with translated dialogue](examples/after.jpg) |
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/amirwolf5122/Manga-AutoTranslate/blob/main/Manga_Translator_Colab.ipynb)
+[![Open In marimo](https://marimo.io/shield.svg)](https://molab.marimo.io/github/amirwolf5122/Manga-AutoTranslate/blob/main/Manga-AutoTranslate.py/server)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
+[![APK](https://img.shields.io/badge/APK-Download-3DDC84?logo=android&logoColor=white)](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/tag/app)
+[![License](https://img.shields.io/badge/license-Non--Commercial-blue.svg)](LICENSE)
 
-## Translate a chapter
+![Manga AutoTranslate interface](examples/app.webp)
 
-1. Open the app and use **Interface language** at the top to switch the home screen. The default is Persian.
-2. Upload images, a PDF or a ZIP/CBZ archive. You can also paste chapter links, one per line, or choose chapters from **Sources** where available.
-3. Under **Source languages in images**, select the languages printed on the pages. A Japanese manga translated into English needs **English** OCR.
-4. Choose **Translation language** for the text that will appear in the bubbles. You can search by native or English name, or type the name of another language or dialect.
-5. Choose a translation service and model. Enter an API key if your provider requires one. For a layout check without a model call, use **Test mode**.
-6. Select an output format and click **Start translation**. Use **View** to inspect the result. Draw a box with the pencil tool to translate a missed bubble. Review the original and the translation before exporting.
+**Input** (folder / images / ZIP / PDF / URL) · **Bubble detection** RT-DETR · **OCR** Paddle / RapidOCR / OpenOCRv2 · **Single-request chapter translation** · **Two-image cleanup** · **Multilingual rendering** · **Output** PDF / ZIP / HTML / PSD
 
-The app saves the interface and translation choices separately on your device. Switching the interface to English leaves the translation language unchanged. Pencil corrections use the chapter's translation language.
+</div>
 
-## Choosing the right languages
+---
 
-| Text in the images | OCR selection | Translation language | Result |
-| --- | --- | --- | --- |
-| English | English | Arabic | Arabic dialogue |
-| Chinese | Chinese | English | English dialogue |
-| Japanese and Korean | Japanese, Korean | English | English dialogue |
-| English | English | English or British English | Choose a different target |
-| Chinese | Chinese | Simplified or Traditional Chinese | Choose a different target |
+## 🌐 Languages
 
-Starting with **1.14.640**, the app checks your OCR selections before starting a translation. A target matching any selected source prompts you to change the selection. This includes regional variants. If you select all four OCR languages, all four are excluded as targets. Check the boxes against the actual pages, especially after switching chapters. The check uses your settings and cannot verify the language of an unseen page. **Remove text only** skips the check and makes no translation request.
+The [complete language table](LANGUAGES.md) lists 254 translation targets and 163 interface choices. For OCR, choose English, Chinese, Japanese or Korean according to the text printed on the pages.
 
-## Local setup
+Since 1.14.640, the app checks whether the target matches any selected OCR language before starting translation. For example, English input rules out British English as a target. Chinese input rules out both Simplified and Traditional Chinese. You can still use **Remove text only** without changing languages.
 
-Use Python 3.10 or later. Open a terminal in the project directory and run the launcher for your system. Allow time and disk space for model downloads on the first run.
+Choose **Interface language** and **Translation language** independently at the top of the page. Search by native or English name, or type another language or dialect. The target controls the direction of translated text, including pencil edits. It also sets **Reading order** to `rtl` or `ltr`. You can override that setting after choosing a target. Changing the interface language leaves reading order unchanged. The interface setting covers uploads, Sources, the reader and the Neko menu. Some labels are machine translated and some messages may still appear in English or Persian.
 
-| Environment | Start here |
-| --- | --- |
-| Windows | Run `Manga.bat` |
-| Linux or macOS | Run `bash manga.sh` |
-| Browser with a local server | Run `python manga_app.py --web` after installing the dependencies |
-| Interactive terminal | Run `python manga_app.py --cli` |
-| Android | The full APK runs OCR and cleanup on the phone. The Cloud client uses a web server. |
+If the chosen font and system fonts lack the required characters, the renderer downloads a suitable regular font from [Noto](https://github.com/notofonts/noto-fonts) or [Noto CJK](https://github.com/notofonts/noto-cjk), verifies its SHA-256 digest and caches it. The first download needs internet access. Set `MANGA_FONT_CACHE` to change the cache location or `MANGA_FONT_OFFLINE=1` to disable fallback downloads. You can also upload a custom font.
 
-For a hosted setup, the server processes uploaded pages. When using an online translation provider, the app sends the dialogue to that provider. Keep API keys out of shared configuration files and screenshots.
-
-## Command line
-
-Set `GEMINI_API_KEY` in your environment when using Gemini with a key. This example translates English pages into Arabic and writes a PDF.
-
-```bash
-python manga.py -i chapter.zip -o chapter-ar.pdf --font fonts/Amiri-Regular.ttf --ocr-lang en --target-lang ar
+```sh
+python manga.py -i chapter.zip -o chapter.pdf --ocr-lang en --target-lang ja
 ```
 
-| Argument | Purpose |
-| --- | --- |
-| `-i` and `-o` | Input path or URL and output path. Use PDF, ZIP, HTML or PSD on desktop. |
-| `--ocr-lang` | One or more source codes separated by spaces. The default is `en`. |
-| `--target-lang` | One output code from the table below or a quoted language name. The default is `fa`. |
-| `--font` | Optional TTF or OTF path. The app checks glyph coverage before drawing. |
-| `--clean-only` | Remove the text without translating it. |
-| `--device` | Choose `auto`, `cpu` or `gpu`. Acceleration depends on the installed runtime and hardware. |
-| `--help` | Show all options. |
+## 🖼️ Example output
 
-## Supported languages
+<table>
+<tr><th>Before</th><th>Debug</th><th>Cleaned</th><th>After</th></tr>
+<tr align="center">
+<td><img src="examples/before.jpg" width="190" alt="Original page before translation"/></td>
+<td><img src="examples/debug.jpg" width="190" alt="Colored boxes mark detected text"/></td>
+<td><img src="examples/clear.jpg" width="190" alt="Bubbles after text removal"/></td>
+<td><img src="examples/after.jpg" width="190" alt="Persian translation in the original bubbles"/></td>
+</tr>
+</table>
 
-- **OCR** has four source choices in the main interface. English (`en`), Chinese (`zh`), Japanese (`ja`) and Korean (`ko`).
-- **Translation** offers 254 language and regional choices, plus custom names. Quality and availability depend on your translation model. The target controls the direction of translated text, including pencil edits. Selecting a translation language also sets **Reading order** to RTL or LTR. You can override it for the current chapter. Changing only the interface language leaves reading order untouched.
-- **Interface** offers 163 choices, including Persian. Labels for uploads, sources, the reader and Neko are bundled with the app. Many are machine translated. Some labels fall back to English, particularly in Zulu. Technical logs and some native dialogs may appear in Persian.
+---
 
-The renderer tries the selected font and installed fonts first. For unsupported scripts it fetches a matching regular font from [Noto](https://github.com/notofonts/noto-fonts) or [Noto CJK](https://github.com/notofonts/noto-cjk) (SIL OFL), checks its SHA-256 digest and caches it on the machine that renders the chapter. Only the font is requested. The first download needs internet access and CJK fonts can be about 16 MB each. Set `MANGA_FONT_CACHE` to choose a cache directory or `MANGA_FONT_OFFLINE=1` to disable these fallback downloads. You can also supply your own font. Complex shaping depends on the platform’s Pillow build and available glyphs.
+## ✨ Features
 
-Every row is a preset translation target. **OCR** and **Home** show which entries are also available as image input and home screen languages. The two Chinese writing systems share one Chinese OCR setting.
+<table>
+<tr>
+<td width="50%" valign="top">
 
-| Language or variant | Native name | Target code | OCR | Home |
-| --- | --- | --- | :---: | :---: |
-| Abkhazian | Аԥсшәа | `ab` | — | — |
-| Acehnese | Acehnese | `ace` | — | Yes |
-| Acoli | Acoli | `ach` | — | Yes |
-| Afar | Qafar | `aa` | — | — |
-| Afrikaans | Afrikaans | `af` | — | Yes |
-| Akan | Akan | `ak` | — | Yes |
-| Albanian | shqip | `sq` | — | Yes |
-| Amharic | አማርኛ | `am` | — | Yes |
-| Arabic | العربية | `ar` | — | Yes |
-| Aragonese | aragonés | `an` | — | — |
-| Armenian | հայերեն | `hy` | — | Yes |
-| Assamese | অসমীয়া | `as` | — | Yes |
-| Avaric | Avaric | `av` | — | — |
-| Avestan | Avestan | `ae` | — | — |
-| Awadhi | Awadhi | `awa` | — | — |
-| Aymara | Aymara | `ay` | — | Yes |
-| Azerbaijani | azərbaycan | `az` | — | Yes |
-| Balinese | Balinese | `ban` | — | Yes |
-| Baluchi | بلۆچی | `bal` | — | — |
-| Bambara | bamanakan | `bm` | — | Yes |
-| Bangla | বাংলা | `bn` | — | Yes |
-| Banjar | Banjar | `bjn` | — | — |
-| Bashkir | башҡорт | `ba` | — | Yes |
-| Basque | euskara | `eu` | — | Yes |
-| Belarusian | беларуская | `be` | — | — |
-| Bemba | Ichibemba | `bem` | — | Yes |
-| Betawi | Betawi | `bew` | — | — |
-| Bhojpuri | भोजपुरी | `bho` | — | Yes |
-| Bikol | Bikol | `bik` | — | — |
-| Bislama | Bislama | `bi` | — | — |
-| Bodo | बर’ | `brx` | — | — |
-| Bosnian | bosanski | `bs` | — | Yes |
-| Brazilian Portuguese | Português do Brasil | `pt-BR` | — | — |
-| Breton | brezhoneg | `br` | — | Yes |
-| British English | British English | `en-GB` | — | — |
-| Bulgarian | български | `bg` | — | Yes |
-| Burmese | မြန်မာ | `my` | — | Yes |
-| Canadian French | Français canadien | `fr-CA` | — | — |
-| Cantonese | 粵語 | `yue` | — | Yes |
-| Catalan | català | `ca` | — | Yes |
-| Cebuano | Cebuano | `ceb` | — | Yes |
-| Central Kurdish | کوردیی ناوەندی | `ckb` | — | Yes |
-| Chamorro | Chamorro | `ch` | — | — |
-| Chechen | нохчийн | `ce` | — | — |
-| Chiga | Rukiga | `cgg` | — | Yes |
-| Church Slavic | церковнослове́нскїй | `cu` | — | — |
-| Chuvash | чӑваш чӗлхи | `cv` | — | — |
-| Cornish | kernewek | `kw` | — | — |
-| Corsican | corsu | `co` | — | Yes |
-| Cree | Cree | `cr` | — | — |
-| Crimean Tatar | Crimean Tatar | `crh` | — | Yes |
-| Croatian | hrvatski | `hr` | — | — |
-| Czech | čeština | `cs` | — | Yes |
-| Danish | dansk | `da` | — | Yes |
-| Dari | دری | `prs` | — | — |
-| Dinka | Dinka | `din` | — | Yes |
-| Divehi | ދިވެހިބަސް | `dv` | — | Yes |
-| Dogri | डोगरी | `doi` | — | Yes |
-| Dutch | Nederlands | `nl` | — | Yes |
-| Dyula | Dyula | `dyu` | — | Yes |
-| Dzongkha | རྫོང་ཁ | `dz` | — | Yes |
-| Egyptian Arabic | العربية المصرية | `ar-EG` | — | — |
-| English | English | `en` | Yes | Yes |
-| Esperanto | Esperanto | `eo` | — | Yes |
-| Estonian | eesti | `et` | — | Yes |
-| Ewe | eʋegbe | `ee` | — | Yes |
-| Faroese | føroyskt | `fo` | — | Yes |
-| Fijian | Fijian | `fj` | — | — |
-| Filipino | Filipino | `fil` | — | Yes |
-| Finnish | suomi | `fi` | — | Yes |
-| Fon | Fon | `fon` | — | Yes |
-| French | français | `fr` | — | Yes |
-| Friulian | furlan | `fur` | — | Yes |
-| Fula | Pulaar | `ff` | — | — |
-| Galician | galego | `gl` | — | Yes |
-| Ganda | Luganda | `lg` | — | Yes |
-| Georgian | ქართული | `ka` | — | Yes |
-| German | Deutsch | `de` | — | Yes |
-| Gilaki | Gilaki | `glk` | — | — |
-| Gothic | Gothic | `got` | — | — |
-| Greek | Ελληνικά | `el` | — | Yes |
-| Guarani | avañe’ẽ | `gn` | — | Yes |
-| Gujarati | ગુજરાતી | `gu` | — | Yes |
-| Haitian Creole | Kreyòl Ayisyen | `ht` | — | Yes |
-| Hakka Chinese | Hakka Chinese | `hak` | — | — |
-| Hausa | Hausa | `ha` | — | Yes |
-| Hebrew | עברית | `he` | — | Yes |
-| Herero | Herero | `hz` | — | — |
-| Hiligaynon | Hiligaynon | `hil` | — | — |
-| Hindi | हिन्दी | `hi` | — | Yes |
-| Hiri Motu | Hiri Motu | `ho` | — | — |
-| Hmong | Hmong | `hmn` | — | Yes |
-| Hungarian | magyar | `hu` | — | Yes |
-| Icelandic | íslenska | `is` | — | Yes |
-| Ido | Ido | `io` | — | — |
-| Igbo | Asụsụ Igbo | `ig` | — | Yes |
-| Iloko | Iloko | `ilo` | — | Yes |
-| Indonesian | Indonesia | `id` | — | Yes |
-| Interlingua | interlingua | `ia` | — | — |
-| Interlingue | Interlingue | `ie` | — | — |
-| Inuktitut | ᐃᓄᒃᑎᑐᑦ | `iu` | — | Yes |
-| Inupiaq | Inupiaq | `ik` | — | — |
-| Irish | Gaeilge | `ga` | — | Yes |
-| Italian | italiano | `it` | — | Yes |
-| Japanese | 日本語 | `ja` | Yes | Yes |
-| Javanese | Jawa | `jv` | — | Yes |
-| Kabyle | Taqbaylit | `kab` | — | — |
-| Kalaallisut | kalaallisut | `kl` | — | — |
-| Kannada | ಕನ್ನಡ | `kn` | — | Yes |
-| Kanuri | Kanuri | `kr` | — | — |
-| Kashmiri | کٲشُر | `ks` | — | — |
-| Kazakh | қазақ тілі | `kk` | — | Yes |
-| Khmer | ខ្មែរ | `km` | — | Yes |
-| Kikuyu | Gĩgĩkũyũ | `ki` | — | — |
-| Kinyarwanda | Ikinyarwanda | `rw` | — | Yes |
-| Komi | Komi | `kv` | — | — |
-| Kongo | Kongo | `kg` | — | — |
-| Konkani | कोंकणी | `kok` | — | Yes |
-| Korean | 한국어 | `ko` | Yes | Yes |
-| Krio | Krio | `kri` | — | Yes |
-| Kuanyama | Kuanyama | `kj` | — | — |
-| Kyrgyz | кыргызча | `ky` | — | Yes |
-| Lao | ລາວ | `lo` | — | Yes |
-| Latin | Latina | `la` | — | Yes |
-| Latvian | latviešu | `lv` | — | Yes |
-| Ligurian | ligure | `lij` | — | Yes |
-| Limburgish | Limburgish | `li` | — | — |
-| Lingala | lingála | `ln` | — | Yes |
-| Lithuanian | lietuvių | `lt` | — | Yes |
-| Lombard | Lombard | `lmo` | — | Yes |
-| Low German | Neddersass’sch | `nds` | — | — |
-| Luba-Katanga | Tshiluba | `lu` | — | — |
-| Luo | Dholuo | `luo` | — | Yes |
-| Luxembourgish | Lëtzebuergesch | `lb` | — | Yes |
-| Macedonian | македонски | `mk` | — | Yes |
-| Madurese | Madurese | `mad` | — | — |
-| Maithili | मैथिली | `mai` | — | Yes |
-| Malagasy | Malagasy | `mg` | — | Yes |
-| Malay | Melayu | `ms` | — | Yes |
-| Malayalam | മലയാളം | `ml` | — | Yes |
-| Maltese | Malti | `mt` | — | Yes |
-| Manipuri | মৈতৈলোন্ | `mni` | — | — |
-| Manx | Gaelg | `gv` | — | — |
-| Marathi | मराठी | `mr` | — | Yes |
-| Marshallese | Marshallese | `mh` | — | — |
-| Marwari | Marwari | `mwr` | — | — |
-| Mazanderani | مازرونی | `mzn` | — | — |
-| Mexican Spanish | Español de México | `es-MX` | — | — |
-| Min Nan Chinese | Min Nan Chinese | `nan` | — | — |
-| Minangkabau | Minangkabau | `min` | — | Yes |
-| Mizo | Mizo | `lus` | — | Yes |
-| Mongolian | монгол | `mn` | — | Yes |
-| Māori | Māori | `mi` | — | Yes |
-| Nauru | Nauru | `na` | — | — |
-| Navajo | Diné Bizaad | `nv` | — | — |
-| Ndonga | Ndonga | `ng` | — | — |
-| Neapolitan | Neapolitan | `nap` | — | — |
-| Nepali | नेपाली | `ne` | — | Yes |
-| Nigerian Pidgin | Naijíriá Píjin | `pcm` | — | — |
-| North Ndebele | isiNdebele | `nd` | — | — |
-| Northern Kurdish | Kurdî | `ku` | — | Yes |
-| Northern Luri | لۊری شومالی | `lrc` | — | — |
-| Northern Sami | davvisámegiella | `se` | — | Yes |
-| Northern Sotho | Sesotho sa Leboa | `nso` | — | Yes |
-| Norwegian | norsk | `no` | — | Yes |
-| Norwegian Bokmål | norsk bokmål | `nb` | — | — |
-| Norwegian Nynorsk | norsk nynorsk | `nn` | — | — |
-| Nyanja | Nyanja | `ny` | — | Yes |
-| N’Ko | ߒߞߏ | `nqo` | — | — |
-| Occitan | occitan | `oc` | — | Yes |
-| Odia | ଓଡ଼ିଆ | `or` | — | Yes |
-| Ojibwa | Ojibwa | `oj` | — | — |
-| Oromo | Oromoo | `om` | — | Yes |
-| Ossetic | ирон | `os` | — | — |
-| Pali | Pali | `pi` | — | — |
-| Pampanga | Pampanga | `pam` | — | — |
-| Pangasinan | Pangasinan | `pag` | — | — |
-| Pashto | پښتو | `ps` | — | Yes |
-| Persian | فارسی | `fa` | — | Yes |
-| Polish | polski | `pl` | — | Yes |
-| Portuguese | português | `pt` | — | Yes |
-| Punjabi | ਪੰਜਾਬੀ | `pa` | — | Yes |
-| Quechua | Runasimi | `qu` | — | Yes |
-| Romanian | română | `ro` | — | Yes |
-| Romansh | rumantsch | `rm` | — | — |
-| Romany | Romany | `rom` | — | Yes |
-| Rundi | Ikirundi | `rn` | — | — |
-| Russian | русский | `ru` | — | Yes |
-| Samoan | Samoan | `sm` | — | Yes |
-| Sango | Sängö | `sg` | — | — |
-| Sanskrit | संस्कृत भाषा | `sa` | — | Yes |
-| Santali | ᱥᱟᱱᱛᱟᱲᱤ | `sat` | — | Yes |
-| Sardinian | sardu | `sc` | — | — |
-| Saudi Arabic | العربية السعودية | `ar-SA` | — | — |
-| Scottish Gaelic | Gàidhlig | `gd` | — | Yes |
-| Serbian | српски | `sr` | — | Yes |
-| Serbo-Croatian | Serbo-Croatian | `sh` | — | — |
-| Shona | chiShona | `sn` | — | Yes |
-| Sichuan Yi | ꆈꌠꉙ | `ii` | — | — |
-| Sicilian | sicilianu | `scn` | — | Yes |
-| Silesian | ślōnski | `szl` | — | Yes |
-| Simplified Chinese | 简体中文 | `zh` | Yes | Yes |
-| Sindhi | سنڌي | `sd` | — | Yes |
-| Sinhala | සිංහල | `si` | — | Yes |
-| Slovak | slovenčina | `sk` | — | Yes |
-| Slovenian | slovenščina | `sl` | — | Yes |
-| Somali | Soomaali | `so` | — | Yes |
-| South Ndebele | isiNdebele | `nr` | — | — |
-| Southern Sotho | Sesotho | `st` | — | Yes |
-| Spanish | español | `es` | — | Yes |
-| Sundanese | Basa Sunda | `su` | — | Yes |
-| Swahili | Kiswahili | `sw` | — | Yes |
-| Swati | siSwati | `ss` | — | — |
-| Swedish | svenska | `sv` | — | Yes |
-| Syriac | ܣܘܪܝܝܐ | `syr` | — | — |
-| Tagalog | Tagalog | `tl` | — | Yes |
-| Tahitian | Tahitian | `ty` | — | — |
-| Tajik | тоҷикӣ | `tg` | — | Yes |
-| Tamil | தமிழ் | `ta` | — | Yes |
-| Tatar | татар | `tt` | — | Yes |
-| Telugu | తెలుగు | `te` | — | Yes |
-| Tetum | Tetum | `tet` | — | Yes |
-| Thai | ไทย | `th` | — | Yes |
-| Tibetan | བོད་སྐད་ | `bo` | — | Yes |
-| Tigrinya | ትግርኛ | `ti` | — | Yes |
-| Tiv | Tiv | `tiv` | — | Yes |
-| Tongan | lea fakatonga | `to` | — | Yes |
-| Traditional Chinese | 繁體中文 | `zh-Hant` | — | Yes |
-| Tsonga | Xitsonga | `ts` | — | Yes |
-| Tswana | Setswana | `tn` | — | — |
-| Tumbuka | Tumbuka | `tum` | — | Yes |
-| Turkish | Türkçe | `tr` | — | Yes |
-| Turkmen | türkmen dili | `tk` | — | Yes |
-| Twi | Twi | `tw` | — | — |
-| Ukrainian | українська | `uk` | — | Yes |
-| Urdu | اردو | `ur` | — | Yes |
-| Uyghur | ئۇيغۇرچە | `ug` | — | Yes |
-| Uzbek | o‘zbek | `uz` | — | Yes |
-| Venda | Tshivenḓa | `ve` | — | — |
-| Venetian | veneto | `vec` | — | Yes |
-| Vietnamese | Tiếng Việt | `vi` | — | Yes |
-| Volapük | Volapük | `vo` | — | — |
-| Walloon | walon | `wa` | — | — |
-| Waray | Waray | `war` | — | — |
-| Welsh | Cymraeg | `cy` | — | Yes |
-| Western Frisian | Frysk | `fy` | — | Yes |
-| Wolof | Wolof | `wo` | — | — |
-| Xhosa | IsiXhosa | `xh` | — | Yes |
-| Yakut | саха тыла | `sah` | — | Yes |
-| Yiddish | ייִדיש | `yi` | — | Yes |
-| Yoruba | Èdè Yorùbá | `yo` | — | Yes |
-| Zaza | Zaza | `zza` | — | — |
-| Zhuang | Vahcuengh | `za` | — | — |
-| Zulu | isiZulu | `zu` | — | Yes |
+**🌐 Translation**
+
+- **One request for the chapter** in the standard streaming flow, with a live count of completed dialogue lines.
+- **Story brief** (`--brief`) can generate a synopsis and character voices before translation to keep the dialogue consistent. A separate brief adds a model request.
+- **Name glossary** (`--glossary`) locks one `source=translation` pair per line. The app can remember new names and reuse them in later chapters.
+- **Safety settings** (`--safety-settings`) request Google's `BLOCK_NONE` where supported. Provider rules still apply.
+- **Deep thinking** is on by default. Supported Gemini models can use `thinkingLevel=high` and OpenAI-compatible models can use `reasoning_effort=high`.
+- **Prompt style** supports `professional` and `lite`. Replace the entire prompt with `--instruction`.
+- Style guidance and checks for placeholder translations, with adjustable temperature and top-p.
+
+</td>
+<td width="50%" valign="top">
+
+**🔑 API management**
+
+- **Multiple keys and models** form a fallback chain. Separate entries with commas.
+- **Gemini quotas** include request pacing, daily quota detection and a refresh button for available free models.
+- **Providers** include Gemini and custom services in the interface. The CLI also offers OpenAI, DeepSeek, Groq, xAI, Together, OpenRouter and Ollama.
+- **Endpoint detection** recognizes OpenAI Chat Completions, OpenAI Responses, Anthropic Messages and Google API formats from the URL.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**🧹 Two-image cleanup**
+
+- The app cleans a working copy and transfers masked text areas to the output line by line. This limits changes to artwork and bubble borders.
+- Simple backgrounds can use flat fills. More complex areas use LaMa in patches, with OpenCV available as a fallback on CPU, GPU and mobile builds.
+- Glyph masks, a second pass for Latin and CJK remnants, and checks for visible text help prevent unnecessary inpainting.
+
+</td>
+<td valign="top">
+
+**✍️ Multilingual rendering**
+
+- Different fonts for shouts, whispers, thoughts, system text and other styles. Text sizing uses the measured height of OCR lines.
+- Support for rotated text and headings that follow a curved baseline.
+- Status and quest panels are typeset line by line with a dedicated font.
+
+</td>
+</tr>
+<tr>
+<td colspan="2" valign="top">
+
+**🧰 More tools**
+
+- **Stage caching and resume** reuse completed work when changing the model, prompt, story brief or glossary.
+- Combine English, Korean, Japanese and Chinese OCR. Keep page images in order so the app can recognize text split across adjacent edges.
+- Multi-chapter input supports `*` for all, `,` for several links, `1 > 14.jpg` for a range from the start and `1 < 14.jpg` for a range from the end.
+- For sites that request verification, complete it in the browser, then use the image extraction bookmarklet to collect chapter links. On Android, use the 🌐 button.
+- Debug mode draws colored boxes and saves an extra output. The live reader supports before-and-after comparison.
+- Shared interface strings live in [`manga_sections/05_ui_texts.py`](manga_sections/05_ui_texts.py).
+
+</td>
+</tr>
+</table>
+
+## Review and correct a chapter
+
+In the live reader, open **Pencil → Review**. Search by source text or translation. **Needs review** flags empty translations, possible source-language fragments, small text, rendering errors and signs of leftover lettering. This local check can also flag titles and proper names.
+
+- Select a result to highlight it. Draw a box around a missed passage, including all the words you want translated. Compare **Before** and **After**.
+- Inspect the recognized text. Use **Text** to enter a correction or **✓** to request a new translation. Manual corrections require a recognized source region and use no translation request.
+- **Review → Undo / Redo** applies to the current session. History holds up to 10 changes or 24 MB in total.
+- Confirm **Save output**, then download the revised file. This works for PDF, ZIP and HTML when the complete page list is available. Previously downloaded files stay unchanged.
+
+Older chapters without a bubble index may need to be processed again.
+
+## ⚡ Run the app
+
+| Method | Link or command |
+|---|---|
+| 📓 **Google Colab** (recommended) | [Open the notebook](https://colab.research.google.com/github/amirwolf5122/Manga-AutoTranslate/blob/main/Manga_Translator_Colab.ipynb) and run `!bash manga.sh` |
+| 🌐 **Molab / marimo** (recommended) | [Open the project](https://molab.marimo.io/github/amirwolf5122/Manga-AutoTranslate/blob/main/Manga-AutoTranslate.py/server) and run `bash manga.sh` |
+| 🤖 **Full Android app** | [Download the APK](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/tag/app) for ARM64 (~85.5 MB), ARMv7 (~66.6 MB) or Universal (~122.3 MB). See [the Android guide](android/README.md). |
+| ☁️ **Manga Cloud with GitHub sign-in** | [Android · Windows x64/x86 · Linux x64/arm64/armhf](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/tag/clouds) |
+| 🛠 **Codespaces / Actions** | `bash manga.sh` can generate a public web link. Keep it private. |
+| 💻 **Local** | Follow the commands below. |
+
+```bash
+git clone https://github.com/amirwolf5122/Manga-AutoTranslate.git
+cd Manga-AutoTranslate
+Manga.bat        # Windows menu with App / Web / CLI
+bash manga.sh    # Linux or macOS
+
+# Or launch an interface directly
+python manga_app.py --web      # Web interface
+python manga_app.py            # Desktop window
+python manga_app.py --cli      # Interactive terminal
+```
+
+> Supported environments include Windows, Linux and macOS desktop windows, Colab, Molab, Codespaces and Actions web sessions, and Android. Allow time for model downloads on first use.
+
+### 📱 Which Android version should I choose?
+
+| | 🌐 Browser | ☁️ Cloud | 🏋️ Full app |
+|---|:---:|:---:|:---:|
+| **Download** | None | 18–21 MB or 75 MB for Universal | 67–123 MB |
+| **Processing** | Server | Server | Phone |
+| **Internet** | Required | Required | First downloads and online services |
+| **Best for** | Quick trial | Limited storage | Regular on-device use |
+
+### ☁️ Manga Cloud and updates
+
+1. On desktop, extract the whole archive and start **MangaCloud** or **MangaCloud.exe**. Keep the `tools` folder beside it. Choose **Sign in with GitHub** and confirm the one-time code in the browser. You can connect up to three accounts.
+2. Select an account and tap **Start**. Cloud finds your fork, including a renamed one. If another repository has the same name, Cloud chooses a free name. It checks upstream changes and requests Actions activation on the verified fork. Independent edits or GitHub restrictions can prevent startup.
+3. The web workflow runs on **main**. A recognized older fork may receive `.github/workflows/manga-cloud.yml` for compatibility. The web session lasts up to two hours. Open the internal browser at the bottom left. In the reader, only a small countdown remains visible. Tap **×** or Android Back to return to the web app. **Accounts** opens the Cloud launcher.
+4. Starting with 1.14.647, bookmarks, history, reading progress, settings, prompts, models and translation keys share one local profile across accounts on this device. GitHub sign-in credentials, cookies, chapter files and running jobs stay separate. The web session processes the chapter.
+5. For a web app you started yourself, enter its HTTPS URL under **Direct web link**. **Trust and load** shares the profile, including translation keys, with that site. Approve only your own domain. **Open without data** skips profile transfer. Sync requires a compatible web build that allows embedding.
+
+| Cloud for Android | Approximate size in 1.14.646 |
+|---|---:|
+| [arm64-v8a](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/clouds/MangaCloud-Android-arm64-v8a.apk) | 18.3 MB |
+| [armeabi-v7a](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/clouds/MangaCloud-Android-armeabi-v7a.apk) | 19.2 MB |
+| [x86](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/clouds/MangaCloud-Android-x86.apk) | 20.5 MB |
+| [x86_64](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/clouds/MangaCloud-Android-x86_64.apk) | 19.8 MB |
+| [universal](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/clouds/MangaCloud-Android-universal.apk) | 74.9 MB |
+
+**Updates** are checked at launch and every six hours. Approve the download, then confirm installation in Android. Starting with 1.14.646, even Universal installs default to the matching architecture for the next update. A 64-bit ARM phone gets `arm64-v8a`. Select **Universal** to download the complete package. Version 1.14.645 only understands Universal updates. Earlier versions need a manual install. On desktop, keep the app folder writable and reopen the app after updating.
+
+Starting with 1.14.647, [VERSION](VERSION) supplies the version and GitHub Releases supplies the size and SHA-256 for each package. For public distribution, title the `clouds` release `Manga Cloud <versionName>`, e.g. `Manga Cloud 1.14.647`. The transitional `cloud-update.json` is for 645 and 646 clients.
+
+### 🔖 Sources, bookmarks and the extension
+
+Search **Sources** by website or title. Choose a cover, select one or several chapters or all matching chapters, then view, copy or send links for server download. The first selection for another title replaces the previous link list. Use **+** to bookmark a title, assign a reading status and track progress. The adult-content filter controls which sources appear.
+
+Extract [Manga AutoExtract](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/models/manga-autoextract.zip) and use **Load unpacked** on the Chromium Extensions page. Choose the folder containing `manifest.json`. Enable recording and scroll through the chapter before extracting pages. See [the extension guide](extract/BUILD.md).
+
+With extension 1.3.0 and Chrome 106 or later, open the popup on a trusted translator over HTTPS or localhost. Save the library from the first site and restore it on the next. Connected sites save bookmarks, reading progress, history, pinned sources and languages locally. Transferring a translation key requires separate confirmation. Check the destination carefully because the receiving site can use the key.
+
+
+<details>
+<summary><b>⚙️ CLI options — full reference</b></summary>
+
+| Option | Purpose | Default |
+|---|---|---|
+| `-i` / `-o` | Input and output paths (`.pdf` `.zip` `.html` `.psd`) | Required |
+| `--font` | TTF or OTF suitable for the target language | Optional |
+| `--api-key` | Translation key. Separate multiple keys with commas for rotation. | Provider environment variable, e.g. `GEMINI_API_KEY` |
+| `--model` | Comma-separated fallback models | Provider preset |
+| `--provider` | Gemini, custom or another CLI provider | `gemini` |
+| `--api-base` | Custom service URL | — |
+| `--ocr-lang` | One or more source codes separated by spaces, e.g. `ja en` | `en` |
+| `--target-lang` | Output language code or name | `fa` |
+| `--brief` | Generate a story brief before translation | Off |
+| `--glossary` | Text file with one `source=translation` pair per line | — |
+| `--safety-settings` | Request `BLOCK_NONE` where supported | Off |
+| `--deep-thinking` / `--no-deep-thinking` | Enable or disable model reasoning | On |
+| `--max-tokens` | Output limit. Choose auto, 8192, 16384, 32768, 65536 or custom. | `auto` |
+| `--temperature` / `--top-p` | Sampling settings, selected automatically by model | `auto` / `auto` |
+| `--prompt-mode` | Professional or lite instructions | Automatic selection |
+| `--instruction` | File replacing the full translator instruction | — |
+| `--clean-method` | `lama-manga`, `lama-big` or `opencv` | `lama-manga` |
+| `--clean-only` | Remove text without translation or a key | Off |
+| `--fake-translate` | Preview the layout with sample text and no API call | Off |
+| `--clean-sfx` | Remove sound effects and stylized text outside bubbles | Off |
+| `--active-tones` | Comma-separated list of enabled styles | — |
+| `--gpu` / `--cpu` | Force hardware selection | Automatic |
+| `--debug` | Save an extra output with color-coded boxes | Off |
+| `--workers` / `--batch-workers` | Processing workers and parallel translation batches | 3 / 3 |
+| `--max-retries` | Translation retry limit across the model chain | 8 |
+| `--api-timeout` | Request timeout in seconds | 30 |
+| `--no-resume` / `--translate-retranslate` | Start over or redo translation while reusing OCR and cleanup | Resume |
+| `--input` / `--output` | Long forms of -i and -o | Required |
+| `--reading-order` | Reading direction, rtl or ltr | Target language |
+| `--device` | Choose auto, cpu or gpu | auto |
+| `--lama` / `--lama-all` | Enable Big LaMa on CPU or use LaMa ONNX for all regions | Off |
+| `--keep-old` | Keep old output | Off |
+| `--request-delay` | Seconds between requests | 0 |
+| `--bubbles-per-request` / `--min-translate-batch` | Batch size and minimum dialogue count for batched translation | 15 / 15 |
+| `--det-confidence` / `--min-confidence` | Detection and recognition thresholds | 0.16 / 0.12 |
+| `--max-chunk-height` | Maximum segment height in pixels | 3500 |
+| `--no-seam-repair` | Disable split bubble repair | Off |
+| `--img-format` / `--quality` / `--max-width` | Image format, quality and width limit. Zero keeps original width. | jpg / 90 / 0 |
+| `--mask-padding` / `--pad-ratio` / `--inpaint-radius` | Mask margin, padding ratio and inpainting radius | 3 / 0.06 / 3 |
+| `--mag-ratio` | Magnification ratio | 1.35 |
+| `--no-two-pass-ocr` | Disable the second OCR pass | Off |
+| `--no-brief` | Disable the story brief | Off |
+| `--no-style-fonts` | Disable style-specific fonts | Off |
+| `--max-tokens-custom` | Output token limit in custom mode | 4096 |
+
+**Style fonts** — `--font-normal` · `--font-shout` · `--font-comedy-shout` · `--font-whisper` · `--font-sun-thought` · `--font-thought` · `--font-free` · `--font-free-text` · `--font-system` · `--font-monster` · `--font-cry` · `--font-fear` · `--font-broadcast` · `--font-letter` · `--font-narrator` · `--font-square-thought` · `--font-black` · `--font-explosion` · `--font-sfx`
+
+</details>
+
+> **Gemini free-tier limits** depend on the model and project. The app spaces requests, checks daily quota errors and can try the next key or model on HTTP 429. Keys within one project may share limits.
+
+---
+
+## ⚠️ Limitations
+
+- Large titles intertwined with artwork can leave traces. Artistic sound effects may remain untranslated. Use `--clean-sfx` to remove them where possible.
+- LaMa inpainting on the CPU can be slow, especially on tall strips processed in bands.
+- Partial watermarks can be mistaken for dialogue.
+- Translation quality depends on OCR and the model. For occasional malformed JSON, adjust `--max-retries`. Persistent failures may require a model with better structured output support.
+
+---
+
+## ☕ Support the project
+
+<div align="center">
+
+ヾ(•ω•`)o
+
+| 💎 **TON** | `UQBScvayaxagwTfRBhlLNaqw-sZuadlnBjSvn8OJz7XZJJzT` |
+|:---:|:---|
+| 🪙 **TRX** | `TMmLTaCjaW1L2xWZmpR2EBeNyCawCzEkwa` |
+
+</div>
+
+---
+
+<div align="center">
+
+**[Non-Commercial Share-Alike License](LICENSE)** — Non-commercial use only. Modified versions must make their source publicly available under the same license. Manga and manhwa rights belong to their creators and publishers. This tool is intended for personal reading.
+
+**Developer** [amirwolf5122](https://github.com/amirwolf5122) · **Telegram** [@Amir_wolf512](https://t.me/Amir_wolf512)
+
+</div>

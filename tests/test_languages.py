@@ -35,9 +35,12 @@ class Languages(unittest.TestCase):
             with self.assertRaises(ValueError):
                 lang.check_pair("zh", "zh", ui=ui)
 
-    def test_english_readme_tracks_language_options(self):
-        path = Path(__file__).resolve().parents[1] / "README.en.md"
-        table = path.read_text(encoding="utf-8").split("## Supported languages", 1)[1]
+    def test_language_table_tracks_language_options(self):
+        root = Path(__file__).resolve().parents[1]
+        for name in ("README.md", "README.en.md"):
+            self.assertIn("(LANGUAGES.md)", (root / name).read_text(encoding="utf-8"))
+        path = root / "LANGUAGES.md"
+        table = path.read_text(encoding="utf-8").split("# Supported languages", 1)[1]
         rows = [line.split("|") for line in table.splitlines() if "| `" in line]
         codes = [row[3].strip(" `") for row in rows]
         self.assertCountEqual(codes, locales.LANGUAGES.keys())
