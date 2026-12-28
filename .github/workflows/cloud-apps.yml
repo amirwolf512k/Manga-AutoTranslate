@@ -209,12 +209,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(find dist -type f | wc -l)" = 10
-          python3 cloud-apps/release_manifest.py VERSION dist > cloud-update.json
+          version=$(sed -n 's/^versionName=//p' VERSION)
+          grep -qx 'cloudRelease=clouds' VERSION
+          test -n "$version"
           if gh release view clouds --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload clouds dist/* --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit clouds --repo "$GITHUB_REPOSITORY" --notes "Manga Cloud · GitHub login · Android, Linux, Windows"
+            gh release edit clouds --title "Manga Cloud $version" --repo "$GITHUB_REPOSITORY" --notes "Manga Cloud · GitHub login · Android, Linux, Windows"
           else
-            gh release create clouds dist/* --repo "$GITHUB_REPOSITORY" --target main --title "Manga Cloud" --notes "GitHub login · Android, Linux, Windows"
+            gh release create clouds dist/* --repo "$GITHUB_REPOSITORY" --target main --title "Manga Cloud $version" --notes "GitHub login · Android, Linux, Windows"
           fi
-          # Publish the manifest only after every signed/packaged asset is available.
-          gh release upload clouds cloud-update.json --repo "$GITHUB_REPOSITORY" --clobber
+          # Last transition manifest for 645/646, which cannot read VERSION yet.
+          if grep -qx 'versionCode=647' VERSION; then
+            python3 cloud-apps/release_manifest.py VERSION dist > cloud-update.json
+            gh release upload clouds cloud-update.json --repo "$GITHUB_REPOSITORY" --clobber
+          fi

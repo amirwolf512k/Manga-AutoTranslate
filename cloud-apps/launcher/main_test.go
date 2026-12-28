@@ -44,8 +44,8 @@ func TestControllerOriginAndIsolation(t *testing.T) {
 	if strings.Contains(own, "not-shared") || !strings.Contains(own, "story") || !strings.Contains(own, "model") {
 		t.Fatal("allowlist")
 	}
-	if req(c.key, local, `{"op":"load","url":"https://test.gradio.live","slot":1}`).Body.String() != "{}" {
-		t.Fatal("account leak")
+	if req(c.key, local, `{"op":"load","url":"https://test.gradio.live","slot":1}`).Body.String() != own {
+		t.Fatal("device settings did not follow account change")
 	}
 	c.slots[0].Endpoint.Expires = 1
 	if req(c.key, local, `{"op":"load","url":"https://test.gradio.live"}`).Code != 403 {
@@ -102,5 +102,33 @@ esac
 	}
 	if !deviceCode.MatchString("! First copy your one-time code: 1234-ABCD") {
 		t.Fatal("device login")
+	}
+}
+
+func TestDeviceProfileMigrationAndDeletion(t *testing.T) {
+	dir := t.TempDir()
+	c := controller{base: dir}
+	for account, book := range map[string]string{"alice": "one", "bob": "two"} {
+		if err := storeSettings(dir+"/data-"+account+".json", settings{
+			"mtV2Library":   `[{"k":"common"},{"k":"` + book + `"}]`,
+			"mtV2Read":      `{"` + book + `":42}`,
+			"mt.userPrompt": "custom",
+			"manga_keys_v1": "demo",
+			"manga_sid":     "excluded",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := c.profile(false, nil, nil)
+	if err != nil || data["manga_sid"] != "" || data["manga_keys_v1"] != "demo" || strings.Count(data["mtV2Library"], "common") != 1 || strings.Count(data["mtV2Library"], "k") != 3 || data["mtV2Read"] != `{"one":42,"two":42}` {
+		t.Fatal(data, err)
+	}
+	if _, err := c.profile(true, settings{"mtV2Library": "[]", "mt.ui": "fa", "cookie": "excluded"}, []string{"manga_keys_v1"}); err != nil {
+		t.Fatal(err)
+	}
+	restart := controller{base: dir}
+	data, err = restart.profile(false, nil, nil)
+	if err != nil || data["mtV2Library"] != "[]" || data["mt.userPrompt"] != "custom" || data["manga_keys_v1"] != "" || data["cookie"] != "" {
+		t.Fatal(data, err)
 	}
 }

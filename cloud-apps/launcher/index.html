@@ -32,6 +32,17 @@ font:600 10px/1 system-ui,sans-serif;font-variant-numeric:tabular-nums;color:#e3
 #updates.available #upText{color:#8ce4c1}
 #upText{font-size:13px}#upVersion{color:#979aac;font:12px monospace}
 #upProgress{width:100%;height:6px;accent-color:#8ce4c1}
+#direct{margin-top:14px;padding:16px 18px;border:1px solid #ffffff1a;border-radius:20px;background:#1a1b24}
+#direct>label:first-child{font-weight:650;font-size:16px}
+#direct .row button{flex:none;padding:8px 13px}
+#webUrl{min-width:0;flex:1;background:#101118;color:#fff;border:1px solid #434554;border-radius:12px;padding:10px;font:16px system-ui}
+#webUrl:focus{outline:2px solid #ffaba2}
+#trust{margin-top:12px;font-size:13px}#trust .row{flex-wrap:wrap}#trust button{font-size:13px;flex:auto}#accept{background:#ace7cd;color:#102017}
+
+#urlError{color:#ffb6ab;font-size:13px}
+#reader.direct #remain,#reader.direct #dial{display:none}
+#domain{direction:ltr;max-width:60%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#c3c4d2}
+@media(max-height:760px){main{margin:12px auto}header{margin-bottom:16px}article{padding:18px}}
 </style>
 <main>
 <header><span class="logo">漫</span><strong>Manga Cloud</strong></header>
@@ -46,6 +57,16 @@ font:600 10px/1 system-ui,sans-serif;font-variant-numeric:tabular-nums;color:#e3
 <button id="logout" class="text" hidden>خروج از حساب</button>
 <div id="notice" role="alert"></div>
 </article>
+<section id="direct">
+<label for="webUrl">ورود با لینک مستقیم وب</label>
+<div class="row"><input type="url" id="webUrl" dir="ltr" placeholder="https://….gradio.live" autocomplete="off" spellcheck="false" inputmode="url"><button class="start" id="openUrl">باز کردن</button></div>
+<div class="muted" id="trust" hidden>
+دسترسی به نشانک‌ها، تنظیمات و کلیدهای ترجمه فقط برای وب خودت مجازه.
+<bdi dir="ltr" id="trustHost" style="display:block;overflow-wrap:anywhere;color:#fff"></bdi>
+<div class="row"><button id="accept">اعتماد و بارگذاری</button><button id="skip">بدون اطلاعات</button></div>
+</div>
+<div id="urlError" role="alert"></div>
+</section>
 <section id="updates" hidden>
  <div class="line"><div><div id="upText" role="status"></div><span id="upVersion" dir="ltr"></span></div>
  <button id="upAction">بررسی آپدیت</button></div>
@@ -53,7 +74,7 @@ font:600 10px/1 system-ui,sans-serif;font-variant-numeric:tabular-nums;color:#e3
  <progress id="upProgress" hidden max="100"></progress>
 </section>
 </main>
-<section id="reader" hidden><div id="bar"><button id="home">‹ حساب‌ها</button><button id="back">بازگشت به وب</button><button id="browser">مرورگر</button><span id="warning"></span><span id="remain" dir="ltr"></span></div><span id="dial" dir="ltr" role="timer" aria-label="زمان باقی‌مانده"></span></section>
+<section id="reader" hidden><div id="bar"><button id="home">‹ حساب‌ها</button><bdi id="domain"></bdi><span id="warning"></span><span id="remain" dir="ltr"></span></div><span id="dial" dir="ltr" role="timer" aria-label="زمان باقی‌مانده"></span></section>
 <script>
 const $=id=>document.getElementById(id);
 const secret=location.hash.slice(1);
@@ -64,18 +85,61 @@ async function api(Op,extra={}){
  const r=await fetch('/api',{method:'POST',headers:{'X-Cloud':secret,'Content-Type':'application/json'},body:JSON.stringify({Op,Slot:slot,...extra})});
  if(!r.ok)throw Error('Cloud');return r.json()
 }
-function showFrame(){
- const url=statusData.slots[slot].Endpoint.URL;
+const DIRECT=-2;
+let manual=null;
+function currentEndpoint(){
+ return active===DIRECT?manual:statusData?.slots[active]?.Endpoint
+}
+function showFrame(index=slot,link=''){
+ const direct=index===DIRECT;
+ const url=direct?link:statusData.slots[index].Endpoint.URL;
  if(!url)return;
- if(active!==slot||frame.src!==url+'/'){
-  $('reader').classList.remove('reading');frame?.remove();active=slot;frame=document.createElement('iframe');
+ if(direct||active!==index||frame?.src!==url+'/'){
+  $('reader').classList.remove('reading');
+  $('reader').classList.toggle('direct',direct);
+  $('domain').textContent=direct?new URL(url).host:'';
+  frame?.remove();active=index;frame=document.createElement('iframe');
   frame.setAttribute('sandbox','allow-forms allow-scripts allow-same-origin allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox');
   frame.referrerPolicy='no-referrer';frame.src=url;$('reader').append(frame)
  }
  $('reader').hidden=false
 }
-$('home').onclick=()=>{$('reader').hidden=true};
-$('resume').onclick=showFrame;
+let pendingFlush;
+$('home').onclick=async()=>{
+ if(frame){
+  await new Promise(resolve=>{
+   pendingFlush=resolve;
+   if(!command('mtFlush'))resolve();
+   setTimeout(resolve,600)
+  });
+  pendingFlush=null
+ }
+ $('reader').hidden=true;
+ if(active===DIRECT){frame?.remove();frame=null;manual=null;active=-1}
+};
+$('resume').onclick=()=>showFrame();
+$('openUrl').onclick=()=>{
+ $('urlError').textContent='';
+ let url;
+ try{
+  const raw=$('webUrl').value.trim();
+  url=new URL(raw);
+  if(!/^https:\/\//i.test(raw)||url.protocol!=='https:'||url.username||url.password||!url.hostname)throw Error();
+ }catch{$('urlError').textContent='لینک کامل و معتبر با https:// وارد کن.';return}
+ if(!statusData){$('urlError').textContent='در حال اتصال به برنامه…';return}
+ $('trust').hidden=false;
+ $('trustHost').textContent=url.origin;
+ const open=share=>{
+ $('trust').hidden=true;
+ const proof=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+ manual={URL:url.origin,Proof:proof,share};
+ auto=-1;warn('');showFrame(DIRECT,url.href);
+ };
+ $('accept').onclick=()=>open(true);
+ $('skip').onclick=()=>open(false);
+};
+$('webUrl').onkeydown=e=>{if(e.key==='Enter')$('openUrl').click()};
+$('webUrl').oninput=()=>{$('trust').hidden=true;$('urlError').textContent=''};
 $('confirm').onclick=async()=>{
  try{await navigator.clipboard.writeText($('code').textContent)}catch{}
  if(statusData.android)location.href='https://github.com/login/device';
@@ -127,40 +191,42 @@ for(const op of ['start','stop','login','logout'])$(op).onclick=async()=>{
  try{await api(op);await refresh();if(op==='login')setTimeout(refresh,600)}catch{warn('درخواست انجام نشد')}
 };
 addEventListener('message',async e=>{
- const a=statusData?.slots[active],d=e.data;
- if(!frame||e.source!==frame.contentWindow||!a||e.origin!==a.Endpoint.URL||!d)return;
- const info={Slot:active,URL:e.origin};
+ const dest=currentEndpoint(),d=e.data,direct=active===DIRECT;
+ if(!frame||e.source!==frame.contentWindow||!dest||e.origin!==dest.URL||!d)return;
+ const info={Slot:direct?0:active,URL:e.origin};
  try{
-  if(d.type==='mtReading' && d.proof===a.Endpoint.Proof){
+  if(d.type==='mtReading' && d.proof===dest.Proof){
    $('reader').classList.toggle('reading',d.open===true)
   }else if(d.type==='mtReady'){
+   if(direct&&d.protocol!==2)return;
    $('reader').classList.remove('reading');
-   const data=await api('load',info);
-   e.source.postMessage({type:'mtRestore',proof:a.Endpoint.Proof,keys:statusData.keys,data},e.origin)
-  }else if(d.type==='mtSave')await api('save',{...info,Data:d.data});
-  else if(d.type==='mtStorageError')warn('ذخیره‌سازی در دسترس نیست');
-  else if(d.type==='mtShellPing')e.source.postMessage({type:'mtShellPong',shell:'neutralino',android:statusData.android},e.origin);
+   const keys=direct&&!dest.share?[]:statusData.keys;
+   const data=direct&&!dest.share?{}:await api(direct?'directLoad':'load',info);
+   if(e.source!==frame?.contentWindow||currentEndpoint()?.Proof!==dest.Proof)return;
+   e.source.postMessage({type:'mtRestore',proof:dest.Proof,keys,data,direct},e.origin)
+  }else if(d.type==='mtSave'){
+   if(!direct)await api('save',{...info,Data:d.data,Removed:d.removed});
+   else if(dest.share&&d.proof===dest.Proof)await api('directSave',{...info,Data:d.data,Removed:d.removed});
+   if(d.ack&&d.proof===dest.Proof)pendingFlush?.();
+  }else if(d.type==='mtStorageError')warn('ذخیره‌سازی در دسترس نیست');
+  else if(d.type==='mtShellPing')e.source.postMessage({type:'mtShellPong',shell:'neutralino',android:statusData.android,direct},e.origin);
   else if((d.type==='mtOpenSite'||d.type==='mtOpenSys')&&/^https:\/\//.test(d.url)){
+   if(direct&&!confirm('باز کردن سایت؟\n'+new URL(d.url).origin))return;
    if(statusData.android)location.href=d.url;
-   else await api('site',{Slot:active,URL:d.url})
+   else await api(direct?'directSite':'site',{...info,URL:d.url})
   }
  }catch{warn('همگام‌سازی انجام نشد')}
 });
 function command(type){
- const dest=statusData?.slots[active]?.Endpoint;
+ const dest=currentEndpoint();
  if(!frame||$('reader').hidden||!dest?.URL)return false;
  frame.contentWindow.postMessage({type,proof:dest.Proof},dest.URL);
  return true
 }
 window.cloudBack=()=>command('mtBack');
-$('back').onclick=window.cloudBack;
-$('browser').onclick=()=>{
- if(statusData.android)location.href='https://www.google.com/';
- else command('mtBrowser')
-};
 addEventListener('keydown',e=>{if(e.key==='Escape'&&window.cloudBack())e.preventDefault()});
 window.cloudLinks=links=>{
- const dest=statusData.slots[active]?.Endpoint;
+ const dest=currentEndpoint();
  if(frame&&dest?.URL)frame.contentWindow.postMessage({type:'mtChapterLinks',proof:dest.Proof,links},dest.URL);
 };
 async function poll(){await refresh();setTimeout(poll,statusData?.slots.some(s=>s.Busy)?1200:5000)}

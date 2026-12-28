@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.646"
+APP_VER = "1.14.647"
 
 
 
@@ -9288,6 +9288,7 @@ def _browser_extract_js() -> str:
               if (ev.source === window.parent && ev.data && ev.data.type === "mtShellPong") {
                 window.__mtCloudShell = ev.data.shell || true;
                 window.__mtAndroidShell = !!ev.data.android;
+                window.__mtDirect = !!ev.data.direct;
                 hostToggle(); installWebBrowser(); reFab();
               }
             } catch (e) {}
@@ -12996,17 +12997,22 @@ window.MT_RT = (function () {
                                                        neutral_hue="slate"),
                                "css": WEB_CSS_RUNTIME}
     with gr.Blocks(title=APP_NAME, **blocks_kw) as demo:
-        # Only the Cloud controller holding this run's encrypted endpoint can
-        # complete the handshake. Never send browser state to arbitrary parents.
+        # Managed runs require their endpoint proof. A normal web build can also
+        # run in the local launcher's explicitly trusted direct-link frame.
         proof = os.environ.get("MANGA_CLOUD_PROOF", "")
-        if re.fullmatch("[0-9a-f]{32}", proof):
+        if not proof or re.fullmatch("[0-9a-f]{32}", proof):
             demo.load(None, None, None, js=r"""()=>{
               if(parent===window || window.mtCloudReady)return;
               window.mtCloudReady=true;
-              let last='', initial=true;
+              let proof='PROOF', initial=true, flush=null;
+              const direct=!proof;
+              const allowed=new Set('mtAdult mangaLiveFabPos2 mangaLiveOv mangaRdrFab manga_prov_keys_v1 mt.ui mt.target mt.targetDir mt.promptStyle mt.userPrompt mtV2Library mtV2Read mtV2History mtV2Lang mtV2Status mtV2Sort mtV2Order mtPinnedSources mtPinnedMeta manga_keys_v1 manga_custom_models manga_autotranslate_form_v2'.split(' '));
               addEventListener('message',e=>{
                 if(e.source!==parent || !/^http:\/\/127\.0\.0\.1:\d+$/.test(e.origin))return;
-                if(e.data?.proof!=='PROOF')return;
+                if(direct&&initial&&e.data?.direct===true&&e.data.type==='mtRestore'
+                   &&/^[0-9a-f]{32}$/.test(e.data.proof))proof=e.data.proof;
+                if(!proof||e.data?.proof!==proof)return;
+                if(e.data.type==='mtFlush'){flush?.(true);return}
                 if(e.data.type==='mtBack'){
                   if(document.getElementById('mangaReaderOverlay'))window.__mangaCloseReader?.();
                   else if(document.getElementById('mtWbrOv'))window.__mtCloseBrowser?.();
@@ -13017,18 +13023,19 @@ window.MT_RT = (function () {
                   if(!document.getElementById('mangaReaderOverlay'))window.__mtOpenBrowser?.();
                   return;
                 }
-                if(e.data?.type==='mtChapterLinks' && e.data.proof==='PROOF'){
+                if(e.data?.type==='mtChapterLinks'){
                   window.__mtFillLinks?.(String(e.data.links));return;
                 }
-                if(e.data?.type!=='mtRestore'||e.data.proof!=='PROOF'||!initial)return;
+                if(e.data?.type!=='mtRestore'||!initial)return;
                 initial=false;
-                const keys=e.data.keys, origin=e.origin;
+                const keys=e.data.keys.filter(k=>allowed.has(k)), origin=e.origin;
+                window.__mtDirect=direct;
                 let wasReading=false;
                 const reportReader=()=>{
                   const open=!!document.getElementById('mangaReaderOverlay');
                   if(open===wasReading)return;
                   wasReading=open;
-                  parent.postMessage({type:'mtReading',open,proof:'PROOF'},origin);
+                  parent.postMessage({type:'mtReading',open,proof},origin);
                 };
                 new MutationObserver(reportReader).observe(document.body,{childList:true});
                 reportReader();
@@ -13040,29 +13047,36 @@ window.MT_RT = (function () {
                       localStorage.setItem(k,value);changed=true;
                     }
                   }
-                  if(changed&&!sessionStorage.getItem('mtCloudLoaded')){
+                  if(changed&&sessionStorage.getItem('mtCloudLoaded')!==proof){
                     // Ignore outstanding first-load callbacks until the new page reads the restored settings.
                     window.mtCloudSwitching=true;
-                    sessionStorage.setItem('mtCloudLoaded','1');location.reload();return;
+                    sessionStorage.setItem('mtCloudLoaded',proof);location.reload();return;
                   }
-                  const save=()=>{
-                    const data={};
+                  sessionStorage.removeItem('mtCloudLoaded');
+                  let last={...e.data.data};
+                  const save=(ack=false)=>{
+                    const data={}, removed=[];
                     for(const k of keys){
                       const v=localStorage.getItem(k);
-                      if(v!==null)data[k]=v;
+                      if(v===null){
+                        if(k in last){removed.push(k);delete last[k]}
+                      }else if(last[k]!==v){last[k]=data[k]=v}
                     }
-                    const raw=JSON.stringify(data);
-                    if(raw!==last){
-                      parent.postMessage({type:'mtSave',data},origin);
-                      last=raw;
-                    }
+                    if(ack||removed.length||Object.keys(data).length)
+                      parent.postMessage({type:'mtSave',proof,data,removed,ack},origin);
                   };
-                  setInterval(save,2500);
-                  addEventListener('pagehide',save);
-                  document.addEventListener('visibilitychange',save);
+                  flush=save;
+                  let timer;
+                  function soon(){clearTimeout(timer);timer=setTimeout(()=>save(),150)}
+                  document.addEventListener('change',soon,true);
+                  document.addEventListener('click',soon,true);
+                  document.addEventListener('input',soon,true);
+                  setInterval(()=>save(),1500);
+                  addEventListener('pagehide',()=>save());
+                  document.addEventListener('visibilitychange',()=>save());
                 }catch{parent.postMessage({type:'mtStorageError'},origin)}
               });
-              parent.postMessage({type:'mtReady'},'*');
+              parent.postMessage({type:'mtReady',protocol:2},'*');
             }""".replace("PROOF",proof))
 
         gr.HTML(
@@ -18832,11 +18846,30 @@ window.__mangaAis = {
       if (!d) return;
       if (d.getElementById('mangaOvClose')) { injected = true; return; }
       const bar = d.querySelector('.bar') || d.body;
-      if (window.__mtCloudShell && bar!==d.body) {
-        bar.style.paddingRight="52px";
-        bar.style.minHeight="52px";
-        const title=bar.querySelector('.t');
-        if(title)title.style.minWidth="0";
+      if (bar && bar!==d.body) {
+        const compact=d.createElement('style');
+        compact.textContent=`
+          @media(max-width:600px){
+            .bar{flex-wrap:nowrap;gap:4px;padding:5px;justify-content:space-evenly}
+            .bar .t,.bar .dot{display:none}
+            .bar .zbtn{min-width:32px;min-height:36px;font-size:13px;padding:4px 6px}
+            .bar #mtoggle,.bar #zf{flex:0 1 auto;max-width:22%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+            .bar .zv{min-width:32px;font-size:12px}
+            .bar .n{font-size:12px;white-space:nowrap;padding:3px 6px}
+          }
+          @media(max-width:380px){
+            .bar{gap:3px;padding-left:3px}
+            .bar .zv{display:none}
+            .bar .n{font-size:11px;padding:3px 4px}
+            .bar .zbtn{padding:4px;font-size:12px}
+          }
+          @media(max-width:320px){.bar .zbtn{min-width:29px}}
+        `;
+        d.head.appendChild(compact);
+        if(window.__mtCloudShell && !window.__mtDirect){
+          bar.style.paddingRight="52px";
+          bar.style.minHeight="52px";
+        }
       }
       if (!bar) return;
       const b = d.createElement('button');

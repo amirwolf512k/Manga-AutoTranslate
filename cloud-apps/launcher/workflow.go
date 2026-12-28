@@ -120,12 +120,12 @@ func (a *account) ensureBridge(ctx context.Context, repo, rev string) (string, e
 		return "", access
 	}
 	args := []string{"api", "-X", "PUT", repo + "/contents/" + bridgePath, "-f", "branch=main"}
-	switch err := a.checkBridge(ctx, repo, rev); err {
+	switch previous, err := a.checkBridge(ctx, repo, rev); err {
 	case missing:
 		a.say("افزودن گردش‌کار سازگاری به main فورک شخصی")
 	case upgradeBridge:
 		a.say("به‌روزرسانی گردش‌کار Cloud روی main")
-		args = append(args, "-f", "sha="+beforeClockBlob)
+		args = append(args, "-f", "sha="+previous)
 	default:
 		return rev, err
 	}

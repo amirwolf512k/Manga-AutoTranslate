@@ -155,23 +155,24 @@ const bridgeWorkflow = "/actions/workflows/manga-cloud.yml"
 
 // Exact GitHub blob of the pre-clock compatibility workflow. Only this
 // previous managed revision can be upgraded without touching user edits.
+const beforeCompactBlob = "d6b3b6a6174bd0733d55e3599cd37fa67455c5d8"
 const beforeClockBlob = "7bf6dd7dd62743317a0717f2402c009a784a9268"
 
 var upgradeBridge = errors.New("Cloud workflow upgrade available")
 
-func (a *account) checkBridge(ctx context.Context, repo, rev string) error {
+func (a *account) checkBridge(ctx context.Context, repo, rev string) (string, error) {
 	var f sourceFile
 	if err := a.get(ctx, repo+"/contents/"+bridgePath+"?ref="+rev, &f); err != nil {
-		return err
+		return "", err
 	}
-	if f.SHA == beforeClockBlob {
-		return upgradeBridge
+	if f.SHA == beforeClockBlob || f.SHA == beforeCompactBlob {
+		return f.SHA, upgradeBridge
 	}
 	raw, err := base64.StdEncoding.DecodeString(f.Content)
 	if err != nil || string(raw) != previewTemplate {
-		return conflict
+		return "", conflict
 	}
-	return nil
+	return "", nil
 }
 
 // The only permitted local delta is the unmodified compatibility workflow.
@@ -192,10 +193,12 @@ func (a *account) compareFork(ctx context.Context, repo, base, head string) (boo
 	if (comp.Status != "ahead" && comp.Status != "diverged") || len(comp.Files) != 1 || comp.Files[0].Filename != bridgePath || (comp.Files[0].Status != "added" && comp.Files[0].Status != "modified") {
 		return false, conflict
 	}
-	if comp.Files[0].Status == "modified" && a.checkBridge(ctx, repo, base) != upgradeBridge {
-		return false, conflict
+	if comp.Files[0].Status == "modified" {
+		if _, err := a.checkBridge(ctx, repo, base); err != upgradeBridge {
+			return false, conflict
+		}
 	}
-	if err := a.checkBridge(ctx, repo, head); err != nil && err != upgradeBridge {
+	if _, err := a.checkBridge(ctx, repo, head); err != nil && err != upgradeBridge {
 		return false, err
 	}
 	return comp.Status == "diverged", nil

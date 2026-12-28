@@ -89,7 +89,10 @@ func (m manifest) selectAsset(current int, name string) (packageInfo, bool, erro
 	return asset, true, nil
 }
 
-func releaseFile(ctx context.Context, name string) (io.ReadCloser, error) {
+const versionURL = "https://raw.githubusercontent.com/" + upstream + "/main/VERSION"
+const releaseURL = "https://api.github.com/repos/" + upstream + "/releases/tags/clouds"
+
+func releaseFile(ctx context.Context, rawURL string) (io.ReadCloser, error) {
 	client := http.Client{CheckRedirect: func(r *http.Request, prev []*http.Request) error {
 		host := r.URL.Hostname()
 		if len(prev) > 5 || r.URL.Scheme != "https" || r.URL.User != nil || (host != "github.com" && !strings.HasSuffix(host, ".githubusercontent.com")) {
@@ -97,7 +100,7 @@ func releaseFile(ctx context.Context, name string) (io.ReadCloser, error) {
 		}
 		return nil
 	}}
-	req, err := http.NewRequestWithContext(ctx, "GET", releaseBase+name, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", rawURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -111,6 +114,63 @@ func releaseFile(ctx context.Context, name string) (io.ReadCloser, error) {
 		return nil, badUpdate
 	}
 	return res.Body, nil
+}
+
+// VERSION announces a build. Only accept hashes for that exact published
+// release, since the main branch may advance before packaging finishes.
+func readRelease(ctx context.Context, current int) (manifest, error) {
+	var m manifest
+	body, err := releaseFile(ctx, versionURL)
+	if err != nil {
+		return m, err
+	}
+	raw, err := io.ReadAll(io.LimitReader(body, 8193))
+	body.Close()
+	if err != nil || len(raw) > 8192 {
+		return m, badUpdate
+	}
+	props := map[string]string{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok {
+			continue
+		}
+		if _, dup := props[key]; dup {
+			return m, badUpdate
+		}
+		props[key] = value
+	}
+	m.VersionCode, err = strconv.Atoi(props["versionCode"])
+	m.VersionName = props["versionName"]
+	if err != nil || m.VersionCode < 1 || !versionPattern.MatchString(m.VersionName) || props["cloudRelease"] != "clouds" {
+		return m, badUpdate
+	}
+	if m.VersionCode <= current {
+		return m, nil
+	}
+	body, err = releaseFile(ctx, releaseURL)
+	if err != nil {
+		return m, err
+	}
+	defer body.Close()
+	var release struct {
+		Name   string
+		Assets []struct {
+			Name, Digest string
+			Size         int64
+		}
+	}
+	raw, err = io.ReadAll(io.LimitReader(body, 262145))
+	if err != nil || len(raw) > 262144 || json.Unmarshal(raw, &release) != nil || release.Name != "Manga Cloud "+m.VersionName {
+		return m, badUpdate
+	}
+	m.Assets = make(map[string]packageInfo)
+	for _, file := range release.Assets {
+		if hash, ok := strings.CutPrefix(file.Digest, "sha256:"); ok {
+			m.Assets[file.Name] = packageInfo{Size: file.Size, SHA256: hash}
+		}
+	}
+	return m, nil
 }
 
 func (u *updater) view() updateStatus {
@@ -157,17 +217,11 @@ func (u *updater) check(name string) {
 	result := updateStatus{State: "offline"}
 	var choice, fallback packageInfo
 	defer func() { u.Lock(); defer u.Unlock(); u.status = result; u.asset = choice; u.universal = fallback }()
-	body, err := releaseFile(ctx, "cloud-update.json")
+	current, _ := strconv.Atoi(buildCode)
+	m, err := readRelease(ctx, current)
 	if err != nil {
 		return
 	}
-	defer body.Close()
-	raw, err := io.ReadAll(io.LimitReader(body, 32769))
-	var m manifest
-	if err != nil || len(raw) > 32768 || json.Unmarshal(raw, &m) != nil {
-		return
-	}
-	current, _ := strconv.Atoi(buildCode)
 	if strings.HasPrefix(name, "MangaCloud-Android-") {
 		if f, newer, e := m.selectAsset(current, universalAPK); e == nil && newer {
 			fallback = f
@@ -218,7 +272,7 @@ func (u *updater) download(name string, asset packageInfo) {
 	defer func() { u.Lock(); defer u.Unlock(); u.status.State = state }()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	body, err := releaseFile(ctx, name)
+	body, err := releaseFile(ctx, releaseBase+name)
 	if err != nil {
 		return
 	}

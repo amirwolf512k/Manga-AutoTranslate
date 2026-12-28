@@ -158,7 +158,7 @@ func (a *account) action(op string) bool {
 	return true
 }
 
-var savedKeys = strings.Fields("mt.ui mt.target mt.targetDir mt.promptStyle mt.userPrompt mtV2Library mtV2Read mtV2History mtV2Lang mtV2Status mtV2Sort mtV2Order mtPinnedSources mtPinnedMeta manga_keys_v1 manga_custom_models manga_autotranslate_form_v2")
+var savedKeys = strings.Fields("mtAdult mangaLiveFabPos2 mangaLiveOv mangaRdrFab manga_prov_keys_v1 mt.ui mt.target mt.targetDir mt.promptStyle mt.userPrompt mtV2Library mtV2Read mtV2History mtV2Lang mtV2Status mtV2Sort mtV2Order mtPinnedSources mtPinnedMeta manga_keys_v1 manga_custom_models manga_autotranslate_form_v2")
 
 func sanitize(data map[string]string) map[string]string {
 	result := map[string]string{}
@@ -197,6 +197,7 @@ func openURL(raw string) bool {
 }
 
 type controller struct {
+	storage         sync.Mutex
 	updates         updater
 	slots           [3]*account
 	host, key, base string
@@ -205,7 +206,7 @@ type controller struct {
 func (c *controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-src https://*.gradio.live; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-src https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 	if r.Host != c.host {
 		http.Error(w, "", 403)
 		return
@@ -220,10 +221,11 @@ func (c *controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Op   string
-		Slot int
-		URL  string
-		Data map[string]string
+		Op      string
+		Slot    int
+		URL     string
+		Data    map[string]string
+		Removed []string
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&in) != nil || in.Slot < 0 || in.Slot >= len(c.slots) {
 		http.Error(w, "", 400)
@@ -256,35 +258,35 @@ func (c *controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				a.say("مرورگر باز نشد. کد را در github.com/login/device وارد کنید")
 			}
 		}()
-	case "site":
+	case "site", "directSite":
 		u, err := url.Parse(in.URL)
-		if err != nil || u.Hostname() == "" || u.User != nil || u.Scheme != "https" || v.Endpoint.URL == "" {
+		if err != nil || u.Hostname() == "" || u.User != nil || u.Scheme != "https" || (in.Op == "site" && v.Endpoint.URL == "") {
 			http.Error(w, "", 400)
 			return
 		}
 		go openURL(u.String())
-	case "load", "save":
-		if v.Endpoint.URL == "" || in.URL != v.Endpoint.URL || !username.MatchString(v.Name) {
+	case "load", "save", "directLoad", "directSave":
+		if in.Op == "load" || in.Op == "save" {
+			if v.Endpoint.URL == "" || in.URL != v.Endpoint.URL || !username.MatchString(v.Name) {
+				http.Error(w, "", 403)
+				return
+			}
+		} else if u, err := url.Parse(in.URL); err != nil || u.Scheme != "https" || u.User != nil || u.Hostname() == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
 			http.Error(w, "", 403)
 			return
 		}
-		file := filepath.Join(c.base, "data-"+v.Name+".json")
-		if in.Op == "load" {
-			b, err := os.ReadFile(file)
-			if os.IsNotExist(err) {
-				b = []byte("{}")
-			} else if err != nil {
-				http.Error(w, "", 500)
-				return
-			}
-			w.Write(b)
-			return
-		}
-		raw, _ := json.Marshal(sanitize(in.Data))
-		if writePrivate(file, raw) != nil {
+		save := in.Op == "save" || in.Op == "directSave"
+		data, err := c.profile(save, in.Data, in.Removed)
+		if err != nil {
 			http.Error(w, "", 500)
 			return
 		}
+		if !save {
+			raw, _ := json.Marshal(data)
+			w.Write(raw)
+			return
+		}
+
 	default:
 		if !a.action(in.Op) {
 			http.Error(w, "", 409)
