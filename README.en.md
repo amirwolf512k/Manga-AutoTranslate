@@ -98,17 +98,6 @@ python manga.py -i chapter.zip -o chapter.pdf --ocr-lang en --target-lang ja
 </tr>
 </table>
 
-## Review and correct a chapter
-
-In the live reader, open **Pencil → Review**. Search by source text or translation. **Needs review** flags empty translations, possible source-language fragments, small text, rendering errors and signs of leftover lettering. This local check can also flag titles and proper names.
-
-- Select a result to highlight it. Draw a box around a missed passage, including all the words you want translated. Compare **Before** and **After**.
-- Inspect the recognized text. Use **Text** to enter a correction or **✓** to request a new translation. Manual corrections require a recognized source region and use no translation request.
-- **Review → Undo / Redo** applies to the current session. History holds up to 10 changes or 24 MB in total.
-- Confirm **Save output**, then download the revised file. This works for PDF, ZIP and HTML when the complete page list is available. Previously downloaded files stay unchanged.
-
-Older chapters without a bubble index may need to be processed again.
-
 ## ⚡ Run the app
 
 | Method | Link or command |
