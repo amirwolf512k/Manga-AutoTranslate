@@ -636,6 +636,9 @@ class _MangaTranslatorBody_90:
         except Exception:
             _rboxes = {}
 
+        _check_layout = bool(os.environ.get("MANGA_LIVE_DIR"))
+        if _check_layout:
+            from manga_sections import reader_review
         for region in regions:
             region._target_lang = getattr(self, "target_lang", "fa")
             if not region.translated_text:
@@ -648,6 +651,10 @@ class _MangaTranslatorBody_90:
                 region.translated_text = ""
                 continue
 
+            snapshot = None
+            if _check_layout:
+                region._review_overflow = False
+                snapshot = reader_review.review_bounds(pil_img, _rboxes.get(id(region)))
             try:
                 self._render_one_region(pil_img, draw, image, original_image,
                                         region,
@@ -684,6 +691,9 @@ class _MangaTranslatorBody_90:
                     except Exception as _ec:
                         print(f"  [!] بازگردانیِ ناحیه {region.id} ناموفق ({_ec})")
                 continue
+
+            if snapshot is not None:
+                region._review_overflow = reader_review.lettering_overflow(pil_img, snapshot)
 
         return cv2.cvtColor(np.array(pil_img), cv2.COLOR_RGB2BGR)
 

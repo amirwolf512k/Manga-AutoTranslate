@@ -965,9 +965,11 @@ class MangaTranslator:
                     mobile_engine=True)
                 self._ocr_backend_name = "rapidocr"
                 if getattr(self.ocr, "_mobile", None) is not None:
-                    print("[*] اندروید: استخراجِ متن = پلِ native پدل "
-                          "(RapidOcrAndroidOnnx — مدلهایِ "
-                          "PP-OCRv6 ولی نیتیو/سریع)")
+                    native = self.ocr._mobile
+                    engine_name = "OpenOCRv2-CTC" if native._ov2_rec else "PP-OCRv6"
+                    if native.mlkit is not None:
+                        engine_name = "ML Kit → " + engine_name
+                    print("[*] Android OCR:", engine_name)
                 else:
                     print("[*] اندروید: پلِ native آماده نشد → RapidOCRِ "
                           "پایتونیِ PC (فالبک — کندتر)")

@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.650"
+APP_VER = "1.14.651"
 
 
 
@@ -14259,11 +14259,9 @@ window.__mangaAis = {
                 value=str(cfg.get("glossary_text", "") or ""),
                 elem_id="manga_glossary_text")
             story_brief = gr.Checkbox(
-                label=TX("app.brief", "بریف داستان (AI اول کل فصل را می‌خواند)"),
+                label=TX("app.brief", "حافظهٔ داستان"),
                 info=TX("app.brief_info",
-                        "قبل از ترجمه یک درخواست اضافه: خلاصهٔ داستان و لحن "
-                        "شخصیت‌ها ساخته می‌شود تا لحن‌ها ثابت بمانند — "
-                        "پیش‌فرض خاموش"),
+                        "برای فصل‌های شماره‌دار یک اثر، حداکثر ۱۰ دیالوگ و ترجمه‌شان ذخیره و همراه درخواست فصل بعد به مدل فرستاده می‌شود."),
                 value=bool(cfg.get("story_brief", False)),
                 elem_id="manga_cb_brief")
             prompt_mode = gr.Dropdown(

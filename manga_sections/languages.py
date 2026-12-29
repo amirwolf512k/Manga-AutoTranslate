@@ -630,6 +630,10 @@ def interface_data(ui, code, bundles=(), slots=None):
             strings[desc] = style
             strings[name + " (" + desc + ")"] = style + " · " + os.path.splitext(filename)[0]
             strings["فعال: " + name] = strings.get("فعال", "✓") + " · " + style
+        if ui.get("app.brief_info"):
+            strings[ui["app.brief_info"]] = words["story"] + " · 10 × " + words["speech"]
+        if ui.get("app.brief"):
+            strings[ui["app.brief"]] = words["story"]
         strings["انتخاب فایل‌ها"] = words["upload"]
         strings["آپلود فایل‌ها (چندتایی) — کلیک کن"] = words["upload"]
         strings["آپلود فونت — کلیک کن"] = words["font_upload"]
@@ -640,7 +644,7 @@ def interface_data(ui, code, bundles=(), slots=None):
                         "⬇ دانلود لاگ": "⬇ Download log", "دانلود لاگ": "Download log"})
         for key, text in {
             "app.glossary_info": "Use the same translation for each saved name or term. New names are saved in glossary.json for future chapters.",
-            "app.brief_info": "Ask the model to summarize the story and character voices before translating. This uses one extra request.",
+            "app.brief_info": "Save up to 10 dialogue pairs for a numbered chapter and include them in the next chapter request for the same series.",
         }.items():
             if ui.get(key):
                 strings[ui[key]] = text

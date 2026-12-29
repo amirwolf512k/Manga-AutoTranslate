@@ -11,9 +11,10 @@ android {
     defaultConfig {
         applicationId = "com.amirwolf.mangatranslator"
         minSdk = 24
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 34
-        versionCode = 650
-        versionName = "1.14.650"
+        versionCode = 651
+        versionName = "1.14.651"
 
         val buildAbis = ((findProperty("appAbis") as String?)
             ?: "arm64-v8a,armeabi-v7a")
@@ -87,7 +88,12 @@ chaquopy {
 }
 
 dependencies {
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
     implementation(project(":ppocr-sdk"))
+    for (script in listOf("", "-chinese", "-japanese", "-korean")) {
+        implementation("com.google.mlkit:text-recognition${script}:16.0.1")
+    }
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")

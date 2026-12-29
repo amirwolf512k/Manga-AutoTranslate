@@ -2560,7 +2560,8 @@ class _MangaTranslatorBody_80:
             except Exception:
                 _jp = False
             _sref = self._style_ref_samples()
-            _ctx = (self._glossary_prompt_block() + self._brief_prompt_block())
+            _ctx = (self._glossary_prompt_block() + self._brief_prompt_block()
+                    + getattr(self, "_previous_dialogue", ""))
             _out = mt_user_prompt(rules, pages, _jp, style_ref=_sref,
                                   context=_ctx, target_lang=getattr(self, "target_lang", "fa"))
             try:

@@ -4763,7 +4763,18 @@ class _MangaTranslatorBody_70:
         _sweep_hits: dict = {}
         _sw_mode = str(os.environ.get("MANGA_PAGE_SWEEP", "") or
                        "").strip().lower()
-        if cand and _sw_mode in ("1", "on", "true", "yes", "force"):
+        _mobile = getattr(self.ocr, "_mobile", None)
+        if cand and getattr(_mobile, "mlkit", None) is not None:
+            _start = time.perf_counter()
+            try:
+                _sweep_hits = _mlkit_read(_mobile.mlkit, image,
+                    [t[2:6] for t in cand], _mobile.mlkit_script)
+                print(f"[OCR] ML Kit {_mobile.mlkit_script}: {len(_sweep_hits)}/{len(cand)} "
+                      f"({time.perf_counter()-_start:.2f}s), fallback={len(cand)-len(_sweep_hits)}")
+            except Exception as exc:
+                _mobile.mlkit = None
+                print("[OCR] ML Kit unavailable, using full OCR:", type(exc).__name__)
+        elif cand and _sw_mode in ("1", "on", "true", "yes", "force"):
             try:
                 _sweep_hits = self._page_sweep_ocr(
                     image, [(t[2], t[3], t[4], t[5]) for t in cand],

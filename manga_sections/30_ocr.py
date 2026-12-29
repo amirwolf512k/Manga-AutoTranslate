@@ -1488,6 +1488,90 @@ def _build_ov2_android_rec(lang: str, threads: int = 4):
         return None
 
 
+def _mlkit_script(lang):
+    parts = str(lang).lower().split("+")
+    if any(p not in _MOBILE_LANG_MAP or p in ("multi", "fa") for p in parts):
+        return None
+    scripts = {_mobile_lang(p) for p in parts} - {"latin"}
+    return next(iter(scripts), "latin") if len(scripts) <= 1 else None
+
+
+def _mlkit_sheets(image, rects):
+    """Pack detector crops without rescaling. Map sheet coordinates back to page pixels."""
+    h, w = image.shape[:2]
+    pad, side = 14, 1024
+    x = y = pad
+    bottom = right = 0
+    tiles = []
+    for i, (l, t, r, b) in enumerate(rects):
+        l, t, r, b = max(0, l-4), max(0, t-4), min(w, r+4), min(h, b+4)
+        width, height = r-l, b-t
+        if min(width, height) < 16 or max(width, height) > side-2*pad:
+            continue
+        if x+width+pad > side:
+            x, y = pad, bottom+2*pad
+        if y+height+pad > side:
+            yield tiles, (bottom+pad, right+pad)
+            x = y = pad
+            bottom = right = 0
+            tiles = []
+        tiles.append((i, x, y, width, height, l, t))
+        right, bottom = max(right, x+width), max(bottom, y+height)
+        x += width+2*pad
+    if tiles:
+        yield tiles, (bottom+pad, right+pad)
+
+
+def _mlkit_read(bridge, image, rects, script):
+    import json
+    hits = {}
+    for tiles, shape in _mlkit_sheets(image, rects):
+        sheet = np.full(shape, 255, np.uint8)
+        for i, x, y, w, h, l, t in tiles:
+            sheet[y:y+h, x:x+w] = cv2.cvtColor(image[t:t+h, l:l+w], cv2.COLOR_BGR2GRAY)
+        ok, png = cv2.imencode(".png", sheet, [cv2.IMWRITE_PNG_COMPRESSION, 1])
+        if not ok:
+            continue
+        groups, rejected = {}, set()
+        for text, confidence, *points in json.loads(str(bridge.recognize(png.tobytes(), script))):
+            poly = np.asarray(points, np.int32).reshape(4, 2)
+            x0, y0 = poly.min(axis=0)
+            x1, y1 = poly.max(axis=0)
+            for i, x, y, w, h, l, t in tiles:
+                if x0 >= x+w or x1 <= x or y0 >= y+h or y1 <= y:
+                    continue
+                # A line spanning adjacent tiles, a rotated caption or uncertain
+                # characters require a fresh pass on the unmodified source crop.
+                if (x0 < x-2 or y0 < y-2 or x1 > x+w+2 or y1 > y+h+2 or
+                        not .76 <= confidence <= 1 or not text.strip() or "�" in text
+                        or min(x1-x0, y1-y0) < 7 or y1-y0 > 1.4*(x1-x0)
+                        or abs(MangaTranslator._poly_long_side_angle(poly)) > 12):
+                    rejected.add(i)
+                    continue
+                poly_page = poly + np.int32([l-x, t-y])
+                groups.setdefault(i, []).append((text.strip(), poly_page))
+        for i, lines in groups.items():
+            if i in rejected:
+                continue
+            lines.sort(key=lambda pair: (pair[1][0, 1], pair[1][0, 0]))
+            words, polys = map(list, zip(*lines))
+            joined = " ".join(words)
+            pattern = {"latin": "[A-Za-z]", "ko": "[가-힣]", "ja": "[ぁ-ヿ一-鿿]",
+                       "zh": "[一-鿿]"}[script]
+            if not re.search(pattern, joined) or not source_has_letters(joined):
+                continue
+            stats = MangaTranslator._sweep_bubble_ink(image, rects[i])
+            if stats is None:
+                continue
+            origin, ink, border, heights = stats
+            if len(heights) > len(lines) or MangaTranslator._sweep_ink_coverage(
+                    ink, border, polys, origin) < .90:
+                continue
+            hits[i] = (joined, polys, [MangaTranslator._poly_long_side_angle(p)
+                                     for p in polys], words, [-1]*len(lines))
+    return hits
+
+
 class PaddleAndroidOCR:
 
     def __init__(self, lang: str = "en"):
@@ -1500,6 +1584,13 @@ class PaddleAndroidOCR:
                 "پلِ PaddleOcrBridge در APKِ نصب‌شده نیست — APKِ جدید "
                 " را نصب کن: " + str(e)[:90])
         self.lang = _mobile_lang(lang)
+        self.mlkit = None
+        self.mlkit_script = _mlkit_script(lang)
+        if self.mlkit_script and os.getenv("MANGA_MLKIT", "1") != "0":
+            try:
+                self.mlkit = jclass("com.amirwolf.mangatranslator.MlKitOcrBridge")
+            except Exception:
+                pass  # Older APKs can still load updated Python sources.
         self.debug = True
         self._multi_pref = None
         self._multi_ko_logged = False

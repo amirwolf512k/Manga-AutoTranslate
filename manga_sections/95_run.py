@@ -159,7 +159,10 @@ class _MangaTranslatorBody_95:
         return 4000 if os.getenv("MANGA_STRIP_HEIGHT") == "4000" else default
 
     def _ocr_cache_tag(self):
-        return "ocr8:%s:%s:%s:%s:%s:%s" % (
+        mobile = getattr(self.ocr, "_mobile", None)
+        engine_tag = ("mlkit1-" + mobile.mlkit_script if getattr(mobile, "mlkit", None)
+                      is not None else "ocr8")
+        return (engine_tag + ":%s:%s:%s:%s:%s:%s") % (
             getattr(getattr(self.ocr, "engine", None), "variant", "default"),
             self.repair_page_seams,
             self.det is not None, getattr(self.ocr, "_small_models", False),
@@ -427,6 +430,18 @@ class _MangaTranslatorBody_95:
     def _run_impl(self, input_path: str, output_path: str,
                   resume: bool = True, clean_old: bool = True) -> None:
         # A translator may be reused across several chapter jobs.
+        self._previous_dialogue = ""
+        _series = None
+        if (getattr(self, "story_brief_enabled", False) and
+                not getattr(self, "fake_translate", False) and not getattr(self, "clean_only", False)):
+            from manga_sections import reader_review as _memory
+            try:
+                _series = _memory.series_chapter(input_path, getattr(self, "target_lang", "fa"), output_path)
+                self._previous_dialogue = _memory.previous_dialogue(_series)
+                if self._previous_dialogue:
+                    print("[*] حافظهٔ داستان از فصل قبلی بارگذاری شد.")
+            except (ValueError, OSError):
+                _series = None
         self._chapter_style_samples = []
         self._brief_corpus = []
         self._chapter_brief = ""
@@ -2099,10 +2114,10 @@ class _MangaTranslatorBody_95:
         def _preview_ready_pages(force: bool = False) -> None:
             now = time.time()
             if not force:
-                if now - _prev_state["t"] < 2.0:
+                if now - _prev_state["t"] < 0.65:
                     return
             with _prev_lock:
-                if not force and time.time() - _prev_state["t"] < 2.0:
+                if not force and time.time() - _prev_state["t"] < 0.65:
                     return
                 _prev_state["t"] = time.time()
             if not _prev_busy.acquire(blocking=False):
@@ -2113,7 +2128,7 @@ class _MangaTranslatorBody_95:
                 _prev_busy.release()
 
         def _preview_ready_pages_run() -> None:
-            if getattr(self, "clean_only", False):
+            if not _reader_live or getattr(self, "clean_only", False):
                 return
             for page_i in sorted(list(extracted_map.keys())):
                 if page_i in finished_pages:
@@ -2122,22 +2137,27 @@ class _MangaTranslatorBody_95:
                 if entry is None:
                     continue
                 out_file, image, precleaned, regions, dbg = entry
+                # Check cheap metadata before reading spilled page images from storage.
+                # Only expose complete dialogue while the rest of the stream is arriving.
+                if (page_i in _prev_counts or not regions or precleaned is None
+                        or not _clean_ready(page_i) or pending_by_page.get(page_i, 0) <= 0):
+                    continue
+                spoken = [r for r in regions if r.kind == "dialogue" and
+                          not getattr(r, "no_touch", False) and source_has_letters(r.source_text)]
+                if not spoken or any(not (r.translated_text or "").strip() for r in spoken):
+                    continue
+                n_tr = len(spoken)
                 image = _ref_img(image)
                 precleaned = _ref_img(precleaned)
-                if image is None or not regions or precleaned is None:
-                    continue
-                if pending_by_page.get(page_i, 0) <= 0:
-                    continue
-                n_tr = sum(1 for r in regions
-                           if r.kind == "dialogue"
-                           and (r.translated_text or "").strip())
-                if n_tr <= 0 or n_tr <= _prev_counts.get(page_i, 0):
+                if image is None or precleaned is None:
                     continue
                 try:
                     _pctxv = _ctx_get(page_i)
+                    import copy
+                    preview_regions = [copy.copy(r) for r in regions]
                     result, _pd = self.finish_page_phase(
-                        image, regions, skip_translate=True, precleaned=precleaned,
-                        page_boxes=_pctxv.get("boxes"))
+                        image, preview_regions, skip_translate=True, precleaned=precleaned,
+                        det_quads=_pctxv.get("quads"), page_boxes=_pctxv.get("boxes"))
                     os.makedirs(_preview_dir, exist_ok=True)
                     _prev_file = os.path.join(
                         _preview_dir, os.path.basename(out_file))
@@ -2472,7 +2492,7 @@ class _MangaTranslatorBody_95:
                     _clean_cond.notify_all()
 
         def _clean_sched_job(_cidx: int = 0) -> None:
-            _from_bot = (_cidx % 2 == 1)
+            _from_bot = not _reader_live and (_cidx % 2 == 1)
             while True:
                 if stop_requested() or quota_flag["dead"]:
                     return
@@ -2801,7 +2821,7 @@ class _MangaTranslatorBody_95:
             if stop_requested():
                 break
             _done, _futures = _cfw.wait(
-                _futures, timeout=2.0,
+                _futures, timeout=0.7 if _reader_live else 2.0,
                 return_when=_cfw.FIRST_COMPLETED)
             if not _done:
                 _finish_ready_pages()
@@ -3205,6 +3225,12 @@ class _MangaTranslatorBody_95:
                 output_path = os.path.splitext(output_path)[0] + ".pdf"
             self._save_as_pdf(processed_files, output_path)
             print(f"[✓] PDF نهایی ذخیره شد در: {output_path}")
+        if (_series and extracted_map and not quota_flag["dead"]
+                and all(_page_status.get(i) == "done" for i in range(len(image_files)))):
+            try:
+                _memory.remember_dialogue(_series, (extracted_map[i][3] for i in sorted(extracted_map)))
+            except OSError as exc:
+                print("[!] Story memory:", type(exc).__name__)
         if _reader_live:
             _review.export_plan(_reader_live, output_path, processed_files, out_dir,
                                 self._name_glossary, self._chapter_brief)
