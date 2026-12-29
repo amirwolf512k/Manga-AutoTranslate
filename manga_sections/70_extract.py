@@ -7072,17 +7072,93 @@ class _MangaTranslatorBody_70:
                 pass
         return regions
 
+    @staticmethod
+    def _panel_line_quads(image, regions):
+        """Recover aligned light lettering adjacent to a detected HUD heading."""
+        height, width = image.shape[:2]
+        seen = []
+        for r in regions:
+            if r.kind != "dialogue" or getattr(r, "no_touch", False):
+                continue
+            x, y, w, h = map(int, r.rect)
+            if w < 100 or w < 3 * h or h < 12 or w > 1600:
+                continue
+            if any(a <= x + w // 2 < b and c <= y + h // 2 < d for a, b, c, d in seen):
+                continue
+            patch = image[max(0, y) : y + h : 3, max(0, x) : x + w : 3]
+            if (
+                not patch.size
+                or (np.ptp(patch, axis=2) > 55).mean() < 0.48
+                or (patch.min(axis=2) > 190).mean() < 0.04
+            ):
+                continue
+            # Search a limited strip next to an existing anchor, never the entire page.
+            l, t = max(0, x - w // 10), max(0, y - min(900, w))
+            right, bottom = min(width, x + w + w // 8), min(height, y + h + min(900, w))
+            tile = image[t:bottom, l:right]
+            white = cv2.inRange(tile, (190, 190, 190), (255, 255, 255))
+            _, _, stats, _ = cv2.connectedComponentsWithStats(white)
+            glyphs = [
+                (a, b, c, d)
+                for a, b, c, d, n in stats[1:].tolist()
+                if 9 <= d <= min(100, h * 1.4) and 2 <= c <= d * 1.3 and n >= 0.12 * c * d
+            ]
+            rows = []
+            for a, b, c, d in sorted(glyphs, key=lambda g: g[1] + g[3] / 2):
+                if not rows or abs(b + d / 2 - rows[-1][0]) > 0.28 * d:
+                    rows.append((b + d / 2, []))
+                rows[-1][1].append((a, b, c, d))
+            candidates = []
+            for cy, chars in rows:
+                if len(chars) < 4:
+                    continue
+                chars.sort()
+                mh = float(np.median([g[3] for g in chars]))
+                if sum(0.78 * mh <= g[3] <= 1.24 * mh for g in chars) < 0.75 * len(chars):
+                    continue
+                if any(v[0] - u[0] - u[2] > 1.25 * mh for u, v in zip(chars, chars[1:])):
+                    continue
+                # Exclude a separate triangular list marker from the OCR/erase area.
+                a, b, c, d = chars[0]
+                bullet = False
+                if c >= 0.70 * d and chars[1][0] - a - c > 0.18 * d:
+                    cols = (white[b : b + d, a : a + c] > 0).sum(axis=0)
+                    if cols[: c // 3].mean() > 2 * cols[-(c // 3) :].mean():
+                        bullet = True
+                        chars = chars[1:]
+                x0 = chars[0][0]
+                x1 = chars[-1][0] + chars[-1][2]
+                y0 = min(g[1] for g in chars)
+                y1 = max(g[1] + g[3] for g in chars)
+                if x1 - x0 < 2 * mh or (np.ptp(tile[y0:y1:2, x0:x1:2], axis=2) > 45).mean() < 0.28:
+                    continue
+                candidates.append((l + x0, t + y0, l + x1, t + y1, mh, bullet))
+            for a, b, c, d, mh, bullet in candidates:
+                peers = [
+                    row
+                    for row in candidates
+                    if abs(row[0] - a) < 2 * mh
+                    and abs(row[1] - b) < 5 * mh
+                    and 0.72 * mh <= row[4] <= 1.34 * mh
+                ]
+                if len(peers) < 3:
+                    continue
+                left, end = max(0, a - 2), min(width, c + int(0.32 * mh))
+                yield np.array(
+                    [[left, b - 1], [end, b - 1], [end, d + 1], [left, d + 1]], np.float32
+                ), bullet
+            if candidates:
+                seen.append((l, right, t, bottom))
+
     def _page_det_gap_pass(self, image: np.ndarray,
                            regions: List[TextRegion],
                            page_boxes: list) -> List[TextRegion]:
         _mode = os.environ.get("MANGA_PAGE_DET_RESCUE", "auto").strip().lower()
-        if _mode == "auto":
-            if _on_android() or self._ocr_gpu_active():
-                return []
-            if any(r.kind == "dialogue" and source_has_letters(r.source_text)
-                   for r in regions):
-                return []
-        elif _mode not in ("1", "on", "true", "yes", "force", "all"):
+        original_regions = regions
+        panel_only = _mode == "auto" and (
+            _on_android() or self._ocr_gpu_active() or
+            any(r.kind == "dialogue" and source_has_letters(r.source_text) for r in regions))
+        if _mode not in ("auto", "1", "on", "true", "yes", "force", "all"):
             return []
         _fn_det = getattr(self.ocr, "det_only", None)
         _fn_rec = getattr(self.ocr, "rec_only", None)
@@ -7134,7 +7210,9 @@ class _MangaTranslatorBody_70:
             return False
 
         bands: List[Tuple[int, int]] = []
-        if h_img <= 1400:
+        if panel_only:
+            bands = []
+        elif h_img <= 1400:
             bands.append((0, h_img))
         else:
             _chunk = 1120 if (h_img <= 6400
@@ -7148,9 +7226,30 @@ class _MangaTranslatorBody_70:
                     break
                 _yy = _y2 - _ov
 
-        quads: List[np.ndarray] = []
+        panel_rows = list(self._panel_line_quads(image, regions)) if panel_only else []
+        # A coarse detector box can enclose several list rows even if OCR read
+        # just one. Rebuild such a block only when every row is recovered.
+        starts = {id(q) for q, bullet in panel_rows if bullet}
+        rebuild = []
+        retry = set()
+        for reg in regions if panel_rows else ():
+            if reg.kind != "dialogue" or getattr(reg, "no_touch", False):
+                continue
+            x, y, w, h = reg.rect
+            inside = [
+                q
+                for q, _ in panel_rows
+                if x <= q[:, 0].mean() <= x + w and y <= q[:, 1].mean() <= y + h
+            ]
+            if not inside:
+                continue
+            if len(inside) > 1 and any(id(q) in starts for q in inside):
+                rebuild.append(reg)
+                retry.update(map(id, inside))
+        recovered = set()
+        quads = [q for q, _ in panel_rows]
         _gap_skip_n = 0
-        for (_by1, _by2) in bands:
+        for _by1, _by2 in bands:
             _raise_if_stop()
             try:
                 _band = image[_by1:_by2]
@@ -7198,7 +7297,7 @@ class _MangaTranslatorBody_70:
                 if _qx2 - _qx1 < 10 or _qy2 - _qy1 < 8:
                     continue
                 _qa = max(1e-6, (_qx2 - _qx1) * (_qy2 - _qy1))
-                if _covered(_qx1, _qy1, _qx2, _qy2, _qa):
+                if id(_qf) not in retry and _covered(_qx1, _qy1, _qx2, _qy2, _qa):
                     continue
                 _lx1 = max(0, int(_qx1) - 3)
                 _ly1 = max(0, int(_qy1) - 3)
@@ -7210,6 +7309,8 @@ class _MangaTranslatorBody_70:
                 if _lc is None or _lc.size == 0:
                     continue
                 _tries = [_lc]
+                if panel_only and _lc.shape[1] > 1.6*_lc.shape[0]:
+                    _tries.insert(0, cv2.resize(_lc, None, fx=1.6, fy=1, interpolation=cv2.INTER_CUBIC))
                 try:
                     _ch_, _cw_ = _lc.shape[:2]
                     if _ch_ > 1.35 * _cw_ and _cw_ >= 10:
@@ -7244,7 +7345,7 @@ class _MangaTranslatorBody_70:
                     continue
                 _vis = re.sub(r"\s+", "", _rt)
                 _conf_min = 0.40 if len(_vis) <= 6 else 0.55
-                if _rc < _conf_min:
+                if _rc < (.76 if panel_only else _conf_min):
                     continue
                 try:
                     if bool(self._is_non_english_script(_rt)):
@@ -7313,14 +7414,56 @@ class _MangaTranslatorBody_70:
                     det_class="text_free",
                 )
                 _reg.ocr_score = float(_rc)
+                if panel_only:
+                    if _kind != "dialogue":
+                        continue
+                    recovered.add(id(_qf))
+                    _reg.bubble_style = "system"
+                    _reg.panel_start = id(_qf) in starts
+                    _reg.panel_light = True
+                    _reg.panel_retry = id(_qf) in retry
                 out.append(_reg)
             except Exception:
                 continue
+        if rebuild:
+            if retry <= recovered:
+                replaced = {id(r) for r in rebuild}
+                original_regions[:] = [r for r in original_regions if id(r) not in replaced]
+            else:
+                out = [r for r in out if not getattr(r, "panel_retry", False)]
+        if out and panel_only:
+            # Keep wrapped lines in one translation unit, with separate erase polygons.
+            grouped = []
+            for row in out:
+                last = grouped[-1] if grouped else None
+                if last and last.panel_start and not row.panel_start:
+                    ax, ay, aw, ah = last.rect
+                    bx, by, bw, bh = row.rect
+                    if (
+                        -0.15 * bh <= by - ay - ah <= 0.55 * bh
+                        and ax - 2 * bh <= bx <= ax + bh // 3
+                        and ah < 5 * bh
+                    ):
+                        last.source_text += " " + row.source_text
+                        last.boxes.extend(row.boxes)
+                        last.ocr_polys.extend(row.ocr_polys)
+                        last.rect = (
+                            min(ax, bx),
+                            ay,
+                            max(ax + aw, bx + bw) - min(ax, bx),
+                            by + bh - ay,
+                        )
+                        continue
+                grouped.append(row)
+            out = grouped
         if out:
             try:
-                print(f"    [👁] detِ صفحه: {len(quads)} خط دیده شد، "
-                      f"{len(out)} خطِ بیرونِ حباب‌ها برگشت "
-                      f"({time.time() - _t0:.1f}s)", flush=True)
+                print(
+                    f"    [👁] detِ صفحه: {len(quads)} خط دیده شد، "
+                    f"{len(out)} خطِ بیرونِ حباب‌ها برگشت "
+                    f"({time.time() - _t0:.1f}s)",
+                    flush=True,
+                )
             except Exception:
                 pass
         return out

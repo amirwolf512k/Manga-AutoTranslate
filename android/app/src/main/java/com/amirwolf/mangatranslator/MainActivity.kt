@@ -1468,10 +1468,18 @@ class MainActivity : AppCompatActivity() {
                         val f = File(secDst, "00_base.py")
                         if (f.isFile) verOf { f.readText() } else "0"
                     } catch (_: Exception) { "0" }
-                    if (verCmp(assetSecVer, diskSecVer) > 0) {
+                    val versionOrder = verCmp(assetSecVer, diskSecVer)
+                    val entries = secNames.filter { it.endsWith(".py") || it == "MANIFEST" }
+                    // A partially applied update can leave 00_base current and helpers stale.
+                    val damaged = versionOrder == 0 && entries.any { n ->
+                        val file = File(secDst, n)
+                        !file.isFile || file.length() == 0L ||
+                            (n == "reader_review.py" && md5Of(file) != md5Of(assets, "engine/manga_sections/$n"))
+                    }
+                    if (versionOrder > 0 || damaged) {
                         secDst.mkdirs()
-                        for (n in secNames) {
-                            if (!n.endsWith(".py") && n != "MANIFEST") continue
+                        // Write the version-bearing module last, so an interrupted sync retries.
+                        for (n in entries.sortedBy { if (it == "00_base.py") 1 else 0 }) {
                             val sdst = File(secDst, n)
                             assets.open("engine/manga_sections/" + n)
                                 .use { i ->

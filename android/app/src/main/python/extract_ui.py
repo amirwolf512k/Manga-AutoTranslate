@@ -524,7 +524,7 @@ def extract(path_or_source, is_source=False):
 
     _HIDDEN = {"mt_library_request", "mt_library_response", "manga_sid", "manga_sid_holder", "sid_holder", "manga_reader_url",
                "sid_box", "session_id", "manga_test_key_out",
-               "mt_browser_url"}
+               "mt_browser_url", "manga_live_log", "log_box"}
     sections = []
     cur = {"title": "تنظیمات", "fields": []}
     seen_ids = {}

@@ -160,8 +160,8 @@ class _MangaTranslatorBody_95:
 
     def _ocr_cache_tag(self):
         mobile = getattr(self.ocr, "_mobile", None)
-        engine_tag = ("mlkit1-" + mobile.mlkit_script if getattr(mobile, "mlkit", None)
-                      is not None else "ocr8")
+        engine_tag = ("mlkit2-" + mobile.mlkit_script if getattr(mobile, "mlkit", None)
+                      is not None else "ocr9")
         return (engine_tag + ":%s:%s:%s:%s:%s:%s") % (
             getattr(getattr(self.ocr, "engine", None), "variant", "default"),
             self.repair_page_seams,
@@ -440,7 +440,7 @@ class _MangaTranslatorBody_95:
                 self._previous_dialogue = _memory.previous_dialogue(_series)
                 if self._previous_dialogue:
                     print("[*] حافظهٔ داستان از فصل قبلی بارگذاری شد.")
-            except (ValueError, OSError):
+            except (AttributeError, ValueError, OSError):
                 _series = None
         self._chapter_style_samples = []
         self._brief_corpus = []
@@ -3229,7 +3229,7 @@ class _MangaTranslatorBody_95:
                 and all(_page_status.get(i) == "done" for i in range(len(image_files)))):
             try:
                 _memory.remember_dialogue(_series, (extracted_map[i][3] for i in sorted(extracted_map)))
-            except OSError as exc:
+            except (AttributeError, OSError) as exc:
                 print("[!] Story memory:", type(exc).__name__)
         if _reader_live:
             _review.export_plan(_reader_live, output_path, processed_files, out_dir,
@@ -3330,6 +3330,8 @@ class _MangaTranslatorBody_95:
             pass
 
         text_rgb, stroke_rgb = self._pick_text_and_stroke(image, original_image, region)
+        if getattr(region, "panel_light", False):
+            text_rgb, stroke_rgb = (250, 253, 255), (12, 32, 62)
         if getattr(self, "target_lang", "fa") != "fa":
             preferred = (getattr(self, "font_by_style", {}) or {}).get(style)
             region._review_size = _langs.draw_text(
