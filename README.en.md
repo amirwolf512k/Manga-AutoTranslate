@@ -16,18 +16,6 @@
 
 </div>
 
----
-
-## 🌐 Languages
-
-The [complete language table](LANGUAGES.md) lists 254 translation targets and 163 interface choices. For OCR, choose English, Chinese, Japanese or Korean according to the text printed on the pages.
-
-Since 1.14.640, the app checks whether the target matches any selected OCR language before starting translation. For example, English input rules out British English as a target. Chinese input rules out both Simplified and Traditional Chinese. You can still use **Remove text only** without changing languages.
-
-Choose **Interface language** and **Translation language** independently at the top of the page. Search by native or English name, or type another language or dialect. The target controls the direction of translated text, including pencil edits. It also sets **Reading order** to `rtl` or `ltr`. You can override that setting after choosing a target. Changing the interface language leaves reading order unchanged. The interface setting covers uploads, Sources, the reader and the Neko menu. Some labels are machine translated and some messages may still appear in English or Persian.
-
-If the chosen font and system fonts lack the required characters, the renderer downloads a suitable regular font from [Noto](https://github.com/notofonts/noto-fonts) or [Noto CJK](https://github.com/notofonts/noto-cjk), verifies its SHA-256 digest and caches it. The first download needs internet access. Set `MANGA_FONT_CACHE` to change the cache location or `MANGA_FONT_OFFLINE=1` to disable fallback downloads. You can also upload a custom font.
-
 ```sh
 python manga.py -i chapter.zip -o chapter.pdf --ocr-lang en --target-lang ja
 ```
@@ -154,37 +142,6 @@ python manga_app.py --cli      # Interactive terminal
 | **Processing** | Server | Server | Phone |
 | **Internet** | Required | Required | First downloads and online services |
 | **Best for** | Quick trial | Limited storage | Regular on-device use |
-
-### ☁️ Manga Cloud and updates
-
-Use the globe at the top of Manga Cloud to select one of the [163 interface languages](LANGUAGES.md). The launcher uses the device language when available on first use and remembers your choice on this device. The home screen switches direction automatically. The same choice applies to new web sessions that share your profile. The output language stays independent. Translations are bundled for offline use. Many are machine translated and missing messages fall back to English.
-
-1. On desktop, extract the whole archive and start **MangaCloud** or **MangaCloud.exe**. Keep the `tools` folder beside it. Choose **Sign in with GitHub** and confirm the one-time code in the browser. You can connect up to three accounts.
-2. Select an account and tap **Start**. Cloud finds your fork, including a renamed one. If another repository has the same name, Cloud chooses a free name. It checks upstream changes and requests Actions activation on the verified fork. Independent edits or GitHub restrictions can prevent startup.
-3. The web workflow runs on **main**. A recognized older fork may receive `.github/workflows/manga-cloud.yml` for compatibility. The web session lasts up to two hours. Open the internal browser at the bottom left. In the reader, only a small countdown remains visible. Tap **×** or Android Back to return to the web app. **Accounts** opens the Cloud launcher.
-4. Starting with 1.14.647, bookmarks, history, reading progress, settings, prompts, models and translation keys share one local profile across accounts on this device. GitHub sign-in credentials, cookies, chapter files and running jobs stay separate. The web session processes the chapter.
-5. For a web app you started yourself, enter its HTTPS URL under **Direct web link**. **Trust and load** shares the profile, including translation keys, with that site. Approve only your own domain. **Open without data** skips profile transfer. Sync requires a compatible web build that allows embedding.
-
-| Cloud for Android | Approximate size in 1.14.646 |
-|---|---:|
-| [arm64-v8a](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/clouds/MangaCloud-Android-arm64-v8a.apk) | 18.3 MB |
-| [armeabi-v7a](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/clouds/MangaCloud-Android-armeabi-v7a.apk) | 19.2 MB |
-| [x86](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/clouds/MangaCloud-Android-x86.apk) | 20.5 MB |
-| [x86_64](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/clouds/MangaCloud-Android-x86_64.apk) | 19.8 MB |
-| [universal](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/clouds/MangaCloud-Android-universal.apk) | 74.9 MB |
-
-**Updates** are checked at launch and every six hours. Approve the download, then confirm installation in Android. Starting with 1.14.646, even Universal installs default to the matching architecture for the next update. A 64-bit ARM phone gets `arm64-v8a`. Select **Universal** to download the complete package. Version 1.14.645 only understands Universal updates. Earlier versions need a manual install. On desktop, keep the app folder writable and reopen the app after updating.
-
-Starting with 1.14.647, [VERSION](VERSION) supplies the version and GitHub Releases supplies the size and SHA-256 for each package. For public distribution, title the `clouds` release `Manga Cloud <versionName>`, e.g. `Manga Cloud 1.14.647`. The transitional `cloud-update.json` is for 645 and 646 clients.
-
-### 🔖 Sources, bookmarks and the extension
-
-Search **Sources** by website or title. Choose a cover, select one or several chapters or all matching chapters, then view, copy or send links for server download. The first selection for another title replaces the previous link list. Use **+** to bookmark a title, assign a reading status and track progress. The adult-content filter controls which sources appear.
-
-Extract [Manga AutoExtract](https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/models/manga-autoextract.zip) and use **Load unpacked** on the Chromium Extensions page. Choose the folder containing `manifest.json`. Enable recording and scroll through the chapter before extracting pages. See [the extension guide](extract/BUILD.md).
-
-With extension 1.3.0 and Chrome 106 or later, open the popup on a trusted translator over HTTPS or localhost. Save the library from the first site and restore it on the next. Connected sites save bookmarks, reading progress, history, pinned sources and languages locally. Transferring a translation key requires separate confirmation. Check the destination carefully because the receiving site can use the key.
-
 
 <details>
 <summary><b>⚙️ CLI options — full reference</b></summary>
