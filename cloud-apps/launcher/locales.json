@@ -903,7 +903,12 @@
       "allowInstall": "برای نصب به‌روزرسانی، اجازهٔ نصب را تأیید کنید.",
       "deniedInstall": "اجازهٔ نصب داده نشد.",
       "installerError": "نصب‌کنندهٔ اندروید باز نشد.",
-      "badPackage": "نسخه یا امضای بسته با مانگا کلود نصب‌شده سازگار نیست."
+      "badPackage": "نسخه یا امضای بسته با مانگا کلود نصب‌شده سازگار نیست.",
+      "copy": "کپی",
+      "copied": "کپی شد",
+      "capture": "▶ شروع ضبط",
+      "extract": "🖼 استخراج",
+      "go": "برو"
     },
     "ar": {
       "language": "لغة الواجهة",
@@ -991,7 +996,12 @@
       "allowInstall": "اسمح بالتثبيت لتثبيت التحديث.",
       "deniedInstall": "تم رفض إذن التثبيت.",
       "installerError": "تعذر فتح برنامج تثبيت أندرويد.",
-      "badPackage": "إصدار الحزمة أو توقيعها غير متوافق مع تطبيق Manga Cloud المثبت."
+      "badPackage": "إصدار الحزمة أو توقيعها غير متوافق مع تطبيق Manga Cloud المثبت.",
+      "copy": "نسخ",
+      "copied": "منقول",
+      "capture": "◀ ابدأ التسجيل",
+      "extract": "استخراج",
+      "go": "اذهب"
     },
     "en": {
       "language": "Interface language",
@@ -1079,7 +1089,12 @@
       "allowInstall": "Allow installation to install the update.",
       "deniedInstall": "Installation permission was denied.",
       "installerError": "Could not open the Android installer.",
-      "badPackage": "The package version or signature does not match the installed Manga Cloud app."
+      "badPackage": "The package version or signature does not match the installed Manga Cloud app.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "capture": "Start capture",
+      "extract": "Extract",
+      "go": "Go"
     },
     "tr": {
       "language": "Arayüz dili",
@@ -1167,7 +1182,12 @@
       "allowInstall": "Güncelleme için yükleme izni ver.",
       "deniedInstall": "Yükleme izni reddedildi.",
       "installerError": "Android yükleyicisi açılamadı.",
-      "badPackage": "Paket sürümü veya imzası yüklü Manga Cloud ile uyumlu değil."
+      "badPackage": "Paket sürümü veya imzası yüklü Manga Cloud ile uyumlu değil.",
+      "copy": "Kopyala",
+      "copied": "Kopyalandı",
+      "capture": "▶ Kaydı başlat",
+      "extract": "Ekstraksiyon",
+      "go": "Git"
     },
     "es": {
       "language": "Idioma de la interfaz",
@@ -1255,7 +1275,12 @@
       "allowInstall": "Permite la instalación para actualizar.",
       "deniedInstall": "Se denegó el permiso de instalación.",
       "installerError": "No se pudo abrir el instalador de Android.",
-      "badPackage": "La versión o firma del paquete es incompatible con la aplicación instalada."
+      "badPackage": "La versión o firma del paquete es incompatible con la aplicación instalada.",
+      "copy": "Copiar",
+      "copied": "Copiado",
+      "capture": "▶ Iniciar grabación",
+      "extract": "Extracción",
+      "go": "ir"
     },
     "fr": {
       "language": "Langue de l'interface",
@@ -1343,7 +1368,12 @@
       "allowInstall": "Autorisez l’installation de la mise à jour.",
       "deniedInstall": "Installation refusée.",
       "installerError": "Impossible d’ouvrir le programme d’installation Android.",
-      "badPackage": "Version ou signature du paquet incompatible avec l’application installée."
+      "badPackage": "Version ou signature du paquet incompatible avec l’application installée.",
+      "copy": "Copier",
+      "copied": "Copié",
+      "capture": "▶ Démarrer l'enregistrement",
+      "extract": "Extraction",
+      "go": "Allez"
     },
     "de": {
       "language": "Schnittstellensprache",
@@ -1431,7 +1461,12 @@
       "allowInstall": "Erlaube die Installation des Updates.",
       "deniedInstall": "Installation nicht erlaubt.",
       "installerError": "Android-Installationsprogramm konnte nicht geöffnet werden.",
-      "badPackage": "Version oder Signatur des Pakets passt nicht zur installierten App."
+      "badPackage": "Version oder Signatur des Pakets passt nicht zur installierten App.",
+      "copy": "Kopieren",
+      "copied": "Kopiert",
+      "capture": "▶ Aufnahme starten",
+      "extract": "Extraktion",
+      "go": "Geh"
     },
     "ru": {
       "language": "Изменить язык",
@@ -1519,7 +1554,12 @@
       "allowInstall": "Разрешите установку обновления.",
       "deniedInstall": "Установка не разрешена.",
       "installerError": "Не удалось открыть установщик Android.",
-      "badPackage": "Версия или подпись пакета несовместима с установленным приложением."
+      "badPackage": "Версия или подпись пакета несовместима с установленным приложением.",
+      "copy": "Копировать",
+      "copied": "Скопировано",
+      "capture": "▶ Начать запись",
+      "extract": "Добыча",
+      "go": "Иди"
     },
     "hi": {
       "language": "इंटरफ़ेस भाषा",
@@ -1607,7 +1647,12 @@
       "allowInstall": "अपडेट इंस्टॉल करने की अनुमति दें।",
       "deniedInstall": "इंस्टॉल करने की अनुमति नहीं मिली।",
       "installerError": "Android इंस्टॉलर नहीं खुल सका।",
-      "badPackage": "पैकेज का वर्शन या हस्ताक्षर इंस्टॉल किए गए ऐप से मेल नहीं खाता।"
+      "badPackage": "पैकेज का वर्शन या हस्ताक्षर इंस्टॉल किए गए ऐप से मेल नहीं खाता।",
+      "copy": "प्रतिलिपि",
+      "copied": "नकल की गई",
+      "capture": "▶ रिकॉर्डिंग प्रारंभ करें",
+      "extract": "निष्कर्षण",
+      "go": "जाओ"
     },
     "ur": {
       "language": "انٹرفیس کی زبان",
@@ -1695,7 +1740,12 @@
       "allowInstall": "اپ ڈیٹ انسٹال کرنے کی اجازت دیں۔",
       "deniedInstall": "انسٹال کرنے کی اجازت نہیں ملی۔",
       "installerError": "اینڈرائیڈ انسٹالر نہیں کھل سکا۔",
-      "badPackage": "پیکیج کا ورژن یا دستخط انسٹال شدہ ایپ سے مطابقت نہیں رکھتا۔"
+      "badPackage": "پیکیج کا ورژن یا دستخط انسٹال شدہ ایپ سے مطابقت نہیں رکھتا۔",
+      "copy": "کاپی",
+      "copied": "کاپی",
+      "capture": "▶ ریکارڈنگ شروع کریں۔",
+      "extract": "نکالنا",
+      "go": "جاؤ"
     },
     "pt": {
       "language": "Idioma da interface",
@@ -1783,7 +1833,12 @@
       "allowInstall": "Permita a instalação da atualização.",
       "deniedInstall": "Permissão de instalação negada.",
       "installerError": "Não foi possível abrir o instalador do Android.",
-      "badPackage": "A versão ou assinatura do pacote é incompatível com o aplicativo instalado."
+      "badPackage": "A versão ou assinatura do pacote é incompatível com o aplicativo instalado.",
+      "copy": "Copiar",
+      "copied": "Copiado",
+      "capture": "▶ Comece a gravar",
+      "extract": "Extração",
+      "go": "Vá"
     },
     "it": {
       "language": "Linguaggio dell'interfaccia",
@@ -1871,7 +1926,12 @@
       "allowInstall": "Consenti l’installazione dell’aggiornamento.",
       "deniedInstall": "Permesso di installazione negato.",
       "installerError": "Impossibile aprire il programma di installazione Android.",
-      "badPackage": "La versione o la firma del pacchetto non è compatibile con l’app installata."
+      "badPackage": "La versione o la firma del pacchetto non è compatibile con l’app installata.",
+      "copy": "Copia",
+      "copied": "Copiato",
+      "capture": "▶ Avviare la registrazione",
+      "extract": "Estrazione",
+      "go": "Vai"
     },
     "zh": {
       "language": "更改语言",
@@ -1959,7 +2019,12 @@
       "allowInstall": "请允许安装更新。",
       "deniedInstall": "安装权限被拒绝。",
       "installerError": "无法打开安卓安装程序。",
-      "badPackage": "软件包版本或签名与已安装的应用不匹配。"
+      "badPackage": "软件包版本或签名与已安装的应用不匹配。",
+      "copy": "复制",
+      "copied": "已复制",
+      "capture": "▶ 开始录音",
+      "extract": "萃取",
+      "go": "去"
     },
     "zh-Hant": {
       "language": "介面語言",
@@ -2047,7 +2112,12 @@
       "allowInstall": "請允許安裝更新。",
       "deniedInstall": "安裝權限遭拒。",
       "installerError": "無法開啟 Android 安裝程式。",
-      "badPackage": "套件版本或簽章與已安裝的應用程式不符。"
+      "badPackage": "套件版本或簽章與已安裝的應用程式不符。",
+      "copy": "複製",
+      "copied": "已複製",
+      "capture": "▶ 開始錄音",
+      "extract": "萃取",
+      "go": "去"
     },
     "ja": {
       "language": "インターフェース言語",
@@ -2135,7 +2205,12 @@
       "allowInstall": "更新するにはインストールを許可してください。",
       "deniedInstall": "インストールが許可されませんでした。",
       "installerError": "Android のインストーラーを開けませんでした。",
-      "badPackage": "パッケージのバージョンまたは署名がインストール済みのアプリと一致しません。"
+      "badPackage": "パッケージのバージョンまたは署名がインストール済みのアプリと一致しません。",
+      "copy": "コピー",
+      "copied": "コピーされました",
+      "capture": "▶ 録音を開始する",
+      "extract": "抽出",
+      "go": "行く"
     },
     "ko": {
       "language": "언어 변경",
@@ -2223,7 +2298,12 @@
       "allowInstall": "업데이트하려면 설치를 허용하세요.",
       "deniedInstall": "설치 권한이 거부되었습니다.",
       "installerError": "Android 설치 프로그램을 열 수 없습니다.",
-      "badPackage": "패키지 버전 또는 서명이 설치된 앱과 일치하지 않습니다."
+      "badPackage": "패키지 버전 또는 서명이 설치된 앱과 일치하지 않습니다.",
+      "copy": "복사",
+      "copied": "복사됨",
+      "capture": "▶ 녹음 시작",
+      "extract": "추출",
+      "go": "이동"
     },
     "id": {
       "language": "Ubah bahasa",
@@ -2311,7 +2391,12 @@
       "allowInstall": "Izinkan pemasangan untuk memperbarui aplikasi.",
       "deniedInstall": "Izin pemasangan ditolak.",
       "installerError": "Pemasang Android tidak dapat dibuka.",
-      "badPackage": "Versi atau tanda tangan paket tidak sesuai dengan aplikasi yang terpasang."
+      "badPackage": "Versi atau tanda tangan paket tidak sesuai dengan aplikasi yang terpasang.",
+      "copy": "Salin",
+      "copied": "Disalin",
+      "capture": "▶ Mulai merekam",
+      "extract": "Ekstraksi",
+      "go": "Pergi"
     },
     "th": {
       "language": "ภาษาอินเทอร์เฟซ",
@@ -2392,7 +2477,12 @@
       "compat": "การเพิ่มเวิร์กโฟลว์ความเข้ากันได้ให้กับสาขาหลักของส้อมของคุณ",
       "updateWorkflow": "การอัปเดตเวิร์กโฟลว์คลาวด์ในสาขาหลัก",
       "addFailed": "ไม่สามารถเพิ่มเวิร์กโฟลว์ไปยังสาขาหลักได้",
-      "runFailed": "GitHub ปฏิเสธการทำงานของเว็บในสาขาหลัก"
+      "runFailed": "GitHub ปฏิเสธการทำงานของเว็บในสาขาหลัก",
+      "copy": "คัดลอก",
+      "copied": "คัดลอกแล้ว",
+      "capture": "▶ Start recording",
+      "extract": "การสกัด",
+      "go": "ไป"
     },
     "vi": {
       "language": "Ngôn ngữ giao diện",
@@ -2480,7 +2570,12 @@
       "allowInstall": "Cho phép cài đặt để cập nhật ứng dụng.",
       "deniedInstall": "Quyền cài đặt bị từ chối.",
       "installerError": "Không mở được trình cài đặt Android.",
-      "badPackage": "Phiên bản hoặc chữ ký của gói không tương thích với ứng dụng đã cài đặt."
+      "badPackage": "Phiên bản hoặc chữ ký của gói không tương thích với ứng dụng đã cài đặt.",
+      "copy": "Sao chép",
+      "copied": "Đã sao chép",
+      "capture": "► Bắt đầu ghi âm",
+      "extract": "Khai thác",
+      "go": "Đi"
     },
     "bn": {
       "language": "ইন্টারফেস ভাষা",
@@ -2561,7 +2656,12 @@
       "compat": "আপনার ফর্কের প্রধান শাখায় সামঞ্জস্যপূর্ণ কর্মপ্রবাহ যোগ করা হচ্ছে",
       "updateWorkflow": "প্রধান শাখায় ক্লাউড ওয়ার্কফ্লো আপডেট করা হচ্ছে",
       "addFailed": "মূল শাখায় কর্মপ্রবাহ যোগ করা যায়নি।",
-      "runFailed": "GitHub প্রধান শাখায় ওয়েব চালানো প্রত্যাখ্যান করেছে।"
+      "runFailed": "GitHub প্রধান শাখায় ওয়েব চালানো প্রত্যাখ্যান করেছে।",
+      "copy": "কপি",
+      "copied": "কপি করা হয়েছে",
+      "capture": "▶ রেকর্ডিং শুরু করুন",
+      "extract": "নিষ্কাশন",
+      "go": "যাও"
     },
     "he": {
       "language": "שנה שפה",
@@ -2649,7 +2749,12 @@
       "allowInstall": "יש לאפשר התקנה כדי להתקין את העדכון.",
       "deniedInstall": "הרשאת ההתקנה נדחתה.",
       "installerError": "לא ניתן לפתוח את מתקין Android.",
-      "badPackage": "גרסת החבילה או החתימה אינה תואמת ליישום המותקן."
+      "badPackage": "גרסת החבילה או החתימה אינה תואמת ליישום המותקן.",
+      "copy": "העתק",
+      "copied": "הועתק",
+      "capture": "▶ התחל להקליט",
+      "extract": "מיצוי",
+      "go": "לך"
     },
     "uk": {
       "language": "Змінити мову",
@@ -2737,7 +2842,12 @@
       "allowInstall": "Дозвольте встановлення оновлення.",
       "deniedInstall": "Дозвіл на встановлення відхилено.",
       "installerError": "Не вдалося відкрити інсталятор Android.",
-      "badPackage": "Версія або підпис пакета не відповідає встановленому застосунку."
+      "badPackage": "Версія або підпис пакета не відповідає встановленому застосунку.",
+      "copy": "Копіювати",
+      "copied": "Скопійовано",
+      "capture": "▶ Почніть запис",
+      "extract": "Видобуток",
+      "go": "Іди"
     },
     "pl": {
       "language": "Zmień język",
@@ -2825,7 +2935,12 @@
       "allowInstall": "Zezwól na instalację aktualizacji.",
       "deniedInstall": "Odmówiono uprawnienia do instalacji.",
       "installerError": "Nie można otworzyć instalatora Androida.",
-      "badPackage": "Wersja lub podpis pakietu nie pasuje do zainstalowanej aplikacji."
+      "badPackage": "Wersja lub podpis pakietu nie pasuje do zainstalowanej aplikacji.",
+      "copy": "Kopiuj",
+      "copied": "Skopiowano",
+      "capture": "▶ Rozpocznij nagrywanie",
+      "extract": "Ekstrakcja",
+      "go": "Idź"
     },
     "nl": {
       "language": "Taal wijzigen",
@@ -2913,7 +3028,12 @@
       "allowInstall": "Geef toestemming om de update te installeren.",
       "deniedInstall": "Geen toestemming voor installatie.",
       "installerError": "Het Android-installatieprogramma kon niet worden geopend.",
-      "badPackage": "De pakketversie of handtekening komt niet overeen met de geïnstalleerde app."
+      "badPackage": "De pakketversie of handtekening komt niet overeen met de geïnstalleerde app.",
+      "copy": "Kopieer",
+      "copied": "Gekopieerd",
+      "capture": "▶ Start de opname",
+      "extract": "Extractie",
+      "go": "Ga"
     },
     "el": {
       "language": "Γλώσσα διεπαφής",
@@ -2994,7 +3114,12 @@
       "compat": "Προσθήκη της ροής εργασιών συμβατότητας στον κύριο κλάδο του πιρουνιού σας",
       "updateWorkflow": "Ενημέρωση της ροής εργασίας του Cloud στον κύριο κλάδο",
       "addFailed": "Δεν ήταν δυνατή η προσθήκη της ροής εργασίας στον κύριο κλάδο.",
-      "runFailed": "Το GitHub απέρριψε την εκτέλεση ιστού στον κύριο κλάδο."
+      "runFailed": "Το GitHub απέρριψε την εκτέλεση ιστού στον κύριο κλάδο.",
+      "copy": "Αντιγραφή",
+      "copied": "Αντιγράφηκε",
+      "capture": "▶ Ξεκινήστε την εγγραφή",
+      "extract": "Εκχύλιση",
+      "go": "Πήγαινε"
     },
     "sw": {
       "language": "Lugha ya kiolesura",
@@ -3075,7 +3200,12 @@
       "compat": "Kuongeza utendakazi wa uoanifu kwa tawi kuu la uma lako",
       "updateWorkflow": "Inasasisha mtiririko wa kazi wa Wingu kwenye tawi kuu",
       "addFailed": "Haikuweza kuongeza mtiririko wa kazi kwenye tawi kuu.",
-      "runFailed": "GitHub alikataa mtandao unaoendeshwa kwenye tawi kuu."
+      "runFailed": "GitHub alikataa mtandao unaoendeshwa kwenye tawi kuu.",
+      "copy": "Nakili",
+      "copied": "Imenakiliwa",
+      "capture": "▶ Anza kurekodi",
+      "extract": "Uchimbaji",
+      "go": "Nenda"
     },
     "sv": {
       "language": "Byt språk",
@@ -3156,7 +3286,12 @@
       "compat": "Lägg till kompatibilitetsarbetet i gaffelens huvudgren",
       "updateWorkflow": "Uppdatera moln-arbetsflödet på huvudkontoret",
       "addFailed": "Jag kunde inte lägga till arbetsflödet till huvudkontoret.",
-      "runFailed": "GitHub avvisade webbläsningen på huvudkontoret."
+      "runFailed": "GitHub avvisade webbläsningen på huvudkontoret.",
+      "copy": "Kopiera",
+      "copied": "Kopierade",
+      "capture": "▶ Börja spela in",
+      "extract": "Extraktion",
+      "go": "Gå"
     },
     "no": {
       "language": "Bytt språk",
@@ -3237,7 +3372,12 @@
       "compat": "Legg til kompatibilitetsarbeidsflyt i gaffelens hovedgren",
       "updateWorkflow": "Oppdatering av Cloud-arbeidsflyt i hovedgrenen",
       "addFailed": "Kan ikke legge til arbeidsflyten til hovedgrenen.",
-      "runFailed": "GitHub avviste web-løpet på hovedgrenen."
+      "runFailed": "GitHub avviste web-løpet på hovedgrenen.",
+      "copy": "Kopier",
+      "copied": "Kopiert",
+      "capture": "▶ Start opptaket",
+      "extract": "Utvinning",
+      "go": "Gå"
     },
     "fi": {
       "language": "Käyttöliittymän kieli",
@@ -3318,7 +3458,12 @@
       "compat": "Yhteensopivuuden työnkulun lisääminen haarukan päähaaraan",
       "updateWorkflow": "Päähaaran pilvityönkulkua päivitetään",
       "addFailed": "Työnkulkua ei voitu lisätä päähaaraan.",
-      "runFailed": "GitHub hylkäsi verkkoajon päähaarassa."
+      "runFailed": "GitHub hylkäsi verkkoajon päähaarassa.",
+      "copy": "Kopioi",
+      "copied": "Kopioitu",
+      "capture": "▶ Aloita tallennus",
+      "extract": "Poisto",
+      "go": "Mene"
     },
     "da": {
       "language": "Skift sprog",
@@ -3399,7 +3544,12 @@
       "compat": "Tilføjning af kompatibilitets-arbejdsforløbet til gaffelens hovedgren",
       "updateWorkflow": "Opdatering af Cloud-arbejdsprocessen på hovedbranchen",
       "addFailed": "Jeg kunne ikke tilføje arbejdsprocessen til hovedbranchen.",
-      "runFailed": "GitHub afviste web-adgangen på hovedbranchen."
+      "runFailed": "GitHub afviste web-adgangen på hovedbranchen.",
+      "copy": "Kopiér",
+      "copied": "Kopieret",
+      "capture": "▶ Start optagelsen",
+      "extract": "Udvinding",
+      "go": "Gå"
     },
     "ms": {
       "language": "Bahasa antara muka",
@@ -3480,7 +3630,12 @@
       "compat": "Menambah aliran kerja keserasian pada cawangan utama garpu anda",
       "updateWorkflow": "Mengemas kini aliran kerja Awan pada cawangan utama",
       "addFailed": "Tidak dapat menambahkan aliran kerja ke cawangan utama.",
-      "runFailed": "GitHub menolak web run di cawangan utama."
+      "runFailed": "GitHub menolak web run di cawangan utama.",
+      "copy": "salin",
+      "copied": "disalin",
+      "capture": "▶ Mulakan rakaman",
+      "extract": "Pengekstrakan",
+      "go": "Pergi"
     },
     "fil": {
       "language": "Wika ng interface",
@@ -3560,7 +3715,12 @@
       "compat": "Pagdaragdag ng workflow ng compatibility sa pangunahing sangay ng iyong tinidor",
       "updateWorkflow": "Ina-update ang Cloud workflow sa pangunahing sangay",
       "addFailed": "Hindi maidagdag ang daloy ng trabaho sa pangunahing sangay.",
-      "runFailed": "Tinanggihan ng GitHub ang web run sa pangunahing sangay."
+      "runFailed": "Tinanggihan ng GitHub ang web run sa pangunahing sangay.",
+      "copy": "Kopyahin",
+      "copied": "Kinopya",
+      "capture": "▶ Simulan ang pagre-record",
+      "extract": "Extraction",
+      "go": "Pumunta ka"
     },
     "ta": {
       "language": "மொழியை மாற்றவும்",
@@ -3641,7 +3801,12 @@
       "compat": "உங்கள் ஃபோர்க் முக்கிய கிளைக்கு இணக்கத்தன்மை பணிப்பாய்வு சேர்க்க",
       "updateWorkflow": "முக்கிய கிளைகளில் மேகக்கணி பணிப்பாய்வு புதுப்பித்தல்",
       "addFailed": "பிரதான கிளைக்கு பணிப்பாய்வு சேர்க்க முடியவில்லை.",
-      "runFailed": "GitHub முக்கிய கிளைகளில் இணையம் இயங்குவதை நிராகரித்தது."
+      "runFailed": "GitHub முக்கிய கிளைகளில் இணையம் இயங்குவதை நிராகரித்தது.",
+      "copy": "நகலெடுக்கவும்",
+      "copied": "நகலெடுக்கப்பட்டது",
+      "capture": "▶ பதிவைத் தொடங்கவும்",
+      "extract": "பிரித்தெடுத்தல்",
+      "go": "போ"
     },
     "te": {
       "language": "భాషను మార్చండి",
@@ -3722,7 +3887,12 @@
       "compat": "మీ ఫోర్క్ యొక్క ప్రధాన శాఖకు అనుకూలత వర్క్ఫ్లోను జోడించడం",
       "updateWorkflow": "ప్రధాన శాఖలో క్లౌడ్ వర్క్ఫ్లో అప్డేట్",
       "addFailed": "ప్రధాన శాఖకు వర్క్ఫ్లోను జోడించలేకపోయాను.",
-      "runFailed": "GitHub ప్రధాన శాఖలో వెబ్ అమలును తిరస్కరించింది."
+      "runFailed": "GitHub ప్రధాన శాఖలో వెబ్ అమలును తిరస్కరించింది.",
+      "copy": "కాపీ చేయండి",
+      "copied": "కాపీ చేయబడింది",
+      "capture": "▶ రికార్డింగ్ ప్రారంభించండి",
+      "extract": "వెలికితీత",
+      "go": "వెళ్ళు"
     },
     "ckb": {
       "language": "زمان بگۆڕن",
@@ -3803,7 +3973,12 @@
       "compat": "زیادکردنی کارەبای گونجاوبوون بۆ لقی سەرەکی فورکەکەت",
       "updateWorkflow": "نوێکردنەوەی کارکردنی هەور لەسەر لقی سەرەکی",
       "addFailed": "نەدەتوانی کارەکە بۆ لقی سەرەکی زیاد بکەیت.",
-      "runFailed": "GitHub ڕەتکردەوە کە وێب لە لقی سەرەکییەکەدا کار بکات."
+      "runFailed": "GitHub ڕەتکردەوە کە وێب لە لقی سەرەکییەکەدا کار بکات.",
+      "copy": "کۆپی بکە",
+      "copied": "کۆپی کراوە",
+      "capture": "▶ دەست بە تۆمارکردن بکە",
+      "extract": "دەرهێنان",
+      "go": "بڕۆ"
     },
     "ku": {
       "language": "Ziman biguherînin",
@@ -3884,7 +4059,12 @@
       "compat": "Dişînin workflow li şaxê sereke ya fork",
       "updateWorkflow": "Nûkirina pêvajoya xebatê ya Cloud li ser şaxê sereke",
       "addFailed": "Nikarîbû ku xebatê ji bo şaxê sereke zêde bike.",
-      "runFailed": "GitHubê karê weba li ser şaxê sereke red kir."
+      "runFailed": "GitHubê karê weba li ser şaxê sereke red kir.",
+      "copy": "Kopî kirin",
+      "copied": "Kopî kirin",
+      "capture": "▶ Dest bi tomarkirinê bikin",
+      "extract": "Derxistina",
+      "go": "Biçe"
     },
     "ps": {
       "language": "ژبه بدله کړه",
@@ -3965,7 +4145,12 @@
       "compat": "ستاسو د فورک اصلي څانګې ته د مطابقت کاري جریان اضافه کول",
       "updateWorkflow": "په اصلي څانګه کې د کلاوډ کاري جریان تازه کول",
       "addFailed": "د اصلي څانګې ته د کار جریان اضافه نشو کولی.",
-      "runFailed": "ګیت هب د اصلي څانګې په ویب کې د چلولو رد کړ. · GitHub"
+      "runFailed": "ګیت هب د اصلي څانګې په ویب کې د چلولو رد کړ. · GitHub",
+      "copy": "کاپي",
+      "copied": "کاپي",
+      "capture": "▶ ثبت کول پیل کړئ",
+      "extract": "استخراج",
+      "go": "لاړ شه"
     },
     "az": {
       "language": "Dili dəyişdirin",
@@ -4046,7 +4231,12 @@
       "compat": "Şəxrinin əsas şöbəsinə uyğunluq iş axını əlavə etmək",
       "updateWorkflow": "Ana filialdakı Bulud iş axını yeniləmək",
       "addFailed": "İş axını əsas filialına əlavə edə bilmədim.",
-      "runFailed": "GitHub əsas filialdakı veb-işləməni rədd etdi."
+      "runFailed": "GitHub əsas filialdakı veb-işləməni rədd etdi.",
+      "copy": "Kopyalayın",
+      "copied": "Kopyalandı",
+      "capture": "▶ Yazmağa başlayın",
+      "extract": "Çıxarma",
+      "go": "Get"
     },
     "uz": {
       "language": "Tilni o'zgartirish",
@@ -4127,7 +4317,12 @@
       "compat": "Qo'shish moslashuvchanligi ish oqimini furqoningizning asosiy shoxasiga qo'shing",
       "updateWorkflow": "Bosh filialdagi Cloud ish oqimini yangilash",
       "addFailed": "Ish oqimini asosiy filialga qo'sholmadi.",
-      "runFailed": "GitHub asosiy filialdagi veb-ishlanishni rad etdi."
+      "runFailed": "GitHub asosiy filialdagi veb-ishlanishni rad etdi.",
+      "copy": "Nusxalash",
+      "copied": "Ko‘chirildi",
+      "capture": "▶ Yozishni boshlang",
+      "extract": "Ekstraksiya",
+      "go": "Bor"
     },
     "hy": {
       "language": "Փոխել լեզուն",
@@ -4208,7 +4403,12 @@
       "compat": "Համատեղելիության աշխատանքային հոսքը ավելացնել ձեր կավի հիմնական մասնաճյուղին",
       "updateWorkflow": "Հիմնական մասնաճյուղում Cloud աշխատանքային հոսքի թարմացումը",
       "addFailed": "Չկարողացա ավելացնել աշխատանքային հոսքը հիմնական մասնաճյուղին:",
-      "runFailed": "GitHub-ը մերժել է հիմնական մասնաճյուղի վեբ գործառույթը:"
+      "runFailed": "GitHub-ը մերժել է հիմնական մասնաճյուղի վեբ գործառույթը:",
+      "copy": "Պատճենել",
+      "copied": "Պատճենվել է",
+      "capture": "▶ Սկսեք ձայնագրությունը",
+      "extract": "Արդյունահանում",
+      "go": "Գնա"
     },
     "ka": {
       "language": "ენის შეცვლა",
@@ -4289,7 +4489,12 @@
       "compat": "შეავსება თავსებადობის სამუშაო ნაკადი თქვენი fork მთავარი ფილიალი",
       "updateWorkflow": "მთავარი ფილიალის ღრუბლის სამუშაო პროცესის განახლება",
       "addFailed": "ნვ მჲდა ეა დევნამ ოპვრთვვგწრა ნა მთავარ ფლაჟა.",
-      "runFailed": "GitHub-მა უარყო ვებ-გვერდი ძირითად ფილიალზე."
+      "runFailed": "GitHub-მა უარყო ვებ-გვერდი ძირითად ფილიალზე.",
+      "copy": "კოპირება",
+      "copied": "კოპირებულია",
+      "capture": "▶ დაიწყეთ ჩაწერა",
+      "extract": "ექსტრაქცია",
+      "go": "წადი"
     },
     "yi": {
       "language": "טוישן שפּראַך",
@@ -4370,7 +4575,12 @@
       "compat": "לייגונג פון די קאַמפּאַטאַבילאַטי אַרבעט פלו צו דיין פאָרק הויפּט צווייַג",
       "updateWorkflow": "דערהייַנטיקן די וואָלקן אַרבעטפלוס אויף די הויפּט צווייַג",
       "addFailed": "קען נישט לייגן דעם אַרבעט־פֿלאָק צו דער הויפּט־ברענטש.",
-      "runFailed": "גיטהאב האָט אָפּגעזאָגט דעם וועב־אַרויף אויף דער הויפּט־בראַנטשער. · GitHub"
+      "runFailed": "גיטהאב האָט אָפּגעזאָגט דעם וועב־אַרויף אויף דער הויפּט־בראַנטשער. · GitHub",
+      "copy": "קאָפּי",
+      "copied": "קאַפּיד",
+      "capture": "▶ אָנהייב רעקאָרדינג",
+      "extract": "עקסטראַקטיאָן",
+      "go": "גיי"
     },
     "sd": {
       "language": "ٻولي تبديل ڪريو",
@@ -4451,7 +4661,12 @@
       "compat": "توهان جي فورڪ جي مکيه شاخ ۾ مطابقت واري ڪم جي وهڪري کي شامل ڪرڻ",
       "updateWorkflow": "مکيه شاخ تي ڪلائوڊ ڪم جي وهڪري کي اپڊيٽ ڪرڻ",
       "addFailed": "مکيه شاخ ۾ ڪم جي وهڪري شامل نه ٿي سگهيو.",
-      "runFailed": "GitHub مکيه شاخ تي ويب هلائي رد ڪري ڇڏيو."
+      "runFailed": "GitHub مکيه شاخ تي ويب هلائي رد ڪري ڇڏيو.",
+      "copy": "ڪاپي",
+      "copied": "نقل ٿيل",
+      "capture": "▶ رڪارڊنگ شروع ڪريو",
+      "extract": "ڪڍڻ",
+      "go": "وڃ"
     },
     "pa": {
       "language": "ਭਾਸ਼ਾ ਬਦਲੋ",
@@ -4532,7 +4747,12 @@
       "compat": "ਤੁਹਾਡੇ ਫੋਰਕ ਦੀ ਮੁੱਖ ਸ਼ਾਖਾ ਵਿੱਚ ਅਨੁਕੂਲਤਾ ਵਰਕਫਲੋ ਜੋੜਨਾ",
       "updateWorkflow": "ਮੁੱਖ ਸ਼ਾਖਾ ' ਤੇ ਕਲਾਉਡ ਵਰਕਫਲੋ ਨੂੰ ਅਪਡੇਟ ਕਰਨਾ",
       "addFailed": "ਮੁੱਖ ਸ਼ਾਖਾ ਵਿੱਚ ਵਰਕਫਲੋ ਨਹੀਂ ਜੋੜ ਸਕਿਆ.",
-      "runFailed": "ਗਿੱਟਹਬ ਨੇ ਮੁੱਖ ਸ਼ਾਖਾ 'ਤੇ ਵੈਬ ਚਲਾਉਣ ਨੂੰ ਰੱਦ ਕਰ ਦਿੱਤਾ। · GitHub"
+      "runFailed": "ਗਿੱਟਹਬ ਨੇ ਮੁੱਖ ਸ਼ਾਖਾ 'ਤੇ ਵੈਬ ਚਲਾਉਣ ਨੂੰ ਰੱਦ ਕਰ ਦਿੱਤਾ। · GitHub",
+      "copy": "ਕਾਪੀ ਕਰੋ",
+      "copied": "ਕਾਪੀ ਕੀਤਾ",
+      "capture": "▶ ਰਿਕਾਰਡਿੰਗ ਸ਼ੁਰੂ ਕਰੋ",
+      "extract": "ਐਕਸਟਰੈਕਸ਼ਨ",
+      "go": "ਜਾਓ"
     },
     "ro": {
       "language": "Schimbați limba",
@@ -4613,7 +4833,12 @@
       "compat": "Adăugarea fluxului de lucru de compatibilitate la ramura principală a furculicii",
       "updateWorkflow": "Actualizarea fluxului de lucru Cloud pe ramura principală",
       "addFailed": "Nu am putut adăuga fluxul de lucru la ramura principală.",
-      "runFailed": "GitHub a respins web-ul de pe filiala principală."
+      "runFailed": "GitHub a respins web-ul de pe filiala principală.",
+      "copy": "Copiere",
+      "copied": "Copiat",
+      "capture": "▶ Începeți înregistrarea",
+      "extract": "Extracție",
+      "go": "Du-te"
     },
     "af": {
       "language": "Verander taal",
@@ -4694,7 +4919,12 @@
       "compat": "Voeg die verenigbaarheid werkstroom by die hooftak van jou vurk",
       "updateWorkflow": "Opdatering van die Wolk werkstroom op die hoof tak",
       "addFailed": "Kon nie die werkstroom by die hoof tak voeg nie.",
-      "runFailed": "GitHub het die web-loop op die hooftak verwerp."
+      "runFailed": "GitHub het die web-loop op die hooftak verwerp.",
+      "copy": "Kopieer",
+      "copied": "Gekopieer",
+      "capture": "▶ Begin opneem",
+      "extract": "Onttrekking",
+      "go": "Gaan"
     },
     "cs": {
       "language": "Změnit jazyk",
@@ -4775,7 +5005,12 @@
       "compat": "Přidávání pracovního toku kompatibility do hlavního oddělení vidličky",
       "updateWorkflow": "Aktualizace pracovního toku v cloudu na hlavním oddělení",
       "addFailed": "Nešlo přidat pracovní tok do hlavní pobočky.",
-      "runFailed": "GitHub odmítl webový provoz na hlavní pobočce."
+      "runFailed": "GitHub odmítl webový provoz na hlavní pobočce.",
+      "copy": "Kopírovat",
+      "copied": "Zkopírováno",
+      "capture": "▶ Spusťte nahrávání",
+      "extract": "Extrakce",
+      "go": "Jdi"
     },
     "sk": {
       "language": "Zmeniť jazyk",
@@ -4856,7 +5091,12 @@
       "compat": "Pridanie pracovného postupu kompatibility do hlavnej vetvy vidličky",
       "updateWorkflow": "Aktualizácia pracovného postupu v cloude na hlavnej pobočke",
       "addFailed": "Nešlo pridať pracovný postup do hlavnej pobočky.",
-      "runFailed": "GitHub odmietol webovú prevádzku na hlavnej pobočke."
+      "runFailed": "GitHub odmietol webovú prevádzku na hlavnej pobočke.",
+      "copy": "Kopírovať",
+      "copied": "Skopírované",
+      "capture": "▶ Spustite nahrávanie",
+      "extract": "Extrakcia",
+      "go": "Choď"
     },
     "hu": {
       "language": "Nyelv módosítása",
@@ -4937,7 +5177,12 @@
       "compat": "A kompatibilitás munkafolyamatot a székhelyhez adva",
       "updateWorkflow": "A Cloud-es munkafolyamatok frissítése a fő ágazaton",
       "addFailed": "Nem tudtuk hozzáadni a munkafolyamatot a fő ágazattal.",
-      "runFailed": "A GitHub elutasította a webes futást a fő ágazaton."
+      "runFailed": "A GitHub elutasította a webes futást a fő ágazaton.",
+      "copy": "Másolás",
+      "copied": "Másolva",
+      "capture": "▶ Indítsa el a felvételt",
+      "extract": "Kitermelés",
+      "go": "Menj"
     },
     "bg": {
       "language": "Промяна на езика",
@@ -5018,7 +5263,12 @@
       "compat": "Добавяне на работен поток за съвместимост към основната клонка на вилица",
       "updateWorkflow": "Актуализиране на работния поток в облака в основния клон",
       "addFailed": "Не можех да добавя работен поток към главния клон.",
-      "runFailed": "GitHub отхвърли уеб-процеся на главния клон."
+      "runFailed": "GitHub отхвърли уеб-процеся на главния клон.",
+      "copy": "копие",
+      "copied": "Копирано",
+      "capture": "▶ Започнете записа",
+      "extract": "Екстракция",
+      "go": "върви"
     },
     "bs": {
       "language": "Promijeni jezik",
@@ -5099,7 +5349,12 @@
       "compat": "Dodavanje kompatibilnog radnog protoka u glavnu grana forka",
       "updateWorkflow": "ažuriranje Cloud radnog toku na glavnoj podružnici",
       "addFailed": "Nisam mogao da dodam radni tok u glavnu grana.",
-      "runFailed": "GitHub je odbacio web rad na glavnoj podružnici."
+      "runFailed": "GitHub je odbacio web rad na glavnoj podružnici.",
+      "copy": "Kopiraj",
+      "copied": "Kopirano",
+      "capture": "▶ Započnite snimanje",
+      "extract": "Ekstrakcija",
+      "go": "Idi"
     },
     "sr": {
       "language": "Промени језик",
@@ -5179,7 +5434,12 @@
       "compat": "Додавање проток корисности у главном клону вилица",
       "updateWorkflow": "Ажурирање работног тека у облаку на главном одлуку",
       "addFailed": "Не могу да додају радни поток у главну клон.",
-      "runFailed": "ГитХаб је одбацио веб путовање на главном одлуку. · GitHub"
+      "runFailed": "ГитХаб је одбацио веб путовање на главном одлуку. · GitHub",
+      "copy": "Копирај",
+      "copied": "Копирано",
+      "capture": "▶ Започните снимање",
+      "extract": "Екстракција",
+      "go": "Иди"
     },
     "sl": {
       "language": "Spremenite jezik",
@@ -5259,7 +5519,12 @@
       "compat": "Dodajanje poteka dela združljivosti v glavno podružnico vidika",
       "updateWorkflow": "Posodobitev oblaka za delo na glavnem podružnici",
       "addFailed": "Ne morem dodati delovnega toka v glavno podružnico.",
-      "runFailed": "GitHub je zavrnil spletno delovanje na glavnem podružnici."
+      "runFailed": "GitHub je zavrnil spletno delovanje na glavnem podružnici.",
+      "copy": "Kopiraj",
+      "copied": "Kopirano",
+      "capture": "▶ Začnite snemati",
+      "extract": "Ekstrakcija",
+      "go": "pojdi"
     },
     "ca": {
       "language": "Canvia l'idioma",
@@ -5340,7 +5605,12 @@
       "compat": "A més, l'aportació de la compatibilitat de flux de treball a la branca principal del forc",
       "updateWorkflow": "Actualització del flux de treball en el nucli en la branca principal",
       "addFailed": "No es va poder afegir el flux de treball a la branca principal.",
-      "runFailed": "GitHub ha rebutjat la seva aplicació web en la branca principal."
+      "runFailed": "GitHub ha rebutjat la seva aplicació web en la branca principal.",
+      "copy": "Còpia",
+      "copied": "Copiat",
+      "capture": "▶ Comença a gravar",
+      "extract": "Extracció",
+      "go": "Vés"
     },
     "eu": {
       "language": "Hizkuntza aldatu",
@@ -5421,7 +5691,12 @@
       "compat": "Zure bibotea adar nagusira bateragarritasun-lan-fluxua gehitzea",
       "updateWorkflow": "Hodeiko lan-fluxua eguneratzen ari da arlo nagusian",
       "addFailed": "Ezin izan dut lan-fluxua adar nagusira gehitu.",
-      "runFailed": "GitHub-ek baztertu egin du web-eko aplikazioa."
+      "runFailed": "GitHub-ek baztertu egin du web-eko aplikazioa.",
+      "copy": "Kopiatu",
+      "copied": "Kopiatua",
+      "capture": "▶ Hasi grabatzen",
+      "extract": "Erauzketa",
+      "go": "Zoaz"
     },
     "gl": {
       "language": "Cambiar idioma",
@@ -5502,7 +5777,12 @@
       "compat": "Engadindo o fluxo de traballo de compatibilidade ao seu forcín",
       "updateWorkflow": "Actualización do fluxo de traballo da nube na sucursal principal",
       "addFailed": "Non puido engadir o fluxo de traballo á sucursal principal.",
-      "runFailed": "GitHub rexeitou a web execución na rama principal."
+      "runFailed": "GitHub rexeitou a web execución na rama principal.",
+      "copy": "Copiar",
+      "copied": "Copiouse",
+      "capture": "▶ Comezar a gravar",
+      "extract": "Extracción",
+      "go": "Vaia"
     },
     "gd": {
       "language": "Atharraich cànan",
@@ -5583,7 +5863,12 @@
       "compat": "A 'cur an sruth-obrach co-chòrdalachd gu prìomh bhranch an fòg",
       "updateWorkflow": "A ' ùrachadh sruth-obrach Cloud air a ' phrìomh bhransa",
       "addFailed": "Cha b 'urrainn an sruth-obrach a chur ris a' phrìomh bhrandail.",
-      "runFailed": "Dh'règh GitHub an ruith lìn air a' phrìomh bhransa."
+      "runFailed": "Dh'règh GitHub an ruith lìn air a' phrìomh bhransa.",
+      "copy": "Dèan lethbhreac",
+      "copied": "Rinn lethbhreac",
+      "capture": "▶ Tòisich a’ clàradh",
+      "extract": "Extraction",
+      "go": "Rachaibh"
     },
     "ga": {
       "language": "Athrú teanga",
@@ -5664,7 +5949,12 @@
       "compat": "Le cur an sruth oibre comhoiriúnachta chuig an príomh-ghlan de do chlé",
       "updateWorkflow": "Ag nuashonrú an sruth oibre Cloud ar an bhrandach príomh",
       "addFailed": "Ní raibh an sruth oibre le cur isteach sa bhunaí.",
-      "runFailed": "D'éirigh le GitHub an líne a rith ar an bhrandach príomh."
+      "runFailed": "D'éirigh le GitHub an líne a rith ar an bhrandach príomh.",
+      "copy": "Cóip",
+      "copied": "Cóipeáladh",
+      "capture": "▶ Tosaigh ag taifeadadh",
+      "extract": "Eastóscadh",
+      "go": "Téigh"
     },
     "cy": {
       "language": "Newid iaith",
@@ -5745,7 +6035,12 @@
       "compat": "Ychwanegu'r gwaith cyfateb i'r prif gawn o'ch fforc",
       "updateWorkflow": "Adnewyddu'r gwaith fflow y cwmwl ar y branch brif",
       "addFailed": "Ni ellir ychwanegu'r broses waith i'r brif rhagen.",
-      "runFailed": "Gwrthododd GitHub y gwe ar y gwe yn y brif galed."
+      "runFailed": "Gwrthododd GitHub y gwe ar y gwe yn y brif galed.",
+      "copy": "Copi",
+      "copied": "Wedi'i gopïo",
+      "capture": "▶ Dechrau recordio",
+      "extract": "Echdynnu",
+      "go": "Ewch"
     },
     "mt": {
       "language": "Ibdel il-lingwa",
@@ -5826,7 +6121,12 @@
       "compat": "Żid il-fluss ta ' ħidma tal-kompatibbiltà fil-fergħa prinċipali tal-fork tiegħek",
       "updateWorkflow": "Aġġorna l-fluss ta ' xogħol tal-Cloud fuq il- fergħa prinċipali",
       "addFailed": "Ma setgħux iżidu l- fluss ta ' xogħol fil- fergħa prinċipali.",
-      "runFailed": "GitHub irrifjuta l-wirja tal-web fuq il-fergħa prinċipali."
+      "runFailed": "GitHub irrifjuta l-wirja tal-web fuq il-fergħa prinċipali.",
+      "copy": "Kopja",
+      "copied": "Ikkopjati",
+      "capture": "▶ Ibda rrekordja",
+      "extract": "Estrazzjoni",
+      "go": "Mur"
     },
     "lb": {
       "language": "Sprooch änneren",
@@ -5907,7 +6207,12 @@
       "compat": "De Kompatibilitéitsworkflow op de Haaptzweig vun Ärer Gabel bäifügen",
       "updateWorkflow": "Aktualiséieren den Cloud-Aarbechtsfluss op der Haaptbranche",
       "addFailed": "De Workflow konnt net an de Haaptzweig bäigefüügt ginn.",
-      "runFailed": "GitHub huet de Web-Run op der Haaptverschlëssel refuséiert."
+      "runFailed": "GitHub huet de Web-Run op der Haaptverschlëssel refuséiert.",
+      "copy": "Kopie",
+      "copied": "Kopéiert",
+      "capture": "▶ Start opzehuelen",
+      "extract": "Extraktioun",
+      "go": "Gitt"
     },
     "et": {
       "language": "Muuda keelt",
@@ -5988,7 +6293,12 @@
       "compat": "Lisada ühilduvuse töövoogu oma vorki peamiseks liige",
       "updateWorkflow": "Põhilise filiaali Cloud'i töövoolu ajakohastamine",
       "addFailed": "Ma ei suutnud töövoolu lisada peamiseks filiaali.",
-      "runFailed": "GitHub lükkas tagasi peamiste varude veebipõhimõttet."
+      "runFailed": "GitHub lükkas tagasi peamiste varude veebipõhimõttet.",
+      "copy": "Kopeeri",
+      "copied": "Kopeeritud",
+      "capture": "▶ Alustage salvestamist",
+      "extract": "Ekstraheerimine",
+      "go": "Mine"
     },
     "lv": {
       "language": "Mainīt valodu",
@@ -6069,7 +6379,12 @@
       "compat": "Pievienojiet saderības darba plūsmu galveno forkla filiālu",
       "updateWorkflow": "Atjaunojot Cloud darba plūsmu galvenajā filiālē",
       "addFailed": "Nevaru pievienot darba plūsmu galvenajai filiālai.",
-      "runFailed": "GitHub atkāpa tīmekļa vadību galvenajā filiālē."
+      "runFailed": "GitHub atkāpa tīmekļa vadību galvenajā filiālē.",
+      "copy": "Kopēt",
+      "copied": "Kopēts",
+      "capture": "▶ Sāciet ierakstīšanu",
+      "extract": "Ekstrakcija",
+      "go": "Aiziet"
     },
     "lt": {
       "language": "Keisti kalbą",
@@ -6150,7 +6465,12 @@
       "compat": "Įstatymas suderinamumo darbo srautas į pagrindinę šaką",
       "updateWorkflow": "Pagrindinės filialo debesų darbo srautas atnaujinamas",
       "addFailed": "Negalima pridėti darbo srauto pagrindinei šaknei.",
-      "runFailed": "GitHub atmetė pagrindinės filialo interneto prieigą."
+      "runFailed": "GitHub atmetė pagrindinės filialo interneto prieigą.",
+      "copy": "Kopijuoti",
+      "copied": "Nukopijuota",
+      "capture": "▶ Pradėkite įrašymą",
+      "extract": "Ištraukimas",
+      "go": "Eik"
     },
     "is": {
       "language": "Skiptu um tungumál",
@@ -6231,7 +6551,12 @@
       "compat": "Að bæta við samhæfingarvirkni í aðalgrein gaffla",
       "updateWorkflow": "Uppfærsla á Cloud-starfshlutferð á aðaldeildinni",
       "addFailed": "Ég gat ekki bætt vinnuflæði í aðaldeildina.",
-      "runFailed": "GitHub hafnaði vefþjónustu á aðaldeildinni."
+      "runFailed": "GitHub hafnaði vefþjónustu á aðaldeildinni.",
+      "copy": "Afrita",
+      "copied": "Afritað",
+      "capture": "▶ Byrjaðu upptöku",
+      "extract": "Útdráttur",
+      "go": "Farðu"
     },
     "mk": {
       "language": "Променете го јазикот",
@@ -6312,7 +6637,12 @@
       "compat": "Додавање на работен поток за компатибилност на главната гранка на вилица",
       "updateWorkflow": "Ажурирање на работен поток на облакот на главниот гранк",
       "addFailed": "Не можев да додадам работен поток во главната гранка.",
-      "runFailed": "GitHub ја одби веб-процесот на главната гранка."
+      "runFailed": "GitHub ја одби веб-процесот на главната гранка.",
+      "copy": "Копирај",
+      "copied": "Копирано",
+      "capture": "▶ Започнете со снимање",
+      "extract": "Екстракција",
+      "go": "Оди"
     },
     "sq": {
       "language": "Ndrysho gjuhën",
@@ -6392,7 +6722,12 @@
       "compat": "Shtimin e rrjedhës së punës për pajtueshmëri në degën kryesore të furku tuaj",
       "updateWorkflow": "Aktualizimi i rrjedhës së punës së Cloud në degën kryesore",
       "addFailed": "Nuk mund të shtoj fluksin e punës në degën kryesore.",
-      "runFailed": "GitHub refuzoi drejtimin e internetit në degën kryesore."
+      "runFailed": "GitHub refuzoi drejtimin e internetit në degën kryesore.",
+      "copy": "Kopjo",
+      "copied": "E kopjuar",
+      "capture": "▶ Filloni regjistrimin",
+      "extract": "Nxjerrja",
+      "go": "Shkoni"
     },
     "mg": {
       "language": "Hanova fiteny",
@@ -6473,7 +6808,12 @@
       "compat": "Manampy ny fizotran'ny asa mifanentana amin'ny sampana lehibe amin'ilay fork",
       "updateWorkflow": "Fanavaozana ny fizotran'ny asa ao amin'ny rahona ao amin 'ny sampana lehibe",
       "addFailed": "Tsy afaka nanampy ny asa-findra amin'ny sampana lehibe.",
-      "runFailed": "Nandà ny fandefasana ny tranonkala ao amin'ny sampana lehibe i GitHub."
+      "runFailed": "Nandà ny fandefasana ny tranonkala ao amin'ny sampana lehibe i GitHub.",
+      "copy": "kopia",
+      "copied": "Nadika",
+      "capture": "▶ Atombohy ny fandraisam-peo",
+      "extract": "fitrandrahana",
+      "go": "Mandehana"
     },
     "ml": {
       "language": "ഭാഷ മാറ്റുക",
@@ -6554,7 +6894,12 @@
       "compat": "നിങ്ങളുടെ ഫോർക്കിന്റെ പ്രധാന ശാഖയിലേക്ക് അനുയോജ്യത വർക്ക്ഫ്ലോ ചേർക്കുന്നു",
       "updateWorkflow": "പ്രധാന ശാഖയിലെ ക്ലൌഡ് വർക്ക്ഫ്ലോ അപ്ഡേറ്റുചെയ്യുക",
       "addFailed": "പ്രധാന ശാഖയിലേക്ക് വർക്ക്ഫ്ലോ ചേർക്കാനായില്ല.",
-      "runFailed": "ഗിറ്റ് ഹബ് പ്രധാന ശാഖയിലെ വെബ് റൺ നിരസിച്ചു. · GitHub"
+      "runFailed": "ഗിറ്റ് ഹബ് പ്രധാന ശാഖയിലെ വെബ് റൺ നിരസിച്ചു. · GitHub",
+      "copy": "പകർത്തുക",
+      "copied": "പകർത്തി",
+      "capture": "▶ റെക്കോർഡിംഗ് ആരംഭിക്കുക",
+      "extract": "വേർതിരിച്ചെടുക്കൽ",
+      "go": "പോകൂ"
     },
     "kn": {
       "language": "ಭಾಷೆಯನ್ನು ಬದಲಾಯಿಸಿ",
@@ -6635,7 +6980,12 @@
       "compat": "ನಿಮ್ಮ ಫೋರ್ಕ್ನ ಮುಖ್ಯ ಶಾಖೆಗೆ ಹೊಂದಾಣಿಕೆಯ ಕೆಲಸದ ಹರಿವನ್ನು ಸೇರಿಸುವುದು",
       "updateWorkflow": "ಮುಖ್ಯ ಶಾಖೆಯಲ್ಲಿನ ಕ್ಲೌಡ್ ಕೆಲಸದ ಹರಿವನ್ನು ನವೀಕರಿಸುವುದು",
       "addFailed": "ಮುಖ್ಯ ಶಾಖೆಗೆ ಕೆಲಸದ ಹರಿವನ್ನು ಸೇರಿಸಲಾಗಲಿಲ್ಲ.",
-      "runFailed": "ಗಿಟ್ಹಬ್ ಮುಖ್ಯ ಶಾಖೆಯ ವೆಬ್ ಚಾಲನೆಯನ್ನು ತಿರಸ್ಕರಿಸಿದೆ. · GitHub"
+      "runFailed": "ಗಿಟ್ಹಬ್ ಮುಖ್ಯ ಶಾಖೆಯ ವೆಬ್ ಚಾಲನೆಯನ್ನು ತಿರಸ್ಕರಿಸಿದೆ. · GitHub",
+      "copy": "ನಕಲು ಮಾಡಿ",
+      "copied": "ನಕಲು ಮಾಡಲಾಗಿದೆ",
+      "capture": "▶ ರೆಕಾರ್ಡಿಂಗ್ ಪ್ರಾರಂಭಿಸಿ",
+      "extract": "ಹೊರತೆಗೆಯುವಿಕೆ",
+      "go": "ಹೋಗು"
     },
     "mr": {
       "language": "भाषा बदला",
@@ -6716,7 +7066,12 @@
       "compat": "तुमच्या फोर्कच्या मुख्य शाखामध्ये संगतता कार्यप्रवाह जोडणे",
       "updateWorkflow": "मुख्य शाखावरील क्लाउड वर्कफ्लो अद्यतनित करणे",
       "addFailed": "मुख्य शाखामध्ये वर्कफ्लो जोडता येत नाही.",
-      "runFailed": "GitHub ने मुख्य शाखावरील वेब चालविण्यास नकार दिला."
+      "runFailed": "GitHub ने मुख्य शाखावरील वेब चालविण्यास नकार दिला.",
+      "copy": "कॉपी करा",
+      "copied": "कॉपी केले",
+      "capture": "▶ रेकॉर्डिंग सुरू करा",
+      "extract": "उतारा",
+      "go": "जा"
     },
     "ne": {
       "language": "भाषा परिवर्तन गर्नुहोस्",
@@ -6796,7 +7151,12 @@
       "compat": "तपाईंको फोर्कको मुख्य शाखामा उपयुक्तता कार्यप्रवाह थप्दै",
       "updateWorkflow": "मुख्य शाखामा क्लाउड कार्यप्रवाह अपडेट गर्दै",
       "addFailed": "मुख्य शाखामा कार्यप्रवाह थप्न सकिएन।",
-      "runFailed": "GitHub ले मुख्य शाखामा वेब चलाउन अस्वीकार गर्यो।"
+      "runFailed": "GitHub ले मुख्य शाखामा वेब चलाउन अस्वीकार गर्यो।",
+      "copy": "प्रतिलिपि गर्नुहोस्",
+      "copied": "प्रतिलिपि गरियो",
+      "capture": "▶ रेकर्डिङ सुरु गर्नुहोस्",
+      "extract": "निकासी",
+      "go": "जानुहोस्"
     },
     "gu": {
       "language": "ભાષા બદલો",
@@ -6877,7 +7237,12 @@
       "compat": "તમારા ફોર્ક મુખ્ય શાખામાં સુસંગતતા વર્કફ્લો ઉમેરવાનું",
       "updateWorkflow": "મુખ્ય શાખા પર ક્લાઉડ વર્કફ્લોને અપડેટ કરવું",
       "addFailed": "મુખ્ય શાખામાં વર્કફ્લો ઉમેરવામાં અસમર્થ.",
-      "runFailed": "ગિટહબએ મુખ્ય શાખા પર વેબ ચલાવવાનો ઇનકાર કર્યો હતો. · GitHub"
+      "runFailed": "ગિટહબએ મુખ્ય શાખા પર વેબ ચલાવવાનો ઇનકાર કર્યો હતો. · GitHub",
+      "copy": "નકલ કરો",
+      "copied": "નકલ કરી",
+      "capture": "▶ રેકોર્ડિંગ શરૂ કરો",
+      "extract": "નિષ્કર્ષણ",
+      "go": "જાઓ"
     },
     "si": {
       "language": "භාෂාව වෙනස් කරන්න",
@@ -6958,7 +7323,12 @@
       "compat": "ඔබේ ෆෝක් එකේ ප් රධාන ශාඛාවට අනුකූලතා වැඩ ප් රවාහය එකතු කිරීම",
       "updateWorkflow": "ප් රධාන ශාඛාවේ Cloud වැඩ ප් රවාහය යාවත්කාලීන කිරීම",
       "addFailed": "ප් රධාන ශාඛාවට වැඩ ප් රවාහය එකතු කරන්න බැරිවුණා.",
-      "runFailed": "GitHub ප් රධාන ශාඛාවේ වෙබ් ක් රියාත්මක කිරීම ප් රතික්ෂේප කළා."
+      "runFailed": "GitHub ප් රධාන ශාඛාවේ වෙබ් ක් රියාත්මක කිරීම ප් රතික්ෂේප කළා.",
+      "copy": "පිටපත් කරන්න",
+      "copied": "පිටපත් කර ඇත",
+      "capture": "▶ පටිගත කිරීම ආරම්භ කරන්න",
+      "extract": "නිස්සාරණය",
+      "go": "යන්න"
     },
     "km": {
       "language": "ផ្លាស់ប្តូរភាសា",
@@ -7039,7 +7409,12 @@
       "compat": "បន្ថែមការដំណើរការការងារសមស្របទៅនឹងសាខាធំនៃ fork របស់អ្នក",
       "updateWorkflow": "ការបង្កើនដំណើរការ Cloud នៅលើសាខាធំ",
       "addFailed": "មិនអាចបន្ថែម workflow ទៅកាន់សាខាធំ។",
-      "runFailed": "GitHub បាន ច្រានចោល ការដំណើរការអ៊ីនធឺណិតនៅលើសាខាធំ។"
+      "runFailed": "GitHub បាន ច្រានចោល ការដំណើរការអ៊ីនធឺណិតនៅលើសាខាធំ។",
+      "copy": "ចម្លង",
+      "copied": "ចម្លង",
+      "capture": "▶ចាប់ផ្តើមថត",
+      "extract": "ការស្រង់ចេញ",
+      "go": "ទៅ"
     },
     "lo": {
       "language": "ປ່ຽນພາສາ",
@@ -7120,7 +7495,12 @@
       "compat": "ການເພີ່ມການເຮັດວຽກຄວາມເຂົ້າກັນໄດ້ໃນຮາກແຊງຕົ້ນຕໍຂອງ fork ຂອງທ່ານ",
       "updateWorkflow": "ປັບປຸງການເຮັດວຽກ Cloud ໃນສາຂາຕົ້ນຕໍ",
       "addFailed": "ບໍ່ສາມາດເພີ່ມ workflow ກັບສາຂາຫຼັກ.",
-      "runFailed": "GitHub ໄດ້ປະຕິເສດການດໍາເນີນການເວັບໄຊທ໌ໃນສາຂາຫຼັກ."
+      "runFailed": "GitHub ໄດ້ປະຕິເສດການດໍາເນີນການເວັບໄຊທ໌ໃນສາຂາຫຼັກ.",
+      "copy": "ສຳເນົາ",
+      "copied": "ສຳເນົາແລ້ວ",
+      "capture": "▶ ເລີ່ມ​ຕົ້ນ​ການ​ບັນ​ທຶກ​",
+      "extract": "ການສະກັດເອົາ",
+      "go": "ໄປ"
     },
     "my": {
       "language": "ဘာသာစကားပြောင်းပါ။",
@@ -7201,7 +7581,12 @@
       "compat": "သင့် fork ရဲ့ အဓိကခွဲကို Compatibility Workflow ကို ထည့်သွင်းခြင်း",
       "updateWorkflow": "အဓိကခွဲတွင် Cloud အလုပ်အစီးကို update လုပ်ခြင်း",
       "addFailed": "အဓိကခွဲကို အလုပ်အသွားအလာ မဖြည့်နိုင်ခဲ့ပါ။",
-      "runFailed": "GitHub က အဓိကဌာနခွဲမှာ web run ကို ပယ်ချခဲ့တယ်။"
+      "runFailed": "GitHub က အဓိကဌာနခွဲမှာ web run ကို ပယ်ချခဲ့တယ်။",
+      "copy": "ကော်ပီ",
+      "copied": "ကူးယူသည်။",
+      "capture": "▶ စတင်ရိုက်ကူးပါ။",
+      "extract": "ထုတ်ယူခြင်း။",
+      "go": "သွားတော့"
     },
     "mn": {
       "language": "Хэлийг өөрчлөх",
@@ -7282,7 +7667,12 @@
       "compat": "Төгсгөлтийн ажлын урсгалыг гарцны гол салбарт нэмэх",
       "updateWorkflow": "Гол салбарт цагаан туяаны ажлын урсгалыг шинэчлэх",
       "addFailed": "Ажлын урсгалыг гол салбарт нэмж чадахгүй.",
-      "runFailed": "GitHub нь гол салбарт вэб-хэвлэлээ татгалзсан."
+      "runFailed": "GitHub нь гол салбарт вэб-хэвлэлээ татгалзсан.",
+      "copy": "Хуулбарлах",
+      "copied": "Хуулсан",
+      "capture": "▶ Бичлэг хийж эхлээрэй",
+      "extract": "Олборлолт",
+      "go": "Яв"
     },
     "am": {
       "language": "ቋንቋ ቀይር",
@@ -7363,7 +7753,12 @@
       "compat": "የግንኙነት የስራ ፍሰት ወደ ፎርኩ ዋና ቅርንጫፍ ማከል",
       "updateWorkflow": "በዋናው ቅርንጫፍ ላይ የደመናውን የስራ ፍሰት ማዘመን",
       "addFailed": "የስራ ፍሰት ወደ ዋና ቅርንጫፍ ማከል አልቻለም.",
-      "runFailed": "GitHub በዋናው ቅርንጫፍ ላይ የድር አሂድ ውድቅ አድርጓል."
+      "runFailed": "GitHub በዋናው ቅርንጫፍ ላይ የድር አሂድ ውድቅ አድርጓል.",
+      "copy": "ቅዳ",
+      "copied": "ተገልብጧል",
+      "capture": "▶ መቅዳት ይጀምሩ",
+      "extract": "ማውጣት",
+      "go": "ሂድ"
     },
     "so": {
       "language": "Beddel luqadda",
@@ -7444,7 +7839,12 @@
       "compat": "Ku darida habka shaqada ee la jaan qaadida laanta ugu weyn ee foorku",
       "updateWorkflow": "Cusboonaysiinta hawlaha Cloud ee laanta ugu weyn",
       "addFailed": "Ma ku dari kartid socodka shaqada laanta ugu weyn.",
-      "runFailed": "GitHub waxay diiday in la isticmaalo shabakadda laanta ugu weyn."
+      "runFailed": "GitHub waxay diiday in la isticmaalo shabakadda laanta ugu weyn.",
+      "copy": "Nuqul",
+      "copied": "la guuriyay",
+      "capture": "▶ Bilow duubista",
+      "extract": "Soo saarid",
+      "go": "Tag"
     },
     "ha": {
       "language": "Canja harshe",
@@ -7525,7 +7925,12 @@
       "compat": "Ƙara aikin aiki na aiki zuwa babban reshen fork",
       "updateWorkflow": "Sabunta aikin Cloud a kan reshen farko",
       "addFailed": "Ba za a iya ƙara aikin aiki zuwa babban reshe ba.",
-      "runFailed": "GitHub ya ƙi gudanar da yanar gizo a kan babban reshe."
+      "runFailed": "GitHub ya ƙi gudanar da yanar gizo a kan babban reshe.",
+      "copy": "Kwafi",
+      "copied": "Kwafi",
+      "capture": "▶ Fara rikodi",
+      "extract": "Hakowa",
+      "go": "Tafi"
     },
     "yo": {
       "language": "Yi ede pada",
@@ -7606,7 +8011,12 @@
       "compat": "Ṣafikun iṣẹ ṣiṣe ibaramu si ẹka akọkọ ti fork rẹ",
       "updateWorkflow": "Ṣàdàkọ ìsọfúnni nípa ìsọ̀rọ̀ ìsọ́rọ̀ orí ìkànnì ìsọlówó",
       "addFailed": "Kò ṣeé ṣe fún mi láti fi ìsọfúnni náà kún ẹ̀ka tó wà nísàlẹ̀.",
-      "runFailed": "GitHub kọ ìsọfúnni tó wà lórí ìkànnì náà."
+      "runFailed": "GitHub kọ ìsọfúnni tó wà lórí ìkànnì náà.",
+      "copy": "Daakọ",
+      "copied": "Ti daakọ",
+      "capture": "▶ Bẹrẹ gbigbasilẹ",
+      "extract": "isediwon",
+      "go": "Lọ"
     },
     "ig": {
       "language": "Gbanwee asụsụ",
@@ -7687,7 +8097,12 @@
       "compat": "Tinye ọrụ ndakọrịta na ngalaba isi nke fork gị",
       "updateWorkflow": "Ịmelite ọrụ ọrụ Cloud na ngalaba isi",
       "addFailed": "Enweghị ike ịgbakwunye ọrụ na ngalaba isi.",
-      "runFailed": "GitHub jụrụ web-agba ọsọ na isi alaka."
+      "runFailed": "GitHub jụrụ web-agba ọsọ na isi alaka.",
+      "copy": "Detuo",
+      "copied": "Eṅomiri",
+      "capture": "▶ Malite ndekọ",
+      "extract": "Mwepụta",
+      "go": "Gaa"
     },
     "zu": {
       "language": "Change language",
@@ -7767,7 +8182,12 @@
       "compat": "Ukwengeza ukuhambisana workflow egatsheni lakho eliyinhloko fork",
       "updateWorkflow": "Ukuvuselela ukugeleza komsebenzi we-Cloud egatsheni eliyinhloko",
       "addFailed": "Angikwazanga ukwengeza ukuhamba komsebenzi egatsheni eliyinhloko.",
-      "runFailed": "I-GitHub yenqabe ukulayishwa kwewebhu egatsheni eliyinhloko."
+      "runFailed": "I-GitHub yenqabe ukulayishwa kwewebhu egatsheni eliyinhloko.",
+      "copy": "Kopisha",
+      "copied": "Copied",
+      "capture": "▶ Start recording",
+      "extract": "Extraction",
+      "go": "Go"
     },
     "xh": {
       "language": "Guqula ulwimi",
@@ -7848,7 +8268,12 @@
       "compat": "Ukongeza ukuhamba komsebenzi wokuhambelana kwicandelo eliphambili leforokhi yakho",
       "updateWorkflow": "Ukuhlaziya ukuhamba komsebenzi we Cloud kwicandelo eliphambili",
       "addFailed": "Ayikwazanga ukongeza inkqubo yokusebenza kwicandelo eliphambili.",
-      "runFailed": "I-GitHub yaligatya i-web run kwicandelo eliphambili."
+      "runFailed": "I-GitHub yaligatya i-web run kwicandelo eliphambili.",
+      "copy": "Khuphela",
+      "copied": "Ikopishiwe",
+      "capture": "▶ Qalisa ukurekhoda",
+      "extract": "Ukutsalwa",
+      "go": "Hamba"
     },
     "st": {
       "language": "Fetola puo",
@@ -7929,7 +8354,12 @@
       "compat": "Ho eketsa phallo ea mosebetsi ea ts'ebelisano 'moho le lekala le ka sehloohong la foroko ea hau",
       "updateWorkflow": "Ho ntlafatsa phallo ea mosebetsi oa Cloud lekaleng le ka sehloohong",
       "addFailed": "Ha kea khona ho eketsa mosebetsi oa ho sebetsa lekaleng le ka sehloohong.",
-      "runFailed": "GitHub e ile ea hana ho sebelisa websaete ea lekala le ka sehloohong."
+      "runFailed": "GitHub e ile ea hana ho sebelisa websaete ea lekala le ka sehloohong.",
+      "copy": "Kopitsa",
+      "copied": "E qopisitsoe",
+      "capture": "▶ Qala ho rekota",
+      "extract": "Ho ntsha",
+      "go": "Eya"
     },
     "sn": {
       "language": "Chinja mutauro",
@@ -8009,7 +8439,12 @@
       "compat": "Kuwedzera basa rekugadzirisa basa kune bazi guru rebhinzi yako",
       "updateWorkflow": "Kuvandudza Cloud workflow pane yepamutemo bazi",
       "addFailed": "Hauna kukwanisa kuwedzera basa racho pabazi guru.",
-      "runFailed": "GitHub yakaramba kushanda kwewebhu pabazi guru."
+      "runFailed": "GitHub yakaramba kushanda kwewebhu pabazi guru.",
+      "copy": "Copy",
+      "copied": "Kopirwa",
+      "capture": "▶ Tanga kurekodha",
+      "extract": "Extraction",
+      "go": "Enda"
     },
     "jv": {
       "language": "Ganti basa",
@@ -8090,7 +8525,12 @@
       "compat": "Nambahake alur kerja kompatibilitas menyang cabang utama garpu",
       "updateWorkflow": "Nganyari alur kerja Cloud ing cabang utama",
       "addFailed": "Ora bisa nambah alur kerja menyang cabang utama.",
-      "runFailed": "GitHub nolak web mbukak ing cabang utama."
+      "runFailed": "GitHub nolak web mbukak ing cabang utama.",
+      "copy": "Nyalin",
+      "copied": "disalin",
+      "capture": "▶ Miwiti ngrekam",
+      "extract": "Ekstraksi",
+      "go": "lunga"
     },
     "su": {
       "language": "Ganti basa",
@@ -8171,7 +8611,12 @@
       "compat": "Nambahkeun workflow kasaluyuan ka cabang utama garpu Anjeun",
       "updateWorkflow": "Ngamutahirkeun alur kerja Cloud dina cabang utama",
       "addFailed": "Teu bisa nambahkeun workflow ka cabang utama.",
-      "runFailed": "GitHub nampik web ngajalankeun dina cabang utama."
+      "runFailed": "GitHub nampik web ngajalankeun dina cabang utama.",
+      "copy": "nyalin",
+      "copied": "Disalin",
+      "capture": "▶ Mimitian ngarékam",
+      "extract": "ékstraksi",
+      "go": "indit"
     },
     "tl": {
       "language": "Baguhin ang wika",
@@ -8252,7 +8697,12 @@
       "compat": "Pagdaragdag ng workflow ng pagkakapantay-pantay sa pangunahing sanga ng iyong fork",
       "updateWorkflow": "Pag-update ng Cloud workflow sa pangunahing sangay",
       "addFailed": "Hindi ko na mai-add ang workflow sa pangunahing sangay.",
-      "runFailed": "GitHub ay tumanggi sa web run sa pangunahing sangay."
+      "runFailed": "GitHub ay tumanggi sa web run sa pangunahing sangay.",
+      "copy": "Kopyahin",
+      "copied": "Kinopya",
+      "capture": "▶ Simulan ang pagre-record",
+      "extract": "Extraction",
+      "go": "Pumunta ka"
     },
     "eo": {
       "language": "Ŝanĝi lingvon",
@@ -8333,7 +8783,12 @@
       "compat": "Aldoni la kongruo laborfluo al la ĉefa branĉo de via fork",
       "updateWorkflow": "Ĝisdatigo de la nubo-labora fluo en la ĉefa branĉo",
       "addFailed": "Ne povis aldoni la laborfluon al la ĉefa branĉo.",
-      "runFailed": "GitHub malaprobis la interretan funkciadon en la ĉefa branĉo."
+      "runFailed": "GitHub malaprobis la interretan funkciadon en la ĉefa branĉo.",
+      "copy": "Kopiu",
+      "copied": "Kopiita",
+      "capture": "▶ Komencu registri",
+      "extract": "Eltiro",
+      "go": "Iru"
     },
     "la": {
       "language": "Mutare linguam",
@@ -8369,7 +8824,12 @@
       "readyStart": "Paratus",
       "webReady": "Web · Paratus",
       "connectingGit": "Loading…",
-      "noBrowser": "Pasco non aperire"
+      "noBrowser": "Pasco non aperire",
+      "copy": "Copy",
+      "copied": "Copied",
+      "capture": "Satus memoria",
+      "extract": "Extraction",
+      "go": "Go"
     },
     "fy": {
       "language": "Feroarje taal",
@@ -8407,7 +8867,12 @@
       "readyStart": "Klear",
       "webReady": "Web · Klear",
       "connectingGit": "Laden…",
-      "noBrowser": "De browser is net iepene"
+      "noBrowser": "De browser is net iepene",
+      "copy": "Kopiearje",
+      "copied": "Kopiearre",
+      "capture": "▶ Begjin opnimmen",
+      "extract": "Ekstraksje",
+      "go": "Gean"
     },
     "co": {
       "language": "Cambia lingua",
@@ -8445,7 +8910,12 @@
       "readyStart": "Pronti",
       "webReady": "Web · Pronti",
       "connectingGit": "Caricamentu…",
-      "noBrowser": "U navigatore ùn hà micca apertu"
+      "noBrowser": "U navigatore ùn hà micca apertu",
+      "copy": "Copia",
+      "copied": "Copiatu",
+      "capture": "▶ Cumincià a registrazione",
+      "extract": "Estrazione",
+      "go": "Vai"
     },
     "ht": {
       "language": "Chanje lang",
@@ -8526,7 +8996,12 @@
       "compat": "Ajoute workflow konpatibilite nan branch prensipal la nan forks ou",
       "updateWorkflow": "Ajoute koule travay Cloud sou branch prensipal la",
       "addFailed": "Pa t 'kapab ajoute workflow nan branch prensipal la.",
-      "runFailed": "GitHub te rejte kouri entènèt la sou branch prensipal la."
+      "runFailed": "GitHub te rejte kouri entènèt la sou branch prensipal la.",
+      "copy": "Kopi",
+      "copied": "Kopi",
+      "capture": "▶ Kòmanse anrejistreman",
+      "extract": "Ekstraksyon",
+      "go": "Ale"
     },
     "ny": {
       "language": "Sinthani chinenero",
@@ -8607,7 +9082,12 @@
       "compat": "Kuwonjezera ntchito yogwirizana ndi nthambi yaikulu ya galasi lanu",
       "updateWorkflow": "Kusintha kwa Cloud workflow pa nthambi yaikulu",
       "addFailed": "Sindinathe kuwonjezera ntchito ku nthambi yaikulu.",
-      "runFailed": "GitHub inakana kugwiritsa ntchito intaneti pa nthambi yaikulu."
+      "runFailed": "GitHub inakana kugwiritsa ntchito intaneti pa nthambi yaikulu.",
+      "copy": "Koperani",
+      "copied": "Zokopedwa",
+      "capture": "▶ Yambani kujambula",
+      "extract": "M'zigawo",
+      "go": "Pitani"
     },
     "sm": {
       "language": "Suia le gagana",
@@ -8688,7 +9168,12 @@
       "compat": "Faaopoopoina o le galuega faatino o le galulue faatasi i le paranesi autu o lau fork",
       "updateWorkflow": "Faʻafouina o le Cloud workflow i le lala autu",
       "addFailed": "E le mafai ona faaopoopo le galuega i le paranesi autu.",
-      "runFailed": "Na teena e GitHub le faagaoioiga o le upega tafaʻilagi i le lala autu."
+      "runFailed": "Na teena e GitHub le faagaoioiga o le upega tafaʻilagi i le lala autu.",
+      "copy": "Kopi",
+      "copied": "Kopi",
+      "capture": "▶ Amata le pueina",
+      "extract": "Ave'esea",
+      "go": "Alu"
     },
     "mi": {
       "language": "Hurihia te reo",
@@ -8769,7 +9254,12 @@
       "compat": "Te tāpiri i te aronga mahi hototahi ki te peka matua o tō kōpaki",
       "updateWorkflow": "Te whakahou i te mahinga mahi kapua i runga i te peka matua",
       "addFailed": "Kaore i taea te taapiri i te mahinga mahi ki te peka matua.",
-      "runFailed": "I whakakahore a GitHub i te whakahaere tukutuku i runga i te peka matua."
+      "runFailed": "I whakakahore a GitHub i te whakahaere tukutuku i runga i te peka matua.",
+      "copy": "Tārua",
+      "copied": "Kua kapea",
+      "capture": "▶ Tīmatahia te tuhi",
+      "extract": "Tangohanga",
+      "go": "Haere"
     },
     "tg": {
       "language": "Забонро иваз кунед",
@@ -8850,7 +9340,12 @@
       "compat": "Илова кардани ҷараёни кори мутобиқат ба шохаи асосии фарк",
       "updateWorkflow": "Навсозии раванди кории Об дар филиал асосӣ",
       "addFailed": "Ба филиали асосӣ ҷараёни корро илова карда натавонистам.",
-      "runFailed": "GitHub вебро дар шӯъбаи асосӣ рад кард."
+      "runFailed": "GitHub вебро дар шӯъбаи асосӣ рад кард.",
+      "copy": "Нусхабардорӣ",
+      "copied": "Нусхабардорӣ",
+      "capture": "▶ Сабтро оғоз кунед",
+      "extract": "Истихроҷ",
+      "go": "Бирав"
     },
     "tk": {
       "language": "Dil üýtgetmek",
@@ -8931,7 +9426,12 @@
       "compat": "Şarşyňyzdaky esasy şahalar üçin deňeşdirme iş akymy goşmak",
       "updateWorkflow": "Esasy filialda Bulud iş akymyny günlendirme",
       "addFailed": "Esasy filiala iş akşamy goşup bilmedim.",
-      "runFailed": "GitHub esas şubada web-i ulanmagy ret etdi."
+      "runFailed": "GitHub esas şubada web-i ulanmagy ret etdi.",
+      "copy": "Göçüriň",
+      "copied": "Göçürildi",
+      "capture": "Ording ordingazga başlaň",
+      "extract": "Gazyp almak",
+      "go": "Bar"
     },
     "ky": {
       "language": "Тилди өзгөртүү",
@@ -9012,7 +9512,12 @@
       "compat": "Түшүмдүүлүк иштетүү агымын чагылдыргычтын негизги бутагына кошуу",
       "updateWorkflow": "Негизги тармактагы булуттун иштөө агымын жаңыртуу",
       "addFailed": "Негизги тармакка жумуш жүрүшүн кошо алчу эмесмин.",
-      "runFailed": "GitHub негизги тармактагы веб-иштерин четке какты."
+      "runFailed": "GitHub негизги тармактагы веб-иштерин четке какты.",
+      "copy": "Көчүрүү",
+      "copied": "Көчүрүлгөн",
+      "capture": "▶ Жазууну баштаңыз",
+      "extract": "Экстракция",
+      "go": "Go"
     },
     "kk": {
       "language": "Тілді өзгерту",
@@ -9093,7 +9598,12 @@
       "compat": "Келіспеушілік жұмыс тетігін бұранданың негізгі тармағына қосу",
       "updateWorkflow": "Негізгі тармақтағы бұлт жұмыс ағынын жаңарту",
       "addFailed": "Негізгі тармаққа жұмыс ағынын қосу мүмкін емес.",
-      "runFailed": "GitHub негізгі тармақтағы веб-құрылымды бас тартты."
+      "runFailed": "GitHub негізгі тармақтағы веб-құрылымды бас тартты.",
+      "copy": "Көшіру",
+      "copied": "Көшірілген",
+      "capture": "▶ Жазуды бастау",
+      "extract": "Экстракция",
+      "go": "Бар"
     },
     "tt": {
       "language": "Телне үзгәртү",
@@ -9174,7 +9684,12 @@
       "compat": "Форкның төп тармагына совместимость эш агымын өстәү",
       "updateWorkflow": "Төп тармактагы \"Колду\" эш агымын яңарту",
       "addFailed": "Эш тәгәрмәчен төп бүлекчәгә кушымта итеп кертә алмадым.",
-      "runFailed": "GitHub төп тармактагы веб-хостингны кире какты."
+      "runFailed": "GitHub төп тармактагы веб-хостингны кире какты.",
+      "copy": "Күчермә",
+      "copied": "Күчерелгән",
+      "capture": "Ording Язуны башлау",
+      "extract": "Чыгару",
+      "go": "Бар"
     },
     "ba": {
       "language": "Телде үҙгәртеү .",
@@ -9255,7 +9770,12 @@
       "compat": "Ҡатнашыулыҡ эш аҙымын керпектең төп тармағына өҫтәү",
       "updateWorkflow": "Төп тармаҡтағы Болот эш аҙымын яңыртыу",
       "addFailed": "Эш ағымын төп бүлексәгә өҫтәй алманым.",
-      "runFailed": "GitHub төп тармаҡтағы веб-хәрәкәтте кире ҡаҡҡан."
+      "runFailed": "GitHub төп тармаҡтағы веб-хәрәкәтте кире ҡаҡҡан.",
+      "copy": "Күсермә",
+      "copied": "Күсерелгән",
+      "capture": "▶ Яҙҙырыуҙы башлағыҙ",
+      "extract": "Экстракция",
+      "go": "Бар"
     },
     "ug": {
       "language": "تىلنى ئۆزگەرتىش",
@@ -9336,7 +9856,12 @@
       "compat": "قوشۇمچە، قوشۇمچىلىق خىزمەت ئېقىمنى فوركىنىڭ ئاساسلىق تارمىقىغا قوشۇش",
       "updateWorkflow": "ئاساسلىق تارماقتىكى Cloud خىزمەت ئېقىمىنى يېڭىلىش",
       "addFailed": "ئاساسلىق تارماققا خىزمەت ئېقىمنى قوشالمايتتىم.",
-      "runFailed": "گىتھۇب تور بەتنى باش تارماققا ئىشلىتىشنى رەت قىلدى. · GitHub"
+      "runFailed": "گىتھۇب تور بەتنى باش تارماققا ئىشلىتىشنى رەت قىلدى. · GitHub",
+      "copy": "كۆچۈرۈڭ",
+      "copied": "كۆچۈرۈلگەن",
+      "capture": "Record خاتىرىلەشنى باشلاڭ",
+      "extract": "ئېلىش",
+      "go": "كەت"
     },
     "bo": {
       "language": "སྐད་ཡིག་བསྒྱུར་བ།",
@@ -9417,7 +9942,12 @@
       "compat": "ཁྱེད་ཀྱི་སྦྲུལ་གྱི་གལ་ཆེའི་ཡུ་གུའི་ནང་མཐུན་རྐྱེན་གྱི་ལས་རིམ་བཀོད།",
       "updateWorkflow": "གཙང་ལག་ཁང་གི་ Cloud སྒྲིག་འཇུག་གི་རྒྱུན་ལམ་གསར་བཅོས་བྱེད།",
       "addFailed": "ལས་འགན་རྒྱུན་ལམ་དེ་གལ་ཆེའི་གལ་ཡས་སུ་སྣོན་ཐུབ་མ་ཐུབ།",
-      "runFailed": "GitHub གིས་དྲ་རྒྱ་གི་ཁ་པར་ཁ་པར་འདོར་བས།"
+      "runFailed": "GitHub གིས་དྲ་རྒྱ་གི་ཁ་པར་ཁ་པར་འདོར་བས།",
+      "copy": "འདྲ་བཤུས།",
+      "copied": "འདྲ་བཤུས་བྱས།",
+      "capture": "▶ སྒྲ་ཕབ་འགོ་ཚུགས།",
+      "extract": "སྔོག་འདོན་བྱེད་པ།",
+      "go": "འགྲོ།"
     },
     "dv": {
       "language": "ބަސް ބަދަލުކުރުން",
@@ -9455,7 +9985,12 @@
       "readyStart": "ތައްޔާރު",
       "webReady": "Web · ތައްޔާރު",
       "connectingGit": "ލޯޑިންގ...",
-      "noBrowser": "ބްރައުޒާއެއް ނުހުޅުނެވެ"
+      "noBrowser": "ބްރައުޒާއެއް ނުހުޅުނެވެ",
+      "copy": "ކޮޕީ",
+      "copied": "ކޮޕީކޮށްފައި",
+      "capture": "▶ ރެކޯޑިންގ ފެށުން",
+      "extract": "އެކްސްޓްރެކްޝަން",
+      "go": "ދާށެވެ"
     },
     "sa": {
       "language": "भाषा परिवर्तयतु",
@@ -9535,7 +10070,12 @@
       "compat": "सम्प्रसारणप्रवाहस्य सम्प्रवेशः",
       "updateWorkflow": "मुख्यशाखायां क्लाउड कार्यप्रवाहस्य अद्यतनम्",
       "addFailed": "मुख्यशाखायां कार्यप्रवाहम् अक्षमः ।",
-      "runFailed": "GitHub ने मुख्य शाखायां वेबप्रयोजनम् अस्वीकारं कृतम् ।"
+      "runFailed": "GitHub ने मुख्य शाखायां वेबप्रयोजनम् अस्वीकारं कृतम् ।",
+      "copy": "प्रतिलिपि",
+      "copied": "प्रतिलिपिकृतम्",
+      "capture": "▶ रिकार्डिङ्ग् आरभत",
+      "extract": "निष्कर्षणम्",
+      "go": "गच्छतु"
     },
     "or": {
       "language": "ଭାଷା ପରିବର୍ତ୍ତନ କରନ୍ତୁ |",
@@ -9616,7 +10156,12 @@
       "compat": "ଆପଣଙ୍କ ଫର୍କ୍ର ମୁଖ୍ୟ ଶାଖା ସହିତ ସୁସଙ୍ଗତତା କାର୍ଯ୍ୟ ପ୍ରବାହ ଯୋଡିବା",
       "updateWorkflow": "ମୁଖ୍ୟ ଶାଖାରେ ମେଘ କାର୍ଯ୍ୟ ପଥକୁ ଅଦ୍ୟତନ କରିବା",
       "addFailed": "ମୁଖ୍ୟ ଶାଖା ସହିତ କାର୍ଯ୍ୟ ପ୍ରବାହ ଯୋଡାଯାଇପାରିଲା ନାହିଁ ।",
-      "runFailed": "GitHub ମୁଖ୍ୟ ଶାଖାରେ ୱେବ୍ ରନ୍କୁ ପ୍ରତ୍ୟାଖ୍ୟାନ କରିଛି ।"
+      "runFailed": "GitHub ମୁଖ୍ୟ ଶାଖାରେ ୱେବ୍ ରନ୍କୁ ପ୍ରତ୍ୟାଖ୍ୟାନ କରିଛି ।",
+      "copy": "କପି କରନ୍ତୁ |",
+      "copied": "କପି କରାଯାଇଛି |",
+      "capture": "ରେକର୍ଡିଂ ଆରମ୍ଭ କରନ୍ତୁ |",
+      "extract": "ନିଷ୍କାସନ",
+      "go": "ଯାଅ |"
     },
     "as": {
       "language": "ভাষা সলনি কৰক",
@@ -9697,7 +10242,12 @@
       "compat": "আপোনাৰ ফৰ্কৰ মূল শাখাত সামঞ্জস্যতা কৰ্ম প্ৰবাহ যোগ কৰা",
       "updateWorkflow": "মূল শাখাত ক্লাউডৰ কাম প্ৰবাহৰ আপডেট",
       "addFailed": "মূল শাখাত কামৰ প্ৰবাহ যোগ কৰিব নোৱাৰিলে।",
-      "runFailed": "GitHub-এ মূল শাখাৰ ৱেব চালনা প্ৰত্যাখ্যান কৰিছিল।"
+      "runFailed": "GitHub-এ মূল শাখাৰ ৱেব চালনা প্ৰত্যাখ্যান কৰিছিল।",
+      "copy": "কপি কৰক",
+      "copied": "কপি কৰা হৈছে",
+      "capture": "▶ ৰেকৰ্ডিং আৰম্ভ কৰক",
+      "extract": "নিষ্কাশন",
+      "go": "যোৱা"
     },
     "om": {
       "language": "Afaan jijjiiri",
@@ -9778,7 +10328,12 @@
       "compat": "Hojii walqixxummaa gara kutaa ol'aanaa furkii keessanii",
       "updateWorkflow": "Hojiin hojii Damee bulchaa irratti adeemsifamu ni haaromfama",
       "addFailed": "Hojiin hojii gara damee guddaa keessatti dabalamuu hin dandeenye.",
-      "runFailed": "GitHub dhaabbata weebsaayitii ol aanaa irratti hojjatamu dhiise."
+      "runFailed": "GitHub dhaabbata weebsaayitii ol aanaa irratti hojjatamu dhiise.",
+      "copy": "Koppii godhaa",
+      "copied": "Koppii godhame",
+      "capture": "▶ Waraabbii jalqabuu",
+      "extract": "Baafachuu",
+      "go": "Deemi"
     },
     "ti": {
       "language": "ቋንቋ ምቕያር",
@@ -9859,7 +10414,12 @@
       "compat": "ነቲ ናይ ምትኳር ስራሕቲ ናብ ቀንዲ ጨንፈር ፎርኪትካ ምውስዋስ",
       "updateWorkflow": "ኣብ ቀንዲ ጨንፈር ናይ ስራሕ ፍሰት ደበና ምምላእ",
       "addFailed": "ነቲ ናይ ስራሕ ፍሰት ናብ ቀንዲ ጨንፈር ክውስኽ ኣይከኣለን።",
-      "runFailed": "GitHub ነቲ ኣብ ቀንዲ ጨንፈር ዘሎ ናይ መርበብ ሓበሬታ ስርሒት ነጺግዎ እዩ።"
+      "runFailed": "GitHub ነቲ ኣብ ቀንዲ ጨንፈር ዘሎ ናይ መርበብ ሓበሬታ ስርሒት ነጺግዎ እዩ።",
+      "copy": "ቅዳሕ",
+      "copied": "ተቐዲሑ",
+      "capture": "▶ ምቕራጽ ጀምር",
+      "extract": "ምውጻእ",
+      "go": "ኪድ"
     },
     "rw": {
       "language": "Hindura imvugo",
@@ -9940,7 +10500,12 @@
       "compat": "Wongeyeho uburyo bwo gukora buhuza n'ibyo ushaka mu ishami rikuru ry'ifuruki yawe",
       "updateWorkflow": "Gusuzuma uburyo bwo gukora mu gicu ku ishami rikuru",
       "addFailed": "Sinashoboraga kongera gahunda y'akazi ku biro by'ishami.",
-      "runFailed": "GitHub yanze ko urubuga rukoreshwa ku ishami rikuru."
+      "runFailed": "GitHub yanze ko urubuga rukoreshwa ku ishami rikuru.",
+      "copy": "Gukoporora",
+      "copied": "Yandukuwe",
+      "capture": "▶ Tangira gufata amajwi",
+      "extract": "Gukuramo",
+      "go": "Genda"
     },
     "lg": {
       "language": "Kyusa olulimi",
@@ -10021,7 +10586,12 @@
       "compat": "Okukungaanya ekkubo ly'okukola ku ttabi ly'omuggo",
       "updateWorkflow": "Okuggya ku nkola y'omulembe ku ttabi erikulu",
       "addFailed": "Tyasobola kugatta bbugwe ku ttabi erikulu.",
-      "runFailed": "GitHub yagaanye okutambuza web ku ttabi erikulu."
+      "runFailed": "GitHub yagaanye okutambuza web ku ttabi erikulu.",
+      "copy": "Koppa",
+      "copied": "Ekoppoloddwa",
+      "capture": "▶ Tandika okukwata ebifaananyi",
+      "extract": "Okuggyamu",
+      "go": "Genda"
     },
     "ln": {
       "language": "Bobongola monoko",
@@ -10102,7 +10672,12 @@
       "compat": "Koyebisa mosala ya kokokisama na lopango ya liboso ya foroko na yo",
       "updateWorkflow": "Kofungola mosala ya Cloud na lopango ya liboso",
       "addFailed": "Nakokaki te kobakisa mosala na lopango ya liboso.",
-      "runFailed": "GitHub eboyaki kosalela site Internet na lopango ya monene."
+      "runFailed": "GitHub eboyaki kosalela site Internet na lopango ya monene.",
+      "copy": "Kopi na yango",
+      "copied": "Esalemi kopi",
+      "capture": "▶ Bandá kokanga ba enregistrements",
+      "extract": "Kolongolama ya nzoto",
+      "go": "Kende"
     },
     "ts": {
       "language": "Cinca ririmi",
@@ -10183,7 +10758,12 @@
       "compat": "Ku engetela fambiselo ra ku tirha ra ku pfumelelana ni swiyimo eka rhavi ra wena ra le henhla ra fork",
       "updateWorkflow": "Ku pfuxeta fambiselo ra ntirho ra Cloud eka rhavi lerikulu",
       "addFailed": "A ndzi swi kotanga ku engetela fambiselo ra ntirho eka rhavi lerikulu.",
-      "runFailed": "GitHub yi ale ku tirhisa Web site eka rhavi ra yona lerikulu."
+      "runFailed": "GitHub yi ale ku tirhisa Web site eka rhavi ra yona lerikulu.",
+      "copy": "Kopa",
+      "copied": "Ku kopiwile",
+      "capture": "▶ Sungula ku rhekhoda",
+      "extract": "Ku humesiwa ka swilo",
+      "go": "Famba"
     },
     "ak": {
       "language": "Sesa kasa",
@@ -10264,7 +10844,12 @@
       "compat": "Wode nhyehyԑeԑ adwuma a' ԑkɔ so wɔ wo fork's main branch mu",
       "updateWorkflow": "Nnansa a wɔde yɛ adwuma wɔ Cloud wɔ ɔfã atitiriw no so",
       "addFailed": "Wontumi mfa adwuma no nto adwuma titiriw no so.",
-      "runFailed": "GitHub ampene web dwumadibea no so."
+      "runFailed": "GitHub ampene web dwumadibea no so.",
+      "copy": "Kɔpi",
+      "copied": "Wɔayɛ ho mfonini",
+      "capture": "▶ Fi ase kyere nsɛm gu kasɛt so",
+      "extract": "Nneɛma a wɔtwe fi mu",
+      "go": "Kɔ"
     },
     "ee": {
       "language": "Trɔ gbegbɔgblɔ",
@@ -10344,7 +10929,12 @@
       "compat": "Ne èle dɔ wɔm le wò asitelefon ƒe akpa si le wò ga si me nètsɔ le asitelefo ŋu la,",
       "updateWorkflow": "Ne wole nuɖusi gãa dzi wɔm la,",
       "addFailed": "Womewɔ dɔwɔdɔ la ɖe alɔdzedɔwɔƒe vevitɔ la me o.",
-      "runFailed": "GitHub gbe nyatakakadzraɖoƒea ƒe nyatakakadziƒle le alɔdzedɔwɔƒe vevitɔ la dzi."
+      "runFailed": "GitHub gbe nyatakakadzraɖoƒea ƒe nyatakakadziƒle le alɔdzedɔwɔƒe vevitɔ la dzi.",
+      "copy": "Kpɔ eƒe kɔpi",
+      "copied": "Wowɔ eƒe kɔpi",
+      "capture": "▶ Dze nuŋɔŋlɔ gɔme",
+      "extract": "Nusiwo woɖena ɖa",
+      "go": "Yi ɖa"
     },
     "bm": {
       "language": "Kan caman Changer",
@@ -10425,7 +11015,12 @@
       "compat": "Ka baara kɛcogo dɔ fara a kan i ka furukisɛ bolofara kun na",
       "updateWorkflow": "Ka Cloud baara kɛcogo lakana ka ɲɛsin sangaba ma",
       "addFailed": "Ne ma se ka baara kɛyɔrɔ fara a kan.",
-      "runFailed": "GitHub ye web baara bali ka baara kɛ a ka sangaba kan."
+      "runFailed": "GitHub ye web baara bali ka baara kɛ a ka sangaba kan.",
+      "copy": "Kopi kɛ",
+      "copied": "Kopi kɛra",
+      "capture": "▶ A daminɛ ka sɛbɛnni kɛ",
+      "extract": "A bɔli",
+      "go": "Taga"
     },
     "ay": {
       "language": "Aru mayjt’ayaña",
@@ -10506,7 +11101,12 @@
       "compat": "Kunatix walïki uk lurañataki",
       "updateWorkflow": "Cloud ukan irnaqäwi sarnaqañ wakichäwi jichha pachan yatiyaña",
       "addFailed": "Janiw kuna irnaqäwsa aka sucursal ukar apkataskänti.",
-      "runFailed": "GitHub ukax janiw uka web apnaqäwix mantkiti."
+      "runFailed": "GitHub ukax janiw uka web apnaqäwix mantkiti.",
+      "copy": "Copia luraña",
+      "copied": "Copiata",
+      "capture": "▶ Grabañ qalltañamawa",
+      "extract": "Uka apsuña",
+      "go": "Sarapxam"
     },
     "qu": {
       "language": "Simita tikray",
@@ -10587,7 +11187,12 @@
       "compat": "Qhapaq kaq kaqninpi llamk'ay",
       "updateWorkflow": "Kay llankaymanta willay",
       "addFailed": "Mana atiyta atinqachu llankʼaypi llankʼayta maypichus chaymanta wakichinanta.",
-      "runFailed": "GitHub nisqaqa, chay hatun filialpi Internetpi llamk'ayta mana munarqa."
+      "runFailed": "GitHub nisqaqa, chay hatun filialpi Internetpi llamk'ayta mana munarqa.",
+      "copy": "Copia",
+      "copied": "Copiasqa",
+      "capture": "▶ Grabacionta qallariy",
+      "extract": "Extracción",
+      "go": "Riy"
     },
     "gn": {
       "language": "Emoambue ñe’ẽ",
@@ -10667,7 +11272,12 @@
       "compat": "Eipuru tembiapojoapy compatibilidad ramo nde forquilla ramo",
       "updateWorkflow": "Omyatyrõ hag̃ua Cloud-pe tembiapo rehegua apañuãi ramoite",
       "addFailed": "Ndaikatúi añemoĩ tembiapo rehegua rehegua pe ñemuha guasu.",
-      "runFailed": "GitHub omboyke umi mba'e ojeporúva umi tenda guasu rehegua."
+      "runFailed": "GitHub omboyke umi mba'e ojeporúva umi tenda guasu rehegua.",
+      "copy": "Kopia rehegua",
+      "copied": "Ojekopia",
+      "capture": "▶ Eñepyrũ egrava",
+      "extract": "Extracción rehegua",
+      "go": "Tereho"
     },
     "iu": {
       "language": "ᐊᓯᔾᔨᕐᓗᒍ ᐅᖃᐅᓯᖅ",
@@ -10705,7 +11315,12 @@
       "readyStart": "ᐊᑐᐃᓐᓇᐅᓕᖅᑐᖅ",
       "webReady": "Web · ᐊᑐᐃᓐᓇᐅᓕᖅᑐᖅ",
       "connectingGit": "ᐅᓯᔭᐅᔪᖅ...",
-      "noBrowser": "ᖃᕆᑕᐅᔭᒃᑯᑦ ᕿᓂᕈᑎ ᒪᑐᐃᓚᐅᙱᓚᖅ"
+      "noBrowser": "ᖃᕆᑕᐅᔭᒃᑯᑦ ᕿᓂᕈᑎ ᒪᑐᐃᓚᐅᙱᓚᖅ",
+      "copy": "ᐊᔾᔨᖓ",
+      "copied": "ᐊᔾᔨᓕᐅᖅᑕᐅᓯᒪᔪᖅ",
+      "capture": "▶ ᐱᒋᐊᕐᓗᒍ ᓂᐱᓕᐅᕆᓂᖅ",
+      "extract": "ᐲᔭᐃᓂᖅ",
+      "go": "ᐊᑏ"
     },
     "se": {
       "language": "Rievdat giela",
@@ -10743,7 +11358,12 @@
       "readyStart": "Gearggus",
       "webReady": "Web · Gearggus",
       "connectingGit": "Lasta...",
-      "noBrowser": "Neahttasiidu ii rahpan"
+      "noBrowser": "Neahttasiidu ii rahpan",
+      "copy": "Kopiere",
+      "copied": "Kopieren",
+      "capture": "▶ Álggat govvema",
+      "extract": "Ekstrakšuvdna",
+      "go": "Go"
     },
     "br": {
       "language": "Cheñch yezh",
@@ -10781,7 +11401,12 @@
       "readyStart": "Prest",
       "webReady": "Web · Prest",
       "connectingGit": "O kargañ...",
-      "noBrowser": "N'eo ket bet digoret ar merdeer"
+      "noBrowser": "N'eo ket bet digoret ar merdeer",
+      "copy": "Eilañ",
+      "copied": "Eilet",
+      "capture": "▶ Kregiñ gant an enrollañ",
+      "extract": "Tennañ",
+      "go": "Mont"
     },
     "oc": {
       "language": "Cambiar de lenga",
@@ -10862,7 +11487,12 @@
       "compat": "Ajustant lo flume de trabalh de compatibilitat a la branca principala de la garda",
       "updateWorkflow": "Actualizacion del flux de trabalh en nuèch sus la branca principala",
       "addFailed": "Podèt pas ajustar lo flux de trabalh a la branca principala.",
-      "runFailed": "GitHub refusa l'exécution web sus la branca principala."
+      "runFailed": "GitHub refusa l'exécution web sus la branca principala.",
+      "copy": "Còpia",
+      "copied": "Copiat",
+      "capture": "▶ Començatz l'enregistrament",
+      "extract": "Extraccion",
+      "go": "Anatz"
     },
     "fo": {
       "language": "Broyt mál",
@@ -10943,7 +11573,12 @@
       "compat": "At leggja saman arbeiðsgongdina til høvuðsgreinina á gavnini",
       "updateWorkflow": "Uppdatering av arbeiðsgongdini í Cloud á høvuðsgreininum",
       "addFailed": "Eg kundi ikki leggja arbeiðsgongdina til høvuðsgreinina.",
-      "runFailed": "GitHub hevur avvíst at brúka heimasíðuna á høvuðsdeildini."
+      "runFailed": "GitHub hevur avvíst at brúka heimasíðuna á høvuðsdeildini.",
+      "copy": "Avrit",
+      "copied": "Avritað",
+      "capture": "▶ Byrja at taka upp",
+      "extract": "Útvinning",
+      "go": "Far"
     },
     "to": {
       "language": "Liliu lea",
@@ -10981,7 +11616,12 @@
       "readyStart": "Mateuteu",
       "webReady": "Web · Mateuteu",
       "connectingGit": "Uta...",
-      "noBrowser": "Naʻe ʻikai ke fakaava ʻa e browser ."
+      "noBrowser": "Naʻe ʻikai ke fakaava ʻa e browser .",
+      "copy": "Kopi",
+      "copied": "Kuo hiki tatau",
+      "capture": "▶ Kamata lekooti .",
+      "extract": "Toʻo",
+      "go": "Alu"
     },
     "ace": {
       "language": "Neu ubah basa",
@@ -11062,7 +11702,12 @@
       "compat": "Meukambi aliran kerja kompatibilitas bak cabang utama garpu",
       "updateWorkflow": "Peuneutrang aliran kerja Awan bak cabang utama",
       "addFailed": "Hana jeut keu tapeugalak proses kerja keu cabang utama.",
-      "runFailed": "GitHub geutulak peumeurintahan web di cabang utama."
+      "runFailed": "GitHub geutulak peumeurintahan web di cabang utama.",
+      "copy": "Salin",
+      "copied": "Geusalen",
+      "capture": "▶ Mulai rekaman .",
+      "extract": "Ekstraksi",
+      "go": "Jak"
     },
     "ach": {
       "language": "Lok leb",
@@ -11100,7 +11745,12 @@
       "readyStart": "Tye atera",
       "webReady": "Web · Tye atera",
       "connectingGit": "Tye ka keto...",
-      "noBrowser": "Gin ma ki lwongo ni browser ni pe oyabe"
+      "noBrowser": "Gin ma ki lwongo ni browser ni pe oyabe",
+      "copy": "Kwany",
+      "copied": "Ki kwanyo",
+      "capture": "▶ Yab mako wer",
+      "extract": "Kwanyo",
+      "go": "Cet"
     },
     "ban": {
       "language": "Uwah basa",
@@ -11181,7 +11831,12 @@
       "compat": "Nambah aliran kerja kompatibilitas ring cabang utama garpu",
       "updateWorkflow": "Ngamecikang alur kerja Cloud ring cabang utama",
       "addFailed": "Nénten prasida ngeranjing workflow ring cabang utama.",
-      "runFailed": "GitHub nampik web sané mamargi ring cabang utama."
+      "runFailed": "GitHub nampik web sané mamargi ring cabang utama.",
+      "copy": "Salin",
+      "copied": "Kasalin",
+      "capture": "▶ Ngawitin ngarekam",
+      "extract": "Ekstraksi",
+      "go": "Mamargi"
     },
     "bem": {
       "language": "Cinjeni ululimi",
@@ -11262,7 +11917,12 @@
       "compat": "Ukubomfya ifyebo ifilanda pa fyo mwingacita pa kuti mulekonka ifyo Baibolo ilanda",
       "updateWorkflow": "Ukupitilisha ukubika amano ku mulimo wa kwibomba mu Cloud pa musambo uukalamba",
       "addFailed": "Tacayangile ukubomfya ifyebo pa kubomfya ishishi.",
-      "runFailed": "GitHub yalikeene ukubomfya intaneti pa musambo uukalamba."
+      "runFailed": "GitHub yalikeene ukubomfya intaneti pa musambo uukalamba.",
+      "copy": "Kopa",
+      "copied": "Icakopwa",
+      "capture": "▶ Ukutendeka ukulemba .",
+      "extract": "Ukufumya",
+      "go": "Kabiyeni"
     },
     "bho": {
       "language": "भाषा बदले के बा",
@@ -11342,7 +12002,12 @@
       "compat": "आपके कांटा के मुख्य शाखा में संगतता कार्यप्रवाह जोड़ल",
       "updateWorkflow": "मुख्य शाखा पर क्लाउड वर्कफ़्लो के अपडेट कइल",
       "addFailed": "मुख्य शाखा में वर्कफ़्लो ना जोड़ल जा सकल.",
-      "runFailed": "GitHub मुख्य शाखा पर वेब रन के अस्वीकार कइलस."
+      "runFailed": "GitHub मुख्य शाखा पर वेब रन के अस्वीकार कइलस.",
+      "copy": "कॉपी कइल जा सकेला",
+      "copied": "नकल कइल गइल बा",
+      "capture": "▶ रिकार्डिंग शुरू कर दीं",
+      "extract": "निकालल जाला",
+      "go": "जाइए"
     },
     "yue": {
       "language": "改語言",
@@ -11423,7 +12088,12 @@
       "compat": "加入兼容性工作流程到叉子的主要分支",
       "updateWorkflow": "更新主分行云工作流程",
       "addFailed": "我無法將工作流程添加到主分行",
-      "runFailed": "GitHub 拒絕將主分行上嘅網頁運行"
+      "runFailed": "GitHub 拒絕將主分行上嘅網頁運行",
+      "copy": "複製",
+      "copied": "複製咗",
+      "capture": "▶ 開始錄音",
+      "extract": "提取",
+      "go": "去"
     },
     "ceb": {
       "language": "Usba ang pinulongan",
@@ -11503,7 +12173,12 @@
       "compat": "Pagdaghan sa workflow sa pagkumpatibilidad sa punoan nga sanga sa imong fork",
       "updateWorkflow": "Pag-update sa pag-andar sa Cloud sa punoan nga sanga",
       "addFailed": "Dili nako madugang ang workflow sa pangunang sanga.",
-      "runFailed": "GitHub milabay sa pagpadagan sa web sa pangunang sanga."
+      "runFailed": "GitHub milabay sa pagpadagan sa web sa pangunang sanga.",
+      "copy": "Kopyaha",
+      "copied": "Gikopya",
+      "capture": "▶ Sugdi ang pagrekord",
+      "extract": "Pagkuha",
+      "go": "Lakaw"
     },
     "cgg": {
       "language": "Hindura orurimi",
@@ -11541,7 +12216,12 @@
       "readyStart": "Oyeteekateekire",
       "webReady": "Web · Oyeteekateekire",
       "connectingGit": "Okutaho...",
-      "noBrowser": "Browser terikwigura"
+      "noBrowser": "Browser terikwigura",
+      "copy": "Kopa",
+      "copied": "Kikopiirwe",
+      "capture": "▶ Tandika okuteera akatambi .",
+      "extract": "Okushohoza",
+      "go": "Gyenda"
     },
     "crh": {
       "language": "Тильни денъиштирмек .",
@@ -11622,7 +12302,12 @@
       "compat": "Şarçavnıñ esas şaatına uyğunluq iş aqını qoşmaq",
       "updateWorkflow": "Ana şube üzerinde Bulut iş aqibetini yañartmaq",
       "addFailed": "İş aqımı esas bölükke qoşula olamadı.",
-      "runFailed": "GitHub esas şubede web çalıştırmasını red etti."
+      "runFailed": "GitHub esas şubede web çalıştırmasını red etti.",
+      "copy": "Кочюрмек .",
+      "copied": "Кочюрильди .",
+      "capture": "▶ Языны башламакъ .",
+      "extract": "Экстракция .",
+      "go": "Бар ."
     },
     "din": {
       "language": "Gɛɛr thoŋ",
@@ -11701,7 +12386,12 @@
       "notRegistered": "File atɔ̈ thïn ku jɔl ya GitHub akëc luɔi ya gätpiny.",
       "updateWorkflow": "Lëu luɔi de Cloud në branch de nhom",
       "addFailed": "Acie lëu ba luɔi bɛ̈ɛ̈i tënë branch de nhom.",
-      "runFailed": "GitHub acï wɛ̈t cï wɛ̈ɛ̈r de wɛ̈r ciin bɛ̈ny bɛ̈n puɔ̈l."
+      "runFailed": "GitHub acï wɛ̈t cï wɛ̈ɛ̈r de wɛ̈r ciin bɛ̈ny bɛ̈n puɔ̈l.",
+      "copy": "Copy",
+      "copied": "Acï guɔ̈p",
+      "capture": "▶ Jɔ̈k ë gɛ̈tgɛ̈t",
+      "extract": "Miɛ̈ibei",
+      "go": "Lɔ"
     },
     "doi": {
       "language": "भाषा बदलो",
@@ -11739,7 +12429,12 @@
       "readyStart": "तैयार हो जाओ",
       "webReady": "Web · तैयार हो जाओ",
       "connectingGit": "लोड हो रहा है...",
-      "noBrowser": "ब्राउज़र नेईं खुल्ली गेआ"
+      "noBrowser": "ब्राउज़र नेईं खुल्ली गेआ",
+      "copy": "नकल करो",
+      "copied": "नकल की गई",
+      "capture": "▶ रिकार्डिंग शुरू करो",
+      "extract": "निष्कर्षण करना",
+      "go": "जाओ"
     },
     "dyu": {
       "language": "Kaan yɛlɛma",
@@ -11820,7 +12515,12 @@
       "compat": "I ka baara kɛcogo ka kan ka kɛ i ka foroko ka baara ye",
       "updateWorkflow": "Ka Cloud ka baara kɛcogo lakunu ka ɲɛsin sangaba ma",
       "addFailed": "Ne ma se ka baara kɛyɔrɔ fara a kan.",
-      "runFailed": "GitHub ye ɛntɛrɛnɛti baara bali ka kɛ yen."
+      "runFailed": "GitHub ye ɛntɛrɛnɛti baara bali ka kɛ yen.",
+      "copy": "Kopi",
+      "copied": "A kopi kɛra",
+      "capture": "▶ A daminɛ k’o sɛbɛri kɛ .",
+      "extract": "Bɔli",
+      "go": "Taga"
     },
     "dz": {
       "language": "སྐད་ཡིག་བསྒྱུར་བཅོས།",
@@ -11901,7 +12601,12 @@
       "compat": "ཁྱོད་ཀྱི་ལྡེ་མིག་གི་གདམ་ཁ་ལུ་ གྲ་སྒྲིག་གི་ལཱ་རྒྱུན་ལམ་འདི་ སྦྱོར་འབད་ནི་",
       "updateWorkflow": "གཞི་རྟེན་ཞལ་ལག་ནང་ལུ་ Cloud ལཱ་གི་ལམ་ལུགས་འདི་ ད་ལྟོའི་བར་ན་ཡང་བཟོ་བཞུན་འབདཝ་ཨིན།",
       "addFailed": "ལས་འགན་རྒྱུན་ལམ་དེ་ གཙོ་རིམ་ཞལ་ལག་ནང་བཙུགས་མ་ཚུགསཔ་",
-      "runFailed": "GitHub གིས་ མང་ཤོས་ཀྱི་ཞལ་ལག་གི་དྲ་ལམ་ལག་ལེན་མ་བཏུབ་པས།"
+      "runFailed": "GitHub གིས་ མང་ཤོས་ཀྱི་ཞལ་ལག་གི་དྲ་ལམ་ལག་ལེན་མ་བཏུབ་པས།",
+      "copy": "འདྲ་བཤུས།",
+      "copied": "འདྲ་བཤུས་འབད་ཡོདཔ།",
+      "capture": "▶ སྒྲ་བཟུང་འགོ་བཙུགས།",
+      "extract": "འདོན་ཐེངས།",
+      "go": "འགྱོ།"
     },
     "fon": {
       "language": "Ðyɔ gbè",
@@ -11982,7 +12687,12 @@
       "compat": "Hwlɛ azɔ̌ sín azɔ̌ ɖó nǔ ɖokpo ɔ kpo mɛ ɖò alɔ ɖaxó towe tɔn mɛ",
       "updateWorkflow": "Hwlɛ azɔ̌ ɖò Cloud ɔ mɛ ɖò alɔxwlɛ̌ taji ɔ jí",
       "addFailed": "Un sixu wlan azɔ̌ ɔ dó alɔxwlɛ̌ taji ɔ mɛ ǎ.",
-      "runFailed": "GitHub gbɛ́ ɖɔ è ní zán wɛbunu ɔ ɖò alɔxwlé ɖaxó ɔ jí."
+      "runFailed": "GitHub gbɛ́ ɖɔ è ní zán wɛbunu ɔ ɖò alɔxwlé ɖaxó ɔ jí.",
+      "copy": "Kpɔ́n",
+      "copied": "È kpɔ́n",
+      "capture": "▶ Bɛ̌ nǔxixo .",
+      "extract": "Nǔ e è ɖè sín mɛ é",
+      "go": "Yi"
     },
     "fur": {
       "language": "Cambiâ lenghe",
@@ -12063,7 +12773,12 @@
       "compat": "Zontâ il flum di lavôr di compatibilitât ae branche principâl de tô forcje",
       "updateWorkflow": "Agjornament dal flum di lavôr dal Cloud su la ramaç principâl",
       "addFailed": "No si podeve meti il flus di lavôr te ramaç principâl.",
-      "runFailed": "GitHub al à respindût la funzion dal web su la ramaç principâl."
+      "runFailed": "GitHub al à respindût la funzion dal web su la ramaç principâl.",
+      "copy": "Copie",
+      "copied": "Copiât",
+      "capture": "▶ Scomencia a regjstrâ",
+      "extract": "Estrazion",
+      "go": "Vai"
     },
     "hmn": {
       "language": "Hloov hom lus",
@@ -12101,7 +12816,12 @@
       "readyStart": "Npaj txhij",
       "webReady": "Web · Npaj txhij",
       "connectingGit": "Loading…",
-      "noBrowser": "Lub browser tsis qhib"
+      "noBrowser": "Lub browser tsis qhib",
+      "copy": "Luam",
+      "copied": "Luam",
+      "capture": "▶ Pib sau",
+      "extract": "Kev rho tawm",
+      "go": "Mus"
     },
     "ilo": {
       "language": "Baliwan ti pagsasao",
@@ -12180,7 +12900,12 @@
       "compat": "Pananginayon iti workflow ti panagkaykaysa iti kangrunaan a sanga ti fork",
       "updateWorkflow": "Panagrang-ay ti panagaramid ti Awan iti kangrunaan a sanga",
       "addFailed": "Saan a naidanon ti workflow iti kangrunaan a sanga.",
-      "runFailed": "Inlaksid ti GitHub ti panagpaandar iti Web iti kangrunaan a sanga."
+      "runFailed": "Inlaksid ti GitHub ti panagpaandar iti Web iti kangrunaan a sanga.",
+      "copy": "Kopiaen",
+      "copied": "Nakopia",
+      "capture": "▶ Rugian ti agrekord",
+      "extract": "Panag-extraction",
+      "go": "Inka"
     },
     "kok": {
       "language": "भास बदलात",
@@ -12218,7 +12943,12 @@
       "readyStart": "तयार",
       "webReady": "Web · तयार",
       "connectingGit": "लोड करप...",
-      "noBrowser": "ब्राउझर उगडलो ना"
+      "noBrowser": "ब्राउझर उगडलो ना",
+      "copy": "प्रत करप",
+      "copied": "प्रत केल्लें",
+      "capture": "▶ रेकॉर्डिंग सुरू करप",
+      "extract": "काडप",
+      "go": "जा"
     },
     "kri": {
       "language": "Chenj langwej",
@@ -12256,7 +12986,12 @@
       "readyStart": "Yu dɔn rɛdi",
       "webReady": "Web · Yu dɔn rɛdi",
       "connectingGit": "We yu de lod...",
-      "noBrowser": "Di brawza nɔ bin opin"
+      "noBrowser": "Di brawza nɔ bin opin",
+      "copy": "Kɔpi",
+      "copied": "Dɛn bin kɔpi am",
+      "capture": "▶ Start fɔ rikodɔm",
+      "extract": "Fɔ pul di tin dɛn we dɛn de du",
+      "go": "Go"
     },
     "lij": {
       "language": "Cangiâ a lengua",
@@ -12336,7 +13071,12 @@
       "compat": "Aggiungendo o flûxo de travaggio de compatibilitæ à-a branca primma do teu forco",
       "updateWorkflow": "A aggiornâ o flûxo de travaggio in cloud inta branca principale",
       "addFailed": "No se peu aggiungî o flûxo de travaggio a-a branca principale.",
-      "runFailed": "GitHub o l'à respinto a scorrente web do ramo primmo."
+      "runFailed": "GitHub o l'à respinto a scorrente web do ramo primmo.",
+      "copy": "Copia",
+      "copied": "Copiou",
+      "capture": "▶ Commensâ a registraçion .",
+      "extract": "Estraçion",
+      "go": "Va"
     },
     "lmo": {
       "language": "Cambia lengua",
@@ -12414,7 +13154,12 @@
       "compat": "Addizion del fluss de lavor de compatibilità al ramo principàl del furch",
       "updateWorkflow": "Agradèzz del flusso de lavoro Cloud in la branca principala",
       "addFailed": "L'ha minga poduu aggiunger el flusso de lavoro a la branca principala.",
-      "runFailed": "GitHub l'ha respins l'operatività del web in de la branca principala."
+      "runFailed": "GitHub l'ha respins l'operatività del web in de la branca principala.",
+      "copy": "Copia",
+      "copied": "Copià",
+      "capture": "▶ Inizia la registraziun",
+      "extract": "Estraziun",
+      "go": "Va"
     },
     "luo": {
       "language": "Loki dhok",
@@ -12495,7 +13240,12 @@
       "compat": "Medone fuoni mar tich mar luwore gi fuoni maduong' mar fuoni",
       "updateWorkflow": "Duoko chenro mar tich e bwo pol polono e bad ofis maduong '",
       "addFailed": "Ne ok anyal medo yo mar tich e bad ofis maduong'.",
-      "runFailed": "GitHub ne otamore tiyo gi webno e bad ofis maduong'."
+      "runFailed": "GitHub ne otamore tiyo gi webno e bad ofis maduong'.",
+      "copy": "Kopi",
+      "copied": "Kopi",
+      "capture": "▶ Chak mako weche",
+      "extract": "Goyo",
+      "go": "Dhi"
     },
     "mai": {
       "language": "भाषा बदलें",
@@ -12575,7 +13325,12 @@
       "compat": "अहाँक फोर्कक मुख्य शाखामे संगतता कार्यप्रवाह जोड़ल",
       "updateWorkflow": "मुख्य शाखा पर क्लाउड वर्कफ़्लो अपडेट",
       "addFailed": "मुख्य शाखामे कार्यप्रवाह जोड़ल नहि सकल।",
-      "runFailed": "GitHub मुख्य शाखा पर वेब रन अस्वीकार केलक।"
+      "runFailed": "GitHub मुख्य शाखा पर वेब रन अस्वीकार केलक।",
+      "copy": "प्रतिलिपि",
+      "copied": "प्रतिलिपि कयल गेल",
+      "capture": "▶ रिकॉर्डिंग शुरू करू",
+      "extract": "निष्कर्षण",
+      "go": "जाउ"
     },
     "min": {
       "language": "Ganti bahaso",
@@ -12656,7 +13411,12 @@
       "compat": "Manambahkan parubahan pagawean kasaluyuan ka cabang utamo garpu",
       "updateWorkflow": "Membaharui alur karajo awan di cabang utamo",
       "addFailed": "Indak dapek manambahkan alur karajo ka cabang utamo.",
-      "runFailed": "GitHub indak malakukan pajalan web di cabang utamo."
+      "runFailed": "GitHub indak malakukan pajalan web di cabang utamo.",
+      "copy": "Salin",
+      "copied": "Disalin",
+      "capture": "▶ Mulailah marekam",
+      "extract": "Ekstraksi",
+      "go": "Pai"
     },
     "lus": {
       "language": "Ṭawng thlak danglam rawh",
@@ -12736,7 +13496,12 @@
       "compat": "I fork branch-ah Compatibility workflow tih belh",
       "updateWorkflow": "Main branch-a Cloud workflow update",
       "addFailed": "Hmunpui rama hna thawhna chu a belh theih loh.",
-      "runFailed": "GitHub chuan a hnai ber branch-a web run chu a hnawl ta a."
+      "runFailed": "GitHub chuan a hnai ber branch-a web run chu a hnawl ta a.",
+      "copy": "Copy rawh",
+      "copied": "Copy a ni tawh",
+      "capture": "▶ Recording tan rawh",
+      "extract": "Extraction tihchhuah a ni",
+      "go": "Kal rawh"
     },
     "nso": {
       "language": "Fetoša polelo",
@@ -12817,7 +13582,12 @@
       "compat": "Go oketša thulaganyo ya go šoma ya go swana le ya foroko ya gago go lekala la gago la ka sehloohong",
       "updateWorkflow": "Go mpshafatša modikologo wa mošomo wa Cloud mo lekaleng la ka sehloohong",
       "addFailed": "Ga se ka kgona go oketša thulaganyo ya mošomo lekaleng le legolo.",
-      "runFailed": "GitHub e ile ya gana go diriša webo lekaleng le legolo."
+      "runFailed": "GitHub e ile ya gana go diriša webo lekaleng le legolo.",
+      "copy": "Khopiša",
+      "copied": "E kopišitšwe",
+      "capture": "▶ Thoma go rekota",
+      "extract": "Go ntšhwa",
+      "go": "Eya"
     },
     "rom": {
       "language": "Paruv i ćhib",
@@ -12855,7 +13625,12 @@
       "readyStart": "Gata",
       "webReady": "Web · Gata",
       "connectingGit": "Te ćhivel pes…",
-      "noBrowser": "O browser na putardas pes"
+      "noBrowser": "O browser na putardas pes",
+      "copy": "Kopia",
+      "copied": "Kopirime",
+      "capture": "▶ Te kezdis te xramosares",
+      "extract": "Extrakcia",
+      "go": "Dža"
     },
     "sat": {
       "language": "ᱯᱟᱹᱨᱥᱤ ᱵᱚᱫᱚᱞ ᱢᱮ",
@@ -12935,7 +13710,12 @@
       "compat": "ᱟᱢᱟᱜ ᱯᱷᱚᱨᱠ ᱨᱮᱱᱟᱜ ᱢᱩᱬ ᱵᱷᱟᱜᱽ ᱨᱮ ᱥᱚᱢᱟᱱ ᱠᱟᱹᱢᱤ ᱦᱚᱨᱟ ᱮᱢ ᱠᱟᱛᱮ",
       "updateWorkflow": "ᱢᱩᱬ ᱵᱷᱟᱜᱽ ᱨᱮ Cloud ᱠᱟᱹᱢᱤ ᱯᱚᱨᱚᱵᱽ ᱱᱟᱣᱟᱭᱮᱱᱟ",
       "addFailed": "ᱢᱩᱬ ᱵᱷᱟᱜᱽ ᱨᱮ ᱠᱟᱹᱢᱤ ᱡᱚᱡᱚᱱᱟ ᱵᱟᱭ ᱮᱢ ᱫᱟᱲᱮᱭᱟᱜᱼᱟ ᱾",
-      "runFailed": "ᱜᱤᱛ ᱦᱟᱵᱽ ᱫᱚ ᱢᱩᱬ ᱵᱷᱟᱜᱽ ᱨᱮ ᱣᱮᱵᱽ ᱨᱟᱱᱤ ᱫᱚ ᱵᱟᱹᱱᱩᱜᱼᱟ ᱾ · GitHub"
+      "runFailed": "ᱜᱤᱛ ᱦᱟᱵᱽ ᱫᱚ ᱢᱩᱬ ᱵᱷᱟᱜᱽ ᱨᱮ ᱣᱮᱵᱽ ᱨᱟᱱᱤ ᱫᱚ ᱵᱟᱹᱱᱩᱜᱼᱟ ᱾ · GitHub",
+      "copy": "ᱱᱚᱠᱚᱞ ᱢᱮ",
+      "copied": "ᱱᱚᱠᱚᱞ ᱦᱩᱭ ᱟᱠᱟᱱᱟ",
+      "capture": "ᱨᱮᱠᱚᱨᱰᱤᱝ ᱮᱦᱚᱵ ᱢᱮ",
+      "extract": "ᱚᱰᱚᱠ",
+      "go": "ᱥᱮᱱᱚᱜ ᱢᱮ"
     },
     "scn": {
       "language": "Cancia lingua",
@@ -13016,7 +13796,12 @@
       "compat": "Aggiungendu u flussu di travagliu di cumpatibilità à a branca principale di a furca",
       "updateWorkflow": "Aghjurnamentu di u flussu di travagliu di u Cloud in a filiali principali",
       "addFailed": "Non putissi aggiungiri lu flussu di travagghiu a la filiali principali.",
-      "runFailed": "GitHub hà rifiutatu l'eserciziu web nantu à a filiali principali."
+      "runFailed": "GitHub hà rifiutatu l'eserciziu web nantu à a filiali principali.",
+      "copy": "Copia",
+      "copied": "Cupiatu",
+      "capture": "▶ Accuminciari la riggistrazzioni",
+      "extract": "Estrazzioni",
+      "go": "Vai"
     },
     "szl": {
       "language": "Zmiyń jynzyk",
@@ -13097,7 +13882,12 @@
       "compat": "Dodawanie przepływu roboty kōmpatibności do głōwnyj gałęzi gałka",
       "updateWorkflow": "Aktualniŏ przepływu roboty w chmurze na głōwnym ôbrōnie",
       "addFailed": "Niy mogłech dodać przepływu roboty do głōwnyj ôddziału.",
-      "runFailed": "GitHub ôdciepōł web na głōwnym ôbrōnie."
+      "runFailed": "GitHub ôdciepōł web na głōwnym ôbrōnie.",
+      "copy": "Kopiuj",
+      "copied": "Skopiowane",
+      "capture": "▶ Zacznij nagrowanie",
+      "extract": "Ekstrakcyjo",
+      "go": "Idź"
     },
     "tet": {
       "language": "Troka lian",
@@ -13135,7 +13925,12 @@
       "readyStart": "Prontu",
       "webReady": "Web · Prontu",
       "connectingGit": "Loading...",
-      "noBrowser": "Browser la loke"
+      "noBrowser": "Browser la loke",
+      "copy": "Kopia",
+      "copied": "Kopia",
+      "capture": "▶ Hahú grava",
+      "extract": "Estrasaun",
+      "go": "Ba"
     },
     "tiv": {
       "language": "Gema zwa",
@@ -13172,7 +13967,12 @@
       "readyStart": "Wa iyol",
       "webReady": "Web · Wa iyol",
       "connectingGit": "U wan...",
-      "noBrowser": "Browser la bugh ga ."
+      "noBrowser": "Browser la bugh ga .",
+      "copy": "Kopi .",
+      "copied": "I kôpi",
+      "capture": "▶ Hii u eren kwaghôron .",
+      "extract": "U dughun kwagh kera",
+      "go": "Za ."
     },
     "tum": {
       "language": "Sinthani chiyowoyero",
@@ -13252,7 +14052,12 @@
       "compat": "Kuwonjezera ntchito yogwirizana ku nthambi yaikulu ya fork",
       "updateWorkflow": "Kusintha ndondomeko ya Cloud pa nthambi yikuru",
       "addFailed": "Ŵakaleka kusazgirako ndondomeko ya ntchito ku ofesi yikuru.",
-      "runFailed": "GitHub yikakana ntchito ya pa webusayiti ya pa chigaŵa chikuru."
+      "runFailed": "GitHub yikakana ntchito ya pa webusayiti ya pa chigaŵa chikuru.",
+      "copy": "Kopa",
+      "copied": "Kukopera",
+      "capture": "▶ Yambani kujambura .",
+      "extract": "Kufumiska",
+      "go": "Lutani"
     },
     "vec": {
       "language": "Canbia łengua",
@@ -13332,7 +14137,12 @@
       "compat": "Aggiungendo el flusso de lavoro de compatibilità al ramo principale de ła forca",
       "updateWorkflow": "Aggiornare el flusso de lavoro Cloud inte ła branca prinsipałe",
       "addFailed": "No xe stà podesto inserir el flusso de lavoro al ramo principale.",
-      "runFailed": "GitHub ga respinto la corsa web de ła branca prinsipałe."
+      "runFailed": "GitHub ga respinto la corsa web de ła branca prinsipałe.",
+      "copy": "Copia",
+      "copied": "Copià",
+      "capture": "▶ Scominsia a registrar",
+      "extract": "Estrasion",
+      "go": "Va"
     },
     "sah": {
       "language": "Тылы уларыт",
@@ -13370,7 +14180,12 @@
       "readyStart": "Бэлэм",
       "webReady": "Web · Бэлэм",
       "connectingGit": "Загрузка...",
-      "noBrowser": "Браузер арыллыбата"
+      "noBrowser": "Браузер арыллыбата",
+      "copy": "Копия",
+      "copied": "Копированнай",
+      "capture": "▶ Суруйууну саҕалаа",
+      "extract": "Добыча",
+      "go": "Бар"
     }
   }
 }

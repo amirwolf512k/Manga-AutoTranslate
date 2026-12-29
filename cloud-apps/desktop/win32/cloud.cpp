@@ -41,6 +41,27 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int){
                     if(FAILED(res)||!ctrl){PostQuitMessage(1);return E_FAIL;}
                     control=ctrl;resize(h);
                     ComPtr<ICoreWebView2> web;ctrl->get_CoreWebView2(&web);
+                    EventRegistrationToken token={};
+                    web->add_NewWindowRequested(Callback<ICoreWebView2NewWindowRequestedEventHandler>(
+                        [h](ICoreWebView2*,ICoreWebView2NewWindowRequestedEventArgs* args)->HRESULT{
+                            BOOL user=FALSE;
+                            args->get_IsUserInitiated(&user);
+                            LPWSTR raw=nullptr;
+                            args->get_Uri(&raw);
+                            constexpr auto device=L"https://github.com/login/device";
+                            bool approved=user && raw && wcscmp(raw,device)==0;
+                            CoTaskMemFree(raw);
+                            if(approved){
+                                SHELLEXECUTEINFOW info={};
+                                info.cbSize=sizeof(info);
+                                info.fMask=SEE_MASK_NOASYNC|SEE_MASK_FLAG_NO_UI;
+                                info.hwnd=h;info.lpVerb=L"open";info.lpFile=device;
+                                info.nShow=SW_SHOWNORMAL;
+                                // On association failure let WebView2 open its own window.
+                                if(ShellExecuteExW(&info))args->put_Handled(TRUE);
+                            }
+                            return S_OK;
+                        }).Get(),&token);
                     Reader::attach(h,web.Get(),target);
                     return web->Navigate(target.c_str());
                 }).Get());
