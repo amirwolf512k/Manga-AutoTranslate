@@ -159,6 +159,7 @@ async function sourceMetadata(req, catalog, read) {
         if(!href||!/(?:mangas?|manhwa|manhua|series?|seri|title|comics?|webtoons?|novel|read|komik|obras?|truyen(?:-tranh)?|books?|detail)\/[^/]+/i.test(href)||/\/(chapter|episode|reader)|-chapter-\d/i.test(href))continue;
         let box=a.closest('article,.bsx,.page-item-detail,.manga-item,.comic-card,.c-tabs-item__content,.uta,li')||a.parentElement;
         if(host==='mangapill.com'&&latest){
+          if(!/^\/manga\/\d+\//.test(new URL(href).pathname))continue;
           if(!box.querySelector('img')&&box.parentElement?.querySelector('a[href*="/chapters/"] img'))box=box.parentElement;
         }
         const img=a.querySelector('img')||box?.querySelector('img');

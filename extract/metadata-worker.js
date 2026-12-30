@@ -1,7 +1,8 @@
 // Only the built-in adapters below may read through the extension. Never
 // accept destinations supplied by an online extension index or a WebView.
 const hosts = new Set(['api.mangadex.org', 'mangadex.org', 'mangapill.com', 'comix.li',
-  'mangafire.to', 'weebcentral.com', 'asurascans.com', 'xcomic.me', 'www.mgeko.cc'])
+  'mangafire.to', 'weebcentral.com', 'asurascans.com', 'xcomic.me', 'www.mgeko.cc',
+  '1manga.co', 'achymanga.online', 'aethonwebcomics.com'])
 let active = 0
 
 async function readMetadata(raw) {
@@ -13,6 +14,7 @@ async function readMetadata(raw) {
   const timer = setTimeout(() => controller.abort(), 15000)
   try {
     const r = await fetch(u.href, {
+      headers:u.hostname==='weebcentral.com'?{'HX-Request':'true'}:{},
       credentials:'omit', referrerPolicy:'no-referrer', redirect:'error', cache:'no-cache',
       signal:controller.signal
     })
@@ -32,7 +34,15 @@ async function readMetadata(raw) {
   }
 }
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (msg?.type !== 'MT_METADATA' || sender.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0) return
+  if (sender.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0) return
+  if (msg?.type === 'MT_CONNECT_DEVICE') {
+    if (!sender.documentId || !sender.url?.startsWith('https://')) return
+    chrome.scripting.executeScript({
+      target:{tabId:sender.tab.id,documentIds:[sender.documentId]}, files:['source-parser.js','metadata.js']
+    }).then(results=>reply(results[0]?.result===true),()=>reply(false))
+    return true
+  }
+  if (msg?.type !== 'MT_METADATA') return
   readMetadata(msg.url).then(reply, () => reply({}))
   return true
 })

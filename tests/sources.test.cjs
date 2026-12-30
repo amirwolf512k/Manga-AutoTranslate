@@ -79,7 +79,7 @@ test('Cloud keeps local results and retries missing entries through the main eng
   await state.apiOnce({op:'browse',source})
   state.cloudBrowse=async()=>{throw Error('offline')}
   await state.apiOnce({op:'browse',source})
-  assert.deepEqual(calls,['server','server'])
+  assert.deepEqual(calls,['server','device','server'])
 })
 test('a failed local lookup cannot trigger unapproved, background or stale server reads',async()=>{
   for(const options of [{browseMode:'device'},{browsing:false},{op:'brief'},{cancel:true}]){
@@ -197,4 +197,65 @@ test('extension reads only supported public HTTPS hosts and omits credentials',a
   assert.equal(calls[0][1].credentials,'omit')
   assert.equal(calls[0][1].redirect,'error')
   assert.ok(file('extract/source-parser.js').toString().includes(parser))
+})
+
+test('device mode never forwards metadata or failed covers, and still sends downloads',async()=>{
+  const {state,calls}=routing({browseMode:'device',shellOrigin:'http://127.0.0.1:8137',
+    cloudBrowse:async()=>{throw Error('offline')}})
+  for(const op of ['catalog','browse','cover','brief','chapters']){
+    await assert.rejects(state.apiOnce({source,op}))
+  }
+  state.browseMode='auto'
+  await assert.rejects(state.apiOnce({source,op:'cover'}))
+  assert.equal(calls.includes('server'),false)
+  await state.apiOnce({source,op:'batch'})
+  assert.equal(calls.filter(x=>x==='server').length,1)
+})
+
+test('the extension connects only to the requesting translator document',async()=>{
+  let listener
+  const runtime={id:'reader',onMessage:{addListener:fn=>{listener=fn}}}
+  const injections=[]
+  const scripting={executeScript:async opts=>{injections.push(opts);return [{result:true}]}}
+  vm.runInNewContext(file('extract/metadata-worker.js').toString(),{chrome:{runtime,scripting}})
+  const msg={type:'MT_CONNECT_DEVICE'}
+  const sender={id:'reader',frameId:0,tab:{id:123},documentId:'alpha',url:'https://demo.example/'}
+  for(const bad of [{documentId:null},{frameId:1},{id:'other'},{url:'http://demo.example'}]){
+    assert.equal(listener(msg,{...sender,...bad},()=>assert.fail()),undefined)
+  }
+  assert.equal(await new Promise(resolve=>listener(msg,sender,resolve)),true)
+  assert.equal(injections.length,1)
+  assert.equal(injections[0].target.tabId,123)
+  assert.deepEqual([...injections[0].target.documentIds],['alpha'])
+})
+
+test('Cloud reconnects after a missed hello and invalidates browser-only cache on late reply',async()=>{
+  const ui=file('manga_app.py').toString()
+  const js=ui.slice(ui.indexOf('var shellOrigin='),ui.indexOf('function cloudBrowse('))
+  let listener,retry,expire,renders=0
+  const messages=[]
+  const parent={postMessage:d=>messages.push(d.type)}
+  const ctx={
+    native:false,window:{parent,addEventListener:(_,fn)=>listener=fn},
+    mount:{addEventListener(){}},location:{hostname:'demo.gradio.live'},
+    store:(name,fallback)=>name==='mtSourceMode'?'server':fallback,
+    setInterval:fn=>{retry=fn},setTimeout:fn=>{expire=fn},clearTimeout(){},clearInterval(){},
+    memo:{old:true},bookRetry:new Map(),dlg:{open:true},busy:false,pendingRoute:'',
+    route:()=>renders++
+  }
+  vm.runInNewContext(js,ctx)
+  assert.equal(ctx.browseMode,'device')
+  retry()
+  assert.deepEqual(messages,['mtSourceHello','mtSourceHello'])
+  expire()
+  await ctx.shellReady
+  const reply={source:parent,origin:'http://127.0.0.1:8080',data:{type:'mtSourceHost',allowed:true}}
+  listener({...reply,origin:'https://unrelated.example'})
+  listener({...reply,source:{}})
+  assert.equal(ctx.shellOrigin,'')
+  listener(reply)
+  listener(reply)
+  assert.equal(ctx.shellOrigin,reply.origin)
+  assert.equal(ctx.memo.old,undefined)
+  assert.equal(renders,1)
 })

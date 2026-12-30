@@ -45,7 +45,7 @@ jobs:
           # Upgrade only the exact previous Sources UI, never a customized UI.
           import re, hashlib, zlib, base64
           ui = re.search(r'_MT_SOURCE_JS\s*=\s*r"""(.*?)"""', source, re.S)
-          if ui and hashlib.sha256(ui[1].encode()).hexdigest() == "bed0ea2157962a53252db25314dee4d6141b322d1def79344d720cfadfc9af7a":
+          if ui and hashlib.sha256(ui[1].encode()).hexdigest() in ("bed0ea2157962a53252db25314dee4d6141b322d1def79344d720cfadfc9af7a", "cc18952f90e74370b57fe481623153855e43c6f4e8b3d26b923828b5c4126893"):
               source = source[:ui.start(1)] + zlib.decompress(base64.b64decode("__COMPAT_UI__")).decode() + source[ui.end(1):]
           source = source.replace('parent.__mangaCloseReader()','window.__mangaCloseReader()')
           source = source.replace('parent.__mangaOvFsGesture','window.__mangaOvFsGesture')

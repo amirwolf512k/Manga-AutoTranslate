@@ -1,4 +1,4 @@
-// Injected in the isolated world by a popup click, for this document only.
+// Injected in the isolated world after explicit approval, for this document only.
 // The translator receives parsed public metadata, never a cross-origin response.
 ;(() => {
   const mount = document.getElementById('mt_source_mount')
@@ -21,7 +21,7 @@
       if (!row || JSON.stringify(req).length > 8192) throw Error()
       if (req.op !== 'browse') {
         const u = new URL(req.manga_url)
-        if (!/^\/(?:mangas?|comics?|title|series|manhwa|webtoon)\//i.test(u.pathname) || u.search) throw Error()
+        if (!/^\/(?:mangas?|comics?|title|series|manhwa|webtoons?|webcomics?)\//i.test(u.pathname) || u.search) throw Error()
       }
       const result = await sourceMetadata(req, [row], async url => {
         if (!active) throw Error()

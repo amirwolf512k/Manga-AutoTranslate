@@ -94,6 +94,7 @@ main,.row button,#updates .line>div{min-width:0;overflow-wrap:anywhere}
 <div class="muted" id="trust" hidden>
 <span data-i18n="trust">Only trust your own site. It will have access to your bookmarks, settings and translation API keys.</span>
 <bdi dir="ltr" id="trustHost" style="display:block;overflow-wrap:anywhere;color:#fff"></bdi>
+<label style="display:block;margin:10px 0"><input type="checkbox" id="allowSources" checked> <span id="sourcesLabel">Use this device for public chapter and title lists</span></label>
 <div class="row"><button id="accept" data-i18n="accept">Trust and load</button><button id="skip" data-i18n="skip">Open without sharing data</button></div>
 </div>
 <div id="urlError" role="alert"></div>
@@ -148,6 +149,7 @@ async function setLanguage(code=''){
   language=result.code;
   messages=result.messages;
   picker.value=language;
+  $('sourcesLabel').textContent=({fa:'دریافت فهرست عمومی آثار و فصل‌ها با اینترنت این دستگاه',ar:'جلب قوائم الأعمال والفصول العامة عبر هذا الجهاز',ja:'この端末で公開作品と話の一覧を取得',zh:'使用此设备获取公开作品和章节列表',ko:'이 기기에서 공개 작품 및 회차 목록 가져오기'})[language]||'Use this device for public chapter and title lists';
   document.documentElement.lang=language;
   document.documentElement.dir=options.find(item=>item.code===language).dir;
   picker.title=t('language');
@@ -204,6 +206,13 @@ $('home').onclick=async()=>{
  if(active===DIRECT){frame?.remove();frame=null;manual=null;active=-1}
 };
 $('resume').onclick=()=>showFrame();
+let offeredLink='';
+window.cloudOfferLink=link=>{
+ if(!statusData){offeredLink=link;return}
+ $('webUrl').value=link;
+ $('openUrl').click();
+ $('trust').scrollIntoView({block:'center'});
+};
 $('openUrl').onclick=()=>{
  invalidLink('');
  let url;
@@ -218,7 +227,7 @@ $('openUrl').onclick=()=>{
  const open=share=>{
  $('trust').hidden=true;
  const proof=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
- manual={URL:url.origin,Proof:proof,share};
+ manual={URL:url.origin,Proof:proof,share,sources:$('allowSources').checked};
  auto=-1;warn('');showFrame(DIRECT,url.href);
  };
  $('accept').onclick=()=>open(true);
@@ -296,6 +305,7 @@ async function refresh(){
  if(loading)return;loading=true;
  try{
   statusData=await api('status');
+  if(offeredLink){window.cloudOfferLink(offeredLink);offeredLink=''}
   if(!window.initialized){window.initialized=true;slot=Math.max(0,statusData.slots.findIndex(s=>s.Name||s.Busy))}
   render()
  }catch{warn('disconnected')}finally{loading=false}
@@ -347,14 +357,14 @@ addEventListener('message',async e=>{
  const info={Slot:direct?0:active,URL:e.origin};
  try{
   if(d.type==='mtSourceHello'){
-   e.source.postMessage({type:'mtSourceHost',allowed:!direct||dest.share},e.origin);
+   e.source.postMessage({type:'mtSourceHost',allowed:!direct||dest.sources},e.origin);
    return
   }
   if(d.type==='mtSourceQuery'){
    const port=e.ports[0],req=d.request;
    if(!port)return;
    try{
-    if((direct&&!dest.share)||!req||!['catalog','chapters','brief','browse','cover'].includes(req.op))throw Error();
+    if((direct&&!dest.sources)||!req||!['catalog','chapters','brief','browse','cover'].includes(req.op))throw Error();
     const result=await sourceMetadata(req,localSources,(URL,Source)=>{
      if(currentEndpoint()?.Proof!==dest.Proof||e.source!==frame?.contentWindow)throw Error();
      return api('sourceRead',{URL,Source})

@@ -65,7 +65,37 @@
     addEventListener('pagehide', flush)
     document.addEventListener('visibilitychange', flush)
   }
+  function attachSources(mount) {
+    mount.setAttribute('data-mt-local-available', '1')
+    mount.dispatchEvent(new Event('mtLocalChange'))
+    // An isolated-world click plus a browser confirmation, scoped to this document.
+    // No storage permission or profile import is involved in this connection.
+    let connecting = false
+    document.addEventListener('click', async e => {
+      if (!e.isTrusted || connecting || globalThis.mtStopMetadata || !mount.isConnected) return
+      const button = mount.shadowRoot?.getElementById('mtConnectDevice')
+      if (!button || !e.composedPath().includes(button)) return
+      const ask = document.documentElement.lang === 'fa'
+        ? 'دریافت فهرست عمومی آثار و فصل‌ها با اینترنت این دستگاه برای این صفحه فعال شود؟'
+        : 'Allow this page to load public title and chapter lists using your device?'
+      if (!confirm(ask + '\n' + origin)) return
+      connecting = true
+      try {
+        const ok = await chrome.runtime.sendMessage({type:'MT_CONNECT_DEVICE'})
+        if (!ok) throw Error()
+      } catch {
+        button.textContent = document.documentElement.lang === 'fa' ? 'تلاش دوباره' : 'Retry'
+      } finally { connecting = false }
+    }, true)
+  }
+  let attached = false
   function detect() {
+    // Gradio may not mount the API key field for free providers.
+    const mount = document.getElementById('mt_source_mount')
+    if (!attached && mount && document.getElementById('manga_inp_path')) {
+      attached = true
+      attachSources(mount)
+    }
     if (!isTranslator()) return
     observer.disconnect()
     connect().catch(() => {})

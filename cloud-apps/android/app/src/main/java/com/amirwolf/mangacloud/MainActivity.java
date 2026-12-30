@@ -34,6 +34,21 @@ public class MainActivity extends Activity {
         web.getSettings().setAllowContentAccess(false);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web,true);
         web.setWebViewClient(new WebViewClient(){
+            @Override public void onPageFinished(WebView w,String url){
+                // Prefill only the local link prompt. Never auto-trust a deep link.
+                if(home==null || !home.equals(w.getUrl()))return;
+                Intent start=getIntent();
+                Uri uri=start.getData();
+                if(!Intent.ACTION_VIEW.equals(start.getAction()) || uri==null || !uri.isHierarchical()
+                    || !"mangacloud".equals(uri.getScheme()) || !"sources".equals(uri.getHost())
+                    || !"/open".equals(uri.getPath()))return;
+                String raw=uri.getQueryParameter("url");
+                if(raw==null || raw.length()>2048 || !raw.startsWith("https://"))return;
+                Uri dest=Uri.parse(raw);
+                if(dest.getHost()==null || dest.getUserInfo()!=null || dest.getQuery()!=null || dest.getFragment()!=null)return;
+                start.setData(null);
+                w.evaluateJavascript("window.cloudOfferLink("+JSONObject.quote(raw)+")",null);
+            }
             public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){
                 if(!r.isForMainFrame())return false;
                 Uri uri=r.getUrl();

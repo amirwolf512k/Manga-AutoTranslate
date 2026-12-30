@@ -93,3 +93,29 @@ test('Cloud sends selected HTTPS image links in reading order only after consent
   assert.equal(sent[0][0].proof,dest.Proof)
   assert.equal(actions.at(-1),'close')
 })
+
+test('local source access is independent of sharing the Cloud profile and bound to the frame',async()=>{
+  const sent=[],reads=[]
+  const dest={URL:'https://demo.gradio.live',Proof:'key',share:false,sources:true}
+  const frame={contentWindow:{postMessage:(data,origin)=>sent.push([data,origin])}}
+  let receive
+  const ctx={window:{},URL,frame,DIRECT:-2,active:-2,localSources:[],currentEndpoint:()=>dest,
+    addEventListener:(type,fn)=>{if(type==='message')receive=fn},
+    api:async op=>{reads.push(op);return '[]'},
+    sourceMetadata:async(req,rows,read)=>{await read('https://mangadex.org/','id');return {cards:[{}]}}}
+  vm.runInNewContext(script,ctx)
+  const replies=[]
+  const send=(data,origin=dest.URL)=>receive({source:frame.contentWindow,origin,data,ports:[{
+    postMessage:result=>replies.push(result.ok),close(){}
+  }]})
+  const request={type:'mtSourceQuery',request:{op:'browse'}}
+  await send({type:'mtSourceHello'})
+  assert.equal(sent[0][0].allowed,true)
+  await send(request,'https://different.example')
+  await send(request)
+  dest.share=true
+  dest.sources=false
+  await send(request)
+  assert.deepEqual(reads,['sourceRead'])
+  assert.deepEqual(replies,[true,false])
+})
