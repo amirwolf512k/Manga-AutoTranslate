@@ -61,10 +61,19 @@ func (a *account) call(ctx context.Context, out any, args ...string) error {
 		var ex *exec.ExitError
 		if errors.As(err, &ex) {
 			msg := string(ex.Stderr)
+			// gh api may put the GitHub error body on stdout. Never display
+			// the raw response (which can contain session data).
+			detail := strings.ToLower(msg + "\n" + string(data))
 			switch {
+			case strings.Contains(detail, "scale of github actions usage"),
+				strings.Contains(detail, "workflows are not currently being run on this fork"):
+				return actionsLimited
+			case strings.Contains(msg, "HTTP 429"), strings.Contains(detail, "rate limit exceeded"),
+				strings.Contains(detail, "secondary rate limit"):
+				return rateLimited
 			case strings.Contains(msg, "HTTP 404"):
 				return missing
-			case strings.Contains(msg, "HTTP 403"), strings.Contains(msg, "HTTP 429"):
+			case strings.Contains(msg, "HTTP 403"):
 				return access
 			case strings.Contains(msg, "HTTP 409"):
 				return conflict
@@ -234,7 +243,7 @@ func decodeEndpoint(key *rsa.PrivateKey, encrypted []byte) (endpoint, error) {
 	raw, err := rsa.DecryptOAEP(sha256.New(), rand.Reader, key, encrypted, nil)
 	var e endpoint
 	now := time.Now().Unix()
-	if err != nil || json.Unmarshal(raw, &e) != nil || !origin.MatchString(e.URL) || e.Expires <= now || e.Expires > now+7500 || len(e.Proof) != 32 {
+	if err != nil || json.Unmarshal(raw, &e) != nil || !origin.MatchString(e.URL) || e.Expires <= now || e.Expires > now+3600+300 || len(e.Proof) != 32 {
 		return endpoint{}, errors.New("invalidSession")
 	}
 	return e, nil
@@ -341,6 +350,9 @@ func (a *account) start(ctx context.Context) error {
 			}
 			defer os.RemoveAll(dir)
 			if err = a.call(ctx, nil, "run", "download", rid, "--repo", owner, "--name", it.Name, "--dir", dir); err != nil {
+				if err == actionsLimited || err == rateLimited {
+					return err
+				}
 				continue
 			}
 			encrypted, err := os.ReadFile(filepath.Join(dir, "endpoint.bin"))

@@ -113,7 +113,7 @@ func TestCurrentWorkflow(t *testing.T) {
 	if err := a.dispatch(ctx, repo+workflow, "id", "pub"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(requests(t, a), "ref=main -f inputs[web_minutes]=120 -f inputs[cloud_session]=id -f inputs[cloud_pub]=pub") {
+	if !strings.Contains(requests(t, a), "ref=main -f inputs[web_minutes]=60 -f inputs[cloud_session]=id -f inputs[cloud_pub]=pub") {
 		t.Fatal("new schema")
 	}
 }
@@ -186,5 +186,68 @@ func TestClockUpgrade(t *testing.T) {
 	rev, err := a.ensureBridge(context.Background(), "repos/me/custom", strings.Repeat("a", 40))
 	if err != nil || rev != strings.Repeat("b", 40) {
 		t.Fatal(err)
+	}
+}
+
+func TestUsageRestriction(t *testing.T) {
+	const warning = "Workflows are not currently being run on this fork due to the scale of GitHub Actions usage. A repository maintainer can choose to re-enable these."
+	ctx := context.Background()
+	repo := "repos/me/" + project
+	t.Run("permissions", func(t *testing.T) {
+		a := fakeCLI(t, "echo '"+warning+" (HTTP 403)' >&2;exit 1")
+		if err := a.prepareActions(ctx, repo, true, workflow); err != actionsLimited || strings.Contains(requests(t, a), " -X ") {
+			t.Fatal(err, requests(t, a))
+		}
+	})
+	t.Run("dispatch body", func(t *testing.T) {
+		a := fakeCLI(t, "echo '{\"message\":\""+warning+"\"}';echo 'HTTP 422' >&2;exit 1")
+		if err := a.dispatch(ctx, repo+workflow, "id", "pub"); err != actionsLimited || strings.Count(requests(t, a), "POST") != 1 {
+			t.Fatal(err, requests(t, a))
+		}
+	})
+	t.Run("API throttled", func(t *testing.T) {
+		a := fakeCLI(t, "echo 'HTTP 429' >&2;exit 1")
+		if err := a.dispatch(ctx, repo+workflow, "id", "pub"); err != rateLimited || strings.Count(requests(t, a), "POST") != 1 {
+			t.Fatal(err, requests(t, a))
+		}
+	})
+	t.Run("enable declined", func(t *testing.T) {
+		a := fakeCLI(t, `case "$*" in
+   *actions/permissions) echo '{"enabled":true}' ;;
+   *actions/workflows/manga-web.yml) echo '{"state":"disabled_fork"}' ;;
+   *actions/workflows/manga-web.yml/enable) echo 'HTTP 403' >&2;exit 1 ;;
+   *) exit 2 ;;
+ esac`)
+		if err := a.prepareActions(ctx, repo, true, workflow); err == nil || err.Error() != "activationFailed" || strings.Count(requests(t, a), "PUT") != 1 {
+			t.Fatal(err, requests(t, a))
+		}
+	})
+	t.Run("registration is delayed", func(t *testing.T) {
+		a := fakeCLI(t, `case "$*" in
+   *actions/permissions) echo '{"enabled":true}' ;;
+   *actions/workflows/manga-web.yml)
+   if test -f seen;then echo '{"state":"active"}';else
+    if test -f enabled;then touch seen;fi
+    echo '{"state":"disabled_fork"}';fi ;;
+   *actions/workflows/manga-web.yml/enable) touch enabled ;;
+   *) exit 2 ;;
+ esac`)
+		if err := a.prepareActions(ctx, repo, true, workflow); err != nil || strings.Count(requests(t, a), "PUT") != 1 {
+			t.Fatal(err, requests(t, a))
+		}
+	})
+}
+
+func TestHourLimit(t *testing.T) {
+	raw, err := os.ReadFile("../../.github/workflows/manga-web.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "MINUTES=60\n") || strings.Contains(string(raw), "MINUTES=120") || !strings.Contains(previewTemplate, "+ 3600 ))") {
+		t.Fatal("both preview workflows must expire after 60 minutes")
+	}
+	a := fakeCLI(t, "echo '{\"sha\":\""+twoHourBridgeBlob+"\"}'")
+	if _, err := a.checkBridge(context.Background(), "repos/me/"+project, "old"); err != upgradeBridge {
+		t.Fatal("previous managed workflow should be upgradable", err)
 	}
 }

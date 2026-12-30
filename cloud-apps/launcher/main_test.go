@@ -55,7 +55,7 @@ func TestControllerOriginAndIsolation(t *testing.T) {
 func TestPrivateURL(t *testing.T) {
 	key, _ := rsa.GenerateKey(rand.Reader, 2048)
 	for _, u := range []string{"https://test.gradio.live", "https://test.gradio.live.bad", "http://test.gradio.live", "https://test.gradio.live/redirect"} {
-		data, _ := json.Marshal(endpoint{u, time.Now().Unix() + 7200, nonce()})
+		data, _ := json.Marshal(endpoint{u, time.Now().Unix() + 3600, nonce()})
 		ct, err := rsa.EncryptOAEP(sha256.New(), rand.Reader, &key.PublicKey, data, nil)
 		if err != nil {
 			t.Fatal(err)

@@ -21,6 +21,8 @@ const workflowFile = "/contents/.github/workflows/manga-web.yml"
 var previewTemplate string
 
 var invalidRequest = errors.New("invalidRequest")
+var actionsLimited = errors.New("actionsLimited")
+var rateLimited = errors.New("rateLimited")
 var actionsOff = errors.New("actionsOff")
 
 type sourceFile struct {
@@ -63,7 +65,9 @@ func (a *account) prepareActions(ctx context.Context, repo string, personal bool
 	if err != nil && (!personal || (err != actionsOff && err != missing)) {
 		return err
 	}
-	enabledHere := false
+	// GitHub registration is eventually consistent. Send at most one PUT
+	// per setting per Start and only poll status after an accepted write.
+	repoRequested, workflowRequested := false, false
 	for i := 0; i < 16; i++ {
 		if i > 0 {
 			if err = pause(ctx, 3*time.Second); err != nil {
@@ -71,7 +75,7 @@ func (a *account) prepareActions(ctx context.Context, repo string, personal bool
 			}
 		}
 		var wf struct{ State string }
-		if err == nil || enabledHere {
+		if err == nil || repoRequested || workflowRequested {
 			err = a.get(ctx, repo+path, &wf)
 			if err == nil {
 				switch wf.State {
@@ -81,8 +85,16 @@ func (a *account) prepareActions(ctx context.Context, repo string, personal bool
 					if !personal {
 						return actionsOff
 					}
+					if workflowRequested {
+						a.say("registering")
+						continue
+					}
+					workflowRequested = true
 					a.say("enable")
 					err = a.call(ctx, nil, "api", "-X", "PUT", repo+path+"/enable")
+					if err == access || err == invalidRequest || err == conflict {
+						return errors.New("activationFailed")
+					}
 					if err != nil && err != missing {
 						return err
 					}
@@ -97,18 +109,21 @@ func (a *account) prepareActions(ctx context.Context, repo string, personal bool
 		}
 		// GitHub may hide all workflow registrations while a new fork is disabled.
 		// Don't assume that a missing registration means the YAML itself is missing.
-		if personal && !enabledHere {
+		if personal && !repoRequested && !workflowRequested {
+			repoRequested = true
 			a.say("enableActions")
 			err = a.call(ctx, nil, "api", "-X", "PUT", repo+"/actions/permissions", "-F", "enabled=true")
-			if err == access {
-				return errors.New("refused")
+			if err == access || err == invalidRequest || err == conflict {
+				return errors.New("activationFailed")
 			}
 			if err != nil && err != missing {
 				return err
 			}
-			enabledHere = err == nil
 		}
 		a.say("registering")
+	}
+	if workflowRequested || repoRequested {
+		return errors.New("activationFailed")
 	}
 	return errors.New("notRegistered")
 }
@@ -148,7 +163,7 @@ func (a *account) ensureBridge(ctx context.Context, repo, rev string) (string, e
 }
 
 func (a *account) dispatch(ctx context.Context, wf, id, pub string) error {
-	args := []string{"api", "-X", "POST", wf + "/dispatches", "-f", "ref=main", "-f", "inputs[web_minutes]=120", "-f", "inputs[cloud_session]=" + id, "-f", "inputs[cloud_pub]=" + pub}
+	args := []string{"api", "-X", "POST", wf + "/dispatches", "-f", "ref=main", "-f", "inputs[web_minutes]=60", "-f", "inputs[cloud_session]=" + id, "-f", "inputs[cloud_pub]=" + pub}
 	for i := 0; i < 5; i++ {
 		err := a.call(ctx, nil, args...)
 		if err == nil {

@@ -908,7 +908,10 @@
       "copied": "کپی شد",
       "capture": "▶ شروع ضبط",
       "extract": "🖼 استخراج",
-      "go": "برو"
+      "go": "برو",
+      "actionsLimited": "گیت‌هاب به‌دلیل میزان استفاده از Actions، اجرای این فورک رو محدود کرده. بخش Actions فورک رو بررسی کن یا بعداً دوباره امتحان کن.",
+      "activationFailed": "فعال‌سازی انجام نشد. بخش Actions فورک رو بررسی کن یا بعداً دوباره امتحان کن.",
+      "rateLimited": "تعداد درخواست‌ها به گیت‌هاب زیاد شده. لطفاً بعداً دوباره امتحان کن."
     },
     "ar": {
       "language": "لغة الواجهة",
@@ -1001,7 +1004,10 @@
       "copied": "منقول",
       "capture": "◀ ابدأ التسجيل",
       "extract": "استخراج",
-      "go": "اذهب"
+      "go": "اذهب",
+      "actionsLimited": "قيّد GitHub تشغيل هذا الفرع بسبب حجم استخدام Actions. راجع علامة تبويب Actions أو حاول لاحقًا.",
+      "activationFailed": "تعذّر تفعيل سير العمل. راجع علامة تبويب Actions أو حاول لاحقًا.",
+      "rateLimited": "بلغت حد طلبات GitHub. حاول لاحقًا."
     },
     "en": {
       "language": "Interface language",
@@ -1094,7 +1100,10 @@
       "copied": "Copied",
       "capture": "Start capture",
       "extract": "Extract",
-      "go": "Go"
+      "go": "Go",
+      "actionsLimited": "GitHub restricted this fork due to Actions usage. Check the fork’s Actions tab or try again later.",
+      "activationFailed": "Could not enable workflows. Check the fork’s Actions tab or try again later.",
+      "rateLimited": "GitHub’s request limit was reached. Try again later."
     },
     "tr": {
       "language": "Arayüz dili",
@@ -1187,7 +1196,10 @@
       "copied": "Kopyalandı",
       "capture": "▶ Kaydı başlat",
       "extract": "Ekstraksiyon",
-      "go": "Git"
+      "go": "Git",
+      "actionsLimited": "GitHub, Actions kullanımı nedeniyle bu çatalı kısıtladı. Actions sekmesini kontrol edin veya daha sonra tekrar deneyin.",
+      "activationFailed": "İş akışı etkinleştirilemedi. Actions sekmesini kontrol edin veya daha sonra tekrar deneyin.",
+      "rateLimited": "GitHub istek sınırına ulaşıldı. Daha sonra tekrar deneyin."
     },
     "es": {
       "language": "Idioma de la interfaz",
@@ -1280,7 +1292,10 @@
       "copied": "Copiado",
       "capture": "▶ Iniciar grabación",
       "extract": "Extracción",
-      "go": "ir"
+      "go": "ir",
+      "actionsLimited": "GitHub restringió este fork por el uso de Actions. Revisa la pestaña Actions o inténtalo más tarde.",
+      "activationFailed": "No se pudo activar el flujo. Revisa la pestaña Actions o inténtalo más tarde.",
+      "rateLimited": "Se alcanzó el límite de solicitudes de GitHub. Inténtalo más tarde."
     },
     "fr": {
       "language": "Langue de l'interface",
@@ -1373,7 +1388,10 @@
       "copied": "Copié",
       "capture": "▶ Démarrer l'enregistrement",
       "extract": "Extraction",
-      "go": "Allez"
+      "go": "Allez",
+      "actionsLimited": "GitHub a restreint ce fork en raison du volume d’utilisation d’Actions. Consultez l’onglet Actions ou réessayez plus tard.",
+      "activationFailed": "Activation impossible. Consultez l’onglet Actions du fork ou réessayez plus tard.",
+      "rateLimited": "Limite de requêtes GitHub atteinte. Réessayez plus tard."
     },
     "de": {
       "language": "Schnittstellensprache",
@@ -1466,7 +1484,10 @@
       "copied": "Kopiert",
       "capture": "▶ Aufnahme starten",
       "extract": "Extraktion",
-      "go": "Geh"
+      "go": "Geh",
+      "actionsLimited": "GitHub hat diesen Fork wegen der Actions-Nutzung eingeschränkt. Prüfe den Tab Actions oder versuche es später erneut.",
+      "activationFailed": "Aktivierung fehlgeschlagen. Prüfe den Tab Actions oder versuche es später erneut.",
+      "rateLimited": "GitHub-Anfragelimit erreicht. Versuche es später erneut."
     },
     "ru": {
       "language": "Изменить язык",
@@ -1559,7 +1580,10 @@
       "copied": "Скопировано",
       "capture": "▶ Начать запись",
       "extract": "Добыча",
-      "go": "Иди"
+      "go": "Иди",
+      "actionsLimited": "GitHub ограничил запуск в этом форке из-за объёма использования Actions. Проверьте вкладку Actions или попробуйте позже.",
+      "activationFailed": "Не удалось включить запуск. Проверьте вкладку Actions или попробуйте позже.",
+      "rateLimited": "Достигнут лимит запросов GitHub. Попробуйте позже."
     },
     "hi": {
       "language": "इंटरफ़ेस भाषा",
@@ -1652,7 +1676,10 @@
       "copied": "नकल की गई",
       "capture": "▶ रिकॉर्डिंग प्रारंभ करें",
       "extract": "निष्कर्षण",
-      "go": "जाओ"
+      "go": "जाओ",
+      "actionsLimited": "Actions के अधिक उपयोग के कारण GitHub ने इस फ़ोर्क पर रोक लगाई है। Actions टैब देखें या बाद में फिर कोशिश करें।",
+      "activationFailed": "वर्कफ़्लो चालू नहीं हुआ। Actions टैब देखें या बाद में फिर कोशिश करें।",
+      "rateLimited": "GitHub अनुरोधों की सीमा पूरी हुई। बाद में फिर कोशिश करें।"
     },
     "ur": {
       "language": "انٹرفیس کی زبان",
@@ -1745,7 +1772,10 @@
       "copied": "کاپی",
       "capture": "▶ ریکارڈنگ شروع کریں۔",
       "extract": "نکالنا",
-      "go": "جاؤ"
+      "go": "جاؤ",
+      "actionsLimited": "GitHub نے Actions کے زیادہ استعمال کی وجہ سے اس فورک پر پابندی لگائی ہے۔ Actions ٹیب دیکھیں یا بعد میں دوبارہ کوشش کریں۔",
+      "activationFailed": "ورک فلو فعال نہیں ہوا۔ Actions ٹیب دیکھیں یا بعد میں دوبارہ کوشش کریں۔",
+      "rateLimited": "GitHub کی درخواستوں کی حد پوری ہو گئی ہے۔ بعد میں دوبارہ کوشش کریں۔"
     },
     "pt": {
       "language": "Idioma da interface",
@@ -1838,7 +1868,10 @@
       "copied": "Copiado",
       "capture": "▶ Comece a gravar",
       "extract": "Extração",
-      "go": "Vá"
+      "go": "Vá",
+      "actionsLimited": "O GitHub restringiu este fork pelo volume de uso do Actions. Verifique a aba Actions ou tente novamente mais tarde.",
+      "activationFailed": "Não foi possível ativar o fluxo. Verifique a aba Actions ou tente novamente mais tarde.",
+      "rateLimited": "Limite de solicitações do GitHub atingido. Tente novamente mais tarde."
     },
     "it": {
       "language": "Linguaggio dell'interfaccia",
@@ -1931,7 +1964,10 @@
       "copied": "Copiato",
       "capture": "▶ Avviare la registrazione",
       "extract": "Estrazione",
-      "go": "Vai"
+      "go": "Vai",
+      "actionsLimited": "GitHub ha limitato questo fork per il volume di utilizzo di Actions. Controlla la scheda Actions o riprova più tardi.",
+      "activationFailed": "Attivazione non riuscita. Controlla la scheda Actions o riprova più tardi.",
+      "rateLimited": "Limite di richieste GitHub raggiunto. Riprova più tardi."
     },
     "zh": {
       "language": "更改语言",
@@ -2024,7 +2060,10 @@
       "copied": "已复制",
       "capture": "▶ 开始录音",
       "extract": "萃取",
-      "go": "去"
+      "go": "去",
+      "actionsLimited": "由于 Actions 使用量过大，GitHub 限制了此分支仓库的运行。请查看 Actions 标签页或稍后重试。",
+      "activationFailed": "无法启用工作流。请查看 Actions 标签页或稍后重试。",
+      "rateLimited": "已达到 GitHub 请求上限，请稍后重试。"
     },
     "zh-Hant": {
       "language": "介面語言",
@@ -2117,7 +2156,10 @@
       "copied": "已複製",
       "capture": "▶ 開始錄音",
       "extract": "萃取",
-      "go": "去"
+      "go": "去",
+      "actionsLimited": "因 Actions 使用量過大，GitHub 已限制此分支儲存庫的執行。請查看 Actions 分頁或稍後再試。",
+      "activationFailed": "無法啟用工作流程。請查看 Actions 分頁或稍後再試。",
+      "rateLimited": "已達 GitHub 請求上限，請稍後再試。"
     },
     "ja": {
       "language": "インターフェース言語",
@@ -2210,7 +2252,10 @@
       "copied": "コピーされました",
       "capture": "▶ 録音を開始する",
       "extract": "抽出",
-      "go": "行く"
+      "go": "行く",
+      "actionsLimited": "Actions の使用量により、このフォークでの実行が GitHub によって制限されています。Actions タブを確認するか、後で再試行してください。",
+      "activationFailed": "有効化できませんでした。Actions タブを確認するか、後で再試行してください。",
+      "rateLimited": "GitHub のリクエスト上限に達しました。後で再試行してください。"
     },
     "ko": {
       "language": "언어 변경",
@@ -2303,7 +2348,10 @@
       "copied": "복사됨",
       "capture": "▶ 녹음 시작",
       "extract": "추출",
-      "go": "이동"
+      "go": "이동",
+      "actionsLimited": "Actions 사용량으로 인해 GitHub에서 이 포크의 실행을 제한했습니다. Actions 탭을 확인하거나 나중에 다시 시도하세요.",
+      "activationFailed": "활성화할 수 없습니다. Actions 탭을 확인하거나 나중에 다시 시도하세요.",
+      "rateLimited": "GitHub 요청 한도에 도달했습니다. 나중에 다시 시도하세요."
     },
     "id": {
       "language": "Ubah bahasa",
@@ -2396,7 +2444,10 @@
       "copied": "Disalin",
       "capture": "▶ Mulai merekam",
       "extract": "Ekstraksi",
-      "go": "Pergi"
+      "go": "Pergi",
+      "actionsLimited": "GitHub membatasi fork ini karena penggunaan Actions. Periksa tab Actions atau coba lagi nanti.",
+      "activationFailed": "Gagal mengaktifkan alur kerja. Periksa tab Actions atau coba lagi nanti.",
+      "rateLimited": "Batas permintaan GitHub tercapai. Coba lagi nanti."
     },
     "th": {
       "language": "ภาษาอินเทอร์เฟซ",

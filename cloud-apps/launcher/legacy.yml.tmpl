@@ -11,13 +11,13 @@ on:
         type: string
       web_minutes:
         type: string
-        default: "120"
+        default: "60"
 permissions:
   contents: read
 jobs:
   preview:
     runs-on: ubuntu-latest
-    timeout-minutes: 145
+    timeout-minutes: 85
     steps:
       - uses: actions/checkout@v5
         with:
@@ -128,7 +128,7 @@ jobs:
             sleep 2
           done
           [[ -n "$url" ]]
-          expires=$(( $(date +%s) + 7200 ))
+          expires=$(( $(date +%s) + 3600 ))
           echo "$expires" > "$RUNNER_TEMP/expires"
           printf '%s' "$PUBLIC_KEY" | base64 -d > "$RUNNER_TEMP/key.der"
           printf '{"url":"%s","expires":%s,"proof":"%s"}' "$url" "$expires" "$MANGA_CLOUD_PROOF" |

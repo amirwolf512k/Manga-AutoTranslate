@@ -262,7 +262,7 @@ function clock(){
  $('remain').textContent=$('clock').textContent=[Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(n=>('0'+n).slice(-2)).join(':');
  const dial=$('dial');
  dial.textContent=Math.floor(t/60)+':'+String(t%60).padStart(2,'0');
- dial.style.setProperty('--left',Math.min(100,t/72)+'%')
+ dial.style.setProperty('--left',Math.min(100,100*t/3600)+'%')
 }
 function render(){
  const all=statusData.slots, a=all[slot],ready=!!a.Endpoint.URL;

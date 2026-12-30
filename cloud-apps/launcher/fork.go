@@ -155,6 +155,7 @@ const bridgeWorkflow = "/actions/workflows/manga-cloud.yml"
 
 // Exact GitHub blob of the pre-clock compatibility workflow. Only this
 // previous managed revision can be upgraded without touching user edits.
+const twoHourBridgeBlob = "4b74a1cb7ab0b7e1d1d3fe2a1ada5379c4570d97"
 const beforeCompactBlob = "d6b3b6a6174bd0733d55e3599cd37fa67455c5d8"
 const beforeClockBlob = "7bf6dd7dd62743317a0717f2402c009a784a9268"
 
@@ -165,7 +166,7 @@ func (a *account) checkBridge(ctx context.Context, repo, rev string) (string, er
 	if err := a.get(ctx, repo+"/contents/"+bridgePath+"?ref="+rev, &f); err != nil {
 		return "", err
 	}
-	if f.SHA == beforeClockBlob || f.SHA == beforeCompactBlob {
+	if f.SHA == twoHourBridgeBlob || f.SHA == beforeClockBlob || f.SHA == beforeCompactBlob {
 		return f.SHA, upgradeBridge
 	}
 	raw, err := base64.StdEncoding.DecodeString(f.Content)
