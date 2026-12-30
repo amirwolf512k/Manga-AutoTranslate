@@ -158,7 +158,7 @@ func (a *account) action(op string) bool {
 	return true
 }
 
-var savedKeys = strings.Fields("mtAdult mangaLiveFabPos2 mangaLiveOv mangaRdrFab manga_prov_keys_v1 mt.ui mt.target mt.targetDir mt.promptStyle mt.userPrompt mtV2Library mtV2Read mtV2History mtV2Lang mtV2Status mtV2Sort mtV2Order mtPinnedSources mtPinnedMeta manga_keys_v1 manga_custom_models manga_autotranslate_form_v2")
+var savedKeys = strings.Fields("mtSourceMode mtAdult mangaLiveFabPos2 mangaLiveOv mangaRdrFab manga_prov_keys_v1 mt.ui mt.target mt.targetDir mt.promptStyle mt.userPrompt mtV2Library mtV2Read mtV2History mtV2Lang mtV2Status mtV2Sort mtV2Order mtPinnedSources mtPinnedMeta manga_keys_v1 manga_custom_models manga_autotranslate_form_v2")
 
 func sanitize(data map[string]string) map[string]string {
 	result := map[string]string{}
