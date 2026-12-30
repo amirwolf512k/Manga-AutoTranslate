@@ -4,6 +4,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         description="مترجم چندزبانهٔ مانگا/مانهوا — پشتیبانی از Gemini / OpenAI / DeepSeek / Groq / xAI / Ollama و ..."
     )
+    p.add_argument("--web-profile-stdin", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("-i", "--input", required=True)
     p.add_argument("-o", "--output", required=True,
                    help="مسیر خروجی: فایل کامل یا فقط پسوند (.pdf / .zip / .html / .psd) — خروجیِ پوشه‌ای حذف شد")
@@ -178,6 +179,12 @@ def main():
         pass
     parser = build_arg_parser()
     args = parser.parse_args()
+    private = {}
+    if args.web_profile_stdin:
+        import json
+        private = json.load(sys.stdin.buffer)
+        args.api_key = [private["key"]] if private.get("key") else None
+        args.instruction = args.glossary = None
     try:
         args.target_lang = _langs.check_pair(args.ocr_lang, args.target_lang, clean_only=args.clean_only)
     except ValueError as exc:
@@ -333,7 +340,7 @@ def main():
         translate_retranslate=bool(getattr(args, "translate_retranslate", False)),
         clean_sfx=bool(getattr(args, "clean_sfx", False)),
         style_fonts=not getattr(args, "no_style_fonts", False),
-        instruction_text=(
+        instruction_text=private.get("instruction") or (
             open(args.instruction, encoding="utf-8").read()
             if getattr(args, "instruction", None) and os.path.isfile(args.instruction) else None
         ),
@@ -350,6 +357,9 @@ def main():
         story_brief=(bool(getattr(args, "brief", False))
                      and not bool(getattr(args, "no_brief", False))),
     )
+    if args.web_profile_stdin:
+        translator._private_web_profile = True
+        translator._name_glossary.update(private.get("glossary", {}))
     try:
         _gp = getattr(args, "glossary", None)
         _gdir = (os.path.dirname(os.path.abspath(_gp))

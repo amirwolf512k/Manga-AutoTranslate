@@ -2853,6 +2853,40 @@ def human_size(n: float) -> str:
         n /= 1024
     return f"{n:.1f} TB"
 
+def _start_translation_worker(cmd, env, profile=None):
+    """Send web preferences only to this worker, never via shared files or argv."""
+    args = list(cmd)
+    payload = None
+    if profile is not None:
+        private = dict(profile)
+        if "--api-key" in args:
+            pos = args.index("--api-key")
+            private["key"] = args[pos + 1]
+            del args[pos:pos + 2]
+        args.append("--web-profile-stdin")
+        payload = json.dumps(private, ensure_ascii=False).encode("utf-8")
+    proc = subprocess.Popen(
+        args, cwd=HERE, stdin=subprocess.PIPE if payload is not None else None,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
+        bufsize=0, start_new_session=True)
+    if payload is not None:
+        # Imports can fill stdout before the CLI reads stdin. Drain both pipes
+        # concurrently, even with a large glossary or a slow first launch.
+        def send():
+            try:
+                with proc.stdin as stream:
+                    view = memoryview(payload)
+                    while view:
+                        written = stream.write(view)
+                        if not written:
+                            return
+                        view = view[written:]
+            except (OSError, ValueError):
+                pass  # worker stopped before reading its input
+        threading.Thread(target=send, daemon=True).start()
+    return proc
+
+
 def _stage_chapter_input(cmd, env, value, directory):
     links = [s.strip() for s in str(value).splitlines() if s.strip()]
     if not links or not all(x.startswith(("https://","http://")) for x in links):
@@ -15052,7 +15086,7 @@ window.__mangaAis = {
                 job["ts"] = time.time()
             _persist_job_meta(sid)
 
-        def _start_job_reader(sid: str, proc: subprocess.Popen, t0: float) -> None:
+        def _start_job_reader(sid: str, proc: subprocess.Popen, t0: float, profile=None) -> None:
             job = _get_job(sid)
 
             def _fmt(buf_lines):
@@ -15256,10 +15290,7 @@ window.__mangaAis = {
                 _env.setdefault("PYTHONUNBUFFERED", "1")
                 _env.setdefault("PYTHONIOENCODING", "utf-8")
                 try:
-                    proc2 = subprocess.Popen(
-                        cmd, cwd=HERE, stdout=subprocess.PIPE,
-                        stderr=subprocess.STDOUT,
-                        env=_env, bufsize=0, start_new_session=True)
+                    proc2 = _start_translation_worker(cmd, _env, profile)
                 except Exception as e:
                     with job["lock"]:
                         job["log"] = (job.get("log") or "") + \
@@ -15282,7 +15313,7 @@ window.__mangaAis = {
                     job["failover_env"] = dict(_env)
                 _append_job_logfile(sid, _banner.strip())
                 _persist_job_meta(sid)
-                _start_job_reader(sid, proc2, time.time())
+                _start_job_reader(sid, proc2, time.time(), profile)
                 return True
 
             def _heartbeat():
@@ -16510,7 +16541,11 @@ window.__mangaAis = {
                     _mtc_c = 4096
                 cmd += ["--max-tokens-custom", str(max(1024, _mtc_c))]
             instr_text = str(prompt_body_v or "").strip()
-            if is_custom_instruction(instr_text):
+            web_profile = None if _keys_disk_allowed() else {}
+            if web_profile is not None:
+                if is_custom_instruction(instr_text):
+                    web_profile["instruction"] = instr_text
+            elif is_custom_instruction(instr_text):
                 instr_path = os.path.join(user_out_dir, "instruction_user.txt")
                 with open(instr_path, "w", encoding="utf-8") as _inf:
                     _inf.write(instr_text + "\n")
@@ -16518,21 +16553,22 @@ window.__mangaAis = {
             cmd += ["--prompt-mode", sanitize_prompt_mode(prompt_mode_v), "--target-lang", target_lang_v]
             _glos_txt = str(glossary_text_v or "").strip()
             try:
-                _glos_dir = os.path.join(WORK_DIR, "glossary" + _langs.suffix(target_lang_v))
-                os.makedirs(_glos_dir, exist_ok=True)
-                _glos_path = os.path.join(_glos_dir, "glossary_user.txt")
-                _learned = os.path.join(_glos_dir, "glossary.json")
                 _merged: dict = {}
-                try:
-                    if os.path.isfile(_learned):
-                        with open(_learned, encoding="utf-8") as _lf:
-                            _ld = json.load(_lf) or {}
-                        for _k, _v in _ld.items():
-                            _k2, _v2 = str(_k).strip(), str(_v).strip()
-                            if _k2 and _v2:
-                                _merged[_k2] = _v2
-                except Exception:
-                    _merged = {}
+                if web_profile is None:
+                    _glos_dir = os.path.join(WORK_DIR, "glossary" + _langs.suffix(target_lang_v))
+                    os.makedirs(_glos_dir, exist_ok=True)
+                    _glos_path = os.path.join(_glos_dir, "glossary_user.txt")
+                    _learned = os.path.join(_glos_dir, "glossary.json")
+                    try:
+                        if os.path.isfile(_learned):
+                            with open(_learned, encoding="utf-8") as _lf:
+                                _ld = json.load(_lf) or {}
+                            for _k, _v in _ld.items():
+                                _k2, _v2 = str(_k).strip(), str(_v).strip()
+                                if _k2 and _v2:
+                                    _merged[_k2] = _v2
+                    except Exception:
+                        _merged = {}
                 for _ln in _glos_txt.splitlines():
                     _ln = _ln.strip()
                     if not _ln or _ln.startswith("#"):
@@ -16544,7 +16580,9 @@ window.__mangaAis = {
                             if _ks and _vs:
                                 _merged[_ks] = _vs
                             break
-                if _merged:
+                if web_profile is not None:
+                    web_profile["glossary"] = _merged
+                elif _merged:
                     with open(_glos_path, "w", encoding="utf-8") as _gf:
                         for _k in sorted(_merged):
                             _gf.write(f"{_k}={_merged[_k]}\n")
@@ -16670,13 +16708,7 @@ window.__mangaAis = {
                 _env["MANGA_LIVE_DEBUG_DIR"] = live_dbg_dir
             try:
                 _stage_chapter_input(cmd, _env, src, user_out_dir)
-                proc = subprocess.Popen(
-                    cmd, cwd=HERE, stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                    env=_env,
-                    bufsize=0,
-                    start_new_session=True,
-                )
+                proc = _start_translation_worker(cmd, _env, web_profile)
             except Exception as e:
                 with job["lock"]:
                     job["running"] = False
@@ -16696,7 +16728,7 @@ window.__mangaAis = {
                 job["failover_env"] = dict(_env)
                 job["_meta_restored"] = True
             _persist_job_meta(sid)
-            _start_job_reader(sid, proc, t0)
+            _start_job_reader(sid, proc, t0, web_profile)
 
             return _pack(
                 "⏹  متوقف ترجمه", job["log"],
@@ -19814,7 +19846,8 @@ try { window.__mangaUpdateProg('', ''); } catch (e) {}
         launch_kw["css"] = WEB_CSS_RUNTIME
     _blocked_paths = None
     if _web_host():
-        _blocked_paths = [str(CUSTOM_MODELS_PATH), str(CFG_PATH), str(HIST_PATH)]
+        _blocked_paths = [str(CUSTOM_MODELS_PATH), str(CFG_PATH), str(HIST_PATH),
+                          str(_WEB_SEEN_PATH), os.path.join(WORK_DIR, "glossary")]
         print("[🛡] میزبانِ وبِ عمومی: فایلهایِ حساسِ workspace از /file= بسته شدند.")
     _env_share = (os.environ.get("MANGA_SHARE") or "").strip().lower()
     _want_share = (on_colab or on_codespace or (not has_display())

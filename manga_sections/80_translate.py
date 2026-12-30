@@ -2099,8 +2099,9 @@ class _MangaTranslatorBody_80:
             os.makedirs(out_dir, exist_ok=True)
         self._glossary_out_dir = out_dir or ""
         auto = os.path.join(self._glossary_out_dir, "glossary.json")
-        if not (self.glossary_path and os.path.isfile(self.glossary_path)) \
-                and os.path.isfile(auto):
+        if (not getattr(self, "_private_web_profile", False)
+                and not (self.glossary_path and os.path.isfile(self.glossary_path))
+                and os.path.isfile(auto)):
             try:
                 with open(auto, encoding="utf-8") as f:
                     d = json.load(f)
@@ -2160,6 +2161,8 @@ class _MangaTranslatorBody_80:
             pass
 
     def save_glossary(self) -> None:
+        if getattr(self, "_private_web_profile", False):
+            return
         if not self._glossary_dirty or not self._name_glossary:
             return
         out_dir = self._glossary_out_dir or os.getcwd()

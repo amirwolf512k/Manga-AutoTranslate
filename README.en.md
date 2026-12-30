@@ -123,6 +123,12 @@ python manga_app.py --cli      # Interactive terminal
 
 > Supported environments include Windows, Linux and macOS desktop windows, Colab, Molab, Codespaces and Actions web sessions, and Android. Allow time for model downloads on first use.
 
+### Where is my data stored?
+
+- **Manga Cloud** keeps bookmarks, reading progress, settings and saved keys in the local `MangaCloud/profile.json` file. GitHub accounts on the same installation share that profile. Only allow a web link you trust to access it.
+- **Web** uses `localStorage` in your browser for the current site. A temporary link on a different domain cannot read the previous domain’s data. Use a local backup or approve a transfer through the extension to move your data.
+- **Translation on GitHub Actions** gives the runner temporary access to the input, translation settings and service key. Images, results and job logs can remain on the runner during the session. The web workflow does not publish your profile to the repository or upload it as an artifact. Cloud uploads only encrypted connection details as a one-day artifact. A manual web run prints its link in the Actions log.
+
 ### 📱 Which Android version should I choose?
 
 | | 🌐 Browser | ☁️ Cloud | 🏋️ Full app |
