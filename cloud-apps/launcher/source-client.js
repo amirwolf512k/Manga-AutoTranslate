@@ -85,7 +85,7 @@ async function sourceMetadata(req, catalog, read) {
           chapter('/chapter/'+c.id,a.chapter,['Chapter '+(a.chapter||''),a.title].filter(Boolean).join(' · '),a.publishAt);
         }
         offset+=d.data.length;
-        if(op==='brief'||!d.data.length||offset>=d.total)break;
+        if((op==='brief'&&chapters.length)||!d.data.length||offset>=d.total)break;
       }
     }
   }else{
@@ -156,13 +156,13 @@ async function sourceMetadata(req, catalog, read) {
       }
       for(const a of root.querySelectorAll('a[href]')){
         const href=link(attr(a,'href'));
-        if(!href||!/(?:manga|manhwa|manhua|series|title|comic|comics|webtoon|novel|read)\/[^/]+/i.test(href)||/\/(chapter|episode|reader)|-chapter-\d/i.test(href))continue;
-        let box=a.closest('article,.bsx,.page-item-detail,.manga-item,.comic-card,li')||a.parentElement;
+        if(!href||!/(?:mangas?|manhwa|manhua|series?|seri|title|comics?|webtoons?|novel|read|komik|obras?|truyen(?:-tranh)?|books?|detail)\/[^/]+/i.test(href)||/\/(chapter|episode|reader)|-chapter-\d/i.test(href))continue;
+        let box=a.closest('article,.bsx,.page-item-detail,.manga-item,.comic-card,.c-tabs-item__content,.uta,li')||a.parentElement;
         if(host==='mangapill.com'&&latest){
-          for(let i=0;i<2&&box?.parentElement&&!box.querySelector('a[href*="/chapters/"]');i++)box=box.parentElement;
+          if(!box.querySelector('img')&&box.parentElement?.querySelector('a[href*="/chapters/"] img'))box=box.parentElement;
         }
         const img=a.querySelector('img')||box?.querySelector('img');
-        const title=attr(a,'title')||attr(img,'alt')||text(box?.querySelector('h3,h2,.tt,.post-title,.comic-card__title'))||text(a);
+        const title=attr(a,'title')||(host==='mangapill.com'?text(a):'')||text(box?.querySelector('.post-title,.comic-card__title,.tt'))||attr(img,'alt').replace(/ cover$/i,'')||text(box?.querySelector('h3,h2'))||text(a);
         if(!title||title.length>280)continue;
         const ch=box?.querySelector('a[href*="chapter"],.chapter,.epxs');
         const n=num(text(ch))||num(attr(ch,'href'));
@@ -188,7 +188,11 @@ async function sourceMetadata(req, catalog, read) {
   if(op==='browse'){await assignIds(cards);return {cards,more}}
   if(!chapters.length)fail();
   chapters.sort((a,b)=>(b.number??-1)-(a.number??-1)||b.uploaded-a.uploaded);
-  if(op==='brief')return {latest:chapters[0]};
+  if(op==='brief'){
+    const [first,last]=[chapters[0],chapters[chapters.length-1]];
+    const partial=chapters.length<=3&&last.number!=null&&first.number-last.number>3;
+    return {latest:first,partial};
+  }
   await assignIds(chapters);
   return {chapters,latest:chapters[0]};
 }

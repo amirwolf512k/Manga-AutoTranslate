@@ -110,3 +110,91 @@ test('Comix latest reads public page data when the API fails and excludes unrela
   assert.equal(data.cards[0].title,'Demo')
   assert.equal(data.cards[0].last.number,4)
 })
+
+test('badges describe the response actually used, including server recovery and local native apps',async()=>{
+  const q={op:'browse',source}
+  const {state}=routing()
+  assert.equal((await state.apiOnce(q)).via,'server')
+  assert.equal((await state.apiOnce(q)).via,'server')
+  const cloud=routing({shellOrigin:'http://127.0.0.1:8000',cloudBrowse:async()=>({cards:[{}]})})
+  assert.equal((await cloud.state.apiOnce(q)).via,'device')
+  assert.equal((await routing({native:true}).state.apiOnce(q)).via,'device')
+})
+test('bookmark server permission is independent of normal browsing permission',async()=>{
+  const {state,calls}=routing({browsing:false,bookServer:true})
+  const q={op:'brief',source}
+  assert.equal((await state.apiOnce(q)).via,'server')
+  state.bookServer=false
+  await assert.rejects(state.apiOnce(q))
+  assert.deepEqual(calls,['device','server','device'])
+})
+test('bookmark checks advance without losing progress or accepting stale responses, including past 60 entries',async()=>{
+  const ui=file('manga_app.py').toString()
+  const js=ui.slice(ui.indexOf('var bookJob='),ui.indexOf('function skeleton(',ui.indexOf('var bookJob=')))
+  const library=Array.from({length:63},(_,i)=>({k:String(i),src:[null,null,'en',source],c:{id:i,last:{number:8}},read:{number:8}}))
+  library[1].status='حذف‌شده'
+  let number=9
+  const calls=[]
+  const state={library,readMap:{},adult:false,dlg:{open:true},revision:1,curHash:'#/library',
+    browseMode:'auto',memo:{},save:()=>{},$:()=>null,setTimeout,clearTimeout,
+    api:async(op,row,q)=>{
+      calls.push(q.manga)
+      return {latest:{number},via:'device'}
+    }}
+  vm.runInNewContext(js,state)
+  const check=force=>new Promise(resolve=>state.refreshLibrary(resolve,force))
+  await check(false)
+  assert.equal(calls.length,62)
+  assert.equal(library[1].c.last.number,8)
+  const item=library.at(-1)
+  assert.equal(item.c.last.number,9)
+  assert.ok(item.newAt>0)
+  assert.equal(item.via,'device')
+  number=10
+  await check(true)
+  assert.equal(item.c.last.number,10)
+  number=6
+  await check(true)
+  assert.equal(item.read.number,8)
+  assert.equal(item.c.last.number,10)
+  assert.ok(item.checkFailed)
+})
+test('one chapter row per release, preferring unlocked copies without losing parts, volumes or decimals',()=>{
+  const ui=file('manga_app.py').toString()
+  const js=ui.slice(ui.indexOf('function chapterDigits('),ui.indexOf('function series(sid,mid)'))
+  const unique=vm.runInNewContext(js+';uniqueChapters',{URL})
+  const chapters=[
+    {name:'Chapter 07',locked:true,uploaded:999},
+    {name:'فصل ۷',uploaded:1},
+    {number:'7.0',name:'Chapter 7.0',uploaded:2},
+    {number:7.5,name:'Extra'},
+    {name:'Vol. 2 Ch. 7'},
+    {name:'Chapter 7 Part 2'},
+    {name:'Side story',url:'https://demo.test/side/?utm_source=reader'},
+    {name:'Side story',url:'https://demo.test/side'},
+    {name:'Extra',url:'https://demo.test/extra'},
+    {name:'Ch 8',url:'https://demo.test/8'},
+    {name:'Translated',url:'https://demo.test/read/chapter-8'}
+  ]
+  const visible=unique(chapters)
+  assert.equal(visible.length,7)
+  assert.equal(visible[0].name,'Chapter 7.0')
+  assert.equal(visible[0].number,7)
+  assert.equal(visible[1].number,7.5)
+})
+test('extension reads only supported public HTTPS hosts and omits credentials',async()=>{
+  let listener
+  const runtime={id:'reader',onMessage:{addListener:fn=>{listener=fn}}}
+  const calls=[]
+  const fetch=async(url,opts)=>{calls.push([url,opts]);return new Response('body')}
+  vm.runInNewContext(file('extract/metadata-worker.js').toString(),{chrome:{runtime},fetch,URL,AbortController,setTimeout,clearTimeout,TextDecoder})
+  const send=url=>new Promise(reply=>listener({type:'MT_METADATA',url},{id:'reader',frameId:0,tab:{id:5}},reply))
+  for(const url of ['http://mangadex.org/','https://user@mangadex.org/','https://mangadex.org:8443/','https://mangadex.org.example.net/','https://127.0.0.1/']){
+    assert.equal((await send(url)).body,undefined)
+  }
+  assert.equal((await send('https://api.mangadex.org/manga')).body,'body')
+  assert.equal(calls.length,1)
+  assert.equal(calls[0][1].credentials,'omit')
+  assert.equal(calls[0][1].redirect,'error')
+  assert.ok(file('extract/source-parser.js').toString().includes(parser))
+})

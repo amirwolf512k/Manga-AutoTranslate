@@ -1,0 +1,38 @@
+// Only the built-in adapters below may read through the extension. Never
+// accept destinations supplied by an online extension index or a WebView.
+const hosts = new Set(['api.mangadex.org', 'mangadex.org', 'mangapill.com', 'comix.li',
+  'mangafire.to', 'weebcentral.com', 'asurascans.com', 'xcomic.me', 'www.mgeko.cc'])
+let active = 0
+
+async function readMetadata(raw) {
+  const u = new URL(raw)
+  if (u.protocol !== 'https:' || !hosts.has(u.hostname) || u.port || u.username ||
+      u.password || raw.length > 3072 || active >= 10) throw Error()
+  active++
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 15000)
+  try {
+    const r = await fetch(u.href, {
+      credentials:'omit', referrerPolicy:'no-referrer', redirect:'error', cache:'no-cache',
+      signal:controller.signal
+    })
+    if (!r.ok || !/^(?:text\/(?:plain|html)|application\/(?:json|xhtml\+xml))\b/i.test(r.headers.get('content-type'))) throw Error()
+    const reader = r.body.getReader(), decoder = new TextDecoder()
+    let body = '', bytes = 0
+    for (;;) {
+      const chunk = await reader.read()
+      if (chunk.done) return {body:body+decoder.decode()}
+      bytes += chunk.value.byteLength
+      if (bytes > 6*1024*1024) { await reader.cancel(); throw Error() }
+      body += decoder.decode(chunk.value, {stream:true})
+    }
+  } finally {
+    clearTimeout(timer)
+    active--
+  }
+}
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg?.type !== 'MT_METADATA' || sender.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0) return
+  readMetadata(msg.url).then(reply, () => reply({}))
+  return true
+})

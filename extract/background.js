@@ -1,3 +1,4 @@
+import './metadata-worker.js'
 import './library.js'
 let restored = false
 let restorePromise = null

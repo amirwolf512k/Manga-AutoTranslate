@@ -84,6 +84,18 @@
         finally { el(id).disabled = false }
       }
     }
+    const label = on => { el('localMetadata').textContent = on ? 'خاموش کردن مرور محلی منابع' : 'مرور منابع با اینترنت این دستگاه' }
+    const [status] = await chrome.scripting.executeScript({ target, func:() => !!globalThis.mtStopMetadata })
+    let enabled = status.result
+    label(enabled)
+    bind('localMetadata', async () => {
+      if (!enabled && !confirm('به این صفحه اجازه می‌دهید فهرست عمومی آثار و فصل‌ها را از سایت‌های پشتیبانی‌شده با اینترنت دستگاه بگیرد؟\n' + origin)) return
+      const [injected] = await chrome.scripting.executeScript({ target, files:['source-parser.js','metadata.js'] })
+      if (typeof injected.result !== 'boolean') throw Error()
+      enabled = injected.result
+      label(enabled)
+      return enabled ? 'فعال شد. منابع را دوباره باز کنید.' : 'غیرفعال شد.'
+    })
     bind('saveData', async () => {
       if (info.exists && !confirm('نسخهٔ محلی با داده‌های این صفحه جایگزین شود؟')) return
       const { result } = await run('save', info.fields)

@@ -246,7 +246,7 @@ func TestHourLimit(t *testing.T) {
 	if !strings.Contains(string(raw), "MINUTES=60\n") || strings.Contains(string(raw), "MINUTES=120") || !strings.Contains(previewTemplate, "+ 3600 ))") {
 		t.Fatal("both preview workflows must expire after 60 minutes")
 	}
-	for _, blob := range []string{twoHourBridgeBlob, localOnlyBridgeBlob} {
+	for _, blob := range []string{twoHourBridgeBlob, localOnlyBridgeBlob, beforeBookmarksBlob} {
 		a := fakeCLI(t, "echo '{\"sha\":\""+blob+"\"}'")
 		if _, err := a.checkBridge(context.Background(), "repos/me/"+project, "old"); err != upgradeBridge {
 			t.Fatal("previous managed workflow should be upgradable", err)

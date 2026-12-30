@@ -1,0 +1,50 @@
+// Injected in the isolated world by a popup click, for this document only.
+// The translator receives parsed public metadata, never a cross-origin response.
+;(() => {
+  const mount = document.getElementById('mt_source_mount')
+  if (self !== top || !mount || !isSecureContext) return null
+  const flag = 'data-mt-local-sources'
+  if (globalThis.mtStopMetadata) {
+    globalThis.mtStopMetadata()
+    return false
+  }
+  const origin = location.origin
+  let active = true
+  const allowed = new Set(['browse', 'cover', 'brief', 'chapters'])
+  async function handle(e) {
+    if (e.source !== window || e.origin !== origin || e.data?.type !== 'mtLocalMetadata') return
+    const port = e.ports[0], req = e.data.request
+    if (!port) return
+    try {
+      if (!active || !mount.isConnected || !allowed.has(req?.op)) throw Error()
+      const row = mtPublicRows.find(x => x[3] === req.source)
+      if (!row || JSON.stringify(req).length > 8192) throw Error()
+      if (req.op !== 'browse') {
+        const u = new URL(req.manga_url)
+        if (!/^\/(?:mangas?|comics?|title|series|manhwa|webtoon)\//i.test(u.pathname) || u.search) throw Error()
+      }
+      const result = await sourceMetadata(req, [row], async url => {
+        if (!active) throw Error()
+        const res = await chrome.runtime.sendMessage({ type:'MT_METADATA', url })
+        if (!res?.body) throw Error()
+        return res.body
+      })
+      if (active) port.postMessage({ok:true,result})
+    } catch {
+      port.postMessage({ok:false})
+    } finally {
+      port.close()
+    }
+  }
+  globalThis.mtStopMetadata = () => {
+    active = false
+    removeEventListener('message', handle)
+    mount.removeAttribute(flag)
+    delete globalThis.mtStopMetadata
+    mount.dispatchEvent(new Event('mtLocalChange'))
+  }
+  addEventListener('message', handle)
+  mount.setAttribute(flag, '1')
+  mount.dispatchEvent(new Event('mtLocalChange'))
+  return true
+})()

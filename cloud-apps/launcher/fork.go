@@ -153,8 +153,8 @@ func (a *account) selectFork(ctx context.Context, owner string) (string, error) 
 const bridgePath = ".github/workflows/manga-cloud.yml"
 const bridgeWorkflow = "/actions/workflows/manga-cloud.yml"
 
-// Exact GitHub blob of the pre-clock compatibility workflow. Only this
-// previous managed revision can be upgraded without touching user edits.
+// Upgrade only exact managed revisions. Preserve all user edits.
+const beforeBookmarksBlob = "7a92651739a2d1ee0f86fc016dcac0882ff8d1b1"
 const localOnlyBridgeBlob = "dfb9a701b260eda4dedab63477b430c9d117d250"
 const twoHourBridgeBlob = "4b74a1cb7ab0b7e1d1d3fe2a1ada5379c4570d97"
 const beforeCompactBlob = "d6b3b6a6174bd0733d55e3599cd37fa67455c5d8"
@@ -167,7 +167,7 @@ func (a *account) checkBridge(ctx context.Context, repo, rev string) (string, er
 	if err := a.get(ctx, repo+"/contents/"+bridgePath+"?ref="+rev, &f); err != nil {
 		return "", err
 	}
-	if f.SHA == localOnlyBridgeBlob || f.SHA == twoHourBridgeBlob || f.SHA == beforeClockBlob || f.SHA == beforeCompactBlob {
+	if f.SHA == beforeBookmarksBlob || f.SHA == localOnlyBridgeBlob || f.SHA == twoHourBridgeBlob || f.SHA == beforeClockBlob || f.SHA == beforeCompactBlob {
 		return f.SHA, upgradeBridge
 	}
 	raw, err := base64.StdEncoding.DecodeString(f.Content)
