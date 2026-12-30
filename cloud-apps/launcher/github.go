@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -54,9 +55,16 @@ func (a *account) command(ctx context.Context, args ...string) *exec.Cmd {
 }
 
 func (a *account) call(ctx context.Context, out any, args ...string) error {
+	return a.callInput(ctx, out, nil, args...)
+}
+func (a *account) callInput(ctx context.Context, out any, input []byte, args ...string) error {
 	ctx, done := context.WithTimeout(ctx, 45*time.Second)
 	defer done()
-	data, err := a.command(ctx, args...).Output()
+	cmd := a.command(ctx, args...)
+	if input != nil {
+		cmd.Stdin = bytes.NewReader(input)
+	}
+	data, err := cmd.Output()
 	if err != nil {
 		var ex *exec.ExitError
 		if errors.As(err, &ex) {

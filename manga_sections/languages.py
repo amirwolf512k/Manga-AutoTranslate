@@ -609,6 +609,16 @@ def option_labels(code, gpu_name=""):
     return tokens, devices
 
 
+_BROWSE_TEXT = {
+    "fa": ("نشانک‌ها", "خروج از نشانک‌ها؟", "مرور بخش‌های دیگر ممکن است به سایت‌های بیرونی درخواست بفرستد و مصرف اینترنت را بیشتر کند.", "مرور منابع", "روی دستگاه", "روی سرور", "دریافت محلی ممکن نشد. سایت را در مرورگر باز کنید.", "مرورگر نتوانست منبع را بخواند. در نشانک‌ها «روی سرور» را انتخاب کنید.", "برای دسترسی محلی، لینک وب را در حالت مورد اعتماد باز کنید."),
+    "en": ("Bookmarks", "Leave bookmarks?", "Browsing other sections may contact external sites and use more data.", "Browse sources", "On device", "On server", "Could not load locally. Open the site in your browser.", "The browser could not read this source. Select On server in Bookmarks.", "Open the web link in trusted mode for local access."),
+    "ar": ("الإشارات المرجعية", "مغادرة الإشارات المرجعية؟", "قد يتصل تصفح الأقسام الأخرى بمواقع خارجية ويستهلك المزيد من البيانات.", "تصفح المصادر", "على الجهاز", "على الخادم", "تعذر التحميل محليًا. افتح الموقع في المتصفح.", "تعذرت قراءة المصدر. اختر على الخادم في الإشارات المرجعية.", "افتح الرابط في الوضع الموثوق للوصول المحلي."),
+    "ja": ("ブックマーク", "ブックマークを離れますか？", "ほかの画面では外部サイトと通信し、データ通信量が増える場合があります。", "ソースの閲覧", "端末", "サーバー", "端末で取得できません。ブラウザで開いてください。", "読み込めません。ブックマークでサーバーを選択してください。", "端末で取得するには信頼モードで開いてください。"),
+    "ko": ("북마크", "북마크를 나갈까요?", "다른 섹션을 탐색하면 외부 사이트에 연결되어 데이터 사용량이 늘어날 수 있습니다.", "소스 탐색", "기기에서", "서버에서", "기기에서 불러올 수 없습니다. 브라우저에서 여세요.", "소스를 읽을 수 없습니다. 북마크에서 서버를 선택하세요.", "로컬 액세스를 위해 신뢰 모드에서 링크를 여세요."),
+    "zh": ("书签", "离开书签？", "浏览其他区域可能会访问外部网站并消耗更多流量。", "浏览来源", "本机", "服务器", "本机加载失败，请在浏览器中打开网站。", "浏览器无法读取此来源，请在书签中选择服务器。", "请在受信任模式下打开链接以使用本机访问。"),
+}
+
+
 def interface_data(ui, code, bundles=(), slots=None):
     """Build just the selected dictionary, shared by Gradio and native WebViews."""
     from .locales import EXTRA_KEYS, extra_labels
@@ -619,6 +629,7 @@ def interface_data(ui, code, bundles=(), slots=None):
     strings = {}
     if code != "fa":
         strings.update(zip(EXTRA_KEYS, extra_labels(code)))
+        strings.update(zip(_BROWSE_TEXT["fa"], _BROWSE_TEXT.get(code, _BROWSE_TEXT["en"])))
         strings.update({label: words[k] for label, k in base["aliases"].items() if k in words})
         styles = {"normal": "speech", "shout": "shout", "whisper": "whisper",
                   "thought": "thought", "narrator": "narration"}

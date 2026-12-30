@@ -7079,6 +7079,11 @@ _MT_SOURCE_JS = r"""
 *{box-sizing:border-box;margin:0}
 dialog.mtv2{margin:0;padding:0;border:0;inset:0;width:100vw;max-width:100vw;height:100vh;height:100dvh;max-height:100dvh;background:var(--bg);color:var(--tx);font-family:var(--font);-webkit-font-smoothing:antialiased;overflow:hidden;direction:rtl;color-scheme:dark}
 dialog.mtv2::backdrop{background:#050508}
+#sourceGate:not([hidden]){position:fixed;inset:0;z-index:200;display:grid;place-items:center;padding:18px;background:#050508cf}
+#sourceGate article{width:min(390px,100%);max-height:90vh;overflow:auto;padding:22px;background:var(--s1);border:1px solid var(--ln2);border-radius:20px;box-shadow:0 20px 60px #0008}
+#sourceGate h2{font-size:18px}
+#sourceGate p{font-size:14px;line-height:1.9;color:#ccc9d5;margin:10px 0 20px}
+#sourceGate footer{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
 .launch{display:flex;gap:10px;font-family:var(--font);direction:rtl}
 #start{flex:1;display:flex;align-items:center;gap:14px;padding:14px 18px;border-radius:18px;background:linear-gradient(120deg,#2a1414,#16121c 60%);border:1px solid rgba(255,93,79,.35);color:#ffe3d6;text-align:right}
 #start:hover{border-color:rgba(255,93,79,.7)}
@@ -7408,7 +7413,13 @@ img{display:block}
   <nav class="tabs" id="tabs"></nav>
 </div>
 <div class="toast" id="toast"></div>
-
+<div id="sourceGate" role="alertdialog" aria-modal="true" aria-labelledby="gateTitle" aria-describedby="gateText" hidden>
+ <article>
+  <h2 id="gateTitle">خروج از نشانک‌ها؟</h2>
+  <p id="gateText">مرور بخش‌های دیگر ممکن است به سایت‌های بیرونی درخواست بفرستد و مصرف اینترنت را بیشتر کند.</p>
+  <footer><button class="btn" id="gateCancel" type="button">لغو</button><button class="btn pri" id="gateAccept" type="button">تأیید</button></footer>
+ </article>
+</div>
 </dialog>`;
   if(window.mtAttachLanguage)window.mtAttachLanguage(root);
   var dlg=root.querySelector('dialog');
@@ -7466,12 +7477,247 @@ function save(k,v){try{localStorage.setItem(k,JSON.stringify(v));if(window.MtAnd
 
 /* ---------- ارتباط با کتابخانه (همان API نسخهٔ فعلی) ---------- */
 var adult=!!store('mtAdult',false), memo={}, busy=false;
-function apiOnce(payload){
+
+// BEGIN shared source parser
+// Shared by the browser and the local Cloud controller. Only metadata is
+// requested here. Chapter images are fetched by the translation backend.
+async function sourceMetadata(req, catalog, read) {
+  const fail=()=>{throw Error('ارتباط با منبع برقرار نشد.')};
+  const {op,source,adult}=req;
+  if(op==='catalog')return {sources:catalog.filter(r=>adult||r[4]!=='NSFW')};
+  const row=catalog.find(r=>r[3]===source);
+  if(!row||(!adult&&row[4]==='NSFW')||!['browse','chapters','brief','cover'].includes(op))fail();
+  const base=new URL(row[1]),host=base.hostname.replace(/^www\./,'');
+  const page=Math.min(500,Math.max(1,parseInt(req.page,10)||1)), q=String(req.q||'').slice(0,150);
+  const genre=String(req.genre||''),latest=!!req.latest,lang=row[2];
+  const allowed=u=>u.protocol==='https:'&&!u.port&&!u.username&&!u.password;
+  function link(raw,cover=false){
+    if(!raw)return '';
+    try{
+      const u=new URL(raw,base);
+      if(u.protocol==='http:')u.protocol='https:';
+      if(!allowed(u)||(!cover&&u.hostname.replace(/^www\./,'')!==host))return '';
+      u.hash='';return u.href
+    }catch{return ''}
+  }
+  const series=link(req.manga_url);
+  if(op!=='browse'&&!series)fail();
+  const get=async(path,params={})=>{
+    const url=new URL(path,base);
+    if(url.protocol==='http:')url.protocol='https:';
+    if(!allowed(url)||(url.hostname.replace(/^www\./,'')!==host&&!(host==='mangadex.org'&&url.hostname==='api.mangadex.org')))fail();
+    for(const [key,v] of Object.entries(params))for(const value of [].concat(v)){
+      if(value!=null&&value!=='')url.searchParams.append(key,value);
+    }
+    return read(url.href,row[3]);
+  };
+  const json=async(path,params)=>JSON.parse(await get(path,params));
+  const cards=[],chapters=[],seen=new Set();
+  const date=v=>Number(v)>0?Number(v)*(Number(v)<1e11?1000:1):Date.parse(v)||0;
+  function card(raw,title,cover,last=null,nsfw=false){
+    const url=link(raw);
+    if(!url||!title||seen.has(url)||nsfw&&!adult||cards.length>=100)return;
+    seen.add(url);cards.push({url,title:String(title).trim().replace(/^(.{4,})\s+\1$/,'$1').slice(0,220),cover:link(cover,true),last,adult:nsfw})
+  }
+  function chapter(raw,num,title,uploaded,locked=false){
+    const url=link(raw);
+    if(!url||seen.has(url))return;
+    const n=num!=null&&String(num).trim()!==''&&Number.isFinite(+num)?+num:null;
+    seen.add(url);chapters.push({url,number:n,name:String(title||(n==null?'Chapter':'Chapter '+n)).slice(0,240),uploaded:date(uploaded),locked:!!locked});
+  }
+  async function assignIds(list){
+    await Promise.all(list.map(async x=>{
+      const text=(op==='browse'?source+'|':'')+x.url;
+      const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)));
+      x.id=bytes.slice(0,6).reduce((n,b)=>n*256+b,0)%2000000000+1;
+    }))
+  }
+  let more=false,coverURL='';
+  if(host==='mangadex.org'){
+    const api='https://api.mangadex.org/',ratings=adult?['safe','suggestive','erotica','pornographic']:['safe','suggestive'];
+    const translated=lang==='all'?null:lang;
+    const image=m=>{
+      const f=m.relationships?.find(x=>x.type==='cover_art')?.attributes?.fileName;
+      return f?('https://uploads.mangadex.org/covers/'+m.id+'/'+f+'.256.jpg'):'';
+    };
+    if(op==='browse'){
+      const params={limit:24,offset:(page-1)*24,'includes[]':'cover_art','contentRating[]':ratings,'availableTranslatedLanguage[]':translated,hasAvailableChapters:'true',title:q};
+      params[latest?'order[latestUploadedChapter]':q?'order[relevance]':'order[followedCount]']='desc';
+      if(genre){
+        const tags=await json(api+'manga/tag');
+        const tag=tags.data.find(t=>t.attributes.name.en.toLowerCase().replace(/ /g,'-')===genre);
+        if(!tag)return {genreUnsupported:true,cards:[]};
+        params['includedTags[]']=tag.id;
+      }
+      const d=await json(api+'manga',params);
+      more=d.total>params.offset+24;
+      for(const m of d.data){
+        const a=m.attributes,t=a.title||{};
+        card('/title/'+m.id,t[lang]||t.en||Object.values(t)[0],image(m),a.lastChapter?{number:Number(a.lastChapter)||null,uploaded:date(a.updatedAt)}:null,['erotica','pornographic'].includes(a.contentRating));
+      }
+    }else{
+      const id=new URL(series).pathname.match(/^\/title\/([a-f0-9-]{36})/i)?.[1];if(!id)fail();
+      if(op==='cover')return {cover:image((await json(api+'manga/'+id,{'includes[]':'cover_art'})).data)};
+      for(let offset=0;offset<10000;){
+        const d=await json(api+'manga/'+id+'/feed',{limit:op==='brief'?10:500,offset,'translatedLanguage[]':translated,'order[chapter]':'desc','contentRating[]':ratings,includeExternalUrl:0,includeFuturePublishAt:0});
+        for(const c of d.data){
+          const a=c.attributes;
+          if(a.externalUrl||a.pages===0)continue;
+          chapter('/chapter/'+c.id,a.chapter,['Chapter '+(a.chapter||''),a.title].filter(Boolean).join(' · '),a.publishAt);
+        }
+        offset+=d.data.length;
+        if(op==='brief'||!d.data.length||offset>=d.total)break;
+      }
+    }
+  }else{
+    // Inert templates never execute scripts or load images from fetched HTML.
+    const doc=html=>{const n=document.createElement('template');n.innerHTML=html;return n.content};
+    const attr=(n,k)=>n?.getAttribute(k)||'';
+    const text=n=>n?.textContent.replace(/\s+/g,' ').trim()||'';
+    const num=s=>s?.match(/(?:ch(?:apter)?|episode|ep|cap(?:itulo)?)[\s.:_-]*(\d+(?:\.\d+)?)/i)?.[1]||s?.match(/^\s*(\d+(?:\.\d+)?)\s*$/)?.[1];
+    const src=n=>attr(n,'data-src')||attr(n,'data-lazy-src')||attr(n,'data-original')||attr(n,'src');
+    const comix=host==='comix.li'||host==='comix.ws';
+    if(genre&&!['mangapill.com','weebcentral.com'].includes(host)&&!comix)return {genreUnsupported:true,cards:[]};
+    if(comix&&op!=='cover'){
+      const genres={action:6,romance:23,comedy:9,drama:11,fantasy:12,adventure:7,isekai:16,'slice-of-life':25,mystery:20,horror:15,psychological:22,'sci-fi':24};
+      const hid=series&&new URL(series).pathname.match(/^\/title\/([\w]+)/)?.[1];
+      if(genre&&!genres[genre])return {genreUnsupported:true,cards:[]};
+      if(op==='browse'||hid){
+        try{
+          for(let p=op==='browse'?page:1;;p++){
+            const params=op==='browse'?{page:p,limit:28,keyword:q,'genres_in[]':genres[genre],[latest?'order[chapter_updated_at]':'order[score]']:q?null:'desc'}:{page:p,limit:100,'order[number]':'desc'};
+            const d=(await json('/api/v1/manga'+(op==='browse'?'':'/'+hid+'/chapters'),params)).result;
+            for(const x of d.items){
+              if(op==='browse'){
+                const n=x.latestChapter??x.latest_chapter;
+                card(x.url||'/title/'+x.hid+'-'+x.slug,x.title,x.poster?.medium||x.poster?.large,n?{number:Number(n.number??n)||null,uploaded:date(x.chapter_updated_at||x.chapterUpdatedAt)}:null,!!x.is_nsfw||['erotica','pornographic'].includes(x.contentRating||x.content_rating));
+              }else chapter(x.url||series.replace(/\/$/,'')+'/'+x.id+'-chapter-'+x.number,x.number,x.name,x.created_at||x.createdAt,x.locked);
+            }
+            more=p<Number(d.meta?.lastPage||d.meta?.last_page||1);
+            if(op==='browse'||op==='brief'||!more||p>=50||!d.items.length)break;
+          }
+        }catch(err){if(chapters.length)throw err}
+      }
+    }
+    if(op==='browse'&&!cards.length){
+      let html;
+      if(host==='mgeko.cc'){
+        const d=await json('/browse-comics/data/',{page,q,sort:q?null:latest?'latest':'popular_weekly'});
+        html=d.results_html;more=page<d.num_pages;
+      }else if(host==='weebcentral.com')html=await get('/search/data',{limit:24,offset:(page-1)*24,text:q,sort:latest?'Latest Updates':'Popularity',order:'Descending',display_mode:'Minimal Display',included_tag:genre});
+      else if(host==='mangapill.com')html=await get(q||genre?'/search':latest?'/chapters':'/mangas/new',{q,genre,page});
+      else if(host==='asurascans.com')html=await get('/browse',{page,search:q});
+      else if(comix||host==='mangafire.to')html=await get(q?'/search':'/',{keyword:q,page:page>1?page:null});
+      else html=await get(q?'/':page>1?'/page/'+page+'/':base.href,{s:q,post_type:q?'wp-manga':null});
+      const root=doc(html);
+      for(const a of root.querySelectorAll('a[href]')){
+        const href=link(attr(a,'href'));
+        if(!href||!/(?:manga|manhwa|manhua|series|title|comic|comics|webtoon|novel|read)\/[^/]+/i.test(href)||/\/(chapter|episode|reader)|-chapter-\d/i.test(href))continue;
+        const box=a.closest('article,.bsx,.page-item-detail,.manga-item,.comic-card,li')||a.parentElement;
+        const img=a.querySelector('img')||box?.querySelector('img');
+        const title=attr(a,'title')||attr(img,'alt')||text(box?.querySelector('h3,h2,.tt,.post-title,.comic-card__title'))||text(a);
+        if(!title||title.length>280)continue;
+        const ch=box?.querySelector('a[href*="chapter"],.chapter,.epxs');
+        const n=num(text(ch))||num(attr(ch,'href'));
+        card(href,title,src(img),n?{number:+n,uploaded:date(attr(box?.querySelector('time'),'datetime'))}:null,/\b(nsfw|adult|18\+)\b/i.test(text(box?.querySelector('.rating,.adult,.badge'))));
+      }
+      more=more||!!root.querySelector('a[rel=next],.pagination .next');
+      if(!cards.length&&!q)fail();
+    }else if(op!=='browse'&&!chapters.length){
+      let path=series;
+      if(host==='weebcentral.com'&&op!=='cover'){
+        const id=new URL(series).pathname.match(/^\/series\/([\w-]+)/)?.[1];
+        if(id)path='/series/'+id+'/full-chapter-list';
+      }
+      const root=doc(await get(path));
+      if(op==='cover')return {cover:link(attr(root.querySelector('meta[property="og:image"]'),'content')||src(root.querySelector('.summary_image img,.thumb img')),true)};
+      for(const a of root.querySelectorAll('a[href]')){
+        const href=link(attr(a,'href')),label=text(a)||attr(a,'title');
+        if(!href||href===series||!(/\/(chapters?|read|reader|episode)\/|[-_/]ch(?:apter)?[-_./]?\d|\/chapter-|\/episode-/i.test(href)||a.closest('.wp-manga-chapter,.chapter-list,.eplister,#chapterlist')))continue;
+        chapter(href,num(label)||num(href),label,attr(a.querySelector('time'),'datetime'),!!a.querySelector('.locked,[data-locked=true]'));
+      }
+    }
+  }
+  if(op==='browse'){await assignIds(cards);return {cards,more}}
+  if(!chapters.length)fail();
+  chapters.sort((a,b)=>(b.number??-1)-(a.number??-1)||b.uploaded-a.uploaded);
+  if(op==='brief')return {latest:chapters[0]};
+  await assignIds(chapters);
+  return {chapters,latest:chapters[0]};
+}
+// END shared source parser
+var shellOrigin='', shellDenied=false, localRows=null;
+var localWeb=!native&&('__WEB_HOST__'==='true'||!['127.0.0.1','localhost','[::1]'].includes(location.hostname));
+var useServer=store('mtBrowseServer',false)===true;
+var shellReady=Promise.resolve();
+if(!native&&window.parent!==window){
+  shellReady=new Promise(function(resolve){
+    var wait=setTimeout(resolve,900);
+    window.addEventListener('message',function(e){
+      if(e.source!==window.parent||!/^http:\/\/127\.0\.0\.1:\d+$/.test(e.origin)||e.data?.type!=='mtSourceHost')return;
+      shellOrigin=e.origin;shellDenied=!e.data.allowed;
+      clearTimeout(wait);resolve();
+    });
+    window.parent.postMessage({type:'mtSourceHello'},'*');
+  });
+}
+function cloudBrowse(payload){
+  if(shellDenied)return Promise.reject(Error('برای دسترسی محلی، لینک وب را در حالت مورد اعتماد باز کنید.'));
+  return new Promise(function(resolve,reject){
+    var pair=new MessageChannel(),timer=setTimeout(function(){pair.port1.close();reject(Error('پاسخ منبع خیلی طول کشید.'))},85000);
+    pair.port1.onmessage=function(e){
+      clearTimeout(timer);pair.port1.close();
+      if(e.data?.ok)resolve(e.data.result);
+      else reject(Error('دریافت محلی ممکن نشد. سایت را در مرورگر باز کنید.'));
+    };
+    window.parent.postMessage({type:'mtSourceQuery',request:payload},shellOrigin,[pair.port2]);
+  });
+}
+async function webRows(){
+  if(!localRows) localRows=(async function(){
+    var data='__MT_LOCAL_INDEX__';
+    if(data[0]!=='_'&&window.DecompressionStream){
+      const raw=Uint8Array.from(atob(data),c=>c.charCodeAt(0));
+      const stream=new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate'));
+      return await new Response(stream).json();
+    }
+    // Older browsers can still read the bundled directory without browsing any site.
+    return (await serverCall({op:'catalog',adult:true})).sources;
+  })().catch(function(e){localRows=null;throw e});
+  return localRows;
+}
+async function deviceRead(url){
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),16000);
+  try{
+    const r=await fetch(url,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});
+    const limit=6*1024*1024;
+    if(!r.ok||+r.headers.get('content-length')>limit)throw Error();
+    const reader=r.body.getReader(),decoder=new TextDecoder();
+    let size=0,text='';
+    for(;;){
+      const chunk=await reader.read();
+      if(chunk.done)return text+decoder.decode();
+      size+=chunk.value.byteLength;
+      if(size>limit){await reader.cancel();throw Error()}
+      text+=decoder.decode(chunk.value,{stream:true});
+    }
+  }finally{clearTimeout(timer)}
+}
+async function apiOnce(payload){
+  if(native||window.__mtNativeCall||payload.op==='batch')return serverCall(payload);
+  await shellReady;
+  if(shellOrigin)return cloudBrowse(payload);
+  if(!localWeb||useServer)return serverCall(payload);
+  try{return await sourceMetadata(payload,await webRows(),deviceRead)}
+  catch(e){throw Error('مرورگر نتوانست منبع را بخواند. در نشانک‌ها «روی سرور» را انتخاب کنید.')}
+}
+function serverCall(payload){
   if(window.__mtNativeCall)return window.__mtNativeCall(JSON.stringify(payload)).then(function(raw){var d=JSON.parse(raw);if(!d.ok)throw Error(d.error);return d});
   var base=location.pathname.replace(/\/$/,'')+'/gradio_api/call/mt_library';
   return fetch(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:[JSON.stringify(payload)]})}).then(function(r){if(!r.ok)throw Error('ارتباط با کتابخانه برقرار نشد.');return r.json()}).then(function(j){return fetch(base+'/'+j.event_id)}).then(function(r){return r.text()}).then(function(t){var m=t.match(/event:\s*complete\s+data:\s*([^\n]+)/);if(!m)throw Error('پاسخ سرور ناقص بود.');var d=JSON.parse(JSON.parse(m[1])[0]);if(!d.ok)throw Error(d.error);return d});
 }
 function api(op,src,args){
+  if((op==='browse'||op==='catalog')&&(!dlg.open||!browsing))return Promise.reject(Error('لغو'));
   var p={op:op,adult:adult};if(src){p.source=src[3];p.origin_name=src[0];p.origin_lang=src[2]}
   for(var k in args)p[k]=args[k];
   var key=JSON.stringify(p);if(op!=='batch'&&memo[key])return memo[key];
@@ -7570,7 +7816,7 @@ function cover(src,c,img,box){
 }
 
 /* ---------- قاب و ناوبری ---------- */
-var NAV=[['home','خانه','home'],['latest','تازه‌ها','fire'],['sites','سایت‌ها','globe'],['library','کتابخانه','book'],['history','تاریخچه','clock']];
+var NAV=[['home','خانه','home'],['latest','تازه‌ها','fire'],['sites','سایت‌ها','globe'],['library','نشانک‌ها','book'],['history','تاریخچه','clock']];
 function buildNav(){
   var rail=$('#rail'),tabs=$('#tabs');rail.replaceChildren(h('div',{class:'logo'},['漫']));tabs.replaceChildren();
   NAV.forEach(function(n){[rail,tabs].forEach(function(p){p.append(h('button',{class:'navI','data-r':n[0],onclick:function(){go('#/'+n[0])}},[ic(n[2]),n[1]]))})});
@@ -7589,9 +7835,30 @@ function setTop(title,opts){
   top.append(h('button',{class:'closeX',title:'بستن',onclick:function(){closeApp()}},['✕']));
   root.querySelectorAll('.navI').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-r')===opts.nav)});
 }
-function history_back(){if(stack.length>1){stack.pop();go(stack.pop())}else go('#/home')}
-var stack=[];
-var curHash='#/home';function go(hash){curHash=hash;route()}
+var stack=[],curHash='#/library',browsing=false,pendingRoute='',returnFocus=null,revision=0;
+function history_back(){if(stack.length>1){stack.pop();go(stack.pop())}else go('#/library')}
+function dismissGate(){
+  $('#sourceGate').hidden=true;$('.app').inert=false;pendingRoute='';
+  if(returnFocus&&returnFocus.isConnected)returnFocus.focus();
+  returnFocus=null;
+}
+$('#gateCancel').onclick=dismissGate;
+$('#gateAccept').onclick=function(){
+  var next=pendingRoute;dismissGate();
+  if(next&&dlg.open){browsing=true;go(next)}
+};
+$('#sourceGate').onclick=function(e){if(e.target===this)dismissGate()};
+function go(hash){
+  if(!dlg.open||pendingRoute||typeof hash!=='string')return;
+  var saved=hash.indexOf('#/series/')===0&&library.some(function(x){
+    return x.src&&x.c&&hash==='#/series/'+x.src[3]+'/'+encodeURIComponent(x.c.id)
+  });
+  if(!browsing&&hash!=='#/library'&&!saved){
+    pendingRoute=hash;returnFocus=root.activeElement;$('.app').inert=true;
+    $('#sourceGate').hidden=false;$('#gateCancel').focus();return
+  }
+  curHash=hash;route();
+}
 function view(){var v=$('#view');v.replaceChildren();v.scrollTop=0;return v}
 function cardNode(src,c,opts){
   opts=opts||{};cards[src[3]+':'+c.id]={src:src,c:c};
@@ -7644,8 +7911,9 @@ function refreshLibrary(onChange){
   libRefreshing=true;
   var i=0,changed=0,notifyT=null;
   function notify(){if(!onChange)return;clearTimeout(notifyT);notifyT=setTimeout(function(){onChange(changed)},700)}
+  const initialLibrary=library, initialMode=useServer;
   function worker(){
-    if(i>=due.length)return Promise.resolve();
+    if(i>=due.length||!dlg.open||library!==initialLibrary||initialMode!==useServer)return Promise.resolve();
     var item=due[i++];
     var prev=item.c.last||null;
     return api('brief',item.src,{manga:item.c.id,manga_url:item.c.url,chk:Math.floor(Date.now()/TTL)}).then(function(d){
@@ -7692,7 +7960,8 @@ function home(){
   v.append(heroBox);
   v.append(h('section',{class:'sec'},[h('div',{class:'secH'},[h('h2',{text:'ژانرها'}),h('span',{class:'sub',text:'عاشقانه، اکشن، کمدی و…'})]),genreBar('',function(k){go('#/genre/'+k)})]));
   if(history.length){var hs=h('section',{class:'sec'},[h('div',{class:'secH'},[h('h2',{text:'ادامهٔ خواندن'})])]),r=rowEl();history.slice(0,12).forEach(function(x){r.append(cardNode(x.src,x.c))});hs.append(r);v.append(hs)}
-  catalog().then(function(){
+  var at=revision;catalog().then(function(){
+    if(at!==revision||!dlg.open||!browsing)return;
     var fs=featuredSources();
     var qs=h('section',{class:'sec'},[h('div',{class:'secH'},[h('h2',{text:'منابع منتخب'}),h('span',{class:'sub',text:fa(SOURCES.length)+' منبع در دسترس'}),h('button',{class:'more',onclick:function(){go('#/sites')}},['همهٔ سایت‌ها ‹'])])]);
     var qg=h('div',{class:'quick'});fs.forEach(function(r){qg.append(siteNode(r))});qs.append(qg);
@@ -7755,7 +8024,8 @@ function siteNode(r){
 /* ---------- سایت‌ها ---------- */
 function sites(){
   var sitesQ='';setTop('سایت‌ها',{nav:'sites',adultBtn:true,ph:'جست‌وجو در اسم سایت…',onSearch:function(q){sitesQ=q.toLowerCase();if(window.__mtSitesDraw)window.__mtSitesDraw(sitesQ)}});var v=view();
-  catalog().then(function(){
+  var at=revision;catalog().then(function(){
+    if(at!==revision||!dlg.open||!browsing)return;
     var langs={};SOURCES.forEach(function(r){langs[r[2]]=(langs[r[2]]||0)+1});
     var order=Object.keys(langs).sort(function(a,b){return langs[b]-langs[a]}),cur=store('mtV2Lang','en'),q='';
     var input=h('input',{type:'search',placeholder:'فیلتر سایت‌ها…',dir:'auto',style:'flex:1;min-width:160px;height:40px;border-radius:999px;background:var(--s1);border:1px solid var(--ln2);padding:0 16px;outline:0'});
@@ -7772,7 +8042,8 @@ function sites(){
 
 /* ---------- صفحهٔ منبع ---------- */
 function source(id,mode,q,page,genre){
-  catalog().then(function(){
+  var at=revision;catalog().then(function(){
+    if(at!==revision||!dlg.open||!browsing)return;
     var r=srcById[id];if(!r){go('#/sites');return}
     mode=mode||'popular';page=page||1;
     setTop(r[0],{back:true,nav:'sites',adultBtn:true,ph:'جست‌وجو در '+r[0]+'…'});
@@ -7804,7 +8075,6 @@ function source(id,mode,q,page,genre){
 /* ---------- صفحهٔ اثر ---------- */
 var sel=new Map();
 function series(sid,mid){
-  catalog().then(function(){
     var ent=cards[sid+':'+mid]||library.concat(history).map(function(x){return{src:x.src,c:x.c}}).find(function(x){return x.src[3]===sid&&String(x.c.id)===mid});
     if(!ent){go('#/src/'+sid);return}
     var r=ent.src,c=ent.c;sel.clear();
@@ -7890,7 +8160,7 @@ function series(sid,mid){
     api('chapters',r,{manga:c.id,manga_url:c.url}).then(function(d){
       chs=d.chapters||[];
       (function(){var byNum={},out=[];chs.forEach(function(x){if(x.number==null){out.push(x);return}var k=String(x.number),ex=byNum[k];
-        if(!ex){byNum[k]=x;out.push(x)}else if(x.locked&&!ex.locked){out[out.indexOf(ex)]=x;byNum[k]=x}
+        if(!ex){byNum[k]=x;out.push(x)}else if(!x.locked&&ex.locked){out[out.indexOf(ex)]=x;byNum[k]=x}
         else if(!!x.locked===!!ex.locked&&(x.uploaded||0)>(ex.uploaded||0)){out[out.indexOf(ex)]=x;byNum[k]=x}});chs=out})();
       var li0=library.find(function(x){return x.k===sid+':'+c.id});
       if(li0&&d.latest){li0.c.last={name:d.latest.name||'',number:d.latest.number!=null?d.latest.number:null,uploaded:d.latest.uploaded||0,url:d.latest.url||''};li0.checkedAt=Date.now();save('mtV2Library',library)}stats.firstChild.firstChild.textContent=fa(chs.length);
@@ -7911,19 +8181,19 @@ function series(sid,mid){
           if(target)target.scrollIntoView({block:'center'})};
       }else{
         if(progEl)progEl.textContent='';
-        firstB.onclick=function(){sel.clear();sel.set(chs[chs.length-1].id,chs[chs.length-1]);draw();dock.scrollIntoView({block:'end'})};
+        firstB.onclick=function(){sel.clear();var first=chs.slice().reverse().find(x=>!x.locked);if(first)sel.set(first.id,first);draw();dock.scrollIntoView({block:'end'})};
       }
       window.__mtReadUrl=readIdx>=0?chs[readIdx].url:null;
       draw();
     }).catch(function(e){list.replaceWith(failBox(e,route))});
-  });
 }
 function stat(b,s){return h('div',{class:'stat'},[h('b',{text:b}),h('small',{text:s})])}
 
 /* ---------- تازه‌ها، کتابخانه، تاریخچه، جست‌وجو ---------- */
 function latest(){
   setTop('تازه‌ترین فصل‌ها',{nav:'latest',adultBtn:true});var v=view();
-  catalog().then(function(){
+  var at=revision;catalog().then(function(){
+    if(at!==revision||!dlg.open||!browsing)return;
     var shown=0,all=moreSources(featuredSources());
     var moreBtn=h('button',{class:'more',style:'display:block;margin:18px auto',onclick:function(){loadMore()}},['سایت‌های بیشتر ‹']);
     function loadMore(){
@@ -7948,11 +8218,21 @@ var STATUSES=['در حال خواندن','بعداً می‌خوانم','کنا�
 function shelf(kind){
   var isLib=kind==='library',items=isLib?library:history;
   var shelfQ='';
-  setTop(isLib?'کتابخانه':'تاریخچه',{nav:kind,ph:isLib?'جست‌وجو در نشانک‌ها…':'جست‌وجو در تاریخچه…',onSearch:function(q){shelfQ=q.toLowerCase();drawShelf()}});
+  setTop(isLib?'نشانک‌ها':'تاریخچه',{nav:kind,ph:isLib?'جست‌وجو در نشانک‌ها…':'جست‌وجو در تاریخچه…',onSearch:function(q){shelfQ=q.toLowerCase();drawShelf()}});
   var v=view();
   function drawShelf(){routeShelf()}
   function routeShelf(){
     var vv=$('#view');vv.replaceChildren();
+    if(isLib&&localWeb&&!shellOrigin&&!window.__mtCloudShell){
+      var mode=h('div',{class:'seg'});
+      [false,true].forEach(function(use){
+        mode.append(h('button',{class:useServer===use?'on':'',type:'button','aria-pressed':String(useServer===use),onclick:function(){
+          if(use===useServer)return;
+          useServer=use;save('mtBrowseServer',use);memo={};SOURCES=null;srcById={};route()
+        }},[use?'روی سرور':'روی دستگاه']));
+      });
+      vv.append(h('div',{class:'bar'},[h('span',{class:'sub',text:'مرور منابع'}),mode]));
+    }
     if(!isLib&&items.length)vv.append(h('div',{class:'bar'},[h('button',{class:'btn sm',onclick:function(){history=[];save('mtV2History',history);toast('تاریخچه پاک شد');route()}},['ریست تاریخچه'])]));
     var list=items.filter(function(x){return !shelfQ||(x.c.title||'').toLowerCase().indexOf(shelfQ)>=0||(x.src[0]||'').toLowerCase().indexOf(shelfQ)>=0});
     if(!list.length){vv.append(h('div',{class:'empty',text:shelfQ?'چیزی پیدا نشد.':(isLib?'هنوز اثری اضافه نکرده‌اید. روی + هر پوستر بزنید.':'هنوز فصلی دریافت نکرده‌اید.')}));return}
@@ -7994,12 +8274,13 @@ function shelf(kind){
     vv.append(sortBar,chips,g,pager);draw();
   }
   routeShelf();
-  if(isLib)refreshLibrary(function(){if(curHash==='#/library')routeShelf()});
+  if(isLib)refreshLibrary(function(){if(dlg.open&&curHash==='#/library'&&items===library)routeShelf()});
 }
 function find(q){
   setTop('جست‌وجو',{back:true,nav:'',adultBtn:true});var v=view();
   if(/^https?:\/\//.test(q)){if(window.__mtFillLinks&&window.__mtFillLinks(q))toast('لینک به کادر اضافه شد');}
-  catalog().then(function(){
+  var at=revision;catalog().then(function(){
+    if(at!==revision||!dlg.open||!browsing)return;
     var ql=q.toLowerCase(),hits=SOURCES.filter(function(r){return r[0].toLowerCase().indexOf(ql)>=0||r[1].toLowerCase().indexOf(ql)>=0}).slice(0,6);
     if(hits.length){var s=h('section',{class:'sec',style:'margin-top:6px'},[h('div',{class:'secH'},[h('h2',{text:'سایت‌ها'})])]),gg=h('div',{class:'sites'});hits.forEach(function(r){gg.append(siteNode(r))});s.append(gg);v.append(s)}
     var shown=0,all=moreSources(featuredSources());
@@ -8020,7 +8301,8 @@ function genrePage(k,mode){
   v.append(genreBar(k,function(x){go('#/genre/'+x+(mode==='latest'?'/latest':''))}));
   var seg=h('div',{class:'seg'});[['popular','پرطرفدار'],['latest','تازه‌ترین']].forEach(function(x){seg.append(h('button',{class:mode===x[0]?'on':'',onclick:function(){go('#/genre/'+k+(x[0]==='latest'?'/latest':''))}},[x[1]]))});
   v.append(h('div',{class:'bar',style:'margin-top:14px'},[seg]));
-  catalog().then(function(){
+  var at=revision;catalog().then(function(){
+    if(at!==revision||!dlg.open||!browsing)return;
     GENRE_SITES.forEach(function(n){
       var r=SOURCES.find(function(x){return x[0]===n&&(x[2]==='en'||x[2]==='all')});if(!r)return;
       var sec=h('section',{class:'sec',style:'margin-top:18px'},[h('div',{class:'secH'},[fav(r[0],r[1]),h('h2',{class:'ltr',text:r[0]}),h('span',{class:'sub',text:gName(k)}),h('button',{class:'more',onclick:function(){go('#/src/'+r[3]+'/'+mode+'/g:'+k)}},['نمایش همه ‹'])])]),row=skeleton(8,'row');sec.append(row);v.append(sec);
@@ -8031,6 +8313,7 @@ function genrePage(k,mode){
 
 /* ---------- مسیرها ---------- */
 function route(){
+  revision++;
   var p=curHash.slice(2).split('/');stack.push(curHash);if(stack.length>30)stack.shift();
   switch(p[0]){
     case 'latest':return latest();
@@ -8045,10 +8328,24 @@ function route(){
   }
 }
 document.addEventListener('keydown',function(e){if(e.key==='/'&&dlg.open&&!(root.activeElement&&root.activeElement.tagName==='INPUT')){var i=$('.search input');if(i){e.preventDefault();i.focus()}}});
-var started=false;
-function openApp(){if(!started){started=true;buildNav();route();refreshLibrary(function(){if(curHash==='#/library')route()})}if(!dlg.open){try{dlg.showModal()}catch(e){dlg.setAttribute('open','')}}}
-function closeApp(){if(busy)return;if(native&&window.MtAndroid){if(window.MtAndroid.closeDialog)window.MtAndroid.closeDialog();return}dlg.close()}
-dlg.addEventListener('cancel',function(e){if(busy)e.preventDefault()});
+function openApp(){
+  if(dlg.open)return;
+  dismissGate();browsing=false;stack=[];curHash='#/library';
+  library=store('mtV2Library',library);history=store('mtV2History',history);readMap=store('mtV2Read',readMap);
+  try{dlg.showModal()}catch(e){dlg.setAttribute('open','')}
+  buildNav();route();
+  if(window.parent!==window&&localWeb&&!shellOrigin)shellReady.then(function(){
+    if(shellOrigin&&dlg.open&&curHash==='#/library')route()
+  });
+}
+function closeApp(){
+  if(pendingRoute){dismissGate();return}
+  if(busy)return;
+  if(native&&window.MtAndroid&&window.MtAndroid.closeDialog){window.MtAndroid.closeDialog();return}
+  dlg.close()
+}
+dlg.addEventListener('close',function(){if(!dlg.open){revision++;browsing=false;dismissGate()}});
+dlg.addEventListener('cancel',function(e){if(pendingRoute){e.preventDefault();dismissGate()}else if(busy)e.preventDefault()});
 $('#start').onclick=openApp;
 try{window.__mtCloseSources=function(){if(dlg.open)closeApp()};window.__mtV2Go=function(hh){openApp();go(hh)}}catch(e){}
 if(native)openApp();
@@ -9319,8 +9616,16 @@ def _browser_extract_js() -> str:
   return [];
 }
 """
+    # Share the same compressed Keiyoushi directory with standalone browsers.
+    from importlib import import_module
+    import base64, zlib
+    library = import_module("manga_sections.47_library")
+    rows = [[r[0], r[1], r[2], r[3], r[5], r[6], library._ky_site_health(r)]
+            for r in library._ky_catalog().values()]
+    directory = zlib.compress(_json.dumps(rows, separators=(",", ":")).encode())
+    source_ui = _MT_SOURCE_JS.replace("__MT_LOCAL_INDEX__", base64.b64encode(directory).decode("ascii"))
     return (tpl
-            .replace("__KY_UI__", _MT_SOURCE_JS)
+            .replace("__KY_UI__", source_ui)
             .replace("__BM_CODE__", _json.dumps(_MT_BM_CODE))
             .replace("__CHAPTER_PICKER__", _MT_CHAPTER_PICKER)
             .replace("__WEB_HOST__",

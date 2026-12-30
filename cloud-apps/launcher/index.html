@@ -169,6 +169,8 @@ async function api(Op,extra={}){
  const r=await fetch('/api',{method:'POST',headers:{'X-Cloud':secret,'Content-Type':'application/json'},body:JSON.stringify({Op,Slot:slot,...extra})});
  if(!r.ok)throw Error('Cloud');return r.json()
 }
+/*SOURCE_PARSER*/
+const localSources=/*DIRECTORY*/[];
 const DIRECT=-2;
 let manual=null;
 function currentEndpoint(){
@@ -344,6 +346,23 @@ addEventListener('message',async e=>{
  if(!frame||e.source!==frame.contentWindow||!dest||e.origin!==dest.URL||!d)return;
  const info={Slot:direct?0:active,URL:e.origin};
  try{
+  if(d.type==='mtSourceHello'){
+   e.source.postMessage({type:'mtSourceHost',allowed:!direct||dest.share},e.origin);
+   return
+  }
+  if(d.type==='mtSourceQuery'){
+   const port=e.ports[0],req=d.request;
+   if(!port)return;
+   try{
+    if((direct&&!dest.share)||!req||!['catalog','chapters','brief','browse','cover'].includes(req.op))throw Error();
+    const result=await sourceMetadata(req,localSources,(URL,Source)=>{
+     if(currentEndpoint()?.Proof!==dest.Proof||e.source!==frame?.contentWindow)throw Error();
+     return api('sourceRead',{URL,Source})
+    });
+    if(e.source===frame?.contentWindow&&currentEndpoint()?.Proof===dest.Proof)port.postMessage({ok:true,result})
+   }catch{port.postMessage({ok:false})}finally{port.close()}
+   return
+  }
   if(d.type==='mtReading' && d.proof===dest.Proof){
    $('reader').classList.toggle('reading',d.open===true)
   }else if(d.type==='mtReady'){

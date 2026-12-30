@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -134,20 +135,23 @@ func (a *account) ensureBridge(ctx context.Context, repo, rev string) (string, e
 	if strings.EqualFold(repo, "repos/"+upstream) {
 		return "", access
 	}
-	args := []string{"api", "-X", "PUT", repo + "/contents/" + bridgePath, "-f", "branch=main"}
+	body := map[string]string{"branch": "main", "message": "Set up Manga Cloud compatibility workflow", "content": base64.StdEncoding.EncodeToString([]byte(previewTemplate))}
 	switch previous, err := a.checkBridge(ctx, repo, rev); err {
 	case missing:
 		a.say("compat")
 	case upgradeBridge:
 		a.say("updateWorkflow")
-		args = append(args, "-f", "sha="+previous)
+		body["sha"] = previous
 	default:
 		return rev, err
 	}
 	var result struct{ Commit struct{ SHA string } }
-	args = append(args, "-f", "message=Set up Manga Cloud compatibility workflow",
-		"-f", "content="+base64.StdEncoding.EncodeToString([]byte(previewTemplate)))
-	err := a.call(ctx, &result, args...)
+	// Send workflow contents over stdin to stay below the Windows command-line limit.
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return "", err
+	}
+	err = a.callInput(ctx, &result, payload, "api", "-X", "PUT", repo+"/contents/"+bridgePath, "--input", "-")
 	if err != nil {
 		return "", fmt.Errorf("addFailed|%w", err)
 	}

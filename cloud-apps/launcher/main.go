@@ -215,6 +215,7 @@ func (c *controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Removed   []string
 		Language  string
 		Preferred []string
+		Source    string
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&in) != nil || in.Slot < 0 || in.Slot >= len(c.slots) {
 		http.Error(w, "", 400)
@@ -224,6 +225,14 @@ func (c *controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	v := a.view()
 	switch in.Op {
+	case "sourceRead":
+		body, err := sourceRead(r.Context(), in.Source, in.URL)
+		if err != nil {
+			http.Error(w, "", http.StatusBadGateway)
+			return
+		}
+		json.NewEncoder(w).Encode(body)
+		return
 	case "language":
 		c.language(w, in.Language, in.Preferred)
 		return

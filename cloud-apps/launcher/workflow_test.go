@@ -13,7 +13,7 @@ func fakeCLI(t *testing.T, script string) *account {
 	old := cli
 	t.Cleanup(func() { cli = old })
 	cli = t.TempDir() + "/gh"
-	if err := os.WriteFile(cli, []byte("#!/bin/sh\nset -eu\necho \"$*\" >> requests\n"+script), 0700); err != nil {
+	if err := os.WriteFile(cli, []byte("#!/bin/sh\nset -eu\necho \"$*\" >> requests\ncase \"$*\" in *--input*) cat > body;; esac\n"+script), 0700); err != nil {
 		t.Fatal(err)
 	}
 	return &account{dir: t.TempDir()}
@@ -98,7 +98,7 @@ func TestLegacyWorkflow(t *testing.T) {
 		}
 	}
 	calls := requests(t, a)
-	if strings.Contains(calls, "git/ref") || strings.Count(calls, "branch=main") != 1 || strings.Count(calls, "manga-cloud.yml/dispatches -f ref=main") != 2 {
+	if strings.Contains(calls, "git/ref") || strings.Count(calls, "--input -") != 1 || strings.Count(calls, "manga-cloud.yml/dispatches -f ref=main") != 2 {
 		t.Fatal("unexpected branch operations")
 	}
 }
@@ -177,7 +177,7 @@ func TestOnlyEnableWebOnDisabledFork(t *testing.T) {
 
 func TestClockUpgrade(t *testing.T) {
 	a := fakeCLI(t, `case "$*" in
-   *"PUT repos/me/custom/contents/"*"sha=`+beforeClockBlob+`"*) echo '{"commit":{"sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}';;
+   *"PUT repos/me/custom/contents/"*) grep -q '"sha":"`+beforeClockBlob+`"' body; echo '{"commit":{"sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}';;
    *"manga-cloud.yml?ref=aa"*) echo '{"sha":"`+beforeClockBlob+`"}';;
    *"manga-cloud.yml?ref=bb"*) echo '{"content":"`+base64.StdEncoding.EncodeToString([]byte(previewTemplate))+`"}';;
    *"/compare/"*) echo '{"status":"ahead","files":[{"filename":".github/workflows/manga-cloud.yml","status":"modified"}]}';;
