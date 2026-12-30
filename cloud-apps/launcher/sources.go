@@ -23,6 +23,9 @@ var directoryData []byte
 //go:embed compat-sources.zlib
 var compatSources []byte
 
+//go:embed compat-bridge.zlib
+var compatBridge []byte
+
 //go:embed source-client.js
 var sourceClient []byte
 
@@ -50,6 +53,7 @@ func init() {
 	data, _ := json.Marshal(rows)
 	page = bytes.Replace(page, []byte("/*SOURCE_PARSER*/"), sourceClient, 1)
 	page = bytes.Replace(page, []byte("/*DIRECTORY*/[]"), data, 1)
+	previewTemplate = strings.Replace(previewTemplate, "__COMPAT_BRIDGE__", base64.StdEncoding.EncodeToString(compatBridge), 1)
 	previewTemplate = strings.Replace(previewTemplate, "__COMPAT_UI__", base64.StdEncoding.EncodeToString(compatSources), 1)
 }
 func sourceHost(u *url.URL) string { return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.") }

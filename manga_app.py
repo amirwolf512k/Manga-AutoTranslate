@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.656"
+APP_VER = "1.14.657"
 
 
 
@@ -13665,8 +13665,8 @@ window.MT_RT = (function () {
                                                        neutral_hue="slate"),
                                "css": WEB_CSS_RUNTIME}
     with gr.Blocks(title=APP_NAME, **blocks_kw) as demo:
-        # Managed runs require their endpoint proof. A normal web build can also
-        # run in the local launcher's explicitly trusted direct-link frame.
+        # Older managed runs supply a proof. Public previews and direct links
+        # bind a device nonce only to the loopback parent on first restore.
         proof = os.environ.get("MANGA_CLOUD_PROOF", "")
         if not proof or re.fullmatch("[0-9a-f]{32}", proof):
             demo.load(None, None, None, js=r"""()=>{
@@ -13677,7 +13677,7 @@ window.MT_RT = (function () {
               const allowed=new Set('mtSourceModeV2 mtAdult mangaLiveFabPos2 mangaLiveOv mangaRdrFab manga_prov_keys_v1 mt.ui mt.target mt.targetDir mt.promptStyle mt.userPrompt mtV2Library mtV2Read mtV2History mtV2Lang mtV2Status mtV2Sort mtV2Order mtPinnedSources mtPinnedMeta manga_keys_v1 manga_custom_models manga_autotranslate_form_v2'.split(' '));
               addEventListener('message',e=>{
                 if(e.source!==parent || !/^http:\/\/127\.0\.0\.1:\d+$/.test(e.origin))return;
-                if(direct&&initial&&e.data?.direct===true&&e.data.type==='mtRestore'
+                if(direct&&initial&&(e.data?.direct===true||e.data?.publicPreview===true)&&e.data.type==='mtRestore'
                    &&/^[0-9a-f]{32}$/.test(e.data.proof))proof=e.data.proof;
                 if(!proof||e.data?.proof!==proof)return;
                 if(e.data.type==='mtFlush'){flush?.(true);return}
@@ -13697,7 +13697,7 @@ window.MT_RT = (function () {
                 if(e.data?.type!=='mtRestore'||!initial)return;
                 initial=false;
                 const keys=e.data.keys.filter(k=>allowed.has(k)), origin=e.origin;
-                window.__mtDirect=direct;
+                window.__mtDirect=!!e.data.direct;
                 let wasReading=false;
                 const reportReader=()=>{
                   const open=!!document.getElementById('mangaReaderOverlay');

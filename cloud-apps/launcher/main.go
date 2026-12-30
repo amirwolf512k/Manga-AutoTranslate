@@ -27,6 +27,7 @@ type state struct {
 	Name, Repo, Code, Message, Busy string
 	Run                             int64
 	Endpoint                        endpoint
+	ForkCheck                       forkCheck
 }
 type account struct {
 	sync.Mutex

@@ -2,10 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
-	"crypto/sha256"
-	"encoding/json"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -50,20 +46,6 @@ func TestControllerOriginAndIsolation(t *testing.T) {
 	c.slots[0].Endpoint.Expires = 1
 	if req(c.key, local, `{"op":"load","url":"https://test.gradio.live"}`).Code != 403 {
 		t.Fatal("expired")
-	}
-}
-func TestPrivateURL(t *testing.T) {
-	key, _ := rsa.GenerateKey(rand.Reader, 2048)
-	for _, u := range []string{"https://test.gradio.live", "https://test.gradio.live.bad", "http://test.gradio.live", "https://test.gradio.live/redirect"} {
-		data, _ := json.Marshal(endpoint{u, time.Now().Unix() + 3600, nonce()})
-		ct, err := rsa.EncryptOAEP(sha256.New(), rand.Reader, &key.PublicKey, data, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = decodeEndpoint(key, ct)
-		if (err == nil) != (u == "https://test.gradio.live") {
-			t.Fatal(u)
-		}
 	}
 }
 func TestLoginForkAndPolicy(t *testing.T) {

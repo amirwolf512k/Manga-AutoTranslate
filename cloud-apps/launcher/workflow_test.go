@@ -78,7 +78,7 @@ func TestLegacyWorkflow(t *testing.T) {
    *"manga-cloud.yml?ref=aa"*) echo 'HTTP 404' >&2;exit 1;;
    *"manga-cloud.yml?ref=bb"*) echo '{"content":"`+base64.StdEncoding.EncodeToString([]byte(previewTemplate))+`"}';;
    *"/compare/"*) echo '{"status":"ahead","files":[{"filename":".github/workflows/manga-cloud.yml","status":"added"}]}';;
-   *"dispatches"*) ;;
+   *"dispatches"*) echo '{"workflow_run_id":42}' ;;
    *) exit 2 ;;
  esac`)
 	repo := "repos/me/" + project
@@ -93,7 +93,7 @@ func TestLegacyWorkflow(t *testing.T) {
 			t.Fatal(err)
 		}
 		sha = rev
-		if e := a.dispatch(ctx, repo+bridgeWorkflow, nonce(), "pub"); e != nil {
+		if id, e := a.dispatch(ctx, repo+bridgeWorkflow); id != 42 || e != nil {
 			t.Fatal(e)
 		}
 	}
@@ -103,18 +103,36 @@ func TestLegacyWorkflow(t *testing.T) {
 	}
 }
 func TestCurrentWorkflow(t *testing.T) {
-	raw := base64.StdEncoding.EncodeToString([]byte("cloud_session:\ncloud_pub:\n"))
-	a := fakeCLI(t, "echo '{\"content\":\""+raw+"\"}'")
+	body, err := os.ReadFile("../../.github/workflows/manga-web.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := base64.StdEncoding.EncodeToString(body)
+	a := fakeCLI(t, `case "$*" in
+   *dispatches*) echo '{"workflow_run_id":8123}' ;;
+   *) echo '{"content":"`+raw+`"}' ;;
+ esac`)
 	repo := "repos/me/" + project
 	ctx := context.Background()
 	if old, err := a.workflowSource(ctx, repo, "rev"); err != nil || old {
 		t.Fatal(err)
 	}
-	if err := a.dispatch(ctx, repo+workflow, "id", "pub"); err != nil {
-		t.Fatal(err)
+	if id, err := a.dispatch(ctx, repo+workflow); err != nil || id != 8123 {
+		t.Fatal(id, err)
 	}
-	if !strings.Contains(requests(t, a), "ref=main -f inputs[web_minutes]=60 -f inputs[cloud_session]=id -f inputs[cloud_pub]=pub") {
-		t.Fatal("new schema")
+	calls := requests(t, a)
+	if !strings.Contains(calls, "ref=main -H X-GitHub-Api-Version: 2026-03-10") || strings.Contains(calls, "inputs[") {
+		t.Fatal(calls)
+	}
+	for _, src := range []string{string(body), previewTemplate} {
+		for _, invalid := range []string{"cloud_session", "cloud_pub", "upload-artifact", "endpoint.bin", "__COMPAT_BRIDGE__"} {
+			if strings.Contains(src, invalid) {
+				t.Fatal(invalid)
+			}
+		}
+		if !strings.Contains(src, "Public Manga Web ${{ steps.preview.outputs.url }}") {
+			t.Fatal("missing public step")
+		}
 	}
 }
 func TestKeepExistingFiles(t *testing.T) {
@@ -201,13 +219,13 @@ func TestUsageRestriction(t *testing.T) {
 	})
 	t.Run("dispatch body", func(t *testing.T) {
 		a := fakeCLI(t, "echo '{\"message\":\""+warning+"\"}';echo 'HTTP 422' >&2;exit 1")
-		if err := a.dispatch(ctx, repo+workflow, "id", "pub"); err != actionsLimited || strings.Count(requests(t, a), "POST") != 1 {
+		if _, err := a.dispatch(ctx, repo+workflow); err != actionsLimited || strings.Count(requests(t, a), "POST") != 1 {
 			t.Fatal(err, requests(t, a))
 		}
 	})
 	t.Run("API throttled", func(t *testing.T) {
 		a := fakeCLI(t, "echo 'HTTP 429' >&2;exit 1")
-		if err := a.dispatch(ctx, repo+workflow, "id", "pub"); err != rateLimited || strings.Count(requests(t, a), "POST") != 1 {
+		if _, err := a.dispatch(ctx, repo+workflow); err != rateLimited || strings.Count(requests(t, a), "POST") != 1 {
 			t.Fatal(err, requests(t, a))
 		}
 	})
@@ -246,7 +264,7 @@ func TestHourLimit(t *testing.T) {
 	if !strings.Contains(string(raw), "MINUTES=60\n") || strings.Contains(string(raw), "MINUTES=120") || !strings.Contains(previewTemplate, "+ 3600 ))") {
 		t.Fatal("both preview workflows must expire after 60 minutes")
 	}
-	for _, blob := range []string{twoHourBridgeBlob, localOnlyBridgeBlob, beforeBookmarksBlob, beforeDeviceBridgeBlob} {
+	for _, blob := range []string{twoHourBridgeBlob, localOnlyBridgeBlob, beforeBookmarksBlob, beforeDeviceBridgeBlob, beforePublicBridgeBlob} {
 		a := fakeCLI(t, "echo '{\"sha\":\""+blob+"\"}'")
 		if _, err := a.checkBridge(context.Background(), "repos/me/"+project, "old"); err != upgradeBridge {
 			t.Fatal("previous managed workflow should be upgradable", err)

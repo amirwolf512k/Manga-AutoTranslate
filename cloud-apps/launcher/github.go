@@ -5,17 +5,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/rsa"
-	"crypto/sha256"
-	"crypto/x509"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -247,14 +242,63 @@ type endpoint struct {
 	Proof   string
 }
 
-func decodeEndpoint(key *rsa.PrivateKey, encrypted []byte) (endpoint, error) {
-	raw, err := rsa.DecryptOAEP(sha256.New(), rand.Reader, key, encrypted, nil)
-	var e endpoint
-	now := time.Now().Unix()
-	if err != nil || json.Unmarshal(raw, &e) != nil || !origin.MatchString(e.URL) || e.Expires <= now || e.Expires > now+3600+300 || len(e.Proof) != 32 {
+// Read the public URL from the running preview step of this dispatch only.
+// Never open a URL taken from another run, a log message, or a stale attempt.
+type previewJobs struct {
+	Jobs []struct {
+		RunID  int64  `json:"run_id"`
+		SHA    string `json:"head_sha"`
+		Status string
+		Steps  []struct {
+			Name, Status string
+			Started      time.Time `json:"started_at"`
+		}
+	}
+}
+
+func (list previewJobs) endpoint(id int64, sha string, now time.Time) (endpoint, error) {
+	for _, job := range list.Jobs {
+		if job.Status != "in_progress" || job.RunID != id || job.SHA != sha {
+			continue
+		}
+		for _, step := range job.Steps {
+			if step.Status != "in_progress" {
+				continue
+			}
+			url, ok := strings.CutPrefix(step.Name, "Public Manga Web ")
+			if !ok || url == "" || step.Started.IsZero() || strings.HasPrefix(url, "${{") {
+				continue
+			}
+			expires := step.Started.Add(time.Hour)
+			if !origin.MatchString(url) || len(url) > 83 || !expires.After(now) || step.Started.After(now.Add(5*time.Minute)) {
+				return endpoint{}, errors.New("invalidSession")
+			}
+			// The window handshake stays local; GitHub only receives the preview URL.
+			return endpoint{URL: url, Expires: expires.Unix(), Proof: nonce()}, nil
+		}
+	}
+	return endpoint{}, nil
+}
+
+func (a *account) preview(ctx context.Context, path string, id int64, sha string) (endpoint, error) {
+	var current run
+	if err := a.get(ctx, path, &current); err != nil {
+		return endpoint{}, err
+	}
+	if current.ID != id || current.SHA != sha || current.Title != "Manga Web public preview" {
 		return endpoint{}, errors.New("invalidSession")
 	}
-	return e, nil
+	if current.Status == "completed" {
+		return endpoint{}, fmt.Errorf("ended#%d", id)
+	}
+	if current.Status != "in_progress" {
+		return endpoint{}, nil
+	}
+	var jobs previewJobs
+	if err := a.get(ctx, path+"/jobs?filter=latest", &jobs); err != nil {
+		return endpoint{}, err
+	}
+	return jobs.endpoint(id, sha, time.Now())
 }
 
 func (a *account) start(ctx context.Context) error {
@@ -266,111 +310,48 @@ func (a *account) start(ctx context.Context) error {
 		return access
 	}
 
-	a.say("checkingFork")
-	sha, err := a.syncFork(ctx, name)
+	check, err := a.previewFork(ctx, name, time.Now())
 	if err != nil {
 		return err
 	}
-	owner := name + "/" + a.view().repoName()
-	repo := "repos/" + owner
-	personal := !strings.EqualFold(owner, upstream)
-	legacy, err := a.workflowSource(ctx, repo, sha)
-	if err != nil {
-		return err
-	}
-	pathWF := workflow
-	if legacy {
-		if !personal {
-			return access
-		}
-		sha, err = a.ensureBridge(ctx, repo, sha)
-		if err != nil {
-			return err
-		}
-		pathWF = bridgeWorkflow
-	}
+	repo := "repos/" + check.OwnerRepo
+	personal := !strings.EqualFold(check.OwnerRepo, upstream)
+	sha, pathWF := check.SHA, check.workflow()
 	if err = a.prepareActions(ctx, repo, personal, pathWF); err != nil {
+		if err == missing || err.Error() == "notRegistered" {
+			a.invalidateFork()
+		}
 		return err
 	}
 	wf := repo + pathWF
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		return err
-	}
-	pub, _ := x509.MarshalPKIXPublicKey(&key.PublicKey)
-	id := nonce()
-	publicKey := base64.StdEncoding.EncodeToString(pub)
 	a.say("queued")
-	if err = a.dispatch(ctx, wf, id, publicKey); err != nil {
+	id, err := a.dispatch(ctx, wf)
+	if err != nil {
+		if errors.Is(err, missing) || errors.Is(err, invalidRequest) {
+			a.invalidateFork()
+		}
 		return err
 	}
-	var job run
-	for attempts := 0; job.ID == 0; attempts++ {
-		if attempts >= 30 {
-			return errors.New("noRun")
-		}
-		if err = pause(ctx, 4*time.Second); err != nil {
-			return err
-		}
-		var list struct {
-			Runs []run `json:"workflow_runs"`
-		}
-		if err = a.get(ctx, wf+"/runs?event=workflow_dispatch&per_page=30", &list); err == offline {
-			continue
-		} else if err != nil {
-			return err
-		}
-		for _, j := range list.Runs {
-			if j.Title == "Manga Web "+id && j.SHA == sha {
-				job = j
-				break
-			}
-		}
-	}
-	a.update(func(s *state) { s.Run = job.ID; s.Message = "startingWeb" })
-	rid := strconv.FormatInt(job.ID, 10)
-	path := repo + "/actions/runs/" + rid
-	for {
+	a.update(func(s *state) { s.Run = id; s.Message = "startingWeb" })
+	path := repo + "/actions/runs/" + strconv.FormatInt(id, 10)
+	for attempt := 0; ; attempt++ {
 		if err = pause(ctx, 7*time.Second); err != nil {
 			return err
 		}
-		if err = a.get(ctx, path, &job); err == offline {
+		e, err := a.preview(ctx, path, id, sha)
+		if err == offline || (err == missing && attempt < 5) {
 			continue
-		} else if err != nil {
+		}
+		if err != nil {
+			if err.Error() == "invalidSession" || err == missing {
+				a.invalidateFork()
+			}
+			if strings.HasPrefix(err.Error(), "ended#") {
+				a.update(func(s *state) { s.Run = 0 })
+			}
 			return err
 		}
-		if job.Status == "completed" {
-			return fmt.Errorf("ended#%d", job.ID)
-		}
-		var items struct{ Artifacts []struct{ Name string } }
-		if err = a.get(ctx, path+"/artifacts", &items); err == offline {
-			continue
-		} else if err != nil {
-			return err
-		}
-		for _, it := range items.Artifacts {
-			if it.Name != "manga-"+id {
-				continue
-			}
-			dir, err := os.MkdirTemp(a.dir, "address-")
-			if err != nil {
-				return err
-			}
-			defer os.RemoveAll(dir)
-			if err = a.call(ctx, nil, "run", "download", rid, "--repo", owner, "--name", it.Name, "--dir", dir); err != nil {
-				if err == actionsLimited || err == rateLimited {
-					return err
-				}
-				continue
-			}
-			encrypted, err := os.ReadFile(filepath.Join(dir, "endpoint.bin"))
-			if err != nil {
-				return missing
-			}
-			e, err := decodeEndpoint(key, encrypted)
-			if err != nil {
-				return err
-			}
+		if e.URL != "" {
 			a.update(func(s *state) { s.Endpoint = e; s.Message = "webReady" })
 			return nil
 		}

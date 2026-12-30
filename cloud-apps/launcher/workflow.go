@@ -49,11 +49,16 @@ func (a *account) workflowSource(ctx context.Context, repo, sha string) (bool, e
 		}
 		break
 	}
-	if f.SHA == minutesOnlyBlob || (f.SHA == oldNavigationBlob && !strings.EqualFold(repo, "repos/"+upstream)) {
+	if f.SHA == minutesOnlyBlob || f.SHA == oldNavigationBlob {
 		return true, nil
 	}
 	raw, err := base64.StdEncoding.DecodeString(f.Content)
-	if err != nil || !strings.Contains(string(raw), "cloud_session:") || !strings.Contains(string(raw), "cloud_pub:") {
+	// An older upstream still uses the private handoff. Run the separate
+	// compatibility workflow on personal forks without editing upstream.
+	if err == nil && strings.Contains(string(raw), "cloud_session:") && strings.Contains(string(raw), "cloud_pub:") {
+		return true, nil
+	}
+	if err != nil || !strings.Contains(string(raw), "Public Manga Web ${{ steps.preview.outputs.url }}") {
 		return false, errors.New("incompatible")
 	}
 	return false, nil
@@ -166,24 +171,30 @@ func (a *account) ensureBridge(ctx context.Context, repo, rev string) (string, e
 	return result.Commit.SHA, nil
 }
 
-func (a *account) dispatch(ctx context.Context, wf, id, pub string) error {
-	args := []string{"api", "-X", "POST", wf + "/dispatches", "-f", "ref=main", "-f", "inputs[web_minutes]=60", "-f", "inputs[cloud_session]=" + id, "-f", "inputs[cloud_pub]=" + pub}
+// The versioned dispatch API returns the exact run even when two users start
+// previews on the same commit at once. Do not retry an ambiguous response.
+func (a *account) dispatch(ctx context.Context, wf string) (int64, error) {
+	args := []string{"api", "-X", "POST", wf + "/dispatches", "-f", "ref=main", "-H", "X-GitHub-Api-Version: 2026-03-10"}
+	var response struct {
+		ID int64 `json:"workflow_run_id"`
+	}
 	for i := 0; i < 5; i++ {
-		err := a.call(ctx, nil, args...)
+		err := a.call(ctx, &response, args...)
 		if err == nil {
-			return nil
+			if response.ID <= 0 {
+				return 0, errors.New("noRun")
+			}
+			return response.ID, nil
 		}
-		// A new workflow can be briefly invisible to Actions. Only retry explicit
-		// rejections, never a network timeout after a potentially accepted POST.
 		if err != missing && err != invalidRequest {
-			return err
+			return 0, err
 		}
 		if i == 4 {
-			return fmt.Errorf("runFailed|%w", err)
+			return 0, fmt.Errorf("runFailed|%w", err)
 		}
 		if err = pause(ctx, 2*time.Second); err != nil {
-			return err
+			return 0, err
 		}
 	}
-	return missing
+	return 0, missing
 }

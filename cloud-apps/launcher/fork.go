@@ -154,6 +154,7 @@ const bridgePath = ".github/workflows/manga-cloud.yml"
 const bridgeWorkflow = "/actions/workflows/manga-cloud.yml"
 
 // Upgrade only exact managed revisions. Preserve all user edits.
+const beforePublicBridgeBlob = "1667754706c4a91c3e073b75f1c23c41740f383f"
 const beforeDeviceBridgeBlob = "a88345caa02d4e569fb700d26808d1bae8ab230b"
 const beforeBookmarksBlob = "7a92651739a2d1ee0f86fc016dcac0882ff8d1b1"
 const localOnlyBridgeBlob = "dfb9a701b260eda4dedab63477b430c9d117d250"
@@ -168,7 +169,7 @@ func (a *account) checkBridge(ctx context.Context, repo, rev string) (string, er
 	if err := a.get(ctx, repo+"/contents/"+bridgePath+"?ref="+rev, &f); err != nil {
 		return "", err
 	}
-	if f.SHA == beforeDeviceBridgeBlob || f.SHA == beforeBookmarksBlob || f.SHA == localOnlyBridgeBlob || f.SHA == twoHourBridgeBlob || f.SHA == beforeClockBlob || f.SHA == beforeCompactBlob {
+	if f.SHA == beforePublicBridgeBlob || f.SHA == beforeDeviceBridgeBlob || f.SHA == beforeBookmarksBlob || f.SHA == localOnlyBridgeBlob || f.SHA == twoHourBridgeBlob || f.SHA == beforeClockBlob || f.SHA == beforeCompactBlob {
 		return f.SHA, upgradeBridge
 	}
 	raw, err := base64.StdEncoding.DecodeString(f.Content)
@@ -305,4 +306,81 @@ func (a *account) waitForMain(ctx context.Context, repo, old, want string) (stri
 		return current.SHA, nil
 	}
 	return "", conflict
+}
+
+// Stored with the local account. Opening another preview does not extend the TTL.
+const forkCheckInterval = 12 * time.Hour
+
+type forkCheck struct {
+	OwnerRepo string
+	SHA       string
+	Legacy    bool
+	CheckedAt int64
+}
+
+func (f forkCheck) workflow() string {
+	if f.Legacy {
+		return bridgeWorkflow
+	}
+	return workflow
+}
+
+func (f forkCheck) fresh(ownerRepo string, now time.Time) bool {
+	elapsed := now.Sub(time.Unix(f.CheckedAt, 0))
+	return f.CheckedAt > 0 && elapsed >= 0 && elapsed < forkCheckInterval &&
+		len(f.SHA) == 40 && strings.EqualFold(f.OwnerRepo, ownerRepo)
+}
+
+func (a *account) invalidateFork() {
+	a.update(func(s *state) { s.ForkCheck = forkCheck{} })
+}
+
+func (a *account) previewFork(ctx context.Context, name string, now time.Time) (forkCheck, error) {
+	s := a.view()
+	if name != s.Name || !username.MatchString(name) {
+		return forkCheck{}, access
+	}
+	cached := s.ForkCheck
+	full := name + "/" + s.repoName()
+	if cached.fresh(full, now) {
+		if strings.EqualFold(full, upstream) && !cached.Legacy {
+			return cached, nil
+		}
+		// An old name can redirect to a different owner. Check ownership before
+		// touching Actions, without fetching commits or comparing against upstream.
+		var repo repository
+		err := a.get(ctx, "repos/"+full, &repo)
+		if err == nil && strings.EqualFold(repo.owned(name), s.repoName()) {
+			return cached, nil
+		}
+		if err != nil && err != missing {
+			return forkCheck{}, err
+		}
+	}
+	if cached.CheckedAt != 0 {
+		a.invalidateFork()
+	}
+	a.say("checkingFork")
+	sha, err := a.syncFork(ctx, name)
+	if err != nil {
+		return forkCheck{}, err
+	}
+	full = name + "/" + a.view().repoName()
+	path := "repos/" + full
+	legacy, err := a.workflowSource(ctx, path, sha)
+	if err != nil {
+		return forkCheck{}, err
+	}
+	if legacy {
+		if strings.EqualFold(full, upstream) {
+			return forkCheck{}, access
+		}
+		sha, err = a.ensureBridge(ctx, path, sha)
+		if err != nil {
+			return forkCheck{}, err
+		}
+	}
+	result := forkCheck{OwnerRepo: full, SHA: sha, Legacy: legacy, CheckedAt: now.Unix()}
+	a.update(func(s *state) { s.ForkCheck = result })
+	return result, nil
 }

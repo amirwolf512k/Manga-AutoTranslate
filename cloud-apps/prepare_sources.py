@@ -26,6 +26,12 @@ ui = re.search(r'_MT_SOURCE_JS\s*=\s*r"""(.*?)"""', source, re.S)[1]
 ui = ui.replace("__WEB_HOST__", "true")
 (launcher / "compat-sources.zlib").write_bytes(zlib.compress(ui.encode(), 9))
 
+# Reuse the web handshake for older forks, including the guard against
+# duplicate listeners. No URL, profile, or account state is bundled here.
+bridge_start = source.index('        proof = os.environ.get("MANGA_CLOUD_PROOF"')
+bridge = source[bridge_start:source.index('\n        gr.HTML(', bridge_start)]
+(launcher / "compat-bridge.zlib").write_bytes(zlib.compress(bridge.encode(), 9))
+
 # Chrome's isolated world needs its own copy. Keep the host allowlist in
 # metadata-worker.js independent of online catalog updates.
 public_hosts = {"mangadex.org", "mangapill.com", "comix.li", "mangafire.to",
