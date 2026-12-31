@@ -94,6 +94,28 @@ async function sourceMetadata(req, catalog, read) {
     const attr=(n,k)=>n?.getAttribute(k)||'';
     const text=n=>n?.textContent.replace(/\s+/g,' ').trim()||'';
     const num=s=>s?.match(/(?:ch(?:apter)?|episode|ep|cap(?:itulo)?)[\s.:_-]*(\d+(?:\.\d+)?)/i)?.[1]||s?.match(/^\s*(\d+(?:\.\d+)?)\s*$/)?.[1];
+    // Adjacent spans can turn "12" and "12 hours ago" into "1212".
+    // Keep headings, timestamps and numeric chapter paths separate.
+    function chapterInfo(a){
+      if(!a)return {};
+      const href=link(attr(a,'href'));
+      const path=href?new URL(href).pathname:'';
+      const exact=path.match(/\/chapter\/(\d+(?:\.\d+)?)\/?$/i)?.[1];
+      const time=a.querySelector('time,[datetime],.chapter-release-date,.chapterdate');
+      const heading=Array.from(a.querySelectorAll('span,h2,h3,b,strong')).find(x=>!x.children.length&&/^(?:ch(?:apter)?|ep(?:isode)?)\.?\s*#?\s*\d+(?:\.\d+)?$/i.test(text(x)));
+      let label=text(heading)||text(a)||attr(a,'title');
+      let n=num(label);
+      // Some CMS paths contain opaque database IDs. Trust a numeric path
+      // only on Asura or when there is direct evidence of a joined date.
+      if(exact && (host==='asurascans.com'||host==='asuracomic.net'||(n?.startsWith(exact)&&n!==exact&&/\bago\b/i.test(label)))){
+        if(n!==exact||!heading)label='Chapter '+exact;
+        n=exact;
+      }
+      const stamp=attr(time,'datetime')||text(time)||text(a.querySelector('div:last-child > span:last-child, :scope > span:last-child'));
+      const ago=stamp.match(/^(\d+)\s+(second|minute|hour|day|week)s?\s+ago$/i);
+      const uploaded=ago?Date.now()-Number(ago[1])*({second:1,minute:60,hour:3600,day:86400,week:604800})[ago[2].toLowerCase()]*1000:time?date(stamp):0;
+      return {label,n:n??num(path),uploaded};
+    }
     const src=n=>attr(n,'data-src')||attr(n,'data-lazy-src')||attr(n,'data-original')||attr(n,'src');
     const comix=host==='comix.li'||host==='comix.ws';
     function comixCard(x){
@@ -195,8 +217,8 @@ async function sourceMetadata(req, catalog, read) {
         const title=attr(a,'title')||(host==='mangapill.com'?text(a):'')||text(box?.querySelector('.post-title,.comic-card__title,.tt'))||attr(img,'alt').replace(/ cover$/i,'')||text(box?.querySelector('h3,h2'))||text(a);
         if(!title||title.length>280)continue;
         const ch=box?.querySelector('a[href*="chapter"],.chapter,.epxs');
-        const n=num(text(ch))||num(attr(ch,'href'));
-        card(href,title,src(img),n?{number:+n,uploaded:date(attr(box?.querySelector('time'),'datetime'))}:null,/\b(nsfw|adult|18\+)\b/i.test(text(box?.querySelector('.rating,.adult,.badge'))));
+        const {n,uploaded}=chapterInfo(ch);
+        card(href,title,src(img),n!=null?{number:+n,url:link(attr(ch,'href')),uploaded:uploaded||date(attr(box?.querySelector('time'),'datetime'))}:null,/\b(nsfw|adult|18\+)\b/i.test(text(box?.querySelector('.rating,.adult,.badge'))));
       }
       more=more||!!root.querySelector('a[rel=next],.pagination .next');
       if(!cards.length&&!q)fail();
@@ -216,23 +238,51 @@ async function sourceMetadata(req, catalog, read) {
           root=doc(d.rows_html||'');
         }
       }
-      const reader=root.querySelector('#series-chapters .chapter > a[href]');
-      for(const a of root.querySelectorAll(reader?'#series-chapters .chapter > a[href]':'a[href]')){
-        if(host==='asmotoon.com'&&a.hasAttribute('data-ch-label')){
-          const label=attr(a,'data-ch-label');
-          chapter(attr(a,'href'),num(label),label,attr(a,'data-ch-date'),attr(a,'data-ch-locked')==='1');
-          continue;
-        }
-        const href=link(attr(a,'href')),label=text(a)||attr(a,'title');
-        if(reader){
-          if(href&&href.startsWith(series.replace(/\/$/,'')+'/')){
-            const part=new URL(href).pathname.split('/').filter(Boolean).pop();
-            chapter(href,num(part)??num(label),label,attr(a.parentElement.querySelector('time'),'datetime'));
+      const seriesPath=new URL(series).pathname.replace(/\/$/,'');
+      const pages=new Set([1]);
+      let previousSize=-1;
+      for(;;){
+        const reader=root.querySelector('#series-chapters .chapter > a[href]');
+        for(const a of root.querySelectorAll(reader?'#series-chapters .chapter > a[href]':'a[href]')){
+          if(host==='asmotoon.com'&&a.hasAttribute('data-ch-label')){
+            const label=attr(a,'data-ch-label');
+            chapter(attr(a,'href'),num(label),label,attr(a,'data-ch-date'),attr(a,'data-ch-locked')==='1');
+            continue;
           }
-          continue;
+          const href=link(attr(a,'href'));
+          if(reader){
+            if(href&&new URL(href).pathname.startsWith(seriesPath+'/')){
+              const label=text(a)||attr(a,'title');
+              const part=new URL(href).pathname.split('/').filter(Boolean).pop();
+              chapter(href,num(part)??num(label),label,attr(a.parentElement.querySelector('time'),'datetime'));
+            }
+            continue;
+          }
+          if(!href||href===series||!(/\/(chapters?|read|reader|episode)\/|[-_/]ch(?:apter)?[-_./]?\d|\/chapter-|\/episode-/i.test(href)||a.closest('.wp-manga-chapter,.chapter-list,.eplister,#chapterlist,.chapters .chapter-title-rtl,.chapters .chapter-title')))continue;
+          const target=new URL(href).pathname;
+          const family=seriesPath.match(/^\/(manga|manhwa|series|comic|comics|webtoon|title|novel)\//i)?.[0];
+          if(family&&target.startsWith(family)&&/\/(?:chapter|episode|ch)[/-]/i.test(target)&&!target.startsWith(seriesPath+'/'))continue;
+          let {n,label,uploaded}=chapterInfo(a);
+          if(a.closest('.chapters .chapter-title-rtl,.chapters .chapter-title')){
+            if(!target.startsWith(seriesPath+'/'))continue;
+            n=n??label.match(/(?:^|\s)(\d+(?:\.\d+)?)$/)?.[1];
+          }
+          chapter(href,n,label,uploaded,!!a.querySelector('.locked,[data-locked=true]'));
         }
-        if(!href||href===series||!(/\/(chapters?|read|reader|episode)\/|[-_/]ch(?:apter)?[-_./]?\d|\/chapter-|\/episode-/i.test(href)||a.closest('.wp-manga-chapter,.chapter-list,.eplister,#chapterlist')))continue;
-        chapter(href,num(label)||num(href),label,attr(a.querySelector('time'),'datetime'),!!a.querySelector('.locked,[data-locked=true]'));
+        if(chapters.length===previousSize){more=true;break}
+        previousSize=chapters.length;
+        // Only follow an explicit next page of this work, never adjacent
+        // series, comments, or arbitrary query parameters.
+        const next=root.querySelector('a[rel~=next][href],.pagination a.next[href]');
+        if(!next||!chapters.length)break;
+        let u;try{u=new URL(attr(next,'href'),series)}catch{more=true;break}
+        const pageNo=Number(u.searchParams.get('page'));
+        if(u.origin!==base.origin||u.pathname.replace(/\/$/,'')!==seriesPath||u.hash||
+           !/^\?page=\d+$/.test(u.search)||pageNo!==pages.size+1||pages.has(pageNo))break;
+        if(pages.size>=25){more=true;break}
+        pages.add(pageNo);
+        try{root=doc(await get(u.href))}catch{more=true;break}
+        if(!root.querySelector('a[href]')){more=true;break}
       }
     }
   }
@@ -241,9 +291,9 @@ async function sourceMetadata(req, catalog, read) {
   chapters.sort((a,b)=>(b.number??-1)-(a.number??-1)||b.uploaded-a.uploaded);
   if(op==='brief'){
     const [first,last]=[chapters[0],chapters[chapters.length-1]];
-    const partial=chapters.length<=3&&last.number!=null&&first.number-last.number>3;
+    const partial=more||chapters.length<=3&&last.number!=null&&first.number-last.number>3;
     return {latest:first,partial};
   }
   await assignIds(chapters);
-  return {chapters,latest:chapters[0]};
+  return {chapters,latest:chapters[0],partial:more};
 }

@@ -105,3 +105,28 @@ class SourceUpdates(unittest.TestCase):
                 patch.object(lib, "_ky_load_state"), patch.object(lib, "_ky_save_state"), patch.dict(lib._KY_KNOWN):
             data = lib._generic_cms_browse(["Test", "https://example.org", "en", "1"], {"page": 1})
             self.assertEqual([c["title"] for c in data["cards"]], ["Demo"])
+
+
+class ChapterPageTests(unittest.TestCase):
+    def test_paginated_series_excludes_recommendations(self):
+        from types import SimpleNamespace
+        work = "https://example.org/series/test"
+        row = ["Test", "https://example.org", "en", "sample"]
+        first = '<a href="/series/test/chapter/1">Chapter 1</a><a href="/series/other/chapter/9">Chapter 9</a><a rel="next" href="?page=2">Next</a>'
+        last = '<a href="/series/test/chapter/2">Chapter 2</a><a rel="next" href="https://other.example/series/test?page=3">Next</a>'
+        with patch.object(lib, "_ky_resilient", side_effect=[SimpleNamespace(text=t) for t in (first,last)]) as get, \
+                patch.dict(lib._KY_KNOWN, {("sample", 4): work}), patch.dict(lib._KY_CHAPTERS):
+            data = lib._generic_cms_chapters(row, 4)
+            self.assertEqual([x["number"] for x in data["chapters"]], [2, 1])
+            self.assertEqual([x.args[0] for x in get.call_args_list], [work, work + "?page=2"])
+
+    def test_asura_chapter_and_age(self):
+        from types import SimpleNamespace
+        work = "https://asurascans.com/comics/demo"
+        row = ["Asura", "https://asurascans.com", "en", "sample"]
+        page = '<a href="/comics/demo/chapter/12"><span>Chapter 12</span><span>12 hours ago</span></a><a href="/comics/other/chapter/18">Chapter 18</a>'
+        with patch.object(lib, "_ky_resilient", return_value=SimpleNamespace(text=page)), \
+                patch.dict(lib._KY_KNOWN, {("sample", 4): work}), patch.dict(lib._KY_CHAPTERS):
+            ch, = lib._asura_chapters(row, 4)["chapters"]
+            self.assertEqual(ch["number"], 12)
+            self.assertEqual(ch["name"], "Chapter 12")

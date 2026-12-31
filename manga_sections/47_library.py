@@ -1482,7 +1482,10 @@ def _asura_browse(row, payload):
                         up = _ky_parse_ts((t_node.get("datetime") or t_node.get_text(" ", strip=True)) if t_node else "")
                         sp = ch_a.select_one("span")
                         ch_txt = " ".join((sp.get_text(" ", strip=True) if sp else ch_a.get_text(" ", strip=True)).split())
-                        ch_num = _ky_extract_ch_num(ch_txt, ch_href)
+                        match = _ky_re.search(r"/chapter/(\d+(?:\.\d+)?)/?$", _ky_split(ch_href).path)
+                        ch_num = float(match[1]) if match else _ky_extract_ch_num(ch_txt, ch_href)
+                        if match and _ky_extract_ch_num(ch_txt) != ch_num:
+                            ch_txt = "Chapter " + match[1]
                         c_rel = _ky_split(href).path.rstrip("/")
                         is_locked = bool(ch_num is not None and prem_map.get((c_rel, float(ch_num))))
                         last = {
@@ -1598,7 +1601,7 @@ def _asura_chapters(row, mid):
     soup = BeautifulSoup(r.text, "html.parser")
     for a in soup.select("a[href*='/chapter/']"):
         href = _ky_join("https://asurascans.com/", a.get("href") or "").split("?")[0]
-        if href in seen:
+        if href in seen or not _ky_split(href).path.startswith(_ky_split(manga_url).path.rstrip("/") + "/chapter/"):
             continue
         text = " ".join(a.get_text(" ", strip=True).split())
         if text.lower() in ("first chapter", "new chapter", "latest chapter"):
@@ -1629,6 +1632,8 @@ def _asura_chapters(row, mid):
                 if not ch_name:
                     ch_name = text[:m_tail.start()].strip()
         name = ch_name or text or (f"Chapter {m_num[1]}" if m_num else "Chapter")
+        if m_num and _ky_extract_ch_num(name) != num:
+            name = "Chapter " + m_num[1]
         if num is None:
             num = _ky_extract_ch_num(name, href)
         cid = _ky_stable_id(href)
@@ -2587,30 +2592,66 @@ def _generic_cms_chapters(row, mid):
                 break
     except Exception:
         pass
-    # صفحه‌بندیِ فهرست فصل‌ها (Madara/Themesia): بقیهٔ صفحه‌ها را هم بگیر تا فهرست ناقص نماند
-    try:
-        page_links = []
-        for a in soup.select(".pagination a, .wp-pagenavi a, nav.navigation a, .page-numbers a, a.page-numbers"):
-            href = _ky_join(base + "/", a.get("href") or "")
-            if href and href.rstrip("/") != manga_url.rstrip("/") and href not in page_links and _ky_public_home(href):
-                page_links.append(href)
-        for href in page_links[:12]:
+    # Follow only numbered next links belonging to this work.
+    series = _ky_split(manga_url)
+    work_path = series.path.rstrip("/")
+    family = _ky_re.match(r"^/(?:manga|manhwa|series|comic|comics|webtoon|title|novel)/", work_path, _ky_re.I)
+    partial = False
+    current = soup
+    followed = False
+    for page in range(2, 27):
+        nxt = current.select_one("a[rel~=next][href], .pagination a.next[href]")
+        if not nxt:
+            break
+        href = _ky_join(manga_url, nxt["href"])
+        dest = _ky_split(href)
+        if (dest.scheme != series.scheme or dest.netloc != series.netloc or
+                dest.path.rstrip("/") != work_path or dest.query != f"page={page}" or dest.fragment):
+            break
+        followed = True
+        if page > 25:
+            partial = True
+            break
+        try:
             r_pg = _ky_resilient(href, headers={"Referer": manga_url}, timeout=14.0, impersonate=True, expect="html")
-            if not r_pg:
-                continue
-            pg_nodes = BeautifulSoup(r_pg.text, "html.parser").select(
-                ".wp-manga-chapter a, #chapterlist a, .eplister a, .chapter-list a, ul.main li a, .chapters a"
-            )
-            if pg_nodes:
-                nodes = list(nodes) + list(pg_nodes)
-    except Exception:
-        pass
+            current = BeautifulSoup(r_pg.text, "html.parser")
+            pg_nodes = current.select(".wp-manga-chapter a, #chapterlist a, .eplister a, .chapter-list a, ul.main li a, .chapters a, a[href*='/chapter/'], a[href*='/episode/']")
+            if not pg_nodes:
+                partial = True
+                break
+            nodes = list(nodes) + list(pg_nodes)
+        except Exception:
+            partial = True
+            break
+    if not followed:
+        # صفحه‌بندیِ فهرست فصل‌ها (Madara/Themesia): بقیهٔ صفحه‌ها را هم بگیر تا فهرست ناقص نماند
+        try:
+            page_links = []
+            for a in soup.select(".pagination a, .wp-pagenavi a, nav.navigation a, .page-numbers a, a.page-numbers"):
+                href = _ky_join(base + "/", a.get("href") or "")
+                if href and href.rstrip("/") != manga_url.rstrip("/") and href not in page_links and _ky_public_home(href):
+                    page_links.append(href)
+            for href in page_links[:12]:
+                r_pg = _ky_resilient(href, headers={"Referer": manga_url}, timeout=14.0, impersonate=True, expect="html")
+                if not r_pg:
+                    continue
+                pg_nodes = BeautifulSoup(r_pg.text, "html.parser").select(
+                    ".wp-manga-chapter a, #chapterlist a, .eplister a, .chapter-list a, ul.main li a, .chapters a"
+                )
+                if pg_nodes:
+                    nodes = list(nodes) + list(pg_nodes)
+        except Exception:
+            pass
 
     rows = []
     seen = set()
     for a in nodes:
         href = ch_mod._restore_goog_url(_ky_join(base + "/", a.get("href") or "").split("#")[0])
         if not _ky_public_home(href) or href in seen or href.rstrip("/") == manga_url.rstrip("/"):
+            continue
+        target = _ky_split(href).path
+        if (family and target.startswith(family[0]) and _ky_re.search(r"/(?:chapter|episode|ch)[/-]", target, _ky_re.I)
+                and not target.startswith(work_path + "/")):
             continue
         text = a.get("data-ch-label") or " ".join(a.get_text(" ", strip=True).split())
         if not text:
@@ -2646,7 +2687,8 @@ def _generic_cms_chapters(row, mid):
     if not rows:
         raise _KYMessage("فصلی پیدا نشد.")
     grouped = _ky_group_chapters(rows)
-    return {"chapters": grouped, "latest": grouped[0], "adult": False}
+    grouped = _ky_sort_chapters(grouped)
+    return {"chapters": grouped, "latest": grouped[0], "adult": False, "partial": partial}
 
 
 def _ky_artifact(url, dest, digest):

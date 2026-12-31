@@ -259,3 +259,46 @@ test('Cloud reconnects after a missed hello and invalidates browser-only cache o
   assert.equal(ctx.memo.old,undefined)
   assert.equal(renders,1)
 })
+
+test('Asura reads the chapter path and upload age separately in cards, details and bookmark checks', async()=>{
+  const base='https://asurascans.com',work=base+'/comics/demo'
+  const node=(attrs={},textContent='',extra={})=>({getAttribute:k=>attrs[k],textContent,querySelector:()=>null,querySelectorAll:()=>[],closest:()=>null,...extra})
+  const heading=node({},'Chapter 12',{children:[]}),age=node({},'12 hours ago')
+  const chapter=node({href:work+'/chapter/12'},'Chapter 1212 hours ago',{
+    querySelectorAll:()=>[heading],querySelector:q=>q.includes('span:last-child')?age:null})
+  const box=node({},'',{querySelector:q=>q.startsWith('a[href')?chapter:null})
+  const card=node({href:work,title:'Demo'},'Demo',{closest:()=>box})
+  const root=node({},'',{querySelectorAll:()=>[card,chapter]})
+  const run=vm.runInNewContext('('+parser+')',{URL,TextEncoder,crypto:webcrypto,document:{createElement:()=>({content:root})}})
+  for(const op of ['browse','brief','chapters']){
+    const data=await run({op,source:'1',latest:true,manga_url:work},[['Asura Scans',base,'en','1','SAFE']],async()=>'')
+    const last=op==='browse'?data.cards[0].last:data.latest
+    assert.equal(last.number,12)
+    assert.equal(last.url,work+'/chapter/12')
+    assert.equal(Math.round((Date.now()-last.uploaded)/3600000),12)
+    if(op!=='browse')assert.equal(last.name,'Chapter 12')
+  }
+})
+
+test('repair stale Asura bookmark numbers without changing other sources or valid progress',()=>{
+  const ui=file('manga_app.py').toString()
+  const fix=ui.slice(ui.indexOf('function repairAsuraNumbers()'),ui.indexOf('function readBetter('))
+  const url='https://asurascans.com/comics/demo/chapter/12'
+  const library=[{c:{last:{number:1212,url}},read:{number:12,url}},{c:{last:{number:1212,url:url.replace('asurascans.com','example.org')}}}]
+  const readMap={k:{number:1212,url}},saved=[]
+  const run=vm.runInNewContext(fix+';repairAsuraNumbers',{library,history:[],readMap,save:k=>saved.push(k)})
+  run();run()
+  assert.equal(library[0].c.last.number,12)
+  assert.equal(readMap.k.number,12)
+  assert.equal(library[0].read.number,12)
+  assert.equal(library[1].c.last.number,1212)
+  assert.equal(saved.length,3)
+})
+
+test('same chapter number can contain multiple named parts',()=>{
+  const ui=file('manga_app.py').toString()
+  const fn=vm.runInNewContext(ui.slice(ui.indexOf('function chapterDigits('),ui.indexOf('function series(sid,mid)'))+';uniqueChapters',{URL})
+  for(const [a,b] of [['A','B'],['上','下'],['前編','後編'],['상','하']]){
+    assert.equal(fn([a,b].map((p,i)=>({name:'Chapter 8 '+p,number:8,url:'https://demo.test/read/'+i}))).length,2)
+  }
+})
