@@ -68,36 +68,42 @@
   function attachSources(mount) {
     mount.setAttribute('data-mt-local-available', '1')
     mount.dispatchEvent(new Event('mtLocalChange'))
-    // An isolated-world click plus a browser confirmation, scoped to this document.
-    // No storage permission or profile import is involved in this connection.
+    // Connect only for this translator document on a real Sources gesture.
+    // No sync, key access or import permissions are implied.
     let connecting = false
-    document.addEventListener('click', async e => {
-      if (!e.isTrusted || connecting || globalThis.mtStopMetadata || !mount.isConnected) return
-      const button = mount.shadowRoot?.getElementById('mtConnectDevice')
-      if (!button || !e.composedPath().includes(button)) return
-      const ask = document.documentElement.lang === 'fa'
-        ? 'دریافت فهرست عمومی آثار و فصل‌ها با اینترنت این دستگاه برای این صفحه فعال شود؟'
-        : 'Allow this page to load public title and chapter lists using your device?'
-      if (!confirm(ask + '\n' + origin)) return
+    mount.addEventListener('click', async e => {
+      if (!e.isTrusted || connecting || globalThis.mtMetadataDisabled || globalThis.mtStopMetadata || !mount.isConnected) return
+      const root = mount.shadowRoot
+      if (!root) return
+      const path = e.composedPath()
+      const trigger = ['start','gateAccept','mtConnectDevice'].map(id=>root.getElementById(id))
+        .find(node=>node && path.includes(node))
+      if (!trigger) return
       connecting = true
+      mount.setAttribute('data-mt-connecting','1')
       try {
         const ok = await chrome.runtime.sendMessage({type:'MT_CONNECT_DEVICE'})
         if (!ok) throw Error()
       } catch {
-        button.textContent = document.documentElement.lang === 'fa' ? 'تلاش دوباره' : 'Retry'
-      } finally { connecting = false }
+        mount.removeAttribute('data-mt-local-sources')
+      } finally {
+        connecting = false
+        mount.removeAttribute('data-mt-connecting')
+        mount.dispatchEvent(new Event('mtLocalReady'))
+      }
     }, true)
   }
-  let attached = false
+  let attached, offered = false
   function detect() {
     // Gradio may not mount the API key field for free providers.
     const mount = document.getElementById('mt_source_mount')
-    if (!attached && mount && document.getElementById('manga_inp_path')) {
-      attached = true
+    if (attached !== mount && mount && document.getElementById('manga_inp_path')) {
+      globalThis.mtStopMetadata?.()
+      attached = mount
       attachSources(mount)
     }
-    if (!isTranslator()) return
-    observer.disconnect()
+    if (offered || !isTranslator()) return
+    offered = true
     connect().catch(() => {})
   }
   // Recording and the popup may both be idle. Gradio may mount late.

@@ -23,7 +23,10 @@ import (
 var buildCode = "0"
 var buildName = "dev"
 
-const releaseBase = "https://github.com/" + upstream + "/releases/download/clouds/"
+// Builds are published by cloud-apps.yml in the release repository.
+// The upstream used to fork a web runtime can lag behind these builds.
+const releaseRepo = "amirwolf512k/" + project
+const releaseBase = "https://github.com/" + releaseRepo + "/releases/download/clouds/"
 const universalAPK = "MangaCloud-Android-universal.apk"
 const maxPackage = 240 << 20
 
@@ -89,8 +92,8 @@ func (m manifest) selectAsset(current int, name string) (packageInfo, bool, erro
 	return asset, true, nil
 }
 
-const versionURL = "https://raw.githubusercontent.com/" + upstream + "/main/VERSION"
-const releaseURL = "https://api.github.com/repos/" + upstream + "/releases/tags/clouds"
+const versionURL = "https://raw.githubusercontent.com/" + releaseRepo + "/main/VERSION"
+const releaseURL = "https://api.github.com/repos/" + releaseRepo + "/releases/tags/clouds"
 
 func releaseFile(ctx context.Context, rawURL string) (io.ReadCloser, error) {
 	client := http.Client{CheckRedirect: func(r *http.Request, prev []*http.Request) error {

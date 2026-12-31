@@ -33,7 +33,34 @@ async function sourceMetadata(req, catalog, read) {
   };
   const json=async(path,params)=>JSON.parse(await get(path,params));
   const cards=[],chapters=[],seen=new Set();
-  const date=v=>Number(v)>0?Number(v)*(Number(v)<1e11?1000:1):Date.parse(v)||0;
+  // Date.parse("0") is January 2000 in Chromium. A missing timestamp,
+  // a bare chapter number or a clock must not become a release date.
+  const date=v=>{
+    const value=String(v??'').trim();
+    if(!value)return 0;
+    if(/^\d+$/.test(value)){
+      const n=Number(value);
+      if(n>=946684800&&n<=4102444800)return n*1000;
+      return n>=946684800000&&n<=4102444800000?n:0;
+    }
+    if(/^(?:just now|now|today|moments ago)$/i.test(value))return Date.now();
+    if(/^yesterday$/i.test(value))return Date.now()-86400000;
+    const rel=value.match(/^(\d+|an?)\s*(mo(?:nth)?s?|m(?:in(?:ute)?s?)?|s(?:ec(?:ond)?s?)?|h(?:ou?rs?|rs?)?|d(?:ays?)?|w(?:eeks?|ks?)?|y(?:ears?|rs?)?)(?:\s+ago)?$/i);
+    if(rel){
+      const unit=rel[2].toLowerCase();
+      const seconds={s:1,m:60,h:3600,d:86400,w:604800,mo:2592000,y:31536000};
+      return Date.now()-(/^a/i.test(rel[1])?1:Number(rel[1]))*seconds[unit.startsWith('mo')?'mo':unit[0]]*1000;
+    }
+    const parts=value.match(/^(\d{1,2})([-./])(\d{1,2})\2(\d{4})$/);
+    if(parts){
+      const [,x,sep,y,year]=parts;
+      const [m,d]=sep==='.'||+x>12?[+y,+x]:[+x,+y];
+      const ms=Date.UTC(+year,m-1,d);
+      return new Date(ms).getUTCMonth()===m-1&&d>0?ms:0;
+    }
+    if(!/^(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}(?:[T ].*)?|[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})$/.test(value))return 0;
+    return Date.parse(value)||0;
+  };
   function card(raw,title,cover,last=null,nsfw=false){
     const url=link(raw);
     if(!url||!title||seen.has(url)||nsfw&&!adult||cards.length>=100)return;
@@ -172,10 +199,17 @@ async function sourceMetadata(req, catalog, read) {
         if(n!==exact||!heading)label='Chapter '+exact;
         n=exact;
       }
-      const stamp=attr(time,'datetime')||text(time)||text(a.querySelector('div:last-child > span:last-child, :scope > span:last-child'));
-      const ago=stamp.match(/^(\d+)\s+(second|minute|hour|day|week|month|year)s?\s+ago$/i);
-      const absolute=/^(?:[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}|\d{4}-\d\d-\d\d)/.test(stamp);
-      const uploaded=ago?Date.now()-Number(ago[1])*({second:1,minute:60,hour:3600,day:86400,week:604800,month:2592000,year:31536000})[ago[2].toLowerCase()]*1000:time||absolute?date(stamp):0;
+      let uploaded=date(attr(time,'datetime'))||date(text(time))||
+        date(text(a.querySelector('div:last-child > span:last-child, :scope > span:last-child')));
+      if(!uploaded){
+        const row=a.closest?.('.wp-manga-chapter,.eph-num,li');
+        const box=row?.querySelectorAll?.('a[href]').length===1?row:a;
+        for(const node of box.querySelectorAll('time,[datetime],.date,.chapter-release-date,.chapterdate,small,span,p')){
+          if(node.children?.length&&!attr(node,'datetime'))continue;
+          uploaded=date(attr(node,'datetime'))||date(text(node));
+          if(uploaded)break;
+        }
+      }
       return {label,n:n??num(path),uploaded};
     }
     const src=n=>attr(n,'data-src')||attr(n,'data-lazy-src')||attr(n,'data-original')||attr(n,'src');
@@ -221,6 +255,7 @@ async function sourceMetadata(req, catalog, read) {
         if(genre||page>1)fail();
         html=await get(q?'/browse':'/',{keyword:q});
       }
+      else if(host==='webtoons.com'&&!q&&page===1)html=await get('/en/');
       else if(host==='mangafire.to')html=await get(q?'/search':'/',{keyword:q,page:page>1?page:null});
       else html=await get(q?'/':page>1?'/page/'+page+'/':base.href,{s:q,post_type:q?'wp-manga':null});
       let root=doc(html);
@@ -269,9 +304,16 @@ async function sourceMetadata(req, catalog, read) {
       }
       for(const a of root.querySelectorAll('a[href]')){
         const href=link(attr(a,'href'));
+        if(host==='webtoons.com'){
+          if(href&&/^\/en\/[\w-]+\/[\w-]+\/list\?title_no=\d+$/.test(href.slice(base.origin.length))){
+            const img=a.querySelector('img');
+            card(href,attr(img,'alt')||text(a.querySelector('.subj')),src(img));
+          }
+          continue;
+        }
         if(!href||/\/(?:capitulo|bolum|chuong|chap|leer)[-_/]\d|\/\d+(?:\.\d+)?-bolum\b/i.test(href)||!/(?:mangas?|manhwa|manhua|series?|seri|titles?|projects?|webcomics?|comics?|webtoons?|novel|read|komik|obras?|truyen(?:-tranh)?|books?|detail)\/[^/]+/i.test(href)||/\/(chapter|episode|reader)|-chapter-\d/i.test(href))continue;
         let box=a.closest('article,.bsx,.page-item-detail,.manga-item,.comic-card,.c-tabs-item__content,.uta,li')||a.parentElement;
-        if(host==='mangapill.com'&&latest){
+        if(host==='mangapill.com'){
           if(!/^\/manga\/\d+\//.test(new URL(href).pathname))continue;
           if(!box.querySelector('img')&&box.parentElement?.querySelector('a[href*="/chapters/"] img'))box=box.parentElement;
         }
@@ -363,6 +405,20 @@ async function sourceMetadata(req, catalog, read) {
       }
       const totals=Array.from(root.querySelectorAll('button,[role=tab]'),el=>
         Number(text(el.querySelector?.('[data-tab-count] [data-rolling-number] .sr-only'))||text(el).match(/^(?:cap[ií]tulos|chapters|bölümler)\s*\(?\s*(\d+)\s*\)?$/i)?.[1]||0));
+      if(host==='mgeko.cc'&&op==='chapters'){
+        // A series preview only includes recent chapters and the first one.
+        const all=link(attr(root.querySelector('a[href*="/all-chapters/"]'),'href'));
+        if(all&&new URL(all).pathname===seriesPath+'/all-chapters/'){
+          try{
+            const full=doc(await get(all));
+            if(full.querySelectorAll('a[href*="chapter-"]').length>=root.querySelectorAll('a[href*="chapter-"]').length&&
+               full.querySelector('a[href*="chapter-"]'))root=full;
+            else more=true;
+          }catch{more=true}
+        }
+      }
+      if((host==='mangagoku.com'||host==='saiyanmanga.com')&&
+         Array.from(root.querySelectorAll('button')).some(x=>/show all chapters/i.test(text(x))))more=true;
       const pages=new Set([1]);
       let previousSize=-1;
       for(;;){
@@ -383,8 +439,39 @@ async function sourceMetadata(req, catalog, read) {
             continue;
           }
           if(!href||href===series||seen.has(href))continue;
+          if(host==='mgeko.cc'&&new URL(href).pathname.endsWith('/all-chapters/'))continue;
           if((host==='asurascans.com'||host==='asuracomic.net')&&/^(first|latest|new) chapter$/i.test(text(a)))continue;
           const target=new URL(href).pathname;
+          if(host==='webtoons.com'){
+            const item=a.closest('li._episodeItem[data-episode-no]');
+            const u=new URL(href);
+            if(item&&target.endsWith('/viewer')&&u.searchParams.get('title_no')===new URL(series).searchParams.get('title_no')){
+              chapter(href,attr(item,'data-episode-no'),text(item.querySelector('.subj')),text(item.querySelector('.date')));
+            }
+            continue;
+          }
+          if(host==='flamecomics.xyz'){
+            if(target.startsWith(seriesPath+'/')&&a.matches('a[class*="chapterWrapper"]')){
+              const {n,label,uploaded}=chapterInfo(a);
+              if(n!=null)chapter(href,n,label,uploaded);
+            }
+            continue;
+          }
+          if(host==='demonicscans.org'){
+            const n=new URL(href).searchParams.get('chapter');
+            if(a.matches('.chplinks')&&target==='/chaptered.php'&&/^\d+(?:\.\d+)?$/.test(n)){
+              chapter(href,n,'Chapter '+n,chapterInfo(a).uploaded);
+            }
+            continue;
+          }
+          if(host==='1manga.co'){
+            // The chapter slug often ends in a database ID.
+            const n=text(a).match(/^#\s*(\d+(?:\.\d+)?)/)?.[1];
+            if(n&&target.startsWith('/chapter/'+seriesPath.split('/').pop()+'/')){
+              chapter(href,n,'Chapter '+n,text(a.querySelector('small')));
+            }
+            continue;
+          }
           const localized=localizedNumber(seriesPath,target,a);
           if(localized==null&&!(/\/(chapters?|read|reader|episode)\/|[-_/]ch(?:apter)?[-_./]?\d|\/chapter-|\/episode-/i.test(href)||a.closest('.wp-manga-chapter,.chapter-list,.eplister,#chapterlist,.chapters .chapter-title-rtl,.chapters .chapter-title')))continue;
           const family=seriesPath.match(/^\/(manga|manhwa|series|comic|comics|webtoon|title|novel)\//i)?.[0];
@@ -401,17 +488,30 @@ async function sourceMetadata(req, catalog, read) {
         previousSize=chapters.length;
         // Only follow an explicit next page of this work, never adjacent
         // series, comments, or arbitrary query parameters.
-        const next=root.querySelector('a[rel~=next][href],.pagination a.next[href]');
-        if(!next||!chapters.length)break;
-        let u;try{u=new URL(attr(next,'href'),series)}catch{more=true;break}
-        const pageNo=Number(u.searchParams.get('page'));
-        if(u.origin!==base.origin||u.pathname.replace(/\/$/,'')!==seriesPath||u.hash||
-           !/^\?page=\d+$/.test(u.search)||pageNo!==pages.size+1||pages.has(pageNo))break;
+        if(!chapters.length)break;
+        const key=host==='manhwaz.cc'?'chapterPage':'page';
+        const titleId=host==='webtoons.com'?new URL(series).searchParams.get('title_no'):null;
+        let u;
+        for(const next of root.querySelectorAll('a[rel~=next][href],.pagination a.next[href],a[href*="?chapterPage="],.paginate a[href]')){
+          let candidate;
+          try{candidate=new URL(attr(next,'href'),series)}catch{continue}
+          if(candidate.origin!==base.origin||candidate.pathname.replace(/\/$/,'')!==seriesPath||candidate.hash)continue;
+          const params=new URL(candidate.href).searchParams;
+          if(titleId){
+            if(params.get('title_no')!==titleId)continue;
+            params.delete('title_no');
+          }
+          if(params.toString()!==key+'='+(pages.size+1))continue;
+          u=candidate;break;
+        }
+        if(!u)break;
+        const pageNo=pages.size+1;
         if(pages.size>=25){more=true;break}
         pages.add(pageNo);
         try{root=doc(await get(u.href))}catch{more=true;break}
         if(!root.querySelector('a[href]')){more=true;break}
       }
+      if(chapters.length>1&&chapters.length<=3&&Math.abs(chapters[0].number-chapters[1].number)>3)more=true;
       if(expected>chapters.length||totals.some(n=>n>chapters.length))more=true;
       }
     }
@@ -428,4 +528,4 @@ async function sourceMetadata(req, catalog, read) {
   return {chapters,latest:chapters[0],partial:more};
 }
 
-var mtPublicRows = [["Comix","https://comix.li","en","7537715367149829912","MIXED"],["MangaFire","https://mangafire.to","en","6084907896154116083","MIXED"],["MangaFire","https://mangafire.to","es","8098539940032331958","MIXED"],["MangaFire","https://mangafire.to","es-419","3849324770075062403","MIXED"],["MangaFire","https://mangafire.to","fr","6228021941803932286","MIXED"],["MangaFire","https://mangafire.to","ja","524110931382140732","MIXED"],["MangaFire","https://mangafire.to","pt","758400875161895515","MIXED"],["MangaFire","https://mangafire.to","pt-BR","7842137233968841729","MIXED"],["MangaDex","https://mangadex.org","en","2499283573021220255","MIXED"],["MangaDex","https://mangadex.org","af","4638673959522768501","MIXED"],["MangaDex","https://mangadex.org","all","6404943692147160087","MIXED"],["MangaDex","https://mangadex.org","ar","3339599426223341161","MIXED"],["MangaDex","https://mangadex.org","az","9127464796236242233","MIXED"],["MangaDex","https://mangadex.org","be","3601180820582582605","MIXED"],["MangaDex","https://mangadex.org","bg","5463447640980279236","MIXED"],["MangaDex","https://mangadex.org","bn","4150470519566206911","MIXED"],["MangaDex","https://mangadex.org","ca","5860541308324630662","MIXED"],["MangaDex","https://mangadex.org","cs","3578612018159256808","MIXED"],["MangaDex","https://mangadex.org","cv","2072928884077964642","MIXED"],["MangaDex","https://mangadex.org","da","425785191804166217","MIXED"],["MangaDex","https://mangadex.org","de","5098537545549490547","MIXED"],["MangaDex","https://mangadex.org","el","3260701926561129943","MIXED"],["MangaDex","https://mangadex.org","eo","2819252027406613931","MIXED"],["MangaDex","https://mangadex.org","es","6400665728063187402","MIXED"],["MangaDex","https://mangadex.org","es-419","4938773340256184018","MIXED"],["MangaDex","https://mangadex.org","et","8773024089257004344","MIXED"],["MangaDex","https://mangadex.org","eu","1553736397938752611","MIXED"],["MangaDex","https://mangadex.org","fa","3781216447842245147","MIXED"],["MangaDex","https://mangadex.org","fi","8254121249433835847","MIXED"],["MangaDex","https://mangadex.org","fil","8578871918181236609","MIXED"],["MangaDex","https://mangadex.org","fr","4505830566611664829","MIXED"],["MangaDex","https://mangadex.org","ga","3686775439235747344","MIXED"],["MangaDex","https://mangadex.org","he","1424273154577029558","MIXED"],["MangaDex","https://mangadex.org","hi","6840513937945146538","MIXED"],["MangaDex","https://mangadex.org","hr","8548374501079910130","MIXED"],["MangaDex","https://mangadex.org","hu","4284949320785450865","MIXED"],["MangaDex","https://mangadex.org","id","3807502156582598786","MIXED"],["MangaDex","https://mangadex.org","it","1952071260038453057","MIXED"],["MangaDex","https://mangadex.org","ja","1411768577036936240","MIXED"],["MangaDex","https://mangadex.org","jv","1573550798452063564","MIXED"],["MangaDex","https://mangadex.org","ka","8952567078513962586","MIXED"],["MangaDex","https://mangadex.org","kk","8884149958776527952","MIXED"],["MangaDex","https://mangadex.org","ko","3285208643537017688","MIXED"],["MangaDex","https://mangadex.org","la","764587568075398530","MIXED"],["MangaDex","https://mangadex.org","lt","737986167355114438","MIXED"],["MangaDex","https://mangadex.org","mn","5967745367608513818","MIXED"],["MangaDex","https://mangadex.org","ms","1471784905273036181","MIXED"],["MangaDex","https://mangadex.org","my","1347402746269051958","MIXED"],["MangaDex","https://mangadex.org","ne","954368055061084457","MIXED"],["MangaDex","https://mangadex.org","nl","6750440049024086587","MIXED"],["MangaDex","https://mangadex.org","no","4872213291993424667","MIXED"],["MangaDex","https://mangadex.org","pl","8033579885162383068","MIXED"],["MangaDex","https://mangadex.org","pt","5189216366882819742","MIXED"],["MangaDex","https://mangadex.org","pt-BR","2655149515337070132","MIXED"],["MangaDex","https://mangadex.org","ro","4774459486579224459","MIXED"],["MangaDex","https://mangadex.org","ru","2098905203823335614","MIXED"],["MangaDex","https://mangadex.org","sk","2875503798326600410","MIXED"],["MangaDex","https://mangadex.org","sq","987803387023224960","MIXED"],["MangaDex","https://mangadex.org","sr","3507378005483435886","MIXED"],["MangaDex","https://mangadex.org","sv","1145824452519314725","MIXED"],["MangaDex","https://mangadex.org","ta","4273071356706429527","MIXED"],["MangaDex","https://mangadex.org","te","6886894829142702925","MIXED"],["MangaDex","https://mangadex.org","th","1713554459881080228","MIXED"],["MangaDex","https://mangadex.org","tr","3846770256925560569","MIXED"],["MangaDex","https://mangadex.org","uk","5779037855201976894","MIXED"],["MangaDex","https://mangadex.org","ur","72800122520214493","MIXED"],["MangaDex","https://mangadex.org","uz","2838715564514827672","MIXED"],["MangaDex","https://mangadex.org","vi","9194073792736219759","MIXED"],["MangaDex","https://mangadex.org","zh-Hans","5148895169070562838","MIXED"],["MangaDex","https://mangadex.org","zh-Hant","1493666528525752601","MIXED"],["Asura Scans","https://asurascans.com","en","6247824327199706550","SAFE"],["1Manga.co","https://1manga.co","en","6314378952940608115","MIXED"],["AchyManga","https://achymanga.online","en","2311891545723109443","MIXED"],["AchyManga","https://achymanga.online","es","9124545289113350724","MIXED"],["Aethon Webcomics","https://aethonwebcomics.com","en","5210693156893032326","SAFE"],["AnzManga","https://www.anzmanga25.com","es","7374498796507972405","SAFE"],["Asmodeus Scans","https://asmotoon.com","en","2076371496779298312","MIXED"],["Assorted Scans","https://assortedscans.com","en","8088090686762347480","SAFE"],["Aster Scans","https://asterscans.com","en","1931493862544259486","SAFE"],["Drake Scans","https://drakecomic.net","en","7298341958704597260","SAFE"],["Kayn Scans","https://kaynscans.com","en","6622233282902198923","SAFE"],["MangaGeko","https://www.mgeko.cc","en","734865402529567092","MIXED"],["MangaPill","https://mangapill.com","en","8448310129093543312","MIXED"],["Weeb Central","https://weebcentral.com","en","2131019126180322627","MIXED"],["XCOMIC","https://xcomic.me","en","1951931397842101209","MIXED"],["XCOMIC","https://xcomic.me","af","5728564989597951801","MIXED"],["XCOMIC","https://xcomic.me","all","7503768123990313103","MIXED"],["XCOMIC","https://xcomic.me","ar","1056878809650357054","MIXED"],["XCOMIC","https://xcomic.me","az","5327289751828743191","MIXED"],["XCOMIC","https://xcomic.me","be","7523608306021299096","MIXED"],["XCOMIC","https://xcomic.me","bg","2273537187174793317","MIXED"],["XCOMIC","https://xcomic.me","bn","6254472971589097316","MIXED"],["XCOMIC","https://xcomic.me","ca","1397059280149027571","MIXED"],["XCOMIC","https://xcomic.me","ceb","6682070255174061291","MIXED"],["XCOMIC","https://xcomic.me","cs","4176156175816655300","MIXED"],["XCOMIC","https://xcomic.me","cv","7194363928743278896","MIXED"],["XCOMIC","https://xcomic.me","da","4542123677259112068","MIXED"],["XCOMIC","https://xcomic.me","de","780073044470059268","MIXED"],["XCOMIC","https://xcomic.me","el","2610384477305802087","MIXED"],["XCOMIC","https://xcomic.me","eo","2125420972287630427","MIXED"],["XCOMIC","https://xcomic.me","es","572420542053895720","MIXED"],["XCOMIC","https://xcomic.me","es-419","6439485858797526203","MIXED"],["XCOMIC","https://xcomic.me","et","4237179401763840936","MIXED"],["XCOMIC","https://xcomic.me","eu","8171598833682246858","MIXED"],["XCOMIC","https://xcomic.me","fa","771703135489548626","MIXED"],["XCOMIC","https://xcomic.me","fi","4278174372753762939","MIXED"],["XCOMIC","https://xcomic.me","fil","5444937582138684030","MIXED"],["XCOMIC","https://xcomic.me","fr","2216072015554312879","MIXED"],["XCOMIC","https://xcomic.me","ga","6247109808466815737","MIXED"],["XCOMIC","https://xcomic.me","gl","39492592969752036","MIXED"],["XCOMIC","https://xcomic.me","gu","1260385570722906246","MIXED"],["XCOMIC","https://xcomic.me","he","1981608347047307401","MIXED"],["XCOMIC","https://xcomic.me","hi","3943603818795183482","MIXED"],["XCOMIC","https://xcomic.me","hr","2613927518629217319","MIXED"],["XCOMIC","https://xcomic.me","hu","1768336766100079834","MIXED"],["XCOMIC","https://xcomic.me","id","3342417417593468107","MIXED"],["XCOMIC","https://xcomic.me","is","8671928911161063890","MIXED"],["XCOMIC","https://xcomic.me","it","7006606499227655211","MIXED"],["XCOMIC","https://xcomic.me","ja","8216866031691391623","MIXED"],["XCOMIC","https://xcomic.me","jv","9103598443106676547","MIXED"],["XCOMIC","https://xcomic.me","ka","1259989312146662534","MIXED"],["XCOMIC","https://xcomic.me","kk","5662825458844463537","MIXED"],["XCOMIC","https://xcomic.me","km","7688084400938949137","MIXED"],["XCOMIC","https://xcomic.me","ko","6880113725177268823","MIXED"],["XCOMIC","https://xcomic.me","la","5513250945759736859","MIXED"],["XCOMIC","https://xcomic.me","lt","7669766997961625074","MIXED"],["XCOMIC","https://xcomic.me","lv","5873548813612603937","MIXED"],["XCOMIC","https://xcomic.me","ml","9161882230332210842","MIXED"],["XCOMIC","https://xcomic.me","mn","2969083037541457169","MIXED"],["XCOMIC","https://xcomic.me","mo","2785458817444909955","MIXED"],["XCOMIC","https://xcomic.me","mr","8815142912334455952","MIXED"],["XCOMIC","https://xcomic.me","ms","7225841250679865793","MIXED"],["XCOMIC","https://xcomic.me","my","4724913414181893079","MIXED"],["XCOMIC","https://xcomic.me","ne","7708594112065781714","MIXED"],["XCOMIC","https://xcomic.me","nl","5159790660090858526","MIXED"],["XCOMIC","https://xcomic.me","no","2990284342797257304","MIXED"],["XCOMIC","https://xcomic.me","other","2042352429095291511","MIXED"],["XCOMIC","https://xcomic.me","pl","847318645250524482","MIXED"],["XCOMIC","https://xcomic.me","pt","8533093209370387548","MIXED"],["XCOMIC","https://xcomic.me","pt-BR","1660243857802336382","MIXED"],["XCOMIC","https://xcomic.me","ro","4676314052275465233","MIXED"],["XCOMIC","https://xcomic.me","ru","6988172276198305441","MIXED"],["XCOMIC","https://xcomic.me","sh","2763632522440069842","MIXED"],["XCOMIC","https://xcomic.me","si","837476130197093292","MIXED"],["XCOMIC","https://xcomic.me","sk","2930316817181494078","MIXED"],["XCOMIC","https://xcomic.me","sl","340134905673471737","MIXED"],["XCOMIC","https://xcomic.me","sq","5553485924656356372","MIXED"],["XCOMIC","https://xcomic.me","sr","3866187795273682124","MIXED"],["XCOMIC","https://xcomic.me","ss","2334798442696489929","MIXED"],["XCOMIC","https://xcomic.me","sv","5793474496376459492","MIXED"],["XCOMIC","https://xcomic.me","ta","5554000687864573164","MIXED"],["XCOMIC","https://xcomic.me","te","3308329928237254709","MIXED"],["XCOMIC","https://xcomic.me","th","6507587179337765602","MIXED"],["XCOMIC","https://xcomic.me","tr","6593451456647607548","MIXED"],["XCOMIC","https://xcomic.me","uk","2213301583269440589","MIXED"],["XCOMIC","https://xcomic.me","ur","1367173742044652281","MIXED"],["XCOMIC","https://xcomic.me","uz","2649592580793982649","MIXED"],["XCOMIC","https://xcomic.me","vi","4245057044546585936","MIXED"],["XCOMIC","https://xcomic.me","zh","2745995474917358674","MIXED"],["XCOMIC","https://xcomic.me","zh-Hant","7613068814739763778","MIXED"],["XCOMIC","https://xcomic.me","zu","7623598553676151454","MIXED"]];
+var mtPublicRows = [["Comix","https://comix.li","en","7537715367149829912","MIXED"],["MangaFire","https://mangafire.to","en","6084907896154116083","MIXED"],["MangaFire","https://mangafire.to","es","8098539940032331958","MIXED"],["MangaFire","https://mangafire.to","es-419","3849324770075062403","MIXED"],["MangaFire","https://mangafire.to","fr","6228021941803932286","MIXED"],["MangaFire","https://mangafire.to","ja","524110931382140732","MIXED"],["MangaFire","https://mangafire.to","pt","758400875161895515","MIXED"],["MangaFire","https://mangafire.to","pt-BR","7842137233968841729","MIXED"],["MangaDex","https://mangadex.org","en","2499283573021220255","MIXED"],["MangaDex","https://mangadex.org","af","4638673959522768501","MIXED"],["MangaDex","https://mangadex.org","all","6404943692147160087","MIXED"],["MangaDex","https://mangadex.org","ar","3339599426223341161","MIXED"],["MangaDex","https://mangadex.org","az","9127464796236242233","MIXED"],["MangaDex","https://mangadex.org","be","3601180820582582605","MIXED"],["MangaDex","https://mangadex.org","bg","5463447640980279236","MIXED"],["MangaDex","https://mangadex.org","bn","4150470519566206911","MIXED"],["MangaDex","https://mangadex.org","ca","5860541308324630662","MIXED"],["MangaDex","https://mangadex.org","cs","3578612018159256808","MIXED"],["MangaDex","https://mangadex.org","cv","2072928884077964642","MIXED"],["MangaDex","https://mangadex.org","da","425785191804166217","MIXED"],["MangaDex","https://mangadex.org","de","5098537545549490547","MIXED"],["MangaDex","https://mangadex.org","el","3260701926561129943","MIXED"],["MangaDex","https://mangadex.org","eo","2819252027406613931","MIXED"],["MangaDex","https://mangadex.org","es","6400665728063187402","MIXED"],["MangaDex","https://mangadex.org","es-419","4938773340256184018","MIXED"],["MangaDex","https://mangadex.org","et","8773024089257004344","MIXED"],["MangaDex","https://mangadex.org","eu","1553736397938752611","MIXED"],["MangaDex","https://mangadex.org","fa","3781216447842245147","MIXED"],["MangaDex","https://mangadex.org","fi","8254121249433835847","MIXED"],["MangaDex","https://mangadex.org","fil","8578871918181236609","MIXED"],["MangaDex","https://mangadex.org","fr","4505830566611664829","MIXED"],["MangaDex","https://mangadex.org","ga","3686775439235747344","MIXED"],["MangaDex","https://mangadex.org","he","1424273154577029558","MIXED"],["MangaDex","https://mangadex.org","hi","6840513937945146538","MIXED"],["MangaDex","https://mangadex.org","hr","8548374501079910130","MIXED"],["MangaDex","https://mangadex.org","hu","4284949320785450865","MIXED"],["MangaDex","https://mangadex.org","id","3807502156582598786","MIXED"],["MangaDex","https://mangadex.org","it","1952071260038453057","MIXED"],["MangaDex","https://mangadex.org","ja","1411768577036936240","MIXED"],["MangaDex","https://mangadex.org","jv","1573550798452063564","MIXED"],["MangaDex","https://mangadex.org","ka","8952567078513962586","MIXED"],["MangaDex","https://mangadex.org","kk","8884149958776527952","MIXED"],["MangaDex","https://mangadex.org","ko","3285208643537017688","MIXED"],["MangaDex","https://mangadex.org","la","764587568075398530","MIXED"],["MangaDex","https://mangadex.org","lt","737986167355114438","MIXED"],["MangaDex","https://mangadex.org","mn","5967745367608513818","MIXED"],["MangaDex","https://mangadex.org","ms","1471784905273036181","MIXED"],["MangaDex","https://mangadex.org","my","1347402746269051958","MIXED"],["MangaDex","https://mangadex.org","ne","954368055061084457","MIXED"],["MangaDex","https://mangadex.org","nl","6750440049024086587","MIXED"],["MangaDex","https://mangadex.org","no","4872213291993424667","MIXED"],["MangaDex","https://mangadex.org","pl","8033579885162383068","MIXED"],["MangaDex","https://mangadex.org","pt","5189216366882819742","MIXED"],["MangaDex","https://mangadex.org","pt-BR","2655149515337070132","MIXED"],["MangaDex","https://mangadex.org","ro","4774459486579224459","MIXED"],["MangaDex","https://mangadex.org","ru","2098905203823335614","MIXED"],["MangaDex","https://mangadex.org","sk","2875503798326600410","MIXED"],["MangaDex","https://mangadex.org","sq","987803387023224960","MIXED"],["MangaDex","https://mangadex.org","sr","3507378005483435886","MIXED"],["MangaDex","https://mangadex.org","sv","1145824452519314725","MIXED"],["MangaDex","https://mangadex.org","ta","4273071356706429527","MIXED"],["MangaDex","https://mangadex.org","te","6886894829142702925","MIXED"],["MangaDex","https://mangadex.org","th","1713554459881080228","MIXED"],["MangaDex","https://mangadex.org","tr","3846770256925560569","MIXED"],["MangaDex","https://mangadex.org","uk","5779037855201976894","MIXED"],["MangaDex","https://mangadex.org","ur","72800122520214493","MIXED"],["MangaDex","https://mangadex.org","uz","2838715564514827672","MIXED"],["MangaDex","https://mangadex.org","vi","9194073792736219759","MIXED"],["MangaDex","https://mangadex.org","zh-Hans","5148895169070562838","MIXED"],["MangaDex","https://mangadex.org","zh-Hant","1493666528525752601","MIXED"],["Asura Scans","https://asurascans.com","en","6247824327199706550","SAFE"],["1Manga.co","https://1manga.co","en","6314378952940608115","MIXED"],["AchyManga","https://achymanga.online","en","2311891545723109443","MIXED"],["AchyManga","https://achymanga.online","es","9124545289113350724","MIXED"],["Aethon Webcomics","https://aethonwebcomics.com","en","5210693156893032326","SAFE"],["AnzManga","https://www.anzmanga25.com","es","7374498796507972405","SAFE"],["Asmodeus Scans","https://asmotoon.com","en","2076371496779298312","MIXED"],["Assorted Scans","https://assortedscans.com","en","8088090686762347480","SAFE"],["Aster Scans","https://asterscans.com","en","1931493862544259486","SAFE"],["Drake Scans","https://drakecomic.net","en","7298341958704597260","SAFE"],["Flame Comics","https://flamecomics.xyz","en","8531542650987673943","SAFE"],["Hive Scans","https://hivetoons.org","en","6311653253665366075","SAFE"],["Kayn Scans","https://kaynscans.com","en","6622233282902198923","SAFE"],["Manga Demon","https://demonicscans.org","en","2900023289777642714","SAFE"],["MangaGeko","https://www.mgeko.cc","en","734865402529567092","MIXED"],["Mangakakalot","https://www.mangagoku.com","en","2528986671771677900","MIXED"],["Manganato","https://www.saiyanmanga.com","en","1024627298672457456","MIXED"],["MangaPill","https://mangapill.com","en","8448310129093543312","MIXED"],["MangaRead.org","https://www.mangaread.org","en","2681651342533848540","MIXED"],["Manhua Plus","https://manhuaplus.com","en","9030178752551947945","SAFE"],["ManhuaTop","https://manhuatop.org","en","1903782575226230108","MIXED"],["ManhuaUS","https://manhuaus.com","en","4005973248538140146","SAFE"],["Manhwa Reads","https://manhwareads.com","en","3315938131690984352","MIXED"],["Manhwatop","https://manhwatop.com","en","5177484976652938680","MIXED"],["ManhwaUS","https://manhwaus.net","en","3074048504222281188","NSFW"],["ManhwaZ","https://manhwaz.cc","en","651625426989893977","MIXED"],["Rizz Comic","https://rizzfables.com","en","3062320139670175675","SAFE"],["Vortex Scans","https://vortexscans.org","en","2559570015828016575","SAFE"],["Webtoons.com","https://www.webtoons.com","en","2522335540328470744","SAFE"],["Webtoons.com","https://www.webtoons.com","de","1486822823904297379","SAFE"],["Webtoons.com","https://www.webtoons.com","es","8664735734660636295","SAFE"],["Webtoons.com","https://www.webtoons.com","fr","8251758253314457060","SAFE"],["Webtoons.com","https://www.webtoons.com","id","8749627068478740298","SAFE"],["Webtoons.com","https://www.webtoons.com","th","3330861233813615504","SAFE"],["Webtoons.com","https://www.webtoons.com","zh-Hant","2959982438613576472","SAFE"],["WebtoonXYZ","https://www.webtoon.xyz","en","6750082404202711318","MIXED"],["Weeb Central","https://weebcentral.com","en","2131019126180322627","MIXED"],["XCOMIC","https://xcomic.me","en","1951931397842101209","MIXED"],["XCOMIC","https://xcomic.me","af","5728564989597951801","MIXED"],["XCOMIC","https://xcomic.me","all","7503768123990313103","MIXED"],["XCOMIC","https://xcomic.me","ar","1056878809650357054","MIXED"],["XCOMIC","https://xcomic.me","az","5327289751828743191","MIXED"],["XCOMIC","https://xcomic.me","be","7523608306021299096","MIXED"],["XCOMIC","https://xcomic.me","bg","2273537187174793317","MIXED"],["XCOMIC","https://xcomic.me","bn","6254472971589097316","MIXED"],["XCOMIC","https://xcomic.me","ca","1397059280149027571","MIXED"],["XCOMIC","https://xcomic.me","ceb","6682070255174061291","MIXED"],["XCOMIC","https://xcomic.me","cs","4176156175816655300","MIXED"],["XCOMIC","https://xcomic.me","cv","7194363928743278896","MIXED"],["XCOMIC","https://xcomic.me","da","4542123677259112068","MIXED"],["XCOMIC","https://xcomic.me","de","780073044470059268","MIXED"],["XCOMIC","https://xcomic.me","el","2610384477305802087","MIXED"],["XCOMIC","https://xcomic.me","eo","2125420972287630427","MIXED"],["XCOMIC","https://xcomic.me","es","572420542053895720","MIXED"],["XCOMIC","https://xcomic.me","es-419","6439485858797526203","MIXED"],["XCOMIC","https://xcomic.me","et","4237179401763840936","MIXED"],["XCOMIC","https://xcomic.me","eu","8171598833682246858","MIXED"],["XCOMIC","https://xcomic.me","fa","771703135489548626","MIXED"],["XCOMIC","https://xcomic.me","fi","4278174372753762939","MIXED"],["XCOMIC","https://xcomic.me","fil","5444937582138684030","MIXED"],["XCOMIC","https://xcomic.me","fr","2216072015554312879","MIXED"],["XCOMIC","https://xcomic.me","ga","6247109808466815737","MIXED"],["XCOMIC","https://xcomic.me","gl","39492592969752036","MIXED"],["XCOMIC","https://xcomic.me","gu","1260385570722906246","MIXED"],["XCOMIC","https://xcomic.me","he","1981608347047307401","MIXED"],["XCOMIC","https://xcomic.me","hi","3943603818795183482","MIXED"],["XCOMIC","https://xcomic.me","hr","2613927518629217319","MIXED"],["XCOMIC","https://xcomic.me","hu","1768336766100079834","MIXED"],["XCOMIC","https://xcomic.me","id","3342417417593468107","MIXED"],["XCOMIC","https://xcomic.me","is","8671928911161063890","MIXED"],["XCOMIC","https://xcomic.me","it","7006606499227655211","MIXED"],["XCOMIC","https://xcomic.me","ja","8216866031691391623","MIXED"],["XCOMIC","https://xcomic.me","jv","9103598443106676547","MIXED"],["XCOMIC","https://xcomic.me","ka","1259989312146662534","MIXED"],["XCOMIC","https://xcomic.me","kk","5662825458844463537","MIXED"],["XCOMIC","https://xcomic.me","km","7688084400938949137","MIXED"],["XCOMIC","https://xcomic.me","ko","6880113725177268823","MIXED"],["XCOMIC","https://xcomic.me","la","5513250945759736859","MIXED"],["XCOMIC","https://xcomic.me","lt","7669766997961625074","MIXED"],["XCOMIC","https://xcomic.me","lv","5873548813612603937","MIXED"],["XCOMIC","https://xcomic.me","ml","9161882230332210842","MIXED"],["XCOMIC","https://xcomic.me","mn","2969083037541457169","MIXED"],["XCOMIC","https://xcomic.me","mo","2785458817444909955","MIXED"],["XCOMIC","https://xcomic.me","mr","8815142912334455952","MIXED"],["XCOMIC","https://xcomic.me","ms","7225841250679865793","MIXED"],["XCOMIC","https://xcomic.me","my","4724913414181893079","MIXED"],["XCOMIC","https://xcomic.me","ne","7708594112065781714","MIXED"],["XCOMIC","https://xcomic.me","nl","5159790660090858526","MIXED"],["XCOMIC","https://xcomic.me","no","2990284342797257304","MIXED"],["XCOMIC","https://xcomic.me","other","2042352429095291511","MIXED"],["XCOMIC","https://xcomic.me","pl","847318645250524482","MIXED"],["XCOMIC","https://xcomic.me","pt","8533093209370387548","MIXED"],["XCOMIC","https://xcomic.me","pt-BR","1660243857802336382","MIXED"],["XCOMIC","https://xcomic.me","ro","4676314052275465233","MIXED"],["XCOMIC","https://xcomic.me","ru","6988172276198305441","MIXED"],["XCOMIC","https://xcomic.me","sh","2763632522440069842","MIXED"],["XCOMIC","https://xcomic.me","si","837476130197093292","MIXED"],["XCOMIC","https://xcomic.me","sk","2930316817181494078","MIXED"],["XCOMIC","https://xcomic.me","sl","340134905673471737","MIXED"],["XCOMIC","https://xcomic.me","sq","5553485924656356372","MIXED"],["XCOMIC","https://xcomic.me","sr","3866187795273682124","MIXED"],["XCOMIC","https://xcomic.me","ss","2334798442696489929","MIXED"],["XCOMIC","https://xcomic.me","sv","5793474496376459492","MIXED"],["XCOMIC","https://xcomic.me","ta","5554000687864573164","MIXED"],["XCOMIC","https://xcomic.me","te","3308329928237254709","MIXED"],["XCOMIC","https://xcomic.me","th","6507587179337765602","MIXED"],["XCOMIC","https://xcomic.me","tr","6593451456647607548","MIXED"],["XCOMIC","https://xcomic.me","uk","2213301583269440589","MIXED"],["XCOMIC","https://xcomic.me","ur","1367173742044652281","MIXED"],["XCOMIC","https://xcomic.me","uz","2649592580793982649","MIXED"],["XCOMIC","https://xcomic.me","vi","4245057044546585936","MIXED"],["XCOMIC","https://xcomic.me","zh","2745995474917358674","MIXED"],["XCOMIC","https://xcomic.me","zh-Hant","7613068814739763778","MIXED"],["XCOMIC","https://xcomic.me","zu","7623598553676151454","MIXED"]];

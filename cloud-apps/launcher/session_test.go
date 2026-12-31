@@ -37,16 +37,16 @@ func TestStopClearsLocalState(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := fakeCLI(t, `case "$*" in
-   *runs/12) echo '`+tc.reply+`';;
-   *runs/12/cancel) `+tc.cancel+`;;
-   *runs/12/force-cancel) `+tc.force+`;;
+   *runs/12) if test -f accepted; then echo '`+strings.Replace(queuedRun, "queued", "completed", 1)+`'; else echo '`+tc.reply+`'; fi;;
+   *runs/12/cancel) `+tc.cancel+`;touch accepted;;
+   *runs/12/force-cancel) `+tc.force+`;touch accepted;;
    *) exit 2;;
    esac`)
 			a.state = state{Name: "me", Repo: "reader", Run: 12, Message: "conflict", Endpoint: endpoint{URL: "https://reader.gradio.live"}}
 			if !a.action("stop") {
 				t.Fatal("stop rejected")
 			}
-			deadline := time.Now().Add(3 * time.Second)
+			deadline := time.Now().Add(6 * time.Second)
 			for a.view().Busy != "" && time.Now().Before(deadline) {
 				time.Sleep(5 * time.Millisecond)
 			}
@@ -80,5 +80,35 @@ func TestDisableDuringDispatch(t *testing.T) {
  esac`)
 	if err := b.prepareActions(context.Background(), "repos/me/reader", true, workflow); err != nil || strings.Count(requests(t, b), "PUT") != 1 {
 		t.Fatal(err)
+	}
+}
+
+func TestRetryUnconfirmedStop(t *testing.T) {
+	a := fakeCLI(t, `case "$*" in
+   *runs/12) echo '`+strings.Replace(queuedRun, "queued", "completed", 1)+`';;
+   *) exit 2;;
+ esac`)
+	a.state = state{Name: "me", Repo: "reader", UnconfirmedRun: 12}
+	if err := a.stop(context.Background()); err != nil || !strings.Contains(requests(t, a), "reader/actions/runs/12") || a.view().UnconfirmedRun != 0 {
+		t.Fatal(a.view(), err)
+	}
+}
+
+func TestPromptWithoutNewline(t *testing.T) {
+	var codes []string
+	w := &loginOutput{show: func(code string) { codes = append(codes, code) }}
+	for _, piece := range []string{"First copy your one-", "time code: \x1b[1;3", "2mabcd-", "9911\x1b[0m", " please continue", "\rDevice code: QWER 9852"} {
+		w.Write([]byte(piece))
+	}
+	if strings.Join(codes, ",") != "ABCD-9911,QWER-9852" {
+		t.Fatal(codes)
+	}
+}
+
+func TestPublishedCloudRepository(t *testing.T) {
+	for _, url := range []string{versionURL, releaseURL, releaseBase} {
+		if !strings.Contains(url, "/amirwolf512k/Manga-AutoTranslate/") {
+			t.Fatal(url)
+		}
 	}
 }

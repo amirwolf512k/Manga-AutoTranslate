@@ -1191,11 +1191,14 @@ class _MangaTranslatorBody_60:
     @staticmethod
     def _extract_zip(zip_path: str, dest_dir: str) -> List[str]:
         os.makedirs(dest_dir, exist_ok=True)
+        # Only this archive's members belong to the chapter, even when resuming
+        # a shorter replacement archive with the same name.
+        files = {}
         with zipfile.ZipFile(zip_path, "r") as zf:
-            zf.extractall(dest_dir)
-        files = []
-        for root, _, names in os.walk(dest_dir):
-            for name in names:
-                if os.path.splitext(name)[1].lower() in IMAGE_EXTS:
-                    files.append(os.path.join(root, name))
+            for info in zf.infolist():
+                parts = info.filename.split("/")
+                if (info.is_dir() or "__MACOSX" in parts or parts[-1].startswith(".")
+                        or os.path.splitext(info.filename)[1].lower() not in IMAGE_EXTS):
+                    continue
+                files[zf.extract(info, dest_dir)] = None
         return sorted(files, key=MangaTranslator._natural_sort_key)

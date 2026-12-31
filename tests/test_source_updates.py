@@ -192,3 +192,19 @@ class FeedLanguageTests(unittest.TestCase):
             data = lib._xcomic_chapters(['XCOMIC', base, 'en', 'x'], 4)
             self.assertEqual([x['number'] for x in data['chapters']], [2, 1])
             self.assertFalse(data['partial'])
+
+class SourceMetadataRegressionTests(unittest.TestCase):
+    def test_numeric_slug_is_not_a_chapter_number(self):
+        from types import SimpleNamespace
+        work = "https://1manga.co/manga/demo"
+        row = ["1Manga.co", "https://1manga.co", "en", "sample"]
+        html = '<a href="/chapter/demo/chapter-1913895"><span>#<!-- -->105</span><small>10-28-2026</small></a>'
+        with patch.object(lib, "_ky_resilient", return_value=SimpleNamespace(text=html)), \
+                patch.dict(lib._KY_KNOWN, {("sample", 4): work}), patch.dict(lib._KY_CHAPTERS):
+            data = lib._generic_cms_chapters(row, 4)
+            self.assertEqual([(x["number"], x["uploaded"]) for x in data["chapters"]],
+                             [(105, lib._ky_parse_ts("2026-10-28"))])
+
+    def test_short_relative_date(self):
+        for value in ("22 hours ago", "22 hrs", "22h"):
+            self.assertAlmostEqual(lib._ky_parse_ts("now") - lib._ky_parse_ts(value), 22*3600000, delta=1000)

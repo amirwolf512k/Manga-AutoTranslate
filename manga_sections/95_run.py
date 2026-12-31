@@ -427,8 +427,68 @@ class _MangaTranslatorBody_95:
         finally:
             _set_extract_phase(False)
 
+    @staticmethod
+    def _chapter_inputs(paths):
+        """One collection of loose images, one chapter per document or folder."""
+        chapters, loose = [], []
+        for path in paths:
+            ext = os.path.splitext(path)[1].lower()
+            if os.path.isdir(path) or ext in (".pdf", ".zip", ".cbz"):
+                chapters.append((path, None))
+            elif ext in IMAGE_EXTS:
+                if not loose:
+                    chapters.append((path, loose))
+                loose.append(path)
+        return chapters
+
+    def _run_chapter_queue(self, chapters, output_path, cache, resume):
+        # Share only the final pages. OCR, seam repair, progress and translation
+        # caches use chapter-local indices, even when every archive starts at 1.jpg.
+        pages, debug = [], []
+        out = os.path.join(cache, "out_queue")
+        dbg = os.path.join(cache, "debug_queue")
+        for folder in (out, dbg):
+            shutil.rmtree(folder, ignore_errors=True)
+            os.makedirs(folder)
+        with open(os.path.join(cache, "last_out.json"), "w", encoding="utf-8") as f:
+            json.dump(dict(dir="out_queue", clean_only=bool(getattr(self, "clean_only", False)),
+                           ts=int(time.time())), f)
+        count = len(chapters)
+        for index, (source, files) in enumerate(chapters, 1):
+            if stop_requested():
+                raise JobCancelled("لغو ترجمه")
+            print(f"[*] شروع ترجمهٔ فصل {index}/{count}", flush=True)
+            queue = dict(index=index, count=count, offset=len(pages), out=out, debug=dbg)
+            result = self._run_impl(source, output_path, resume, False, queue, files)
+            if stop_requested():
+                raise JobCancelled("لغو ترجمه")
+            if not result:
+                print(f"[!] دریافت یا پردازش فصل {index}/{count} ناموفق بود.", flush=True)
+                continue
+            current, current_debug, exhausted = result
+            pages.extend(current)
+            debug.extend(current_debug)
+            print(f"[✓] فصل {index}/{count} · {len(current)} صفحه به نمایش اضافه شد.", flush=True)
+            if exhausted:
+                break
+        if not pages:
+            raise ValueError("هیچ فصلی برای نمایش آماده نشد.")
+        _live_total_write(len(pages))
+        print("[*] ذخیرهٔ نهایی خروجی‌ها...", flush=True)
+        self._save_run_outputs(pages, debug, out, dbg, output_path)
+        live = os.environ.get("MANGA_LIVE_DIR")
+        if live:
+            from manga_sections import reader_review
+            reader_review.export_plan(live, output_path, pages, out,
+                                      self._name_glossary, self._chapter_brief)
+
     def _run_impl(self, input_path: str, output_path: str,
-                  resume: bool = True, clean_old: bool = True) -> None:
+                  resume: bool = True, clean_old: bool = True, queue=None, files=None):
+        offset = queue["offset"] if queue else 0
+
+        def live_slot(page_index):
+            return offset + page_index + 1
+
         # A translator may be reused across several chapter jobs.
         self._previous_dialogue = ""
         _series = None
@@ -457,6 +517,8 @@ class _MangaTranslatorBody_95:
         suffix = _langs.suffix(getattr(self, "target_lang", "fa"))
         if suffix and not cache_dir.endswith(suffix + ".cache"):
             cache_dir = cache_dir[:-6] + suffix + ".cache"
+        if queue:
+            cache_dir = os.path.join(cache_dir, "queue", str(queue["index"]))
         if not resume:
             shutil.rmtree(cache_dir, ignore_errors=True)
 
@@ -607,29 +669,35 @@ class _MangaTranslatorBody_95:
         MangaTranslator._title_skip_patterns = title_skips
         MangaTranslator._title_skip_enabled = False
 
-        _local_fix_files: Optional[List[str]] = None
+        _local_fix_files = files
         _ch_plan: List[dict] = []
         urls: Optional[List[str]] = None
-        if (not self._is_url(input_path) and "*" not in input_path
-                and ("," in input_path or "\n" in input_path.strip())):
-            def _local_img(s: str) -> Optional[str]:
-                s = (s or "").strip()
-                if s.lower().startswith("file://"):
-                    s = s[7:]
-                if (s and os.path.isfile(s)
-                        and os.path.splitext(s)[1].lower() in IMAGE_EXTS):
-                    return s
-                return None
-            _parts = [p for p in re.split(r"[,\n\r\t]+", input_path) if p.strip()]
-            _loc = [_local_img(p) for p in _parts]
-            if _parts and all(_loc):
-                _local_fix_files = _loc
+        if not queue and not self._is_url(input_path):
+            paths = []
+            if os.path.isdir(input_path):
+                paths = sorted((os.path.join(input_path, name) for name in os.listdir(input_path)
+                                if not name.startswith(".") and name != "__MACOSX"),
+                               key=self._natural_sort_key)
+                paths = [path for path in paths if not os.path.isdir(path) or
+                         any(os.path.splitext(n)[1].lower() in IMAGE_EXTS for n in os.listdir(path))]
+            elif not os.path.isfile(input_path) and re.search(r"[,\n\r\t]", input_path):
+                parts = [s.strip().removeprefix("file://") for s in
+                         re.split(r"[,\n\r\t]+", input_path) if s.strip()]
+                if parts and all(os.path.isfile(path) for path in parts):
+                    paths = parts
+            chapters = self._chapter_inputs(paths)
+            if len(chapters) > 1:
+                return self._run_chapter_queue(chapters, output_path, cache_dir, resume)
+            if chapters:
+                path, _local_fix_files = chapters[0]
+                if not _local_fix_files:
+                    input_path = path
 
         if _local_fix_files is not None:
             image_files = _local_fix_files
             print(f"[*] {len(image_files)} فایل محلی انتخاب شد — بدون دانلود.")
-        elif (self._is_url(input_path) or "," in input_path
-                or "*" in input_path or "\n" in input_path.strip()):
+        elif (self._is_url(input_path) or (not os.path.exists(input_path) and
+                ("," in input_path or "*" in input_path or "\n" in input_path.strip()))):
             urls = self._expand_input_urls(input_path)
             if not urls:
                 print("[!] هیچ لینک معتبری پیدا نشد.", file=sys.stderr)
@@ -684,6 +752,11 @@ class _MangaTranslatorBody_95:
                     pass
             all_direct = all(
                 self._is_direct_image_url(u) or u in _probe_image for u in urls)
+            if (not queue and len(urls) > 1 and not all_direct
+                    and os.environ.get("MANGA_LIVE_DIR")
+                    and not any(self._is_direct_image_url(u) or u in _probe_image for u in urls)):
+                chapters = [(u, None) for u in dict.fromkeys(urls)]
+                return self._run_chapter_queue(chapters, output_path, cache_dir, resume)
             if len(urls) == 1:
                 print(f"[*] دانلود تصاویر از لینک: {urls[0]}")
                 try:
@@ -962,9 +1035,16 @@ class _MangaTranslatorBody_95:
                          if _n_from_store else "")
                       + " → شروعِ استخراج/پاکسازی/ترجمه…")
 
-        elif input_path.lower().endswith(".zip"):
+        elif input_path.lower().endswith((".zip", ".cbz")):
             print(f"[*] استخراج فایل zip: {input_path}")
             image_files = self._extract_zip(input_path, src_dir)
+            if not queue:
+                folders = {}
+                for path in image_files:
+                    folders.setdefault(os.path.dirname(path), []).append(path)
+                if len(folders) > 1:
+                    chapters = sorted(folders.items(), key=lambda pair: self._natural_sort_key(pair[0]))
+                    return self._run_chapter_queue(chapters, output_path, cache_dir, resume)
         elif input_path.lower().endswith(".pdf"):
             print(f"[*] استخراج صفحات از PDF: {input_path}")
             image_files = self._pdf_to_images(input_path, src_dir)
@@ -1185,7 +1265,7 @@ class _MangaTranslatorBody_95:
                 if _pl.get("files"):
                     _uncertain.discard(_pl["files"][0])
 
-        _live_total_write(len(image_files))
+        _live_total_write(offset + len(image_files), queue)
         starts = set(image_files) - _uncertain
         _index = {f: i for i, f in enumerate(image_files)}
         _heights = {}
@@ -1448,6 +1528,8 @@ class _MangaTranslatorBody_95:
             page_ext = ".jpg"
 
         _dbg_pages_dir = os.path.join(cache_dir, "debug" + cache_tag)
+        if queue:
+            out_dir, _dbg_pages_dir = queue["out"], queue["debug"]
 
         def _dbg_file_of(_of: str) -> str:
             return os.path.join(
@@ -1485,7 +1567,7 @@ class _MangaTranslatorBody_95:
                     _v = _vis.view(_DebugPageVis)
                     _v.ovl = _ovl
                     _v.base = _base
-                    _live_dump(_original(page_i, _v), dbg=True, slot=page_i + 1)
+                    _live_dump(_original(page_i, _v), dbg=True, slot=live_slot(page_i))
                     return
                 _src = _src_of_page.get(page_i)
                 _img = None
@@ -1503,7 +1585,7 @@ class _MangaTranslatorBody_95:
                 _v.ovl = {"size": [int(_w), int(_h)],
                           "det": [], "pdet": [], "rec": []}
                 _v.base = _img
-                _live_dump(_original(page_i, _v), dbg=True, slot=page_i + 1)
+                _live_dump(_original(page_i, _v), dbg=True, slot=live_slot(page_i))
             except Exception:
                 pass
 
@@ -1551,7 +1633,7 @@ class _MangaTranslatorBody_95:
                             next_base = self._imread_any(_edge_file(i+1, "base"))
                             if next_base is not None:
                                 self._write_image(apply(i+1, next_base), dest, final=True)
-                                _live_page_dump(dest, key=dest, slot=i+2)
+                                _live_page_dump(dest, key=dest, slot=live_slot(i + 1))
                 self._write_image(apply(i, base), path, final=final)
 
         def _out_page_truly_complete(page_i: int, out_file: str) -> bool:
@@ -1598,11 +1680,11 @@ class _MangaTranslatorBody_95:
         _page_of_src: Dict[str, int] = {}
         _page_status: Dict[int, str] = {}
         for page_i, f in enumerate(image_files):
-            _live_original(f, page_i + 1)
+            _live_original(f, live_slot(page_i))
             _src_of_page[page_i] = f
             _page_of_src[f] = page_i
             _base_f = os.path.splitext(os.path.basename(f))[0]
-            out_file = os.path.join(out_dir, f"{page_i + 1:04d}_{_base_f}{page_ext}")
+            out_file = os.path.join(out_dir, f"{live_slot(page_i):04d}_{_base_f}{page_ext}")
             _dbg_pending = (bool(getattr(self, "debug", False))
                             and not os.path.isfile(_dbg_file_of(out_file)))
             if resume and os.path.isfile(out_file) and not _dbg_pending:
@@ -1613,11 +1695,11 @@ class _MangaTranslatorBody_95:
                         _edge_bases[page_i] = out_file
                     processed_files.append(out_file)
                     if _reader_live:
-                        _review.record(_reader_live, page_i+1, out_file)
+                        _review.record(_reader_live, live_slot(page_i), out_file)
                     _page_status[page_i] = "done"
                     skipped += 1
                     try:
-                        _live_page_dump(out_file, key=out_file, slot=page_i + 1)
+                        _live_page_dump(out_file, key=out_file, slot=live_slot(page_i))
                     except Exception:
                         pass
                     try:
@@ -2022,8 +2104,8 @@ class _MangaTranslatorBody_95:
                     try:
                         _write_page(page_i, image, out_file, final=True)
                         if _reader_live:
-                            _review.record(_reader_live, page_i+1, out_file, [], _original(page_i, image).shape)
-                        _live_page_dump(out_file, key=out_file, slot=page_i + 1)
+                            _review.record(_reader_live, live_slot(page_i), out_file, [], _original(page_i, image).shape)
+                        _live_page_dump(out_file, key=out_file, slot=live_slot(page_i))
                     except Exception as exc:
                         print(f"[!] ذخیرهٔ صفحهٔ {page_i+1} ناموفق: {exc}")
                         _page_status[page_i] = "failed"
@@ -2065,14 +2147,14 @@ class _MangaTranslatorBody_95:
                 try:
                     _write_page(page_i, result, out_file, final=True)
                     if _reader_live:
-                        _review.record(_reader_live, page_i+1, out_file, regions, _original(page_i, result).shape)
+                        _review.record(_reader_live, live_slot(page_i), out_file, regions, _original(page_i, result).shape)
                     results_by_i[page_i] = (out_file, True,
                                             _dbg_spill(dbg_out, page_i))
                     _page_status[page_i] = "done" if not _has_missing else "partial"
                     _done_page_mark(page_i, not _has_missing)
-                    _live_page_dump(out_file, key=out_file, slot=page_i + 1)
+                    _live_page_dump(out_file, key=out_file, slot=live_slot(page_i))
                     if self.debug and _dbg_view_now is not None:
-                        _live_dump(_original(page_i, _dbg_view_now), dbg=True, slot=page_i + 1)
+                        _live_dump(_original(page_i, _dbg_view_now), dbg=True, slot=live_slot(page_i))
                     elif self.debug:
                         try:
                             _live_dbg_from_files(page_i, out_file)
@@ -2162,7 +2244,7 @@ class _MangaTranslatorBody_95:
                     _prev_file = os.path.join(
                         _preview_dir, os.path.basename(out_file))
                     _write_page(page_i, result, _prev_file, final=False)
-                    _live_page_dump(_prev_file, key=out_file, slot=page_i + 1)
+                    _live_page_dump(_prev_file, key=out_file, slot=live_slot(page_i))
                     _prev_counts[page_i] = n_tr
                     del result
                 except Exception as _perr:
@@ -2597,7 +2679,7 @@ class _MangaTranslatorBody_95:
                 extracted_map[page_i] = (out_file, image, None, regions, dbg)
                 if getattr(self, "debug", False) and dbg is not None:
                     try:
-                        _live_dump(_original(page_i, dbg), dbg=True, slot=page_i + 1)
+                        _live_dump(_original(page_i, dbg), dbg=True, slot=live_slot(page_i))
                     except Exception:
                         pass
                 try:
@@ -2890,7 +2972,7 @@ class _MangaTranslatorBody_95:
                     page_boxes=_pctxr.get("boxes"))
                 _write_page(page_i, _res, _of, final=True)
                 if _reader_live:
-                    _review.record(_reader_live, page_i+1, _of, _regs, _original(page_i, _res).shape)
+                    _review.record(_reader_live, live_slot(page_i), _of, _regs, _original(page_i, _res).shape)
                 _still_miss = any(
                     getattr(_r, "kind", "") == "dialogue"
                     and (_r.source_text or "").strip()
@@ -2900,7 +2982,7 @@ class _MangaTranslatorBody_95:
                 _page_status[page_i] = "done" if not _still_miss else "partial"
                 _done_page_mark(page_i, not _still_miss)
                 try:
-                    _live_page_dump(_of, key=_of, slot=page_i + 1)
+                    _live_page_dump(_of, key=_of, slot=live_slot(page_i))
                 except Exception:
                     pass
                 del _res
@@ -3020,7 +3102,8 @@ class _MangaTranslatorBody_95:
             pass
 
         _t_save = time.time()
-        print("[*] ذخیرهٔ نهایی خروجی‌ها...", flush=True)
+        if not queue:
+            print("[*] ذخیرهٔ نهایی خروجی‌ها...", flush=True)
         debug_files = []
         for page_i in sorted(results_by_i.keys()):
             out_file, result, dbg = results_by_i[page_i]
@@ -3032,7 +3115,7 @@ class _MangaTranslatorBody_95:
             else:
                 _write_page(page_i, result, out_file, final=True)
                 _live_page_dump(out_file, key=out_file,
-                                slot=page_i + 1)
+                                slot=live_slot(page_i))
                 processed_files.append(out_file)
                 _page_status.setdefault(page_i, "done")
             results_by_i[page_i] = (out_file, None, None)
@@ -3044,11 +3127,11 @@ class _MangaTranslatorBody_95:
                     dbg = dbg if isinstance(dbg, np.ndarray) else None
                 if dbg is not None:
                     try:
-                        _live_dump(_original(page_i, dbg), dbg=True, slot=page_i + 1)
+                        _live_dump(_original(page_i, dbg), dbg=True, slot=live_slot(page_i))
                     except Exception:
                         pass
             if self.debug and dbg is not None:
-                debug_dir = os.path.join(cache_dir, "debug" + cache_tag)
+                debug_dir = _dbg_pages_dir
                 os.makedirs(debug_dir, exist_ok=True)
                 dbg_ext = "." + (getattr(self, "img_format", None) or "webp").lstrip(".")
                 if dbg_ext == ".jpeg":
@@ -3173,6 +3256,28 @@ class _MangaTranslatorBody_95:
                       file=sys.stderr)
                 return
 
+        if (_series and extracted_map and not quota_flag["dead"]
+                and all(_page_status.get(i) == "done" for i in range(len(image_files)))):
+            try:
+                _memory.remember_dialogue(_series, (extracted_map[i][3] for i in sorted(extracted_map)))
+            except (AttributeError, OSError) as exc:
+                print("[!] Story memory:", type(exc).__name__)
+        _live_seq_flush()
+        if queue:
+            if len(processed_files) != len(image_files):
+                raise ValueError(f"فصل {queue['index']} کامل نشد. برای ادامه دوباره تلاش کنید.")
+            return processed_files, debug_files, quota_flag["dead"]
+        self._save_run_outputs(processed_files, debug_files, out_dir, _dbg_pages_dir, output_path)
+        if _reader_live:
+            _review.export_plan(_reader_live, output_path, processed_files, out_dir,
+                                self._name_glossary, self._chapter_brief)
+        try:
+            print(f"[TIME] save={time.time() - _t_save:.1f}s | "
+                  f"total={time.time() - _t_run:.1f}s", flush=True)
+        except Exception:
+            pass
+
+    def _save_run_outputs(self, processed_files, debug_files, out_dir, debug_dir, output_path):
         out_ext = os.path.splitext(output_path)[1].lower()
         if out_ext == ".pdf":
             self._save_as_pdf(processed_files, output_path)
@@ -3191,8 +3296,7 @@ class _MangaTranslatorBody_95:
             if self.debug and debug_files:
                 dbg_zip = os.path.splitext(output_path)[0] + "_debug.zip"
                 try:
-                    dbg_dir = os.path.join(cache_dir, "debug" + cache_tag)
-                    self._save_as_zip(dbg_dir, dbg_zip)
+                    self._save_as_zip(debug_dir, dbg_zip)
                     print(f"[✓] ZIP دیباگ ذخیره شد در: {dbg_zip}")
                 except Exception as e:
                     print(f"  [!] ساخت ZIP دیباگ ناموفق: {e}")
@@ -3225,24 +3329,6 @@ class _MangaTranslatorBody_95:
                 output_path = os.path.splitext(output_path)[0] + ".pdf"
             self._save_as_pdf(processed_files, output_path)
             print(f"[✓] PDF نهایی ذخیره شد در: {output_path}")
-        if (_series and extracted_map and not quota_flag["dead"]
-                and all(_page_status.get(i) == "done" for i in range(len(image_files)))):
-            try:
-                _memory.remember_dialogue(_series, (extracted_map[i][3] for i in sorted(extracted_map)))
-            except (AttributeError, OSError) as exc:
-                print("[!] Story memory:", type(exc).__name__)
-        if _reader_live:
-            _review.export_plan(_reader_live, output_path, processed_files, out_dir,
-                                self._name_glossary, self._chapter_brief)
-        try:
-            print(f"[TIME] save={time.time() - _t_save:.1f}s | "
-                  f"total={time.time() - _t_run:.1f}s", flush=True)
-        except Exception:
-            pass
-        try:
-            _live_seq_flush()
-        except Exception:
-            pass
 
     def _render_one_region(self, pil_img, draw, image, original_image, region,
                            rbox=None) -> None:

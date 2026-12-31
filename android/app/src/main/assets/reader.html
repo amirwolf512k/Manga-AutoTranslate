@@ -2066,7 +2066,14 @@
     setOvlBtns();
     updateProgress();
   }
-  window.__mangaLive = function(n, tot, nd, fin) {
+  const nextChapter = document.createElement('div');
+  nextChapter.setAttribute('role','status');
+  nextChapter.style.cssText = 'padding:18px;text-align:center;color:#8ee9cd';
+  nextChapter.hidden = true;
+  c.appendChild(nextChapter);
+  window.__mangaLive = function(n, tot, nd, fin, chapter) {
+    nextChapter.hidden = !chapter || fin;
+    nextChapter.textContent = chapter ? UT('rdr.translating','در حال ترجمه…') + ' 📚 ' + chapter : '';
     try {
       isLive = true;
       if (typeof tot === 'number' && tot > 0) {

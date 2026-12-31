@@ -237,6 +237,8 @@ def _ky_parse_ts(val):
         return int(dt.timestamp() * 1000)
     except Exception:
         pass
+    if _ky_re.fullmatch(r"[0-9]+\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|wks?|months?|mos?|years?|yrs?)", low):
+        s += " ago"
     m = _ky_re.search(
         r"([0-9][0-9,]*)\s*(?:(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|wks?|months?|mos?|years?|yrs?)\s+ago|([smhdwy]|mo|yr|hr|min|sec)\s+ago)\b",
         s,
@@ -276,6 +278,8 @@ def _ky_parse_ts(val):
         "%B %d, %Y",
         "%d %b %Y",
         "%d %B %Y",
+        "%d.%m.%Y",
+        "%m-%d-%Y",
         "%m/%d/%Y",
         "%d/%m/%Y",
     ):
@@ -2605,6 +2609,15 @@ def _generic_cms_chapters(row, mid):
             if data.get("success"):
                 soup = BeautifulSoup(data.get("rows_html") or "", "html.parser")
     nodes = soup.select("a.chapter-row[data-ch-label][href], #series-chapters .chapter > a[href], .wp-manga-chapter a, #chapterlist a, .eplister a, .chapter-list a, ul.main li a, .chapters a")
+    host = _ky_split(manga_url).hostname
+    selector = {
+        "flamecomics.xyz": 'a[class*="chapterWrapper"][href]',
+        "demonicscans.org": "a.chplinks[href]",
+        "1manga.co": "a[href*='/chapter/']",
+        "www.webtoons.com": "li._episodeItem[data-episode-no] a[href]",
+    }.get(host)
+    if selector:
+        nodes = soup.select(selector)
     if "wp-manga" in r.text.lower() and len(soup.select(".wp-manga-chapter a")) < 3:
 
         sess = _ky_http(impersonate=True)
@@ -2653,13 +2666,21 @@ def _generic_cms_chapters(row, mid):
     current = soup
     followed = False
     for page in range(2, 27):
-        nxt = current.select_one("a[rel~=next][href], .pagination a.next[href]")
+        page_query = f"page={page}"
+        if host == "manhwaz.cc":
+            page_query = f"chapterPage={page}"
+            nxt = current.select_one(f'a[href$="?{page_query}"]')
+        elif host == "www.webtoons.com":
+            page_query = f"{series.query}&page={page}"
+            nxt = current.select_one(f'.paginate a[href$="?{page_query}"]')
+        else:
+            nxt = current.select_one("a[rel~=next][href], .pagination a.next[href]")
         if not nxt:
             break
         href = _ky_join(manga_url, nxt["href"])
         dest = _ky_split(href)
         if (dest.scheme != series.scheme or dest.netloc != series.netloc or
-                dest.path.rstrip("/") != work_path or dest.query != f"page={page}" or dest.fragment):
+                dest.path.rstrip("/") != work_path or dest.query != page_query or dest.fragment):
             break
         followed = True
         if page > 25:
@@ -2668,7 +2689,7 @@ def _generic_cms_chapters(row, mid):
         try:
             r_pg = _ky_resilient(href, headers={"Referer": manga_url}, timeout=14.0, impersonate=True, expect="html")
             current = BeautifulSoup(r_pg.text, "html.parser")
-            pg_nodes = current.select(".wp-manga-chapter a, #chapterlist a, .eplister a, .chapter-list a, ul.main li a, .chapters a, a[href*='/chapter/'], a[href*='/episode/']")
+            pg_nodes = current.select(selector or ".wp-manga-chapter a, #chapterlist a, .eplister a, .chapter-list a, ul.main li a, .chapters a, a[href*='/chapter/'], a[href*='/episode/'], a[data-chapter-row][href]")
             if not pg_nodes:
                 partial = True
                 break
@@ -2719,6 +2740,26 @@ def _generic_cms_chapters(row, mid):
                 and not target.startswith(work_path + "/")):
             continue
         text = a.get("data-ch-label") or " ".join(a.get_text(" ", strip=True).split())
+        if selector:
+            if _ky_split(href).hostname != host:
+                continue
+            if host == "1manga.co":
+                match = _ky_re.match(r"^#\s*(\d+(?:\.\d+)?)", text)
+                if not match or not target.startswith("/chapter/" + work_path.split("/")[-1] + "/"):
+                    continue
+                text = "Chapter " + match[1]
+            elif host == "flamecomics.xyz" and not target.startswith(work_path + "/"):
+                continue
+            elif host == "demonicscans.org":
+                raw = dict(_ky_qsl(_ky_split(href).query)).get("chapter", "")
+                if not _ky_re.fullmatch(r"\d+(?:\.\d+)?", raw) or target != "/chaptered.php":
+                    continue
+                text = "Chapter " + raw
+            elif host == "www.webtoons.com":
+                item = a.find_parent("li", attrs={"data-episode-no":True})
+                if not item or dict(_ky_qsl(_ky_split(href).query)).get("title_no") != dict(_ky_qsl(series.query)).get("title_no"):
+                    continue
+                text = "Episode " + item["data-episode-no"]
         if not text and target in localized:
             text = f"Chapter {localized[target]:g}"
         if not text:
@@ -2740,7 +2781,7 @@ def _generic_cms_chapters(row, mid):
                 break
             if row_box is not a and len(row_box.find_all("a", href=True, limit=2)) > 1:
                 break
-            for dt_el in row_box.select("time, .chapter-release-date, .chapterdate, span"):
+            for dt_el in row_box.select("time, .chapter-release-date, .chapterdate, .date, small, span"):
                 dt_raw = dt_el.get("datetime") or dt_el.get_text(" ", strip=True)
                 ts = _ky_parse_ts(dt_raw)
                 if ts > 0:

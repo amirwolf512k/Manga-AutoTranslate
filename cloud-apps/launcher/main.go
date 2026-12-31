@@ -79,13 +79,16 @@ func (a *account) say(s string) { a.update(func(v *state) { v.Message = s }) }
 // A network failure must not leave the local account locked on an old run.
 func (a *account) stop(ctx context.Context) error {
 	v := a.view()
+	if v.Run == 0 {
+		v.Run = v.UnconfirmedRun
+	}
 	a.update(func(s *state) {
 		s.Endpoint = endpoint{}
 		s.Run = 0
 		s.UnconfirmedRun = v.Run
 		s.Message = "stopping"
 	})
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 	if v.Run > 0 {
 		if err := a.cancelPreview(ctx, v); err != nil {
@@ -99,9 +102,18 @@ func (a *account) stop(ctx context.Context) error {
 
 func (a *account) cancelPreview(ctx context.Context, v state) error {
 	path := "repos/" + v.Name + "/" + v.repoName() + "/actions/runs/" + strconv.FormatInt(v.Run, 10)
-	for attempt := 0; attempt < 2; attempt++ {
+	requested, forced, conflictSeen := false, false, false
+	for attempt := 0; attempt < 9; attempt++ {
+		if attempt > 0 {
+			if err := pause(ctx, time.Duration(min(attempt, 3))*time.Second); err != nil {
+				return err
+			}
+		}
 		var j run
 		if err := a.get(ctx, path, &j); err != nil {
+			if (err == offline || err == missing) && attempt < 2 {
+				continue
+			}
 			return err
 		}
 		if j.ID != v.Run || j.Event != "workflow_dispatch" || j.Branch != "main" ||
@@ -112,19 +124,29 @@ func (a *account) cancelPreview(ctx context.Context, v state) error {
 		if j.Status == "completed" {
 			return nil
 		}
-		if attempt > 0 {
-			// A stuck queued run can reject regular cancellation. Only escalate
-			// for the original queued dispatch, never for a running job or retry.
-			if j.Status == "queued" && j.Attempt == 1 {
-				return a.call(ctx, nil, "api", "-X", "POST", path+"/force-cancel")
-			}
-			return conflict
+		// A 202 acknowledges the request only. Wait for the same dispatch
+		// to complete before clearing its ID, including on a second Stop.
+		if requested || (conflictSeen && j.Status != "queued") {
+			continue
 		}
-		if err := a.call(ctx, nil, "api", "-X", "POST", path+"/cancel"); err != conflict {
+		suffix := "/cancel"
+		if conflictSeen && j.Status == "queued" && !forced {
+			suffix = "/force-cancel"
+			forced = true
+		}
+		err := a.call(ctx, nil, "api", "-X", "POST", path+suffix)
+		if err == nil {
+			requested = true
+			continue
+		}
+		if err == offline && attempt < 2 {
+			continue
+		}
+		if err != conflict || forced {
 			return err
 		}
-		// A 409 here can mean completion raced the cancellation. Re-read only
-		// this run, never interpret it as a conflict in the fork's history.
+		conflictSeen = true
+		// A conflict may also mean that completion raced cancellation.
 	}
 	return conflict
 }

@@ -1,12 +1,12 @@
-// Injected in the isolated world after explicit approval, for this document only.
+// Injected in the isolated world on opening Sources, for this document only.
 // The translator receives parsed public metadata, never a cross-origin response.
 ;(() => {
   const mount = document.getElementById('mt_source_mount')
   if (self !== top || !mount || !isSecureContext) return null
+  delete globalThis.mtMetadataDisabled
   const flag = 'data-mt-local-sources'
   if (globalThis.mtStopMetadata) {
-    globalThis.mtStopMetadata()
-    return false
+    return true
   }
   const origin = location.origin
   let active = true
@@ -23,8 +23,9 @@
         const u = new URL(req.manga_url)
         const homepage = ['drakecomic.net', 'kaynscans.com'].includes(u.hostname) && u.search === '?ref=homepage_latest'
         const reader = u.hostname === 'assortedscans.com' && /^\/reader\/[^/]+\/?$/.test(u.pathname)
+        const webtoon = u.hostname === 'www.webtoons.com' && /^\/en\/[\w-]+\/[\w-]+\/list$/.test(u.pathname) && /^\?title_no=\d+$/.test(u.search)
         const asmo = u.hostname === 'asmotoon.com' && /^\/[a-zA-Z0-9_-]+\/?$/.test(u.pathname)
-        if ((!asmo && !reader && !/^\/(?:mangas?|comics?|title|series|manhwa|webtoons?|webcomics?)\//i.test(u.pathname)) || (u.search && !homepage)) throw Error()
+        if (!webtoon && ((!asmo && !reader && !/^\/(?:mangas?|comics?|title|series|manhwa|manhua|read|webtoons?|webcomics?)\//i.test(u.pathname)) || (u.search && !homepage))) throw Error()
       }
       const result = await sourceMetadata(req, [row], async url => {
         if (!active) throw Error()

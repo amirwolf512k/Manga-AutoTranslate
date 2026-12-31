@@ -13,7 +13,7 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.662"
+APP_VER = "1.14.663"
 
 
 
@@ -7473,7 +7473,7 @@ var $=function(s,r){return (r||root).querySelector(s)};
 function h(tag,attrs,kids){var n=document.createElement(tag);if(attrs)for(var k in attrs){var v=attrs[k];if(v==null||v===false)continue;if(k==='class')n.className=v;else if(k==='text')n.textContent=v;else if(k.slice(0,2)==='on')n[k]=v;else n.setAttribute(k,v===true?'':v)}(kids||[]).forEach(function(c){if(c!=null)n.append(c.nodeType?c:document.createTextNode(c))});return n}
 var FA='۰۱۲۳۴۵۶۷۸۹';function fa(n){if(document.documentElement.lang!=='fa')return String(n);return String(n).replace(/\d/g,function(d){return FA[d]})}
 function until(ms){var d=(ms-Date.now())/1000;if(d<3600)return fa(Math.max(1,Math.round(d/60)))+' دقیقهٔ دیگر';if(d<86400)return fa(Math.round(d/3600))+' ساعت دیگر';return fa(Math.round(d/86400))+' روز دیگر'}
-function ago(ms){ms=Number(ms);if(ms>=946684800&&ms<1e11)ms*=1000;if(!Number.isFinite(ms)||ms<946684800000||ms>Date.now()+86400000)return'';var d=(Date.now()-ms)/1000;if(d<3600)return fa(Math.max(1,Math.round(d/60)))+' دقیقه پیش';if(d<86400)return fa(Math.round(d/3600))+' ساعت پیش';if(d<86400*30)return fa(Math.round(d/86400))+' روز پیش';if(d<86400*365)return fa(Math.round(d/86400/30))+' ماه پیش';return fa(Math.round(d/86400/365))+' سال پیش'}
+function ago(ms){ms=Number(ms);if(ms>=946684800&&ms<1e11)ms*=1000;if(!Number.isFinite(ms)||ms<946771200000||ms>Date.now()+86400000)return'';var d=(Date.now()-ms)/1000;if(d<3600)return fa(Math.max(1,Math.round(d/60)))+' دقیقه پیش';if(d<86400)return fa(Math.round(d/3600))+' ساعت پیش';if(d<86400*30)return fa(Math.round(d/86400))+' روز پیش';if(d<86400*365)return fa(Math.round(d/86400/30))+' ماه پیش';return fa(Math.round(d/86400/365))+' سال پیش'}
 function chNo(c){if(!c)return'';if(c.number!=null&&c.number>=0)return fa(String(Number(c.number)));var m=String(c.name||'').match(/[\d.]+/);return m?fa(m[0]):'•'}
 var ICON={
  home:'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -7556,7 +7556,34 @@ async function sourceMetadata(req, catalog, read) {
   };
   const json=async(path,params)=>JSON.parse(await get(path,params));
   const cards=[],chapters=[],seen=new Set();
-  const date=v=>Number(v)>0?Number(v)*(Number(v)<1e11?1000:1):Date.parse(v)||0;
+  // Date.parse("0") is January 2000 in Chromium. A missing timestamp,
+  // a bare chapter number or a clock must not become a release date.
+  const date=v=>{
+    const value=String(v??'').trim();
+    if(!value)return 0;
+    if(/^\d+$/.test(value)){
+      const n=Number(value);
+      if(n>=946684800&&n<=4102444800)return n*1000;
+      return n>=946684800000&&n<=4102444800000?n:0;
+    }
+    if(/^(?:just now|now|today|moments ago)$/i.test(value))return Date.now();
+    if(/^yesterday$/i.test(value))return Date.now()-86400000;
+    const rel=value.match(/^(\d+|an?)\s*(mo(?:nth)?s?|m(?:in(?:ute)?s?)?|s(?:ec(?:ond)?s?)?|h(?:ou?rs?|rs?)?|d(?:ays?)?|w(?:eeks?|ks?)?|y(?:ears?|rs?)?)(?:\s+ago)?$/i);
+    if(rel){
+      const unit=rel[2].toLowerCase();
+      const seconds={s:1,m:60,h:3600,d:86400,w:604800,mo:2592000,y:31536000};
+      return Date.now()-(/^a/i.test(rel[1])?1:Number(rel[1]))*seconds[unit.startsWith('mo')?'mo':unit[0]]*1000;
+    }
+    const parts=value.match(/^(\d{1,2})([-./])(\d{1,2})\2(\d{4})$/);
+    if(parts){
+      const [,x,sep,y,year]=parts;
+      const [m,d]=sep==='.'||+x>12?[+y,+x]:[+x,+y];
+      const ms=Date.UTC(+year,m-1,d);
+      return new Date(ms).getUTCMonth()===m-1&&d>0?ms:0;
+    }
+    if(!/^(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}(?:[T ].*)?|[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})$/.test(value))return 0;
+    return Date.parse(value)||0;
+  };
   function card(raw,title,cover,last=null,nsfw=false){
     const url=link(raw);
     if(!url||!title||seen.has(url)||nsfw&&!adult||cards.length>=100)return;
@@ -7695,10 +7722,17 @@ async function sourceMetadata(req, catalog, read) {
         if(n!==exact||!heading)label='Chapter '+exact;
         n=exact;
       }
-      const stamp=attr(time,'datetime')||text(time)||text(a.querySelector('div:last-child > span:last-child, :scope > span:last-child'));
-      const ago=stamp.match(/^(\d+)\s+(second|minute|hour|day|week|month|year)s?\s+ago$/i);
-      const absolute=/^(?:[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}|\d{4}-\d\d-\d\d)/.test(stamp);
-      const uploaded=ago?Date.now()-Number(ago[1])*({second:1,minute:60,hour:3600,day:86400,week:604800,month:2592000,year:31536000})[ago[2].toLowerCase()]*1000:time||absolute?date(stamp):0;
+      let uploaded=date(attr(time,'datetime'))||date(text(time))||
+        date(text(a.querySelector('div:last-child > span:last-child, :scope > span:last-child')));
+      if(!uploaded){
+        const row=a.closest?.('.wp-manga-chapter,.eph-num,li');
+        const box=row?.querySelectorAll?.('a[href]').length===1?row:a;
+        for(const node of box.querySelectorAll('time,[datetime],.date,.chapter-release-date,.chapterdate,small,span,p')){
+          if(node.children?.length&&!attr(node,'datetime'))continue;
+          uploaded=date(attr(node,'datetime'))||date(text(node));
+          if(uploaded)break;
+        }
+      }
       return {label,n:n??num(path),uploaded};
     }
     const src=n=>attr(n,'data-src')||attr(n,'data-lazy-src')||attr(n,'data-original')||attr(n,'src');
@@ -7744,6 +7778,7 @@ async function sourceMetadata(req, catalog, read) {
         if(genre||page>1)fail();
         html=await get(q?'/browse':'/',{keyword:q});
       }
+      else if(host==='webtoons.com'&&!q&&page===1)html=await get('/en/');
       else if(host==='mangafire.to')html=await get(q?'/search':'/',{keyword:q,page:page>1?page:null});
       else html=await get(q?'/':page>1?'/page/'+page+'/':base.href,{s:q,post_type:q?'wp-manga':null});
       let root=doc(html);
@@ -7792,9 +7827,16 @@ async function sourceMetadata(req, catalog, read) {
       }
       for(const a of root.querySelectorAll('a[href]')){
         const href=link(attr(a,'href'));
+        if(host==='webtoons.com'){
+          if(href&&/^\/en\/[\w-]+\/[\w-]+\/list\?title_no=\d+$/.test(href.slice(base.origin.length))){
+            const img=a.querySelector('img');
+            card(href,attr(img,'alt')||text(a.querySelector('.subj')),src(img));
+          }
+          continue;
+        }
         if(!href||/\/(?:capitulo|bolum|chuong|chap|leer)[-_/]\d|\/\d+(?:\.\d+)?-bolum\b/i.test(href)||!/(?:mangas?|manhwa|manhua|series?|seri|titles?|projects?|webcomics?|comics?|webtoons?|novel|read|komik|obras?|truyen(?:-tranh)?|books?|detail)\/[^/]+/i.test(href)||/\/(chapter|episode|reader)|-chapter-\d/i.test(href))continue;
         let box=a.closest('article,.bsx,.page-item-detail,.manga-item,.comic-card,.c-tabs-item__content,.uta,li')||a.parentElement;
-        if(host==='mangapill.com'&&latest){
+        if(host==='mangapill.com'){
           if(!/^\/manga\/\d+\//.test(new URL(href).pathname))continue;
           if(!box.querySelector('img')&&box.parentElement?.querySelector('a[href*="/chapters/"] img'))box=box.parentElement;
         }
@@ -7886,6 +7928,20 @@ async function sourceMetadata(req, catalog, read) {
       }
       const totals=Array.from(root.querySelectorAll('button,[role=tab]'),el=>
         Number(text(el.querySelector?.('[data-tab-count] [data-rolling-number] .sr-only'))||text(el).match(/^(?:cap[ií]tulos|chapters|bölümler)\s*\(?\s*(\d+)\s*\)?$/i)?.[1]||0));
+      if(host==='mgeko.cc'&&op==='chapters'){
+        // A series preview only includes recent chapters and the first one.
+        const all=link(attr(root.querySelector('a[href*="/all-chapters/"]'),'href'));
+        if(all&&new URL(all).pathname===seriesPath+'/all-chapters/'){
+          try{
+            const full=doc(await get(all));
+            if(full.querySelectorAll('a[href*="chapter-"]').length>=root.querySelectorAll('a[href*="chapter-"]').length&&
+               full.querySelector('a[href*="chapter-"]'))root=full;
+            else more=true;
+          }catch{more=true}
+        }
+      }
+      if((host==='mangagoku.com'||host==='saiyanmanga.com')&&
+         Array.from(root.querySelectorAll('button')).some(x=>/show all chapters/i.test(text(x))))more=true;
       const pages=new Set([1]);
       let previousSize=-1;
       for(;;){
@@ -7906,8 +7962,39 @@ async function sourceMetadata(req, catalog, read) {
             continue;
           }
           if(!href||href===series||seen.has(href))continue;
+          if(host==='mgeko.cc'&&new URL(href).pathname.endsWith('/all-chapters/'))continue;
           if((host==='asurascans.com'||host==='asuracomic.net')&&/^(first|latest|new) chapter$/i.test(text(a)))continue;
           const target=new URL(href).pathname;
+          if(host==='webtoons.com'){
+            const item=a.closest('li._episodeItem[data-episode-no]');
+            const u=new URL(href);
+            if(item&&target.endsWith('/viewer')&&u.searchParams.get('title_no')===new URL(series).searchParams.get('title_no')){
+              chapter(href,attr(item,'data-episode-no'),text(item.querySelector('.subj')),text(item.querySelector('.date')));
+            }
+            continue;
+          }
+          if(host==='flamecomics.xyz'){
+            if(target.startsWith(seriesPath+'/')&&a.matches('a[class*="chapterWrapper"]')){
+              const {n,label,uploaded}=chapterInfo(a);
+              if(n!=null)chapter(href,n,label,uploaded);
+            }
+            continue;
+          }
+          if(host==='demonicscans.org'){
+            const n=new URL(href).searchParams.get('chapter');
+            if(a.matches('.chplinks')&&target==='/chaptered.php'&&/^\d+(?:\.\d+)?$/.test(n)){
+              chapter(href,n,'Chapter '+n,chapterInfo(a).uploaded);
+            }
+            continue;
+          }
+          if(host==='1manga.co'){
+            // The chapter slug often ends in a database ID.
+            const n=text(a).match(/^#\s*(\d+(?:\.\d+)?)/)?.[1];
+            if(n&&target.startsWith('/chapter/'+seriesPath.split('/').pop()+'/')){
+              chapter(href,n,'Chapter '+n,text(a.querySelector('small')));
+            }
+            continue;
+          }
           const localized=localizedNumber(seriesPath,target,a);
           if(localized==null&&!(/\/(chapters?|read|reader|episode)\/|[-_/]ch(?:apter)?[-_./]?\d|\/chapter-|\/episode-/i.test(href)||a.closest('.wp-manga-chapter,.chapter-list,.eplister,#chapterlist,.chapters .chapter-title-rtl,.chapters .chapter-title')))continue;
           const family=seriesPath.match(/^\/(manga|manhwa|series|comic|comics|webtoon|title|novel)\//i)?.[0];
@@ -7924,17 +8011,30 @@ async function sourceMetadata(req, catalog, read) {
         previousSize=chapters.length;
         // Only follow an explicit next page of this work, never adjacent
         // series, comments, or arbitrary query parameters.
-        const next=root.querySelector('a[rel~=next][href],.pagination a.next[href]');
-        if(!next||!chapters.length)break;
-        let u;try{u=new URL(attr(next,'href'),series)}catch{more=true;break}
-        const pageNo=Number(u.searchParams.get('page'));
-        if(u.origin!==base.origin||u.pathname.replace(/\/$/,'')!==seriesPath||u.hash||
-           !/^\?page=\d+$/.test(u.search)||pageNo!==pages.size+1||pages.has(pageNo))break;
+        if(!chapters.length)break;
+        const key=host==='manhwaz.cc'?'chapterPage':'page';
+        const titleId=host==='webtoons.com'?new URL(series).searchParams.get('title_no'):null;
+        let u;
+        for(const next of root.querySelectorAll('a[rel~=next][href],.pagination a.next[href],a[href*="?chapterPage="],.paginate a[href]')){
+          let candidate;
+          try{candidate=new URL(attr(next,'href'),series)}catch{continue}
+          if(candidate.origin!==base.origin||candidate.pathname.replace(/\/$/,'')!==seriesPath||candidate.hash)continue;
+          const params=new URL(candidate.href).searchParams;
+          if(titleId){
+            if(params.get('title_no')!==titleId)continue;
+            params.delete('title_no');
+          }
+          if(params.toString()!==key+'='+(pages.size+1))continue;
+          u=candidate;break;
+        }
+        if(!u)break;
+        const pageNo=pages.size+1;
         if(pages.size>=25){more=true;break}
         pages.add(pageNo);
         try{root=doc(await get(u.href))}catch{more=true;break}
         if(!root.querySelector('a[href]')){more=true;break}
       }
+      if(chapters.length>1&&chapters.length<=3&&Math.abs(chapters[0].number-chapters[1].number)>3)more=true;
       if(expected>chapters.length||totals.some(n=>n>chapters.length))more=true;
       }
     }
@@ -7953,9 +8053,8 @@ async function sourceMetadata(req, catalog, read) {
 // END shared source parser
 var shellOrigin='', shellDenied=false, localRows=null;
 var localWeb=!native&&('__WEB_HOST__'==='true'||!['127.0.0.1','localhost','[::1]'].includes(location.hostname));
-// Plain web stays local by default. Switch to Auto after a trusted Cloud
-// handshake only if the user has not already chosen a browsing mode.
-var browseMode=store('mtSourceModeV2','device');
+// On web, try the browser and the extension before the server. Respect explicit choices.
+var browseMode=store('mtSourceModeV2',localWeb&&window.parent===window?'auto':'device');
 if(!['auto','device','server'].includes(browseMode))browseMode='device';
 var shellReady=Promise.resolve(),shellProbe=null;
 function resetTransport(){
@@ -7985,7 +8084,13 @@ if(!native&&window.parent!==window){
   });
   probeShell();
 }
-mount.addEventListener('mtLocalChange',resetTransport);
+mount.addEventListener('mtLocalReady',function(){
+  const panel=$('#mtDevicePanel');
+  if(panel){const parent=panel.parentNode;panel.remove();devicePanel(parent)}
+});
+mount.addEventListener('mtLocalChange',function(){
+  if(!mount.hasAttribute('data-mt-connecting'))resetTransport();
+});
 function cloudBrowse(payload,timeout){
   if(shellDenied)return Promise.reject(Error('برای دسترسی محلی، لینک وب را در حالت مورد اعتماد باز کنید.'));
   return new Promise(function(resolve,reject){
@@ -8013,8 +8118,11 @@ async function webRows(){
   })().catch(function(e){localRows=null;throw e});
   return localRows;
 }
-async function deviceRead(url){
+async function deviceRead(url,signal){
+  if(signal?.aborted)throw Error("timeout");
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),16000);
+  const abort=()=>controller.abort();
+  signal?.addEventListener('abort',abort,{once:true});
   try{
     const r=await fetch(url,{mode:'cors',cache:'no-cache',credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});
     const limit=6*1024*1024;
@@ -8028,7 +8136,7 @@ async function deviceRead(url){
       if(size>limit){await reader.cancel();throw Error()}
       text+=decoder.decode(chunk.value,{stream:true});
     }
-  }finally{clearTimeout(timer)}
+  }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort)}
 }
 // Local browsing is best-effort. The same Python adapters used on desktop
 // handle CORS failures and sites that need source-specific APIs.
@@ -8057,9 +8165,30 @@ async function localMetadata(p,timeout){
       }
     }
   }
-  const extension=window.document?.getElementById('mt_source_mount')?.hasAttribute('data-mt-local-sources');
-  let saved;
-  if(extension&&p.op!=='catalog'){
+  const mount=window.document?.getElementById('mt_source_mount');
+  const at=revision;
+  const connected=()=>mount?.hasAttribute('data-mt-local-sources');
+  const pending=()=>mount?.hasAttribute('data-mt-connecting');
+  let direct,failed,timer;
+  const useExtension=p.op!=='catalog'&&(connected()||pending());
+  const controller=useExtension&&typeof AbortController!=='undefined'?new AbortController():null;
+  try{
+    const browser=sourceMetadata(p,await webRows(),controller?
+      url=>deviceRead(url,controller.signal):deviceRead);
+    direct=controller?await Promise.race([browser,new Promise((_,reject)=>{
+      timer=setTimeout(()=>{controller.abort();reject(Error('timeout'))},p.op==='chapters'?7000:4000)
+    })]):await browser;
+    if(usableMetadata(p,direct))return direct;
+  }catch(e){failed=e}finally{clearTimeout(timer)}
+  if(useExtension&&pending()&&!connected()){
+    await new Promise(resolve=>{
+      const done=()=>{clearTimeout(wait);mount.removeEventListener('mtLocalReady',done);resolve()};
+      const wait=setTimeout(done,1500);
+      mount.addEventListener('mtLocalReady',done)
+    })
+  }
+  if(!dlg.open||at!==revision)throw Error('لغو');
+  if(p.op!=='catalog'&&connected()){
     try{
       const data=await new Promise((resolve,reject)=>{
         const pair=new MessageChannel(),port=pair.port1;
@@ -8070,18 +8199,13 @@ async function localMetadata(p,timeout){
         };
         window.postMessage({type:'mtLocalMetadata',request:p},location.origin,[pair.port2]);
       });
-      if(usableMetadata(p,data))return data;
-      if(data?.chapters?.length||data?.latest)saved=data;
-    }catch(e){/* Direct CORS may still be available. */}
+      if(data?.adult&&!p.adult)return data;
+      if((direct?.chapters?.length||0)>(data?.chapters?.length||0))return direct;
+      if(usableMetadata(p,data)||data?.chapters?.length||data?.latest)return data;
+    }catch(e){failed=e}
   }
-  try{
-    const direct=await sourceMetadata(p,await webRows(),deviceRead);
-    if(saved&&!direct?.adult&&(saved.chapters?.length||0)>(direct?.chapters?.length||0))return saved;
-    return direct;
-  }catch(e){
-    if(saved)return saved;
-    throw e
-  }
+  if(direct)return direct;
+  throw failed||Error('دریافت ناموفق');
 }
 async function apiOnce(payload){
   const remote=async()=>({...await serverCall(payload),via:
@@ -8095,9 +8219,11 @@ async function apiOnce(payload){
     browsing||!!(shellOrigin&&!shellDenied&&payload.op==='chapters'&&typeof curHash==='string'&&curHash.startsWith('#/series/'));
   const automatic=browseMode==='auto'&&payload.op!=='cover'&&allowed();
   const mayRetry=()=>automatic&&dlg.open&&allowed()&&revision===at&&browseMode==='auto';
-  const localBridge=shellOrigin||window.document?.getElementById('mt_source_mount')?.hasAttribute('data-mt-local-sources');
+  const holder=window.document?.getElementById('mt_source_mount');
+  const addon=holder?.hasAttribute('data-mt-local-sources')||holder?.hasAttribute('data-mt-connecting');
+  const localBridge=shellOrigin||addon;
   // Give native transports time to drain the queue when several shelves load together.
-  const timeout=automatic?(payload.op==='chapters'||localBridge?18000:6500):payload.op==='brief'?18000:82000;
+  const timeout=automatic?(addon?25000:payload.op==='chapters'||localBridge?18000:6500):payload.op==='brief'?18000:82000;
   let timer,partial;
   try{
     partial=await Promise.race([localMetadata(payload,timeout),new Promise((_,reject)=>{
@@ -8108,7 +8234,7 @@ async function apiOnce(payload){
   }catch(e){
     if(!mayRetry()){
       if(shellDenied)throw Error('اجازهٔ مرور محلی در کلود خاموش است.');
-      if(!localBridge&&localWeb)throw Error('دریافت مستقیم ممکن نشد. در نشانک‌ها کلود یا افزونه را وصل کنید.');
+      if(!localBridge&&localWeb)throw Error('دریافت مستقیم ممکن نشد. برای استفاده از سرور، حالت خودکار را انتخاب کنید.');
       if(shellOrigin&&e?.message)throw e;
       throw Error('دریافت محلی ممکن نشد. سایت را در مرورگر باز کنید.');
     }
@@ -8744,7 +8870,9 @@ function series(sid,mid){
     }
     function receive(){
       if(busy||!sel.size)return;
-      var items=Array.from(sel.values()),ok=[],bad=0,i=0;busy=true;dock.classList.add('busy');
+      var items=Array.from(sel.values()),ok=[],bad=0,i=0;
+      if(items.every(x=>x.number!=null&&Number.isFinite(+x.number)))items.sort((a,b)=>a.number-b.number);
+      busy=true;dock.classList.add('busy');
       var target=native?'گوشی':'سرور';
       function step(){
         if(i>=items.length)return finish();
@@ -8875,7 +9003,7 @@ function devicePanel(v){
     panel.append(h('span',{class:'via local',text:'روی دستگاه'}),h('b',{text:label}));
   }else if(shellDenied){
     panel.append(h('span',{class:'sub',text:'اجازهٔ مرور محلی در کلود خاموش است.'}));
-  }else if(shellProbe){
+  }else if(shellProbe||mount.hasAttribute('data-mt-connecting')){
     panel.append(h('span',{class:'sub',text:'…'}));
   }else{
     panel.append(h('span',{class:'sub',text:'بعضی سایت‌ها به مرورگر اجازهٔ دریافت مستقیم نمی‌دهند.'}));
@@ -8885,7 +9013,7 @@ function devicePanel(v){
         panel.append(h('a',{class:'btn sm',text:'Manga Cloud ↗',href:'intent://sources/open?url='+encodeURIComponent(url)+'#Intent;scheme=mangacloud;package=com.amirwolf.mangacloud;end'}));
       }
       if(mount.hasAttribute('data-mt-local-available')){
-        panel.append(h('button',{class:'btn sm',id:'mtConnectDevice',type:'button',text:'اتصال به افزونه'}));
+        panel.append(h('span',{class:'sub',text:'Manga AutoExtract'}));
       }else{
         panel.append(h('a',{class:'btn sm',text:'Manga AutoExtract ↗',href:'https://github.com/amirwolf512k/Manga-AutoTranslate/raw/main/extract/manga-autoextract.zip',target:'_blank',rel:'noopener noreferrer'}));
       }
@@ -11403,6 +11531,7 @@ html,body{background:#000;color:#e8e6e1;font-family:system-ui,-apple-system,sans
 <div id="wrap">
 <main class="c" id="cF"><div class="hint" id="hF">در انتظار اولین صفحه…</div></main>
 <main class="c hide" id="cD"><div class="hint" id="hD">در انتظار دیباگ…</div></main>
+<div id="nextChapter" role="status" hidden style="padding:18px;text-align:center;color:#8ee9cd"></div>
 </div>
 </div>
 <div class="plab" id="plab" dir="rtl"></div>
@@ -11796,7 +11925,7 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
     for (var i = 0; i < want && i < a; i++)
       fillSlot(cont, i);
     b.textContent = a + (total > 0 ? ' / ' + total : '');
-    var fin = (total > 0 && a >= total);
+    var fin = (total > 0 && a >= total && !chapterProgress);
     b.className = 'n' + (fin ? ' done' : '');
     dot.className = 'dot' + (fin ? ' off' : '');
   }
@@ -12365,12 +12494,25 @@ function UT(k,d){try{var t=window.UI_T;return (t&&t[k]!=null)?t[k]:d}catch(e){re
     pollMtimesDir(mtF, D, false);
     if (haveDbg) pollMtimesDir(mtD, DBG, true);
   }
+  var chapterProgress = '', totalRequest = 0, lastTotalApplied = 0;
   function pollTotal(){
+    var seq = ++totalRequest;
     fetch(P + D + 'total.txt', { cache: 'no-store' })
       .then(function(r){ return r.ok ? r.text() : ''; })
       .then(function(t){
         var v = parseInt((t || '').trim(), 10);
-        if (v > 0 && v > total) { total = v; render(); }
+        if (seq < lastTotalApplied || !(v > 0)) return;
+        lastTotalApplied = seq;
+        var progress = (t.split('\n')[1] || '').trim();
+        if (v !== total || progress !== chapterProgress) {
+          chapterProgress = progress;
+          total = v;
+          var next = document.getElementById('nextChapter');
+          next.hidden = !progress;
+          next.textContent = progress ? UT('rdr.translating','در حال ترجمه…') + ' 📚 ' + progress : '';
+          render();
+          probe();
+        }
       })
       .catch(function(){});
   }
@@ -19313,7 +19455,7 @@ window.__mangaAis = {
         def _live_total_of(d: str) -> int:
             try:
                 with open(os.path.join(d, "total.txt"), encoding="utf-8") as f:
-                    return int(f.read().strip() or 0)
+                    return int(f.readline().strip() or 0)
             except Exception:
                 return 0
 

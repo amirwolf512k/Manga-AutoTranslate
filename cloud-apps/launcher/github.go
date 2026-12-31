@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -22,8 +21,33 @@ const project = "Manga-AutoTranslate"
 const upstream = "amirwolf5122/" + project
 const workflow = "/actions/workflows/manga-web.yml"
 
-var deviceCode = regexp.MustCompile("(?i)one-time code: *([A-Z0-9]{4}-[A-Z0-9]{4})")
-var ansi = regexp.MustCompile("\x1b\\[[0-9;]*m")
+var deviceCode = regexp.MustCompile(`(?i)\b(?:one[- ]time|device|user|verification)\s+code\s*:?\s*([A-Z0-9]{4})[- ]?([A-Z0-9]{4})\b`)
+var ansi = regexp.MustCompile("\\x1b\\[[0-9;?]*[ -/]*[@-~]")
+
+// gh can print its browser prompt to either stream without a terminating
+// newline. os/exec serializes writes when Stdout and Stderr share this writer.
+type loginOutput struct {
+	tail, last string
+	show       func(string)
+}
+
+func (w *loginOutput) Write(p []byte) (int, error) {
+	w.tail += string(p)
+	if len(w.tail) > 2048 {
+		w.tail = w.tail[len(w.tail)-2048:]
+	}
+	matches := deviceCode.FindAllStringSubmatch(ansi.ReplaceAllString(w.tail, ""), -1)
+	if len(matches) > 0 {
+		m := matches[len(matches)-1]
+		code := strings.ToUpper(m[1] + "-" + m[2])
+		if w.last != code {
+			w.last = code
+			w.show(code)
+		}
+	}
+	return len(p), nil
+}
+
 var origin = regexp.MustCompile("^https://[a-zA-Z0-9-]+[.]gradio[.]live$")
 var username = regexp.MustCompile("^[A-Za-z0-9-]{1,39}$")
 var missing = errors.New("missing")
@@ -125,30 +149,22 @@ func (a *account) user(ctx context.Context) (string, error) {
 }
 func (a *account) login(ctx context.Context) error {
 	cmd := a.command(ctx, "auth", "login", "--web", "--hostname", "github.com", "--git-protocol", "https", "--skip-ssh-key", "--scopes", "workflow")
-	r, err := cmd.StderrPipe()
-	if err != nil {
-		return offline
-	}
-	cmd.Stdout = cmd.Stderr
+	output := &loginOutput{show: func(code string) {
+		if ctx.Err() != nil {
+			return
+		}
+		a.update(func(s *state) { s.Code = code; s.Message = "waiting" })
+		if runtime.GOOS == "windows" {
+			go func() {
+				if !openURL("https://github.com/login/device") && a.view().Code == code {
+					a.say("noBrowser")
+				}
+			}()
+		}
+	}}
+	cmd.Stdout, cmd.Stderr = output, output
 	if cmd.Start() != nil {
 		return errors.New("cli")
-	}
-	scan := bufio.NewScanner(r)
-	var opened string
-	for scan.Scan() {
-		if m := deviceCode.FindStringSubmatch(ansi.ReplaceAllString(scan.Text(), "")); m != nil {
-			a.update(func(s *state) { s.Code = strings.ToUpper(m[1]); s.Message = "waiting" })
-			// Start the Windows browser even when the launcher is minimized
-			// and WebView2 has suspended its status timer.
-			if runtime.GOOS == "windows" && opened != m[1] {
-				opened = m[1]
-				go func(code string) {
-					if !openURL("https://github.com/login/device") && a.view().Code == code {
-						a.say("noBrowser")
-					}
-				}(strings.ToUpper(opened))
-			}
-		}
 	}
 	if cmd.Wait() != nil {
 		return errors.New("expiredCode")

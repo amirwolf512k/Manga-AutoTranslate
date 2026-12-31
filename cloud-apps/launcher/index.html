@@ -256,10 +256,13 @@ async function copyCode(){
   await navigator.clipboard.writeText(value);
   if(node.textContent===value)$('copyCode').textContent=t('copied')
  }catch{
-  if(node.textContent===value)getSelection().selectAllChildren(node)
+  if(node.textContent!==value)return;
+  getSelection().selectAllChildren(node);
+  try{if(document.execCommand('copy'))$('copyCode').textContent=t('copied')}catch{}
  }
 }
 $('copyCode').onclick=copyCode;
+$('code').onclick=copyCode;
 $('deviceLink').onclick=e=>{
  // Windows handles a real new-window link, independently of the automatic launcher.
  if(statusData.android){
@@ -318,8 +321,8 @@ function render(){
  }
  $('login').hidden=!!(a.Name||a.Busy);$('start').hidden=!a.Name||!!(a.Busy||a.Run);
  $('publicNotice').hidden=$('logout').hidden=$('start').hidden;
- $('stop').hidden=!(a.Run||a.Busy);$('stop').disabled=a.Busy==='stop';
- $('stop').textContent=t(a.Busy==='stop'?'stopping':a.Run?'stop':'cancel');
+ $('stop').hidden=!(run||a.Busy);$('stop').disabled=a.Busy==='stop';
+ $('stop').textContent=t(a.Busy==='stop'?'stopping':run?'stop':'cancel');
  $('resume').hidden=$('clock').hidden=!ready;clock();
  if(active>=0&&!all[active].Endpoint.URL){$('reader').hidden=true;frame?.remove();frame=null;active=-1}
  if(ready&&auto===slot){auto=-1;showFrame()}

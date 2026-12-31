@@ -89,7 +89,15 @@
     let enabled = status.result
     label(enabled)
     bind('localMetadata', async () => {
-      if (!enabled && !confirm('به این صفحه اجازه می‌دهید فهرست عمومی آثار و فصل‌ها را از سایت‌های پشتیبانی‌شده با اینترنت دستگاه بگیرد؟\n' + origin)) return
+      if (enabled) {
+        await chrome.scripting.executeScript({target,func:()=>{
+          globalThis.mtMetadataDisabled = true
+          globalThis.mtStopMetadata?.()
+        }})
+        enabled = false
+        label(false)
+        return 'تا زمان بارگذاری دوبارهٔ صفحه غیرفعال شد.'
+      }
       const [injected] = await chrome.scripting.executeScript({ target, files:['source-parser.js','metadata.js'] })
       if (typeof injected.result !== 'boolean') throw Error()
       enabled = injected.result

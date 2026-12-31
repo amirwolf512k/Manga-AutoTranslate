@@ -1308,20 +1308,7 @@ def _run(job):
                 and not _src0.lower().startswith(("http://", "https://"))):
             _parts = [s.strip() for s in _src0.split(",") if s.strip()]
             if len(_parts) > 1 and all(os.path.isfile(s) for s in _parts):
-                try:
-                    _batch_dir = os.path.join(
-                        os.path.dirname(os.path.abspath(_parts[0])), "batch_input")
-                    os.makedirs(_batch_dir, exist_ok=True)
-                    for _bi, _bp in enumerate(_parts, 1):
-                        _extb = os.path.splitext(_bp)[1].lower() or ".bin"
-                        _dstb = os.path.join(_batch_dir, "file_%03d%s" % (_bi, _extb))
-                        with open(_bp, "rb") as _fa, open(_dstb, "wb") as _fb:
-                            shutil.copyfileobj(_fa, _fb, 1024 * 512)
-                    _src0 = _batch_dir
-                    _log(job, "%d فایل ورودی در پوشهٔ دسته‌ای آماده شد" % len(_parts))
-                except Exception as _be:
-                    _log(job, "[!] ساخت پوشهٔ دسته‌ای ناموفق (%s) — فقط اولین فایل" % _be)
-                    _src0 = _parts[0]
+                _src0 = p["src"] = ",".join(_fix_input_ext(path) for path in _parts)
         _src1 = _fix_input_ext(_src0)
         if _src1 != _src0:
             p["src"] = _src1
@@ -1682,22 +1669,23 @@ def _live_pages(job, dbg: bool = False):
     except Exception:
         return []
 
-def _live_total(job, dbg: bool = False) -> int:
+def _live_progress(job, dbg=False):
     d = job.get("live_dbg" if dbg else "live")
-    if not d:
-        return 0
-    try:
-        with open(os.path.join(d, "total.txt"), encoding="utf-8") as f:
-            return int(f.read().strip() or 0)
-    except Exception:
-        return 0
+    if d:
+        try:
+            with open(os.path.join(d, "total.txt"), encoding="utf-8") as f:
+                return int(f.readline().strip() or 0), f.readline().strip()
+        except (OSError, ValueError):
+            pass
+    return 0, ""
+
 
 def poll():
     with STATE["lock"]:
         job = STATE["job"]
         if not job:
             return json.dumps({"idle": True}, ensure_ascii=False)
-        _pt = _live_total(job)
+        _pt, chapter = _live_progress(job)
         _pp = int(job.get("prog_page") or 0)
         if _pt > 0:
             _pn = _pp if job.get("done") else min(_pp + 1, _pt)
@@ -1718,8 +1706,9 @@ def poll():
             "debug_on": bool((job.get("params") or {}).get("debug")),
             "live_images": _live_pages(job),
             "live_debug_images": _live_pages(job, dbg=True),
-            "live_total": _live_total(job),
-            "live_total_dbg": _live_total(job, dbg=True),
+            "live_total": _pt,
+            "live_chapter": chapter,
+            "live_total_dbg": _live_progress(job, dbg=True)[0],
             "prog_page": int(job.get("prog_page") or 0),
             "prog_phase": str(job.get("prog_phase") or ""),
             "prog_now": _pn,

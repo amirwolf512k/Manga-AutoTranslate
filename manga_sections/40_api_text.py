@@ -1699,14 +1699,17 @@ def _write_live_now(img, d: str, slot: int, key, slot_new: bool,
                          interpolation=cv2.INTER_AREA)
     out_name = os.path.join(d, f"live_{slot:04d}.jpg")
     _first_write = not os.path.isfile(out_name)
+    temp = os.path.join(d, f".page_{slot:04d}.tmp.jpg")
     try:
         from PIL import Image as _PILImage
         _PILImage.fromarray(
             cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-        ).save(out_name, format="JPEG", quality=80,
+        ).save(temp, format="JPEG", quality=80,
                optimize=True, progressive=True)
     except Exception:
-        cv2.imwrite(out_name, img, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        if not cv2.imwrite(temp, img, [cv2.IMWRITE_JPEG_QUALITY, 80]):
+            return
+    os.replace(temp, out_name)
     if dbg and _ovl is not None and _base is not None:
         try:
             import json as _json
@@ -1878,7 +1881,7 @@ def _live_page_dump(out_file: str, key: Optional[str] = None,
     _live_dump(out_file, dbg=False, key=key, slot=slot)
 
 
-def _live_total_write(n: int) -> None:
+def _live_total_write(n: int, queue=None) -> None:
     _live_seq_reset()
     for var in ("MANGA_LIVE_DIR", "MANGA_LIVE_DEBUG_DIR"):
         d = (os.environ.get(var) or "").strip()
@@ -1886,7 +1889,11 @@ def _live_total_write(n: int) -> None:
             continue
         try:
             os.makedirs(d, exist_ok=True)
-            with open(os.path.join(d, "total.txt"), "w", encoding="utf-8") as f:
+            path = os.path.join(d, "total.txt")
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
                 f.write(str(int(n)))
+                if queue:
+                    f.write("\n%d/%d" % (queue["index"], queue["count"]))
+            os.replace(path + ".tmp", path)
         except Exception:
             pass

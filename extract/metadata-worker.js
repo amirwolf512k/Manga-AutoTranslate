@@ -3,7 +3,12 @@
 const hosts = new Set(['api.mangadex.org', 'mangadex.org', 'mangapill.com', 'comix.li',
   'mangafire.to', 'weebcentral.com', 'asurascans.com', 'xcomic.me', 'www.mgeko.cc',
   'asmotoon.com', 'asterscans.com', 'assortedscans.com', '1manga.co', 'achymanga.online', 'aethonwebcomics.com',
-  'drakecomic.net', 'kaynscans.com', 'www.anzmanga25.com'])
+  'drakecomic.net', 'kaynscans.com', 'www.anzmanga25.com',
+  'flamecomics.xyz', 'demonicscans.org', 'hivetoons.org', 'www.mangagoku.com',
+  'www.saiyanmanga.com', 'www.mangaread.org', 'manhuaus.com', 'manhuatop.org',
+  'manhuaplus.com', 'manhwareads.com', 'manhwatop.com', 'manhwaus.net',
+  'rizzfables.com', 'manhwaz.cc', 'vortexscans.org', 'www.webtoon.xyz',
+  'www.webtoons.com'])
 let active = 0
 
 async function readMetadata(raw) {

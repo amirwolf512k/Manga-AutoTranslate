@@ -461,3 +461,30 @@ test('XCOMIC follows the selected edition and reads its next page',async()=>{
   assert.deepEqual(Array.from(result.chapters,ch=>ch.number),[2,1])
   assert.equal(result.partial,false)
 })
+
+test('web auto tries the browser first, then extension, then the server only on failure',async()=>{
+  for(const first of ['browser','extension','server']){
+    const calls=[],result={cards:[{}]}
+    const window={document:{getElementById:()=>({hasAttribute:name=>name==='data-mt-local-sources'})},
+      postMessage:(_,origin,[port])=>{
+        calls.push('extension')
+        port.postMessage({ok:first==='extension',result})
+        port.close()
+      }}
+    const {state}=routing({window,location:{origin:'https://demo.test'},MessageChannel,
+      sourceMetadata:async()=>{calls.push('browser');if(first==='browser')return result;throw Error('CORS')},
+      serverCall:async()=>{calls.push('server');return result}})
+    const answer=await state.apiOnce({op:'browse',source})
+    assert.equal(answer.via,first==='server'?'server':'device')
+    const order=['browser','extension','server']
+    assert.deepEqual(calls,order.slice(0,order.indexOf(first)+1))
+  }
+})
+
+test('missing dates, chapter numbers and clocks never turn into January 2000',()=>{
+  const now=Date.now()
+  const date=vm.runInNewContext(parser.slice(parser.indexOf('  const date='),parser.indexOf('  function card('))+';date')
+  for(const x of [undefined,null,0,'0','22','12:00','Chapter 22'])assert.equal(date(x),0)
+  for(const x of ['22 hours ago','22h','22 hrs','22 hr ago'])assert.ok(Math.abs((now-date(x))/3600000-22)<0.001)
+  for(const x of ['12-29-2026','29.12.2026','2026-12-29'])assert.equal(date(x),Date.UTC(2026,11,29))
+})

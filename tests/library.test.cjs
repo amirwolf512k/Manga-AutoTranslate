@@ -60,7 +60,7 @@ test('idle extension asks before restoring, including on an unlinked translator'
     const context={
       self:1,top:1,isSecureContext:true, navigator:{language:'fa'},
       MutationObserver:class {observe(){} disconnect(){}},
-      Event,document:{addEventListener(){},getElementById:()=>({setAttribute(){},dispatchEvent(){}})},localStorage:storage,sessionStorage:storage,
+      Event,document:{addEventListener(){},getElementById:()=>({addEventListener(){},setAttribute(){},dispatchEvent(){}})},localStorage:storage,sessionStorage:storage,
       location:{origin,reload:()=>calls.push('reload')},
       confirm:question=>{assert.ok(question.includes(origin));calls.push('confirm');return allow},
       chrome:{runtime:{sendMessage:async msg=>{
@@ -82,22 +82,22 @@ test('idle extension asks before restoring, including on an unlinked translator'
   }
 })
 
-test('free providers can enable device browsing without exposing the API key field', async () => {
+test('opening Sources connects automatically, without private sync or a second click', async () => {
   const script=fs.readFileSync(path.join(__dirname,'../extract/library-page.js'),'utf8')
   const calls=[],button={}
-  let click,allow=false
-  const mount={isConnected:true,shadowRoot:{getElementById:()=>button},
+  let click
+  const mount={isConnected:true,shadowRoot:{getElementById:id=>id==='start'?button:null},
+    addEventListener:(type,fn)=>{if(type==='click')click=fn},removeAttribute(){},
     setAttribute:name=>calls.push(name),dispatchEvent(){}}
   const document={documentElement:{lang:'en'},getElementById:id=>id==='manga_api_keys'?null:mount,
     addEventListener:(type,fn)=>{if(type==='click')click=fn}}
   vm.runInNewContext(script,{Event,document,self:1,top:1,isSecureContext:true,
     MutationObserver:class {observe(){}},location:{origin:'https://demo.example'},
-    confirm:()=>allow,chrome:{runtime:{sendMessage:async msg=>{calls.push(msg.type);return true}}}})
+    confirm:()=>assert.fail('unexpected confirmation'),chrome:{runtime:{sendMessage:async msg=>{calls.push(msg.type);return true}}}})
   const event={isTrusted:true,composedPath:()=>[button]}
-  await click(event)
-  allow=true
+
   await click({...event,isTrusted:false})
   await click({...event,composedPath:()=>[]})
   await click(event)
-  assert.deepEqual(calls,['data-mt-local-available','MT_CONNECT_DEVICE'])
+  assert.deepEqual(calls,['data-mt-local-available','data-mt-connecting','MT_CONNECT_DEVICE'])
 })

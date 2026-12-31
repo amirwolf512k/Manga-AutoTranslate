@@ -77,6 +77,7 @@ class MainActivity : AppCompatActivity() {
     private val liveDbgImages = mutableListOf<String>()
     private var liveBtn: Button? = null
     private var livePush: ((Int) -> Unit)? = null
+    private var liveChapter = ""
     private var liveTotal = 0
     private var liveDbgTotal = 0
     private var shownLiveTotal = 0
@@ -4627,6 +4628,7 @@ class MainActivity : AppCompatActivity() {
             liveBtn = null
             liveImages.clear()
             liveDbgImages.clear()
+            liveChapter = ""
             liveTotal = 0
             liveDbgTotal = 0
             shownLiveTotal = 0
@@ -4719,6 +4721,7 @@ class MainActivity : AppCompatActivity() {
                         lastLogTxt = lg
                         setLog(lg)
                     }
+                    liveChapter = s.optString("live_chapter", "")
                     if (s.optInt("live_total", 0) > 0) liveTotal = s.optInt("live_total")
                     if (s.optInt("live_total_dbg", 0) > 0) liveDbgTotal = s.optInt("live_total_dbg")
                     TranslationService.updateProgress(
@@ -5758,22 +5761,23 @@ class MainActivity : AppCompatActivity() {
                             val addD = if (curDbg.size > nd)
                                 curDbg.drop(nd).flatMap { expandViewerPath(it, dbg = true) }
                             else emptyList()
+                            // Reserve on the serial executor before the next poll can expand the same pages.
+                            if (curLive.size > nl) liveFed.set(curLive.size)
+                            if (curDbg.size > nd) dbgFed.set(curDbg.size)
                             ui.post {
                                 try {
                                     synchronized(paths) { addL.forEach { paths.add(it) } }
                                     synchronized(dpaths) { addD.forEach { dpaths.add(it) } }
-                                    if (curLive.size > nl) liveFed.set(curLive.size)
-                                    if (curDbg.size > nd) dbgFed.set(curDbg.size)
                                     wv.evaluateJavascript(
                                         "window.__mangaLive && window.__mangaLive(${paths.size}, " +
-                                            "${liveTotal}, ${dpaths.size}, ${liveDone})", null)
+                                            "${liveTotal}, ${dpaths.size}, ${liveDone}, ${org.json.JSONObject.quote(liveChapter)})", null)
                                 } catch (_: Exception) {}
                             }
                         }
                     } else {
                         wv.evaluateJavascript(
                             "window.__mangaLive && window.__mangaLive(${paths.size}, " +
-                                "${liveTotal}, ${dpaths.size}, ${liveDone})", null)
+                                "${liveTotal}, ${dpaths.size}, ${liveDone}, ${org.json.JSONObject.quote(liveChapter)})", null)
                     }
                 } catch (_: Exception) {}
             }
