@@ -83,8 +83,9 @@ public class MainActivity extends Activity {
                 }
                 if(!"https".equals(uri.getScheme()))return true;
                 try{
-                    if("github.com".equals(uri.getHost())&&"/login/device".equals(uri.getPath())){
-                        startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/login/device")));
+                    if("github.com".equals(uri.getHost()) && uri.getUserInfo()==null && uri.getPort()==-1 &&
+                       ("/login/device".equals(uri.getPath()) || uri.getPath().matches("/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/actions(/runs/[0-9]+)?"))){
+                        startActivity(new Intent(Intent.ACTION_VIEW,uri));
                     }else{
                         Intent it=new Intent(MainActivity.this,BrowserActivity.class);
                         it.putExtra(BrowserActivity.EXTRA_URL,uri.toString());

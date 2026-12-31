@@ -88,7 +88,7 @@ func (a *account) prepareActions(ctx context.Context, repo string, personal bool
 				switch wf.State {
 				case "active":
 					return nil
-				case "disabled_fork":
+				case "disabled_fork", "disabled_inactivity":
 					if !personal {
 						return actionsOff
 					}
@@ -219,6 +219,9 @@ func (a *account) dispatch(ctx context.Context, wf string) (int64, error) {
 		prefix, file, ok := strings.Cut(wf, "/actions/workflows/")
 		if !ok || registration.ID <= 0 || registration.Path != ".github/workflows/"+file {
 			return 0, fmt.Errorf("runFailed|%w", err)
+		}
+		if registration.State == "disabled_manually" {
+			return 0, errors.New("disabled")
 		}
 		if registration.State != "active" {
 			return 0, actionsOff

@@ -74,6 +74,10 @@ func (a *account) callInput(ctx context.Context, out any, input []byte, args ...
 			case strings.Contains(msg, "HTTP 429"), strings.Contains(detail, "rate limit exceeded"),
 				strings.Contains(detail, "secondary rate limit"):
 				return rateLimited
+			case len(args) >= 4 && strings.HasSuffix(args[3], "/dispatches") &&
+				(strings.Contains(msg, "HTTP 422") || strings.Contains(msg, "HTTP 403")) &&
+				(strings.Contains(detail, "actions is disabled") || strings.Contains(detail, "workflow is disabled") || strings.Contains(detail, "workflows have been disabled") || strings.Contains(detail, "workflows on this fork have been disabled")):
+				return actionsOff
 			case strings.Contains(msg, "HTTP 404"):
 				return missing
 			case strings.Contains(msg, "HTTP 403"):
@@ -244,8 +248,12 @@ func (a *account) syncFork(ctx context.Context, owner string) (string, error) {
 }
 
 type run struct {
-	ID     int64
-	Title  string `json:"display_title"`
+	Path, Event string
+	Branch      string `json:"head_branch"`
+	Attempt     int    `json:"run_attempt"`
+	Actor       struct{ Login string }
+	ID          int64
+
 	SHA    string `json:"head_sha"`
 	Status string
 }
@@ -298,14 +306,23 @@ func (a *account) preview(ctx context.Context, path string, id int64, sha string
 	if err := a.get(ctx, path, &current); err != nil {
 		return endpoint{}, err
 	}
-	if current.ID != id || current.SHA != sha || current.Title != "Manga Web public preview" {
+	if current.ID != id || current.SHA != sha || current.Attempt != 1 ||
+		(current.Path != ".github/workflows/manga-web.yml" && current.Path != bridgePath) ||
+		current.Event != "workflow_dispatch" || current.Branch != "main" {
 		return endpoint{}, errors.New("invalidSession")
 	}
 	if current.Status == "completed" {
 		return endpoint{}, fmt.Errorf("ended#%d", id)
 	}
+	// GitHub can use the localized workflow name until a runner starts.
 	if current.Status != "in_progress" {
+		if a.view().Message != "queued" {
+			a.say("queued")
+		}
 		return endpoint{}, nil
+	}
+	if a.view().Message != "startingWeb" {
+		a.say("startingWeb")
 	}
 	var jobs previewJobs
 	if err := a.get(ctx, path+"/jobs?filter=latest", &jobs); err != nil {
@@ -337,15 +354,22 @@ func (a *account) start(ctx context.Context) error {
 		return err
 	}
 	wf := repo + pathWF
-	a.say("queued")
 	id, err := a.dispatch(ctx, wf)
+	// A fork can be disabled between preflight and dispatch. Recheck once
+	// after a definitive rejection. Never repeat an ambiguous POST.
+	if personal && errors.Is(err, actionsOff) {
+		if err = a.prepareActions(ctx, repo, true, pathWF); err != nil {
+			return err
+		}
+		id, err = a.dispatch(ctx, wf)
+	}
 	if err != nil {
 		if errors.Is(err, missing) || errors.Is(err, invalidRequest) {
 			a.invalidateFork()
 		}
 		return err
 	}
-	a.update(func(s *state) { s.Run = id; s.Message = "startingWeb" })
+	a.update(func(s *state) { s.Run = id; s.UnconfirmedRun = 0; s.Message = "queued" })
 	path := repo + "/actions/runs/" + strconv.FormatInt(id, 10)
 	for attempt := 0; ; attempt++ {
 		if err = pause(ctx, 7*time.Second); err != nil {

@@ -25,7 +25,7 @@ var cli string
 
 type state struct {
 	Name, Repo, Code, Message, Busy string
-	Run                             int64
+	Run, UnconfirmedRun             int64
 	Endpoint                        endpoint
 	ForkCheck                       forkCheck
 }
@@ -74,31 +74,68 @@ func (a *account) update(fn func(*state)) {
 	}
 }
 func (a *account) say(s string) { a.update(func(v *state) { v.Message = s }) }
+
+// Keep cancellation bounded even when the start context has already expired.
+// A network failure must not leave the local account locked on an old run.
 func (a *account) stop(ctx context.Context) error {
 	v := a.view()
+	a.update(func(s *state) {
+		s.Endpoint = endpoint{}
+		s.Run = 0
+		s.UnconfirmedRun = v.Run
+		s.Message = "stopping"
+	})
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
 	if v.Run > 0 {
-		path := "repos/" + v.Name + "/" + v.repoName() + "/actions/runs/" + strconv.FormatInt(v.Run, 10)
+		if err := a.cancelPreview(ctx, v); err != nil {
+			a.say("cancelUnconfirmed")
+			return errors.New("cancelUnconfirmed")
+		}
+	}
+	a.update(func(s *state) { s.UnconfirmedRun = 0; s.Message = "closed" })
+	return nil
+}
+
+func (a *account) cancelPreview(ctx context.Context, v state) error {
+	path := "repos/" + v.Name + "/" + v.repoName() + "/actions/runs/" + strconv.FormatInt(v.Run, 10)
+	for attempt := 0; attempt < 2; attempt++ {
 		var j run
 		if err := a.get(ctx, path, &j); err != nil {
 			return err
 		}
-		if j.Status != "completed" {
-			if !strings.HasPrefix(j.Title, "Manga Web ") {
-				return access
-			}
-			if err := a.call(ctx, nil, "api", "-X", "POST", path+"/cancel"); err != nil {
-				return err
-			}
+		if j.ID != v.Run || j.Event != "workflow_dispatch" || j.Branch != "main" ||
+			(j.Path != ".github/workflows/manga-web.yml" && j.Path != bridgePath) || j.Attempt != 1 ||
+			!strings.EqualFold(j.Actor.Login, v.Name) {
+			return access
 		}
+		if j.Status == "completed" {
+			return nil
+		}
+		if attempt > 0 {
+			// A stuck queued run can reject regular cancellation. Only escalate
+			// for the original queued dispatch, never for a running job or retry.
+			if j.Status == "queued" && j.Attempt == 1 {
+				return a.call(ctx, nil, "api", "-X", "POST", path+"/force-cancel")
+			}
+			return conflict
+		}
+		if err := a.call(ctx, nil, "api", "-X", "POST", path+"/cancel"); err != conflict {
+			return err
+		}
+		// A 409 here can mean completion raced the cancellation. Re-read only
+		// this run, never interpret it as a conflict in the fork's history.
 	}
-	a.update(func(s *state) { s.Endpoint = endpoint{}; s.Run = 0; s.Message = "closed" })
-	return nil
+	return conflict
 }
+
 func (a *account) action(op string) bool {
 	a.Lock()
 	defer a.Unlock()
 	if a.Busy != "" {
-		if op == "stop" && a.cancel != nil {
+		if op == "stop" && a.cancel != nil && a.Busy != "stop" {
+			a.Busy = "stop"
+			a.Message = "stopping"
 			a.cancel()
 			return true
 		}
@@ -136,25 +173,39 @@ func (a *account) action(op string) bool {
 	a.cancel = done
 	a.Busy = op
 	a.Message = "connectingGit"
+	if op == "stop" {
+		a.Message = "stopping"
+	}
 	go func() {
 		defer done()
 		err := fn(ctx)
-		if ctx.Err() != nil {
+		if ctx.Err() != nil && op != "stop" {
 			err = errors.New("cancelled")
 			if ctx.Err() == context.DeadlineExceeded {
 				err = errors.New("timeout")
 			}
-			if a.view().Run != 0 {
-				err = a.stop(context.Background())
-			}
 		}
-		a.update(func(s *state) {
+		// Check for a late Stop under the same lock as completion. A response
+		// can arrive after the click but before the start goroutine exits.
+		pendingStop := false
+		finish := func(s *state) {
+			if op != "stop" && s.Run != 0 && (ctx.Err() != nil || s.Busy == "stop") {
+				pendingStop = true
+				s.Busy = "stop"
+				return
+			}
+			a.cancel = nil
 			s.Busy = ""
 			s.Code = ""
 			if err != nil {
 				s.Message = err.Error()
 			}
-		})
+		}
+		a.update(finish)
+		if pendingStop {
+			err = a.stop(context.Background())
+			a.update(finish)
+		}
 	}()
 	return true
 }

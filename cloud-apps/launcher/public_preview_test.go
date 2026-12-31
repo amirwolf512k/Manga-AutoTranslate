@@ -39,7 +39,7 @@ func TestPublicEndpoint(t *testing.T) {
 func TestPublicDispatchBinding(t *testing.T) {
 	a := fakeCLI(t, `case "$*" in
    *dispatches*) echo '{"workflow_run_id":88}' ;;
-   *actions/runs/88) echo '{"id":88,"display_title":"Manga Web public preview","status":"in_progress","head_sha":"abc"}' ;;
+   *actions/runs/88) echo '{"id":88,"run_attempt":1,"path":".github/workflows/manga-web.yml","event":"workflow_dispatch","head_branch":"main","display_title":"Manga Web public preview","status":"in_progress","head_sha":"abc"}' ;;
    *actions/runs/88/jobs*) echo '{"jobs":[{"run_id":88,"head_sha":"abc","status":"in_progress","steps":[{"name":"Public Manga Web https://reader.gradio.live","status":"in_progress","started_at":"`+time.Now().UTC().Format(time.RFC3339)+`"}]}]}' ;;
    *) exit 2 ;;
  esac`)

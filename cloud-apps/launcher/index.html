@@ -86,6 +86,7 @@ main,.row button,#updates .line>div{min-width:0;overflow-wrap:anywhere}
 <button id="login" class="login"><svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .7a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.56v-2.24c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.27-5.24-5.69 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.16 1.18a11 11 0 0 1 5.76 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.58.23 2.75.11 3.04.74.8 1.19 1.83 1.19 3.08 0 4.43-2.7 5.39-5.26 5.68.41.36.78 1.07.78 2.15v3.24c0 .31.21.67.79.56A11.5 11.5 0 0 0 12 .7"/></svg><span data-i18n="login">Sign in with GitHub</span></button>
 <p class="muted" id="publicNotice" hidden>GitHub shows this public link. Anyone with it can use the web app for 60 minutes.</p>
 <div class="row"><button id="start" class="start" hidden data-i18n="start">Start</button><button id="resume" class="start" hidden data-i18n="resume">Open web app</button><button id="stop" hidden data-i18n="stop">End session</button></div>
+<button id="actionsLink" class="text" hidden dir="ltr">GitHub Actions ↗</button>
 <button id="logout" class="text" hidden data-i18n="logout">Sign out</button>
 <div id="notice" role="alert"></div>
 </article>
@@ -301,6 +302,15 @@ function render(){
  if(buttons.length&&free>=0)tab('+ '+t('add'),free);
  $('tabs').replaceChildren(...buttons);$('tabs').hidden=!buttons.length;
  $('msg').textContent=a.Message?message(a.Message):t('choose');
+ const actions=$('actionsLink');
+ const run=a.Run||a.UnconfirmedRun;
+ const showActions=!!run||/^(actionsOff|actionsLimited|activationFailed|disabled|notRegistered|runFailed|access|invalidRequest|registering)(?:[|#]|$)/.test(a.Message||'');
+ actions.hidden=!a.Name||!showActions;
+ if(!actions.hidden){
+  const target='https://github.com/'+encodeURIComponent(a.Name)+'/'+encodeURIComponent(a.Repo||'Manga-AutoTranslate')+'/actions'+(run?'/runs/'+run:'');
+  actions.textContent='GitHub Actions ↗'+(run?'  ·  '+run:'');
+  actions.onclick=()=>{if(statusData.android)location.href=target;else api('directSite',{URL:target}).catch(()=>warn('browserError'))}
+ }
  renderDevice(a);
  if(!statusData.android && !statusData.windows && a.Code && openedCode!==a.Code){
   openedCode=a.Code;
@@ -309,7 +319,7 @@ function render(){
  $('login').hidden=!!(a.Name||a.Busy);$('start').hidden=!a.Name||!!(a.Busy||a.Run);
  $('publicNotice').hidden=$('logout').hidden=$('start').hidden;
  $('stop').hidden=!(a.Run||a.Busy);$('stop').disabled=a.Busy==='stop';
- $('stop').textContent=t(a.Busy?'cancel':'stop');
+ $('stop').textContent=t(a.Busy==='stop'?'stopping':a.Run?'stop':'cancel');
  $('resume').hidden=$('clock').hidden=!ready;clock();
  if(active>=0&&!all[active].Endpoint.URL){$('reader').hidden=true;frame?.remove();frame=null;active=-1}
  if(ready&&auto===slot){auto=-1;showFrame()}
