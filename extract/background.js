@@ -1,5 +1,6 @@
 import './metadata-worker.js'
 import './library.js'
+import './install.js'
 let restored = false
 let restorePromise = null
 const REC = { on: false, urls: [], keys: [], seen: new Set() }

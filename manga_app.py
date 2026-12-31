@@ -9003,6 +9003,8 @@ function devicePanel(v){
     panel.append(h('span',{class:'via local',text:'روی دستگاه'}),h('b',{text:label}));
   }else if(shellDenied){
     panel.append(h('span',{class:'sub',text:'اجازهٔ مرور محلی در کلود خاموش است.'}));
+  }else if(!shellProbe&&mount.hasAttribute('data-mt-local-available')&&!mount.hasAttribute('data-mt-connecting')){
+    panel.append(h('b',{text:'Manga AutoExtract'}),h('span',{class:'sub',text:'افزونه شناسایی شد'}));
   }else if(shellProbe||mount.hasAttribute('data-mt-connecting')){
     panel.append(h('span',{class:'sub',text:'…'}));
   }else{
@@ -9012,11 +9014,10 @@ function devicePanel(v){
         const url=location.origin+location.pathname;
         panel.append(h('a',{class:'btn sm',text:'Manga Cloud ↗',href:'intent://sources/open?url='+encodeURIComponent(url)+'#Intent;scheme=mangacloud;package=com.amirwolf.mangacloud;end'}));
       }
-      if(mount.hasAttribute('data-mt-local-available')){
-        panel.append(h('span',{class:'sub',text:'Manga AutoExtract'}));
-      }else{
-        panel.append(h('a',{class:'btn sm',text:'Manga AutoExtract ↗',href:'https://github.com/amirwolf512k/Manga-AutoTranslate/raw/main/extract/manga-autoextract.zip',target:'_blank',rel:'noopener noreferrer'}));
+      if(window.__mtAutoExtractPanel&&!/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)){
+        const box=h('div',{});panel.append(box);window.__mtAutoExtractPanel(box)
       }
+      else if(mount.hasAttribute('data-mt-local-available'))panel.append(h('b',{text:'Manga AutoExtract'}));
     }
   }
   v.append(panel);
@@ -9185,6 +9186,88 @@ if(native)openApp();
 })();
 """
 
+# Store IDs are assigned after review. Never send a user to an arbitrary
+# install URL supplied by a query parameter or an extension index.
+_AUTOEXTRACT_INSTALL = r"""
+if(window.top===window && !window.__mtCloudShell){
+  const ua=navigator.userAgent;
+  const edge=/Edg\//.test(ua);
+  const desktop=!/Android|iPhone|iPad|Mobile/i.test(ua);
+  const compatible=desktop&&/Chrom(?:e|ium)\//.test(ua);
+  const store=__MT_STORE_IDS__;
+  const listing=!compatible?'':edge&&store.edge?
+    'https://microsoftedge.microsoft.com/addons/detail/'+store.edge:
+    store.chrome?'https://chromewebstore.google.com/detail/'+store.chrome:'';
+  const address=edge?'edge://extensions/':/Brave\//.test(ua)||navigator.brave?'brave://extensions/':'chrome://extensions/';
+  const bundle='https://github.com/amirwolf512k/Manga-AutoTranslate/raw/main/extract/manga-autoextract.zip';
+  const mount=()=>document.getElementById('mt_source_mount');
+  window.__mtAutoExtractPanel=box=>{
+    const installed=mount()?.hasAttribute('data-mt-local-available');
+    const status=installed?'installed':compatible?'desktop':'other';
+    if(box.dataset.mtInstallState===status)return;
+    box.dataset.mtInstallState=status;
+    const row=document.createElement('div');
+    row.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center;line-height:1.75;font-size:14px;max-width:100%';
+    box.replaceChildren(row);
+    const add=(tag,label)=>{
+      const el=document.createElement(tag);el.textContent=label;row.append(el);return el
+    };
+    if(installed){
+      add('b','✓ Manga AutoExtract').style.color='#36bd96';
+      add('span','افزونه شناسایی شد');
+      return;
+    }
+    if(!compatible){
+      add('span','نصب افزونه در کروم یا اج دسکتاپ امکان‌پذیر است.');
+      return;
+    }
+    const canCopy=!listing && !!navigator.clipboard?.writeText;
+    const link=add('a',listing?'نصب از فروشگاه':canCopy?'دانلود ZIP و کپی آدرس نصب':'دانلود افزونه (ZIP)');
+    link.href=listing||bundle;
+    link.rel='noopener noreferrer';
+    link.target='_blank';
+    link.style.cssText='display:inline-flex;align-items:center;background:#bd3328;color:#fff;font-size:14px;font-weight:700;text-decoration:none;padding:9px 14px;border-radius:12px';
+    const note=add('span','');
+    note.setAttribute('role','status');
+    if(!listing){
+      const code=add('code',address);
+      code.dir='ltr';code.style.cssText='user-select:all;overflow-wrap:anywhere';
+      add('span','آدرس را در تب جدید باز کنید. حالت توسعه‌دهنده را روشن کنید و فایل ZIP را روی صفحهٔ افزونه‌ها رها کنید.');
+      const alt=add('details','');
+      const detail=(tag,msg)=>{const el=document.createElement(tag);el.textContent=msg;alt.append(el)};
+      detail('summary','اگر مرورگر ZIP را نپذیرفت');
+      detail('div','فایل را از حالت فشرده خارج کنید و با Load unpacked پوشهٔ حاوی manifest.json را انتخاب کنید.');
+    }
+    link.addEventListener('click',async e=>{
+      if(!e.isTrusted)return;
+      mount()?.setAttribute('data-mt-addon-request',String(Date.now()));
+      note.textContent='بعد از نصب به این تب برگردید. اگر افزونه شناسایی نشد، صفحه را تازه کنید.';
+      if(canCopy){
+        try{
+          await navigator.clipboard.writeText(address);
+          note.textContent='آدرس نصب کپی شد. بعد از نصب به این تب برگردید.';
+        }catch{note.textContent='آدرس نصب را از اینجا کپی کنید.'}
+      }
+    });
+  };
+  document.addEventListener('mtAddonDetected',()=>{
+    const box=document.getElementById('mtAddonInstall');
+    if(box)window.__mtAutoExtractPanel(box);
+  });
+}
+"""
+
+
+def _autoextract_install_js():
+    import json
+    ids = {}
+    for browser in ("chrome", "edge"):
+        value = os.environ.get(f"MANGA_AUTOEXTRACT_{browser.upper()}_ID", "").strip()
+        if re.fullmatch(r"[a-p]{32}", value):
+            ids[browser] = value
+    return _AUTOEXTRACT_INSTALL.replace("__MT_STORE_IDS__", json.dumps(ids))
+
+
 def _browser_extract_js() -> str:
     import json as _json
     tpl = """() => {
@@ -9192,6 +9275,7 @@ def _browser_extract_js() -> str:
     if (!window.__mtLinksInstalled) {
       window.__mtLinksInstalled = true;
 
+      __MT_ADDON__
       const hostToggle = () => {
         try {
           const pw = !!(window.pywebview && window.pywebview.api
@@ -9209,8 +9293,11 @@ def _browser_extract_js() -> str:
             } catch (e2) {}
           }
           const bm = document.querySelector('details.mt-browser');
-          if (bm) bm.style.display = (pw || wv2 || andr || window.__mtWebFab)
-            ? 'none' : '';
+          if (bm) {
+            bm.style.display = (pw || wv2 || andr || window.__mtWebFab || window.__mtCloudShell) ? 'none' : '';
+            const box = document.getElementById('mtAddonInstall');
+            if(box && !bm.style.display && window.__mtAutoExtractPanel)window.__mtAutoExtractPanel(box);
+          }
         } catch (e) {}
       };
 
@@ -10457,6 +10544,7 @@ def _browser_extract_js() -> str:
     directory = zlib.compress(_json.dumps(rows, separators=(",", ":")).encode())
     source_ui = _MT_SOURCE_JS.replace("__MT_LOCAL_INDEX__", base64.b64encode(directory).decode("ascii"))
     return (tpl
+            .replace("__MT_ADDON__", _autoextract_install_js() if _web_host() else "")
             .replace("__KY_UI__", source_ui)
             .replace("__BM_CODE__", _json.dumps(_MT_BM_CODE))
             .replace("__CHAPTER_PICKER__", _MT_CHAPTER_PICKER)
@@ -14296,50 +14384,19 @@ window.MT_RT = (function () {
                     'background:rgba(127,127,152,.07);padding:8px 12px 10px">'
                     '<summary style="cursor:pointer;font-weight:700;'
                     'font-size:.95em;color:inherit">'
-                    '🧩 ' + TX("app.ext_title",
-                               "افزونهٔ کروم — انتخاب فصل و ارسال لینک به سرور") +
-                    '</summary>'
-                    '<div style="font-size:.86em;line-height:2;margin-top:8px;'
-                    'opacity:.92">'
-                    '<div><b>' + TX("app.ext_s0",
-                                   "نصب (یک بار برای همیشه):") + '</b></div>'
-                    '<div>' + TX("app.ext_s1",
-                                 "۱) فایل ZIP افزونه را دانلود کن و از حالت فشرده خارج کن (extract).") + '</div>'
-                    '<div>' + TX("app.ext_s2",
-                                 "۲) در نوار آدرس کروم بنویس: chrome://extensions و Enter بزن.") + '</div>'
-                    '<div>' + TX("app.ext_s3",
-                                 "۳) کلید «حالت توسعه‌دهنده» (Developer mode) را در بالای صفحه روشن کن.") + '</div>'
-                    '<div>' + TX("app.ext_s4",
-                                 "۴) روی «بارگذاری بدون بسته‌بندی» (Load unpacked) بزن و پوشهٔ manga-autoextract را انتخاب کن.") + '</div>'
+                    '🧩 Manga AutoExtract</summary>'
+                    '<div id="mtAddonInstall" style="margin-top:10px"></div>'
+                    '<div style="font-size:.86em;line-height:2;margin-top:8px;opacity:.92">'
                     '<div style="margin-top:6px"><b>' + TX("app.ext_s5t",
                                    "استخراج فصل:") + '</b></div>'
                     '<div>' + TX("app.ext_s5",
-                                 "۵) به سایت مانهوا برو و دکمهٔ «شروع ضبط» پایین صفحه را بزن — صفحه تازه می‌شود و ضبط شروع می‌شود.") + '</div>'
+                                 "۱) به سایت مانهوا برو و دکمهٔ «شروع ضبط» پایین صفحه را بزن — صفحه تازه می‌شود و ضبط شروع می‌شود.") + '</div>'
                     '<div>' + TX("app.ext_s6",
-                                 "۶) فصل را تا آخر اسکرول کن تا همهٔ عکس‌ها لود شوند — با عوض کردن فصل یا سایت، ضبط ادامه می‌یابد.") + '</div>'
+                                 "۲) فصل را تا آخر اسکرول کن تا همهٔ عکس‌ها لود شوند — با عوض کردن فصل یا سایت، ضبط ادامه می‌یابد.") + '</div>'
                     '<div>' + TX("app.ext_s7",
-                                 "۷) «استخراج» را بزن، عکس‌های دلخواه را تیک بزن و «کپی لینک‌ها» یا «دانلود ZIP» را انتخاب کن.") + '</div>'
+                                 "۳) «استخراج» را بزن، عکس‌های دلخواه را تیک بزن و «کپی لینک‌ها» یا «دانلود ZIP» را انتخاب کن.") + '</div>'
                     '<div>' + TX("app.ext_s8",
-                                 "۸) لینک‌ها را در فیلد ورودی بالا بچسبان و «شروع ترجمه» را بزن.") + '</div>'
-                    '<div style="margin:10px 0 2px;display:flex;gap:8px;'
-                    'flex-wrap:wrap;align-items:center">'
-                    '<a id="mt_ext_dl" '
-                    'href="https://raw.githubusercontent.com/amirwolf5122/Manga-AutoTranslate/'
-                    'main/extract/manga-autoextract.zip" '
-                    'rel="noopener" target="_blank" '
-                    'style="display:inline-block;background:linear-gradient('
-                    '135deg,#f59e0b,#ea580c);color:#fff;font-weight:800;'
-                    'font-size:.95em;padding:8px 16px;border-radius:10px;'
-                    'text-decoration:none;'
-                    'box-shadow:0 2px 8px rgba(234,88,12,.35)">'
-                    '⬇ ' + TX("app.ext_dl", "دانلود افزونهٔ کروم (ZIP)") + '</a>'
-                    '</div>'
-                    '<div style="opacity:.7;font-size:.88em">' +
-                    TX("app.ext_note",
-                       "کار با کروم، اج، بریو، اپرا و هر کرومیمی دیگر — روی "
-                       "اندروید هم با مرورگرهایی که افزونه پشتیبانی می‌کنند. "
-                       "ضبط تا وقتی مرورگر باز است ادامه دارد و هیچ داده‌ای "
-                       "جایی ارسال نمی‌شود.") + '</div>'
+                                 "۴) لینک‌ها را در فیلد ورودی بالا بچسبان و «شروع ترجمه» را بزن.") + '</div>'
                     '</div></details>')
             else:
                 gr.HTML(

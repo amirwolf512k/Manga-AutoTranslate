@@ -1942,6 +1942,8 @@ function devicePanel(v){
     panel.append(h('span',{class:'via local',text:'روی دستگاه'}),h('b',{text:label}));
   }else if(shellDenied){
     panel.append(h('span',{class:'sub',text:'اجازهٔ مرور محلی در کلود خاموش است.'}));
+  }else if(!shellProbe&&mount.hasAttribute('data-mt-local-available')&&!mount.hasAttribute('data-mt-connecting')){
+    panel.append(h('b',{text:'Manga AutoExtract'}),h('span',{class:'sub',text:'افزونه شناسایی شد'}));
   }else if(shellProbe||mount.hasAttribute('data-mt-connecting')){
     panel.append(h('span',{class:'sub',text:'…'}));
   }else{
@@ -1951,11 +1953,10 @@ function devicePanel(v){
         const url=location.origin+location.pathname;
         panel.append(h('a',{class:'btn sm',text:'Manga Cloud ↗',href:'intent://sources/open?url='+encodeURIComponent(url)+'#Intent;scheme=mangacloud;package=com.amirwolf.mangacloud;end'}));
       }
-      if(mount.hasAttribute('data-mt-local-available')){
-        panel.append(h('span',{class:'sub',text:'Manga AutoExtract'}));
-      }else{
-        panel.append(h('a',{class:'btn sm',text:'Manga AutoExtract ↗',href:'https://github.com/amirwolf512k/Manga-AutoTranslate/raw/main/extract/manga-autoextract.zip',target:'_blank',rel:'noopener noreferrer'}));
+      if(window.__mtAutoExtractPanel&&!/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)){
+        const box=h('div',{});panel.append(box);window.__mtAutoExtractPanel(box)
       }
+      else if(mount.hasAttribute('data-mt-local-available'))panel.append(h('b',{text:'Manga AutoExtract'}));
     }
   }
   v.append(panel);

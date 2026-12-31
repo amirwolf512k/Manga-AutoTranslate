@@ -289,11 +289,9 @@ jobs:
 
       - name: Package Chrome extension
         run: |
-          mkdir -p dist /tmp/extpkg/manga-autoextract
-          cp -r extract/* /tmp/extpkg/manga-autoextract/
-          rm -f /tmp/extpkg/manga-autoextract/manga-autoextract.zip
-          cd /tmp/extpkg
-          zip -r -q "$GITHUB_WORKSPACE/dist/manga-autoextract.zip" manga-autoextract
+          mkdir -p dist
+          cd extract
+          zip -q "$GITHUB_WORKSPACE/dist/manga-autoextract.zip" manifest.json *.js popup.html icons/*.png
 
       - name: Build PC launcher (exe) + Linux sh
         run: |

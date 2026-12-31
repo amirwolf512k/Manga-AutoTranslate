@@ -1,5 +1,6 @@
 ;(() => {
-  if (self !== top || !isSecureContext) return
+  if (self !== top || !isSecureContext || globalThis.mtLibraryPageActive) return
+  globalThis.mtLibraryPageActive = true
   const origin = location.origin
   const send = (op, args = {}) => chrome.runtime.sendMessage({ type: 'MT_LIBRARY', origin, op, ...args })
   let timer, observer
@@ -67,6 +68,8 @@
   }
   function attachSources(mount) {
     mount.setAttribute('data-mt-local-available', '1')
+    mount.removeAttribute?.('data-mt-addon-request')
+    mount.dispatchEvent(new Event('mtAddonDetected', { bubbles: true }))
     mount.dispatchEvent(new Event('mtLocalChange'))
     // Connect only for this translator document on a real Sources gesture.
     // No sync, key access or import permissions are implied.

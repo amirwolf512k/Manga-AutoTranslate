@@ -619,6 +619,21 @@ _BROWSE_TEXT = {
 }
 
 
+_ADDON_LABELS = (
+    ('افزونه شناسایی شد', 'Extension detected', 'تم اكتشاف الإضافة'),
+    ('نصب افزونه در کروم یا اج دسکتاپ امکان\u200cپذیر است.', 'Use desktop Chrome or Edge to install the extension.', 'استخدم Chrome أو Edge على الكمبيوتر لتثبيت الإضافة.'),
+    ('نصب از فروشگاه', 'Install from store', 'تثبيت من المتجر'),
+    ('دانلود ZIP و کپی آدرس نصب', 'Download ZIP and copy setup address', 'تنزيل ZIP ونسخ عنوان التثبيت'),
+    ('دانلود افزونه (ZIP)', 'Download extension (ZIP)', 'تنزيل الإضافة (ZIP)'),
+    ('آدرس را در تب جدید باز کنید. حالت توسعه\u200cدهنده را روشن کنید و فایل ZIP را روی صفحهٔ افزونه\u200cها رها کنید.', 'Open the address in a new tab. Turn on Developer mode and drop the ZIP on the extensions page.', 'افتح العنوان في علامة تبويب جديدة. فعّل وضع المطوّر واسحب ملف ZIP إلى صفحة الإضافات.'),
+    ('اگر مرورگر ZIP را نپذیرفت', 'If the browser rejects the ZIP', 'إذا لم يقبل المتصفح ملف ZIP'),
+    ('فایل را از حالت فشرده خارج کنید و با Load unpacked پوشهٔ حاوی manifest.json را انتخاب کنید.', 'Extract the ZIP and use Load unpacked to select the folder containing manifest.json.', 'فك ضغط الملف واستخدم Load unpacked لاختيار المجلد الذي يحتوي على manifest.json.'),
+    ('بعد از نصب به این تب برگردید. اگر افزونه شناسایی نشد، صفحه را تازه کنید.', 'Return to this tab after installation. Refresh if the extension is not detected.', 'عد إلى علامة التبويب بعد التثبيت. حدّث الصفحة إذا لم تظهر الإضافة.'),
+    ('آدرس نصب کپی شد. بعد از نصب به این تب برگردید.', 'Address copied. Return to this tab after installation.', 'تم نسخ العنوان. عد إلى علامة التبويب بعد التثبيت.'),
+    ('آدرس نصب را از اینجا کپی کنید.', 'Copy the setup address here.', 'انسخ عنوان التثبيت من هنا.'),
+)
+
+
 def interface_data(ui, code, bundles=(), slots=None):
     """Build just the selected dictionary, shared by Gradio and native WebViews."""
     from .locales import EXTRA_KEYS, extra_labels
@@ -629,6 +644,12 @@ def interface_data(ui, code, bundles=(), slots=None):
     strings = {}
     if code != "fa":
         strings.update(zip(EXTRA_KEYS, extra_labels(code)))
+        strings.update((fa, ar if code == "ar" else en) for fa, en, ar in _ADDON_LABELS)
+        # The four extraction steps used to follow four manual setup steps.
+        offset = EXTRA_KEYS.index("استخراج فصل:") + 1
+        for i, original in enumerate(EXTRA_KEYS[offset:offset+4], 1):
+            key = "۱۲۳۴"[i-1] + original[1:]
+            strings[key] = re.sub(r"^\d+(?=[).])", str(i), strings.get(original, original))
         strings.update(zip(_BROWSE_TEXT["fa"], _BROWSE_TEXT.get(code, _BROWSE_TEXT["en"])))
         strings.update({label: words[k] for label, k in base["aliases"].items() if k in words})
         styles = {"normal": "speech", "shout": "shout", "whisper": "whisper",
