@@ -171,7 +171,18 @@ async function setLanguage(code=''){
 $('locale').onchange=e=>setLanguage(e.target.value);
 async function api(Op,extra={}){
  const r=await fetch('/api',{method:'POST',headers:{'X-Cloud':secret,'Content-Type':'application/json'},body:JSON.stringify({Op,Slot:slot,...extra})});
- if(!r.ok)throw Error('Cloud');return r.json()
+ if(!r.ok)throw Error(Op==='sourceRead'?r.headers.get('X-Source-Error')||'NETWORK':'Cloud');return r.json()
+}
+async function readOnDevice(URL,Source){
+ if(statusData?.android){
+  try{
+   const r=await fetch('/device-source?url='+encodeURIComponent(URL),{
+     headers:{'X-Cloud':secret},cache:'no-store',credentials:'omit',redirect:'error'
+   });
+   if(r.ok)return await r.text();
+  }catch{/* Older Android shells still have the Go reader. */}
+ }
+ return api('sourceRead',{URL,Source})
 }
 /*SOURCE_PARSER*/
 const localSources=/*DIRECTORY*/[];
@@ -369,10 +380,13 @@ addEventListener('message',async e=>{
     if((direct&&!dest.sources)||!req||!['catalog','chapters','brief','browse','cover'].includes(req.op))throw Error();
     const result=await sourceMetadata(req,localSources,(URL,Source)=>{
      if(currentEndpoint()?.Proof!==dest.Proof||e.source!==frame?.contentWindow)throw Error();
-     return api('sourceRead',{URL,Source})
+     return readOnDevice(URL,Source)
     });
     if(e.source===frame?.contentWindow&&currentEndpoint()?.Proof===dest.Proof)port.postMessage({ok:true,result})
-   }catch{port.postMessage({ok:false})}finally{port.close()}
+   }catch(err){
+    const reason=/^(HTTP [45]\d\d|TLS|DNS|TIMEOUT|NETWORK)$/.test(err?.message)?err.message:'FORMAT';
+    port.postMessage({ok:false,reason})
+   }finally{port.close()}
    return
   }
   if(d.type==='mtReading' && d.proof===dest.Proof){

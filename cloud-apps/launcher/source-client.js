@@ -124,7 +124,9 @@ async function sourceMetadata(req, catalog, read) {
     }
     if(op==='browse'&&!cards.length){
       let html;
-      if(host==='mgeko.cc'){
+      if(host==='assortedscans.com')html=await get('/reader/');
+      else if(host==='asmotoon.com')html=await get('/',{q});
+      else if(host==='mgeko.cc'){
         const d=await json('/browse-comics/data/',{page,q,sort:q?null:latest?'latest':'popular_weekly'});
         html=d.results_html;more=page<d.num_pages;
       }else if(host==='weebcentral.com'&&latest&&!q&&!genre)html=await get('/latest-updates/'+page);
@@ -137,7 +139,34 @@ async function sourceMetadata(req, catalog, read) {
       }
       else if(host==='mangafire.to')html=await get(q?'/search':'/',{keyword:q,page:page>1?page:null});
       else html=await get(q?'/':page>1?'/page/'+page+'/':base.href,{s:q,post_type:q?'wp-manga':null});
-      const root=doc(html);
+      let root=doc(html);
+      if(host==='asmotoon.com'){
+        const anchors=[...root.querySelectorAll('.ru-title a[href]'),...root.querySelectorAll('a[data-slide-card][title][href]')];
+        for(const a of anchors){
+          const box=a.closest('article')||a,title=attr(a,'title')||text(a);
+          if(!title.toLowerCase().includes(q.toLowerCase()))continue;
+          const n=num(text(box.querySelector('.ru-ch')));
+          card(attr(a,'href'),title,src(box.querySelector('img')),n?{number:+n,uploaded:date(attr(box.querySelector('time'),'datetime'))}:null);
+        }
+        const items=cards.slice((page-1)*24,page*24);
+        await assignIds(items);
+        return {cards:items,more:cards.length>page*24};
+      }
+      if(!comix&&root.querySelector('meta[name="generator"][content^="MangAdventure"],section.series .series-title a[href*="/reader/"]')){
+        if(host!=='assortedscans.com')root=doc(await get('/reader/'));
+        const works=[];
+        for(const box of root.querySelectorAll('section.series')){
+          const a=box.querySelector('.series-title a[href]'),title=text(a),url=link(attr(a,'href'));
+          if(!url||!/^\/reader\/[^/]+\/?$/.test(new URL(url).pathname)||!title.toLowerCase().includes(q.toLowerCase()))continue;
+          const ch=box.querySelector('.series-chapter a[href]'),n=num(text(ch));
+          const last=ch?{number:n==null?null:+n,uploaded:date(attr(ch.parentElement.querySelector('time'),'datetime'))}:null;
+          works.push([url,title,src(box.querySelector('img.cover')),last]);
+        }
+        if(latest)works.sort((a,b)=>(b[3]?.uploaded||0)-(a[3]?.uploaded||0));
+        for(const item of works.slice((page-1)*24,page*24))card(...item);
+        await assignIds(cards);
+        return {cards,more:works.length>page*24};
+      }
       if(comix){
         // Public home page hydration data. Never load or execute page scripts.
         const initial=root.querySelector('script#initial-data[type="application/json"]');
@@ -156,7 +185,7 @@ async function sourceMetadata(req, catalog, read) {
       }
       for(const a of root.querySelectorAll('a[href]')){
         const href=link(attr(a,'href'));
-        if(!href||!/(?:mangas?|manhwa|manhua|series?|seri|title|comics?|webtoons?|novel|read|komik|obras?|truyen(?:-tranh)?|books?|detail)\/[^/]+/i.test(href)||/\/(chapter|episode|reader)|-chapter-\d/i.test(href))continue;
+        if(!href||!/(?:mangas?|manhwa|manhua|series?|seri|titles?|projects?|webcomics?|comics?|webtoons?|novel|read|komik|obras?|truyen(?:-tranh)?|books?|detail)\/[^/]+/i.test(href)||/\/(chapter|episode|reader)|-chapter-\d/i.test(href))continue;
         let box=a.closest('article,.bsx,.page-item-detail,.manga-item,.comic-card,.c-tabs-item__content,.uta,li')||a.parentElement;
         if(host==='mangapill.com'&&latest){
           if(!/^\/manga\/\d+\//.test(new URL(href).pathname))continue;
@@ -177,10 +206,31 @@ async function sourceMetadata(req, catalog, read) {
         const id=new URL(series).pathname.match(/^\/series\/([\w-]+)/)?.[1];
         if(id)path='/series/'+id+'/full-chapter-list';
       }
-      const root=doc(await get(path));
-      if(op==='cover')return {cover:link(attr(root.querySelector('meta[property="og:image"]'),'content')||src(root.querySelector('.summary_image img,.thumb img')),true)};
-      for(const a of root.querySelectorAll('a[href]')){
+      let root=doc(await get(path));
+      if(op==='cover')return {cover:link(attr(root.querySelector('meta[property="og:image"]'),'content')||src(root.querySelector('.summary_image img,.thumb img,img.cover')),true)};
+      if(host==='asmotoon.com'){
+        const list=root.querySelector('#chapters-list[data-series-uid][data-series-slug]');
+        if(list){
+          const d=await json('/',{_chapters_html:1,series_uid:list.dataset.seriesUid,series_slug:list.dataset.seriesSlug});
+          if(!d.success)fail();
+          root=doc(d.rows_html||'');
+        }
+      }
+      const reader=root.querySelector('#series-chapters .chapter > a[href]');
+      for(const a of root.querySelectorAll(reader?'#series-chapters .chapter > a[href]':'a[href]')){
+        if(host==='asmotoon.com'&&a.hasAttribute('data-ch-label')){
+          const label=attr(a,'data-ch-label');
+          chapter(attr(a,'href'),num(label),label,attr(a,'data-ch-date'),attr(a,'data-ch-locked')==='1');
+          continue;
+        }
         const href=link(attr(a,'href')),label=text(a)||attr(a,'title');
+        if(reader){
+          if(href&&href.startsWith(series.replace(/\/$/,'')+'/')){
+            const part=new URL(href).pathname.split('/').filter(Boolean).pop();
+            chapter(href,num(part)??num(label),label,attr(a.parentElement.querySelector('time'),'datetime'));
+          }
+          continue;
+        }
         if(!href||href===series||!(/\/(chapters?|read|reader|episode)\/|[-_/]ch(?:apter)?[-_./]?\d|\/chapter-|\/episode-/i.test(href)||a.closest('.wp-manga-chapter,.chapter-list,.eplister,#chapterlist')))continue;
         chapter(href,num(label)||num(href),label,attr(a.querySelector('time'),'datetime'),!!a.querySelector('.locked,[data-locked=true]'));
       }

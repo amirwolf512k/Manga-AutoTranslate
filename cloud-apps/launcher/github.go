@@ -81,6 +81,19 @@ func (a *account) callInput(ctx context.Context, out any, input []byte, args ...
 			case strings.Contains(msg, "HTTP 409"):
 				return conflict
 			case strings.Contains(msg, "HTTP 422"):
+				if len(args) < 4 || !strings.HasSuffix(args[3], "/dispatches") {
+					return invalidRequest
+				}
+				// A failed validation does not imply a transient registration delay.
+				// Keep account/policy failures out of the dispatch fallback.
+				switch {
+				case strings.Contains(detail, "disabled"), strings.Contains(detail, "not allowed"), strings.Contains(detail, "suspended"), strings.Contains(detail, "restricted"), strings.Contains(detail, "blocked"):
+					return access
+				case strings.Contains(detail, "no ref found"), strings.Contains(detail, "workflow_dispatch"), strings.Contains(detail, "workflow not found"):
+					return missing
+				case strings.Contains(detail, "unexpected inputs"), strings.Contains(detail, "required input"):
+					return badInputs
+				}
 				return invalidRequest
 			case strings.Contains(msg, "HTTP 401"), strings.Contains(msg, "gh auth login"):
 				return errors.New("relogin")

@@ -36,7 +36,7 @@ bridge = source[bridge_start:source.index('\n        gr.HTML(', bridge_start)]
 # metadata-worker.js independent of online catalog updates.
 public_hosts = {"mangadex.org", "mangapill.com", "comix.li", "mangafire.to",
                 "weebcentral.com", "asurascans.com", "xcomic.me", "www.mgeko.cc",
-                "1manga.co", "achymanga.online", "aethonwebcomics.com"}
+                "asmotoon.com", "asterscans.com", "assortedscans.com", "1manga.co", "achymanga.online", "aethonwebcomics.com"}
 public_urls = {"https://" + h for h in public_hosts}
 public_rows = [r[:5] for r in rows if r[1] in public_urls]
 (root / "extract/source-parser.js").write_text(

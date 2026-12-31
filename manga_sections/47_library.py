@@ -2310,8 +2310,7 @@ def _geko_browse(row, payload):
 def _generic_cms_browse(row, payload):
     from bs4 import BeautifulSoup
 
-    sid, base = row[3], row[1].rstrip("/")
-    ch_mod = _ky_chapter_reader()
+    base = row[1].rstrip("/")
     q = (payload.get("query") or "").strip()
     page = payload["page"]
     candidates = (
@@ -2325,16 +2324,92 @@ def _generic_cms_browse(row, payload):
     )
     if not ("saiyanmanga.com" in base or "mangagoku.com" in base):
         candidates = candidates[1:] if not q else candidates
-    html_text = ""
+    if _ky_split(base).hostname == "assortedscans.com":
+        candidates = [base + "/reader/"]
+    if _ky_split(base).hostname == "asmotoon.com":
+        candidates = [base + ("/?q=" + _ky_quote(q) if q else "/")]
+    parsed = False
     for target in candidates:
-        r = _ky_resilient(target, headers={"Referer": base + "/"}, timeout=14.0, impersonate=True, expect="html")
-        if r and len(r.text) > 1500:
-            html_text = r.text
-            break
-    if not html_text:
+        try:
+            r = _ky_resilient(target, headers={"Referer": base + "/"}, timeout=14.0, impersonate=True, expect="html")
+        except Exception:
+            if len(candidates) == 1:
+                raise
+            continue
+        if not r or not r.text:
+            continue
+        parsed = True
+        soup = BeautifulSoup(r.text, "html.parser")
+        # A valid home page may contain only navigation. Try the catalogue
+        # before treating a site as unsupported.
+        if soup.select_one('meta[name="generator"][content^="MangAdventure"], section.series .series-title a[href*="/reader/"]'):
+            if not target.endswith("/reader/"):
+                directory = _ky_resilient(base + "/reader/", headers={"Referer": base + "/"}, expect="html")
+                if directory:
+                    soup = BeautifulSoup(directory.text, "html.parser")
+            return _reader_library(row, payload, soup)
+        if _ky_split(base).hostname == "asmotoon.com":
+            items, seen = [], set()
+            for a in soup.select(".ru-title a[href]") + soup.select("a[data-slide-card][title][href]"):
+                href = _ky_join(base + "/", a["href"])
+                title = (a.get("title") or a.get_text(" ", strip=True)).strip()
+                if href in seen or not title or q.casefold() not in title.casefold() or not _ky_re.fullmatch(
+                        _ky_re.escape(base) + r"/[a-zA-Z0-9_-]+/?", href):
+                    continue
+                seen.add(href)
+                box = a.find_parent("article") or a
+                img = box.select_one("img")
+                cover = (img.get("data-src") or img.get("src")) if img else ""
+                items.append(_ky_register_card(row[3], title, href, cover=cover))
+            offset = (page - 1) * 24
+            return {"cards": items[offset:offset+24], "more": len(items) > offset+24}
+        result = _cms_cards(row, soup)
+        if result["cards"]:
+            return result
+    if not parsed:
         raise _KYTransport("اتصال به سایت با تمام روش‌ها برقرار نشد.")
-    soup = BeautifulSoup(html_text, "html.parser")
+    if q:
+        return {"cards": [], "more": False}
+    raise _KYMessage("قالب این سایت در حالت پایتونی پشتیبانی نشد.")
 
+
+def _reader_library(row, payload, soup):
+    """MangAdventure keeps all works and their recent chapters on /reader/."""
+    sid, base = row[3], row[1].rstrip("/")
+    query = (payload.get("query") or "").strip().casefold()
+    cards, seen = [], set()
+    for box in soup.select("section.series"):
+        a = box.select_one(".series-title a[href]")
+        if not a:
+            continue
+        url = _ky_join(base + "/", a["href"])
+        title = a.get_text(" ", strip=True)
+        if not title or query not in title.casefold() or url in seen or not _ky_re.fullmatch(
+                _ky_re.escape(base) + r"/reader/[^/?#]+/?", url):
+            continue
+        seen.add(url)
+        image = box.select_one("img.cover")
+        cover = _ky_join(base + "/", image["src"]) if image and image.get("src") else ""
+        chapter = box.select_one(".series-chapter a[href]")
+        last = None
+        if chapter:
+            link = _ky_join(base + "/", chapter["href"])
+            stamp = chapter.parent.select_one("time[datetime]")
+            label = chapter.get_text(" ", strip=True)
+            if link.startswith(url.rstrip("/") + "/"):
+                last = {"url": link, "name": label, "id": _ky_stable_id(link),
+                        "number": _ky_extract_ch_num(label, link),
+                        "uploaded": _ky_parse_ts(stamp["datetime"]) if stamp else 0}
+        cards.append(_ky_register_card(sid, title, url, cover=cover, last=last))
+    if payload.get("type") == "LATEST":
+        cards.sort(key=lambda c: (c.get("last") or {}).get("uploaded", 0), reverse=True)
+    offset = (payload["page"] - 1) * 24
+    return {"cards": cards[offset:offset+24], "more": len(cards) > offset+24}
+
+
+def _cms_cards(row, soup):
+    sid, base = row[3], row[1].rstrip("/")
+    ch_mod = _ky_chapter_reader()
     cards = []
     seen = set()
     selectors = (
@@ -2346,7 +2421,7 @@ def _generic_cms_browse(row, payload):
         "a[href*='/manga/']",
         "a[href*='/comic/']",
         "a[href*='/series/']",
-        "a[href*='/title/']",
+        "a[href*='/title/']", "a[href*='/titles/']", "a[href*='/project/']", "a[href*='/projects/']", "a[href*='/webcomic/']",
 
         "a[href*='/manhwa/']", "a[href*='/manhua/']", "a[href*='/webtoon/']", "a[href*='/webtoons/']",
         "a[href*='/komik/']", "a[href*='/comics/']", "a[href*='/serie/']", "a[href*='/obra/']", "a[href*='/obras/']",
@@ -2367,7 +2442,7 @@ def _generic_cms_browse(row, payload):
                 continue
 
             _segs = [x for x in _ky_split(href).path.split("/") if x]
-            if not _segs or (len(_segs) == 1 and _segs[0].lower() in ("manga", "comic", "comics", "series", "title", "manhwa", "manhua", "webtoon", "webtoons", "list", "mangas", "project", "projects", "komik", "serie", "obra", "obras", "truyen", "truyen-tranh", "book", "books", "seri", "detail", "read")):
+            if not _segs or (len(_segs) == 1 and _segs[0].lower() in ("manga", "comic", "comics", "series", "title", "manhwa", "manhua", "webtoon", "webtoons", "list", "mangas", "titles", "webcomic", "project", "projects", "komik", "serie", "obra", "obras", "truyen", "truyen-tranh", "book", "books", "seri", "detail", "read")):
                 continue
             if _segs[-1].lower() in ("random", "list", "latest", "popular", "new", "all", "page", "genres", "az-list") or any(x.lower().endswith(("-genre", "genre", "genres", "-list")) for x in _segs[:-1] + ([_segs[0]] if len(_segs) == 1 else [])):
                 continue
@@ -2407,8 +2482,6 @@ def _generic_cms_browse(row, payload):
             cards.append(_ky_register_card(sid, title, href, cover=cover, mode="py", last=last))
         if len(cards) >= 3:
             break
-    if not cards:
-        raise _KYMessage("قالب این سایت در حالت پایتونی پشتیبانی نشد.")
     return {"cards": cards[:60], "more": len(cards) >= 16, "proxy": False}
 
 
@@ -2465,7 +2538,15 @@ def _generic_cms_chapters(row, mid):
     if not r:
         raise _KYMessage("صفحهٔ اثر باز نشد.")
     soup = BeautifulSoup(r.text, "html.parser")
-    nodes = soup.select(".wp-manga-chapter a, #chapterlist a, .eplister a, .chapter-list a, ul.main li a, .chapters a")
+    if _ky_split(base).hostname == "asmotoon.com":
+        listing = soup.select_one("#chapters-list[data-series-uid][data-series-slug]")
+        if listing:
+            params = {"_chapters_html": "1", "series_uid": listing["data-series-uid"], "series_slug": listing["data-series-slug"]}
+            res = _ky_resilient(base + "/", params=params, headers={"Referer": manga_url}, expect="json")
+            data = _ky_json.loads(res.text) if res else {}
+            if data.get("success"):
+                soup = BeautifulSoup(data.get("rows_html") or "", "html.parser")
+    nodes = soup.select("a.chapter-row[data-ch-label][href], #series-chapters .chapter > a[href], .wp-manga-chapter a, #chapterlist a, .eplister a, .chapter-list a, ul.main li a, .chapters a")
     if "wp-manga" in r.text.lower() and len(soup.select(".wp-manga-chapter a")) < 3:
 
         sess = _ky_http(impersonate=True)
@@ -2531,15 +2612,21 @@ def _generic_cms_chapters(row, mid):
         href = ch_mod._restore_goog_url(_ky_join(base + "/", a.get("href") or "").split("#")[0])
         if not _ky_public_home(href) or href in seen or href.rstrip("/") == manga_url.rstrip("/"):
             continue
-        text = " ".join(a.get_text(" ", strip=True).split())
+        text = a.get("data-ch-label") or " ".join(a.get_text(" ", strip=True).split())
         if not text:
             continue
         seen.add(href)
         num = _ky_extract_ch_num(text, href)
-        uploaded = 0
+        if a.find_parent(id="series-chapters"):
+            if not href.startswith(manga_url.rstrip("/") + "/"):
+                continue
+            part = _ky_split(href).path.rstrip("/").split("/")[-1]
+            if _ky_re.fullmatch(r"[0-9]+(?:[.][0-9]+)?", part):
+                num = float(part)
+        uploaded = _ky_parse_ts(a.get("data-ch-date"))
         row_box = a.parent
         for _ in range(2):
-            if not row_box:
+            if uploaded or not row_box:
                 break
             for dt_el in row_box.select("time, .chapter-release-date, .chapterdate, span"):
                 dt_raw = dt_el.get("datetime") or dt_el.get_text(" ", strip=True)
@@ -2552,7 +2639,10 @@ def _generic_cms_chapters(row, mid):
             row_box = row_box.parent
         cid = _ky_stable_id(href)
         _KY_CHAPTERS[(sid, mid, cid)] = href
-        rows.append({"id": cid, "name": text[:240], "url": href, "number": num, "uploaded": uploaded, "scanlator": ""})
+        item = {"id": cid, "name": text[:240], "url": href, "number": num, "uploaded": uploaded, "scanlator": ""}
+        if a.get("data-ch-locked") == "1":
+            item["locked"] = True
+        rows.append(item)
     if not rows:
         raise _KYMessage("فصلی پیدا نشد.")
     grouped = _ky_group_chapters(rows)

@@ -34,3 +34,14 @@ func TestMetadataIP(t *testing.T) {
 		t.Error("public IP")
 	}
 }
+
+func TestSourceFailureDoesNotLeakURLs(t *testing.T) {
+	err := &url.Error{Op: "Get", URL: "https://example.org/private", Err: sourceHTTPError(403)}
+	if got := sourceFailure(err); got != "HTTP 403" {
+		t.Fatal(got)
+	}
+	err.Err = badMetadata
+	if got := sourceFailure(err); got != "NETWORK" {
+		t.Fatal(got)
+	}
+}

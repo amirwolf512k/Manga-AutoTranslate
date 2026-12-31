@@ -154,6 +154,7 @@ const bridgePath = ".github/workflows/manga-cloud.yml"
 const bridgeWorkflow = "/actions/workflows/manga-cloud.yml"
 
 // Upgrade only exact managed revisions. Preserve all user edits.
+const beforeReaderBridgeBlob = "0a918ba86d1b16d49fcf1a3e886e6806a90c9fa0"
 const beforePublicBridgeBlob = "1667754706c4a91c3e073b75f1c23c41740f383f"
 const beforeDeviceBridgeBlob = "a88345caa02d4e569fb700d26808d1bae8ab230b"
 const beforeBookmarksBlob = "7a92651739a2d1ee0f86fc016dcac0882ff8d1b1"
@@ -169,7 +170,7 @@ func (a *account) checkBridge(ctx context.Context, repo, rev string) (string, er
 	if err := a.get(ctx, repo+"/contents/"+bridgePath+"?ref="+rev, &f); err != nil {
 		return "", err
 	}
-	if f.SHA == beforePublicBridgeBlob || f.SHA == beforeDeviceBridgeBlob || f.SHA == beforeBookmarksBlob || f.SHA == localOnlyBridgeBlob || f.SHA == twoHourBridgeBlob || f.SHA == beforeClockBlob || f.SHA == beforeCompactBlob {
+	if f.SHA == beforeReaderBridgeBlob || f.SHA == beforePublicBridgeBlob || f.SHA == beforeDeviceBridgeBlob || f.SHA == beforeBookmarksBlob || f.SHA == localOnlyBridgeBlob || f.SHA == twoHourBridgeBlob || f.SHA == beforeClockBlob || f.SHA == beforeCompactBlob {
 		return f.SHA, upgradeBridge
 	}
 	raw, err := base64.StdEncoding.DecodeString(f.Content)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/zlib"
 	"context"
+	"crypto/tls"
 	_ "embed"
 	"encoding/base64"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -136,6 +138,30 @@ func (metadataNetwork) RoundTrip(req *http.Request) (*http.Response, error) {
 	return systemTransport.RoundTrip(req)
 }
 
+// Never expose raw transport errors, host IPs, URLs or response bodies to the frame.
+func sourceFailure(err error) string {
+	var dns *net.DNSError
+	var cert *tls.CertificateVerificationError
+	var netErr net.Error
+	switch {
+	case errors.As(err, &dns):
+		return "DNS"
+	case errors.As(err, &cert):
+		return "TLS"
+	case errors.As(err, &netErr) && netErr.Timeout():
+		return "TIMEOUT"
+	}
+	var status sourceHTTPError
+	if errors.As(err, &status) && status >= 400 && status < 600 {
+		return status.Error()
+	}
+	return "NETWORK"
+}
+
+type sourceHTTPError int
+
+func (e sourceHTTPError) Error() string { return "HTTP " + strconv.Itoa(int(e)) }
+
 func sourceRead(ctx context.Context, id, raw string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
 	if err != nil || !validMetadataLink(id, req.URL) {
@@ -165,7 +191,11 @@ func sourceRead(ctx context.Context, id, raw string) (string, error) {
 	defer res.Body.Close()
 	const limit = 6 << 20
 	typ, _, _ := strings.Cut(strings.ToLower(res.Header.Get("Content-Type")), ";")
-	if res.StatusCode != 200 || res.ContentLength > limit || (typ != "text/html" && typ != "application/json" && typ != "text/plain" && typ != "application/xhtml+xml") {
+	if res.StatusCode != http.StatusOK {
+		return "", sourceHTTPError(res.StatusCode)
+	}
+	typ = strings.TrimSpace(typ)
+	if res.ContentLength > limit || (typ != "text/html" && typ != "application/json" && typ != "text/plain" && typ != "application/xhtml+xml") {
 		return "", badMetadata
 	}
 	b, err := io.ReadAll(io.LimitReader(res.Body, limit+1))

@@ -71,3 +71,23 @@ func TestNoDuplicateDispatchOnEmptyReply(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDispatchRejectedNameUsesVerifiedID(t *testing.T) {
+	a := fakeCLI(t, `case "$*" in
+   *manga-web.yml/dispatches*) echo 'HTTP 422' >&2;exit 1 ;;
+   *manga-web.yml) echo '{"id":77,"state":"active","path":".github/workflows/manga-web.yml"}' ;;
+   *workflows/77/dispatches*) echo '{"workflow_run_id":88}' ;;
+   *) exit 2 ;;
+ esac`)
+	if id, err := a.dispatch(context.Background(), "repos/me/reader"+workflow); err != nil || id != 88 || strings.Count(requests(t, a), "POST") != 2 {
+		t.Fatal(id, err)
+	}
+}
+func TestDispatchStopsOnPolicyAndInputErrors(t *testing.T) {
+	for _, reason := range []string{"Actions is disabled", "Required input missing", "account suspended", "Unexpected inputs provided"} {
+		a := fakeCLI(t, `echo 'HTTP 422 `+reason+`' >&2;exit 1`)
+		if _, err := a.dispatch(context.Background(), "repos/me/reader"+workflow); err == nil || strings.Count(requests(t, a), "api ") != 1 {
+			t.Fatal(reason, err)
+		}
+	}
+}

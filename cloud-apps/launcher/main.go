@@ -229,6 +229,7 @@ func (c *controller) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "sourceRead":
 		body, err := sourceRead(r.Context(), in.Source, in.URL)
 		if err != nil {
+			w.Header().Set("X-Source-Error", sourceFailure(err))
 			http.Error(w, "", http.StatusBadGateway)
 			return
 		}

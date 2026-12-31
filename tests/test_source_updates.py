@@ -74,3 +74,34 @@ class SourceUpdates(unittest.TestCase):
             result = lib._ky_details(row, 12, fresh=True)
             self.assertEqual(disk.call_args.kwargs["ttl"], 15)
             self.assertEqual(result["latest"]["number"], 9)
+
+    def test_android_reader_library_and_chapter_numbers(self):
+        from types import SimpleNamespace
+        row = next(r for r in lib._ky_catalog().values() if r[0] == "Assorted Scans")
+        listing = """<section class="series">
+        <h2 class="series-title"><a href="/reader/test/">Test series</a></h2>
+        <img class="cover" src="/cover.jpg">
+        <div class="series-chapter"><a href="/reader/test/2/13/">Vol. 2, Ch. 13</a>
+        <time datetime="2025-03-01"></time></div></section>"""
+        detail = """<a href="/reader/">Library</a>
+        <div id="series-chapters"><div class="chapter"><a href="/reader/test/2/13/">Vol. 2, Ch. 13</a></div>
+        <div class="chapter"><a href="/reader/test/0/0/">One-Shot</a></div>
+        <div class="chapter"><a href="https://other.example/reader/test/0/8/">Wrong site</a></div></div>"""
+        with patch.object(lib, "_ky_resilient", side_effect=[SimpleNamespace(text=t) for t in (listing, detail)]) as get, \
+                patch.object(lib, "_ky_load_state"), patch.object(lib, "_ky_save_state"), \
+                patch.dict(lib._KY_KNOWN), patch.dict(lib._KY_CHAPTERS):
+            data = lib._generic_cms_browse(row, {"type": "LATEST", "query": "TEST", "page": 1})
+            self.assertEqual(get.call_args.args[0], row[1] + "/reader/")
+            card, = data["cards"]
+            self.assertEqual(card["last"]["number"], 13)
+            self.assertEqual(card["cover"], row[1] + "/cover.jpg")
+            chapters = lib._generic_cms_chapters(row, card["id"])["chapters"]
+            self.assertEqual([x["number"] for x in chapters], [13, 0])
+
+    def test_generic_home_without_cards_tries_catalogue(self):
+        from types import SimpleNamespace
+        pages = ["<p>Home</p>", '<a href="/projects/demo" title="Demo">Demo</a>']
+        with patch.object(lib, "_ky_resilient", side_effect=[SimpleNamespace(text=p) for p in pages]), \
+                patch.object(lib, "_ky_load_state"), patch.object(lib, "_ky_save_state"), patch.dict(lib._KY_KNOWN):
+            data = lib._generic_cms_browse(["Test", "https://example.org", "en", "1"], {"page": 1})
+            self.assertEqual([c["title"] for c in data["cards"]], ["Demo"])

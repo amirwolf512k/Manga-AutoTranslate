@@ -4,7 +4,7 @@ const vm = require('node:vm')
 const fs = require('node:fs')
 const path = require('node:path')
 const html = fs.readFileSync(path.join(__dirname,'../cloud-apps/launcher/index.html'),'utf8')
-const script = html.slice(html.indexOf('const winReader='),html.indexOf('async function poll()'))
+const script = html.slice(html.indexOf('async function readOnDevice('),html.indexOf('/*SOURCE_PARSER*/')) + html.slice(html.indexOf('const winReader='),html.indexOf('async function poll()'))
 
 test('Windows opens the original site, validates the frame and returns only approved links', async () => {
   let receive, fromReader
@@ -99,7 +99,7 @@ test('local source access is independent of sharing the Cloud profile and bound 
   const dest={URL:'https://demo.gradio.live',Proof:'key',share:false,sources:true}
   const frame={contentWindow:{postMessage:(data,origin)=>sent.push([data,origin])}}
   let receive
-  const ctx={window:{},URL,frame,DIRECT:-2,active:-2,localSources:[],currentEndpoint:()=>dest,
+  const ctx={window:{},URL,frame,DIRECT:-2,active:-2,statusData:{android:false},localSources:[],currentEndpoint:()=>dest,
     addEventListener:(type,fn)=>{if(type==='message')receive=fn},
     api:async op=>{reads.push(op);return '[]'},
     sourceMetadata:async(req,rows,read)=>{await read('https://mangadex.org/','id');return {cards:[{}]}}}
@@ -118,4 +118,21 @@ test('local source access is independent of sharing the Cloud profile and bound 
   await send(request)
   assert.deepEqual(reads,['sourceRead'])
   assert.deepEqual(replies,[true,false])
+})
+
+test('Android tries its own reader first, then the on-device controller', async()=>{
+  const read=html.slice(html.indexOf('async function readOnDevice('),html.indexOf('/*SOURCE_PARSER*/'))
+  const calls=[]
+  const ctx={statusData:{android:true},secret:'local',api:async op=>{calls.push(op);return 'controller'},
+    fetch:async(path,opts)=>{
+      assert.equal(path,'/device-source?url=https%3A%2F%2Fasmotoon.com%2F')
+      assert.equal(opts.headers['X-Cloud'],'local')
+      assert.equal(opts.credentials,'omit')
+      calls.push('android')
+      return {ok:calls.length===1,text:async()=>'native'}
+    }}
+  vm.runInNewContext(read,ctx)
+  assert.equal(await ctx.readOnDevice('https://asmotoon.com/','1'),'native')
+  assert.equal(await ctx.readOnDevice('https://asmotoon.com/','1'),'controller')
+  assert.deepEqual(calls,['android','android','sourceRead'])
 })

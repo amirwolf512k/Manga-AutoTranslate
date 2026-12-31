@@ -98,7 +98,7 @@ func TestLegacyWorkflow(t *testing.T) {
 		}
 	}
 	calls := requests(t, a)
-	if strings.Contains(calls, "git/ref") || strings.Count(calls, "--input -") != 1 || strings.Count(calls, "manga-cloud.yml/dispatches -f ref=main") != 2 {
+	if strings.Contains(calls, "git/ref") || strings.Count(calls, "--input -") != 3 || strings.Count(calls, "manga-cloud.yml/dispatches --input -") != 2 {
 		t.Fatal("unexpected branch operations")
 	}
 }
@@ -121,7 +121,8 @@ func TestCurrentWorkflow(t *testing.T) {
 		t.Fatal(id, err)
 	}
 	calls := requests(t, a)
-	if !strings.Contains(calls, "ref=main -H X-GitHub-Api-Version: 2026-03-10") || strings.Contains(calls, "inputs[") {
+	sent, readErr := os.ReadFile(a.dir + "/body")
+	if readErr != nil || string(sent) != `{"ref":"main","inputs":{"web_minutes":"60"}}` || !strings.Contains(calls, "--input - -H X-GitHub-Api-Version: 2026-03-10") {
 		t.Fatal(calls)
 	}
 	for _, src := range []string{string(body), previewTemplate} {
@@ -264,7 +265,7 @@ func TestHourLimit(t *testing.T) {
 	if !strings.Contains(string(raw), "MINUTES=60\n") || strings.Contains(string(raw), "MINUTES=120") || !strings.Contains(previewTemplate, "+ 3600 ))") {
 		t.Fatal("both preview workflows must expire after 60 minutes")
 	}
-	for _, blob := range []string{twoHourBridgeBlob, localOnlyBridgeBlob, beforeBookmarksBlob, beforeDeviceBridgeBlob, beforePublicBridgeBlob} {
+	for _, blob := range []string{twoHourBridgeBlob, localOnlyBridgeBlob, beforeBookmarksBlob, beforeDeviceBridgeBlob, beforePublicBridgeBlob, beforeReaderBridgeBlob} {
 		a := fakeCLI(t, "echo '{\"sha\":\""+blob+"\"}'")
 		if _, err := a.checkBridge(context.Background(), "repos/me/"+project, "old"); err != upgradeBridge {
 			t.Fatal("previous managed workflow should be upgradable", err)

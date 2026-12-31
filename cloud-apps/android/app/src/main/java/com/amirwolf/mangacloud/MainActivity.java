@@ -22,7 +22,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private volatile Process controller;
     private ValueCallback<Uri[]> picker;
-    private String home;
+    private volatile String home;
 
     @Override public void onCreate(Bundle bundle) {
         super.onCreate(bundle);
@@ -34,6 +34,30 @@ public class MainActivity extends Activity {
         web.getSettings().setAllowContentAccess(false);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web,true);
         web.setWebViewClient(new WebViewClient(){
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                // Only the authenticated local shell can read a response. The
+                // embedded site receives parsed titles and chapter data only.
+                String local = home;
+                if (local == null || request.isForMainFrame() || !"GET".equals(request.getMethod())
+                        || !request.getUrl().toString().startsWith(local.substring(0, local.indexOf('#')) + "device-source?"))
+                    return null;
+                String key = local.substring(local.indexOf('#') + 1);
+                boolean authorized = false;
+                for (java.util.Map.Entry<String,String> h : request.getRequestHeaders().entrySet()) {
+                    if ("X-Cloud".equalsIgnoreCase(h.getKey()) && key.equals(h.getValue())) authorized = true;
+                }
+                if (!authorized) return null;
+                try {
+                    byte[] body = SourceNetwork.read(request.getUrl().getQueryParameter("url"));
+                    java.util.Map<String,String> headers = new java.util.HashMap<>();
+                    headers.put("Cache-Control", "no-store");
+                    headers.put("X-Content-Type-Options", "nosniff");
+                    return new WebResourceResponse("text/plain", "utf-8", 200, "OK", headers, new ByteArrayInputStream(body));
+                } catch (IOException | RuntimeException unavailable) {
+                    // Let the shell try its local Go transport.
+                    return null;
+                }
+            }
             @Override public void onPageFinished(WebView w,String url){
                 // Prefill only the local link prompt. Never auto-trust a deep link.
                 if(home==null || !home.equals(w.getUrl()))return;

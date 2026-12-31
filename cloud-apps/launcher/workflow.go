@@ -21,6 +21,7 @@ const workflowFile = "/contents/.github/workflows/manga-web.yml"
 //go:embed legacy.yml.tmpl
 var previewTemplate string
 
+var badInputs = errors.New("incompatible")
 var invalidRequest = errors.New("invalidRequest")
 var actionsLimited = errors.New("actionsLimited")
 var rateLimited = errors.New("rateLimited")
@@ -174,27 +175,54 @@ func (a *account) ensureBridge(ctx context.Context, repo, rev string) (string, e
 // The versioned dispatch API returns the exact run even when two users start
 // previews on the same commit at once. Do not retry an ambiguous response.
 func (a *account) dispatch(ctx context.Context, wf string) (int64, error) {
-	args := []string{"api", "-X", "POST", wf + "/dispatches", "-f", "ref=main", "-H", "X-GitHub-Api-Version: 2026-03-10"}
-	var response struct {
-		ID int64 `json:"workflow_run_id"`
-	}
-	for i := 0; i < 5; i++ {
-		err := a.call(ctx, &response, args...)
+	// Send the same explicit string input as the manual Run workflow form.
+	// Avoid CLI flag coercion, especially on Android.
+	path := wf
+	body := []byte(`{"ref":"main","inputs":{"web_minutes":"60"}}`)
+	for attempt := 0; ; attempt++ {
+		var response struct {
+			ID int64 `json:"workflow_run_id"`
+		}
+		err := a.callInput(ctx, &response, body, "api", "-X", "POST", path+"/dispatches", "--input", "-", "-H", "X-GitHub-Api-Version: 2026-03-10")
 		if err == nil {
 			if response.ID <= 0 {
 				return 0, errors.New("noRun")
 			}
 			return response.ID, nil
 		}
+		if err == badInputs {
+			// A fork can still have an older input schema registered.
+			a.invalidateFork()
+			return 0, err
+		}
 		if err != missing && err != invalidRequest {
 			return 0, err
 		}
-		if i == 4 {
+		if attempt >= 3 || (attempt > 0 && err == invalidRequest) {
 			return 0, fmt.Errorf("runFailed|%w", err)
 		}
-		if err = pause(ctx, 2*time.Second); err != nil {
-			return 0, err
+		// Only a definitive rejection can be retried. Re-resolve the file's
+		// registered ID after a sync, leaving main and the run binding intact.
+		if err == missing {
+			if err = pause(ctx, 2*time.Second); err != nil {
+				return 0, err
+			}
 		}
+		var registration struct {
+			ID    int64
+			State string
+			Path  string
+		}
+		if lookup := a.get(ctx, wf, &registration); lookup != nil {
+			return 0, lookup
+		}
+		prefix, file, ok := strings.Cut(wf, "/actions/workflows/")
+		if !ok || registration.ID <= 0 || registration.Path != ".github/workflows/"+file {
+			return 0, fmt.Errorf("runFailed|%w", err)
+		}
+		if registration.State != "active" {
+			return 0, actionsOff
+		}
+		path = fmt.Sprintf("%s/actions/workflows/%d", prefix, registration.ID)
 	}
-	return 0, missing
 }
