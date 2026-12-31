@@ -94,6 +94,29 @@ async function sourceMetadata(req, catalog, read) {
     const attr=(n,k)=>n?.getAttribute(k)||'';
     const text=n=>n?.textContent.replace(/\s+/g,' ').trim()||'';
     const num=s=>s?.match(/(?:ch(?:apter)?|episode|ep|cap(?:itulo)?)[\s.:_-]*(\d+(?:\.\d+)?)/i)?.[1]||s?.match(/^\s*(\d+(?:\.\d+)?)\s*$/)?.[1];
+    // Match localized chapter URLs only within this work. Read the number
+    // before dates, views and other counters are joined into the visible label.
+    function localizedNumber(work,target,a){
+      const slug=work.split('/').pop();
+      if(!slug||work.split('/').length<3)return;
+      let part=target.replace(/\/$/,'');
+      if(part.startsWith(work+'/'))part=part.slice(work.length+1);
+      else{
+        part=part.replace(/^\/(?:leer|ler|oku|capitulo|comic-episode)\//i,'/').slice(1);
+        if(!part.startsWith(slug+'/')&&!part.startsWith(slug+'-'))return;
+        part=part.slice(slug.length+1);
+        if(/^\d+(?:\.\d+)?$/.test(part)&&/^\/(?:leer|ler|oku|capitulo)\//i.test(target))return part;
+      }
+      if(/^leer\/\d+$/.test(part)){
+        const heading=text(a).match(/\bcap(?:[ií]tulo)?\.?\s*(\d+(?:\.\d+)?)/i);
+        if(heading)return heading[1];
+      }
+      const decimal=part.match(/^(\d+)-(\d+)-bolum-oku$/);
+      if(decimal)return decimal[1]+'.'+decimal[2];
+      if(host==='aethonwebcomics.com')part=part.replace(/-sneak-peek$/,'');
+      return part.match(/^(?:capitulo\/)?(?:capitulo|cap|bolum|chuong|chap|episode|leer)[-_/](\d+(?:\.\d+)?)(?:-son)?$/i)?.[1]
+        ??part.match(/^(\d+(?:\.\d+)?)-bolum(?:-oku)?$/i)?.[1];
+    }
     // Adjacent spans can turn "12" and "12 hours ago" into "1212".
     // Keep headings, timestamps and numeric chapter paths separate.
     function chapterInfo(a){
@@ -112,8 +135,9 @@ async function sourceMetadata(req, catalog, read) {
         n=exact;
       }
       const stamp=attr(time,'datetime')||text(time)||text(a.querySelector('div:last-child > span:last-child, :scope > span:last-child'));
-      const ago=stamp.match(/^(\d+)\s+(second|minute|hour|day|week)s?\s+ago$/i);
-      const uploaded=ago?Date.now()-Number(ago[1])*({second:1,minute:60,hour:3600,day:86400,week:604800})[ago[2].toLowerCase()]*1000:time?date(stamp):0;
+      const ago=stamp.match(/^(\d+)\s+(second|minute|hour|day|week|month|year)s?\s+ago$/i);
+      const absolute=/^(?:[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}|\d{4}-\d\d-\d\d)/.test(stamp);
+      const uploaded=ago?Date.now()-Number(ago[1])*({second:1,minute:60,hour:3600,day:86400,week:604800,month:2592000,year:31536000})[ago[2].toLowerCase()]*1000:time||absolute?date(stamp):0;
       return {label,n:n??num(path),uploaded};
     }
     const src=n=>attr(n,'data-src')||attr(n,'data-lazy-src')||attr(n,'data-original')||attr(n,'src');
@@ -207,7 +231,7 @@ async function sourceMetadata(req, catalog, read) {
       }
       for(const a of root.querySelectorAll('a[href]')){
         const href=link(attr(a,'href'));
-        if(!href||!/(?:mangas?|manhwa|manhua|series?|seri|titles?|projects?|webcomics?|comics?|webtoons?|novel|read|komik|obras?|truyen(?:-tranh)?|books?|detail)\/[^/]+/i.test(href)||/\/(chapter|episode|reader)|-chapter-\d/i.test(href))continue;
+        if(!href||/\/(?:capitulo|bolum|chuong|chap|leer)[-_/]\d|\/\d+(?:\.\d+)?-bolum\b/i.test(href)||!/(?:mangas?|manhwa|manhua|series?|seri|titles?|projects?|webcomics?|comics?|webtoons?|novel|read|komik|obras?|truyen(?:-tranh)?|books?|detail)\/[^/]+/i.test(href)||/\/(chapter|episode|reader)|-chapter-\d/i.test(href))continue;
         let box=a.closest('article,.bsx,.page-item-detail,.manga-item,.comic-card,.c-tabs-item__content,.uta,li')||a.parentElement;
         if(host==='mangapill.com'&&latest){
           if(!/^\/manga\/\d+\//.test(new URL(href).pathname))continue;
@@ -239,6 +263,30 @@ async function sourceMetadata(req, catalog, read) {
         }
       }
       const seriesPath=new URL(series).pathname.replace(/\/$/,'');
+      // Asura embeds its complete public list separately from the rendered
+      // links. Keep the chapter number, title and publication date independent.
+      let expected=0;
+      if((host==='asurascans.com'||host==='asuracomic.net')&&seriesPath.startsWith('/comics/')){
+        for(const node of root.querySelectorAll('astro-island[props]')){
+          let props;
+          try{props=JSON.parse(attr(node,'props'))}catch{continue}
+          const entries=props?.chapters?.[1],slug=props?.seriesSlug?.[1];
+          const work=seriesPath.slice('/comics/'.length);
+          if(!Array.isArray(entries)||typeof slug!=='string'||!slug||!(work===slug||work.startsWith(slug+'-')))continue;
+          expected=Number(props.totalChapters?.[1])||0;
+          for(const pair of entries){
+            const ch=pair?.[1],raw=String(ch?.number?.[1]??'');
+            if(!/^\d+(?:\.\d+)?$/.test(raw))continue;
+            const unlock=date(ch.early_access_until?.[1]||'');
+            const title=ch.title?.[1];
+            chapter(seriesPath+'/chapter/'+raw,raw,'Chapter '+raw+(title?' - '+title:''),
+              ch.published_at?.[1]||ch.created_at?.[1]||'',!!ch.is_premium?.[1]||unlock>Date.now());
+          }
+          break;
+        }
+      }
+      const totals=Array.from(root.querySelectorAll('button,[role=tab]'),el=>
+        Number(text(el.querySelector?.('[data-tab-count] [data-rolling-number] .sr-only'))||text(el).match(/^(?:cap[ií]tulos|chapters|bölümler)\s*\(?\s*(\d+)\s*\)?$/i)?.[1]||0));
       const pages=new Set([1]);
       let previousSize=-1;
       for(;;){
@@ -258,11 +306,15 @@ async function sourceMetadata(req, catalog, read) {
             }
             continue;
           }
-          if(!href||href===series||!(/\/(chapters?|read|reader|episode)\/|[-_/]ch(?:apter)?[-_./]?\d|\/chapter-|\/episode-/i.test(href)||a.closest('.wp-manga-chapter,.chapter-list,.eplister,#chapterlist,.chapters .chapter-title-rtl,.chapters .chapter-title')))continue;
+          if(!href||href===series||seen.has(href))continue;
+          if((host==='asurascans.com'||host==='asuracomic.net')&&/^(first|latest|new) chapter$/i.test(text(a)))continue;
           const target=new URL(href).pathname;
+          const localized=localizedNumber(seriesPath,target,a);
+          if(localized==null&&!(/\/(chapters?|read|reader|episode)\/|[-_/]ch(?:apter)?[-_./]?\d|\/chapter-|\/episode-/i.test(href)||a.closest('.wp-manga-chapter,.chapter-list,.eplister,#chapterlist,.chapters .chapter-title-rtl,.chapters .chapter-title')))continue;
           const family=seriesPath.match(/^\/(manga|manhwa|series|comic|comics|webtoon|title|novel)\//i)?.[0];
           if(family&&target.startsWith(family)&&/\/(?:chapter|episode|ch)[/-]/i.test(target)&&!target.startsWith(seriesPath+'/'))continue;
           let {n,label,uploaded}=chapterInfo(a);
+          n=localized??n;
           if(a.closest('.chapters .chapter-title-rtl,.chapters .chapter-title')){
             if(!target.startsWith(seriesPath+'/'))continue;
             n=n??label.match(/(?:^|\s)(\d+(?:\.\d+)?)$/)?.[1];
@@ -284,6 +336,7 @@ async function sourceMetadata(req, catalog, read) {
         try{root=doc(await get(u.href))}catch{more=true;break}
         if(!root.querySelector('a[href]')){more=true;break}
       }
+      if(expected>chapters.length||totals.some(n=>n>chapters.length))more=true;
     }
   }
   if(op==='browse'){await assignIds(cards);return {cards,more}}

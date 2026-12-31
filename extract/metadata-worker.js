@@ -2,7 +2,8 @@
 // accept destinations supplied by an online extension index or a WebView.
 const hosts = new Set(['api.mangadex.org', 'mangadex.org', 'mangapill.com', 'comix.li',
   'mangafire.to', 'weebcentral.com', 'asurascans.com', 'xcomic.me', 'www.mgeko.cc',
-  'asmotoon.com', 'asterscans.com', 'assortedscans.com', '1manga.co', 'achymanga.online', 'aethonwebcomics.com'])
+  'asmotoon.com', 'asterscans.com', 'assortedscans.com', '1manga.co', 'achymanga.online', 'aethonwebcomics.com',
+  'drakecomic.net', 'kaynscans.com', 'www.anzmanga25.com'])
 let active = 0
 
 async function readMetadata(raw) {

@@ -56,7 +56,7 @@ function routing(overrides={}) {
   const calls=[]
   const state={
     native:false,window:{},localWeb:true,shellOrigin:'',shellDenied:false,
-    webRows:async()=>rows,deviceRead:()=>{},localFailures:new Map(),dlg:{open:true},
+    webRows:async()=>rows,deviceRead:()=>{},dlg:{open:true},
     revision:1,browsing:true,browseMode:'auto',shellReady:Promise.resolve(),setTimeout,clearTimeout,
     sourceMetadata:async()=>{calls.push('device');throw Error('CORS')},
     serverCall:async()=>{calls.push('server');return {cards:[{}]}},
@@ -65,11 +65,24 @@ function routing(overrides={}) {
   vm.runInNewContext(js,state)
   return {state,calls}
 }
-test('automatic browsing recovers from CORS and remembers failures per source and operation',async()=>{
-  const {state,calls}=routing()
-  for(const name of [source,source,'other'])await state.apiOnce({op:'browse',source:name})
-  await state.apiOnce({op:'chapters',source})
-  assert.deepEqual(calls,['device','server','server','device','server','device','server'])
+test('one failure never sends another title or search straight to the server',async()=>{
+  for(const op of ['chapters','browse','brief']){
+    const {state,calls}=routing({bookServer:true})
+    state.serverCall=async()=>{calls.push('server');return {cards:[{}],chapters:[{}],latest:{}}}
+    await state.apiOnce({op,source,q:'a',manga_url:'https://example.org/a'})
+    state.sourceMetadata=async()=>{calls.push('device');return {cards:[{}],chapters:[{}],latest:{}}}
+    const result=await state.apiOnce({op,source,q:'b',manga_url:'https://example.org/b'})
+    assert.deepEqual(calls,['device','server','device'])
+    assert.equal(result.via,'device')
+  }
+})
+test('a shorter fallback cannot replace a longer list from this device',async()=>{
+  const {state}=routing({sourceMetadata:async()=>({chapters:[{number:8},{number:1}],partial:true}),
+    serverCall:async()=>({chapters:[{number:8}]})})
+  const result=await state.apiOnce({op:'chapters',source})
+  assert.equal(result.chapters.length,2)
+  assert.equal(result.via,'device')
+  assert.equal(result.partial,true)
 })
 test('Cloud keeps local results and retries missing entries through the main engine',async()=>{
   const {state,calls}=routing({shellOrigin:'http://127.0.0.1:8080',cloudBrowse:async()=>({cards:[{}]})})
@@ -256,6 +269,7 @@ test('Cloud reconnects after a missed hello and invalidates browser-only cache o
   listener(reply)
   listener(reply)
   assert.equal(ctx.shellOrigin,reply.origin)
+  assert.equal(ctx.browseMode,'auto')
   assert.equal(ctx.memo.old,undefined)
   assert.equal(renders,1)
 })
@@ -301,4 +315,105 @@ test('same chapter number can contain multiple named parts',()=>{
   for(const [a,b] of [['A','B'],['上','下'],['前編','後編'],['상','하']]){
     assert.equal(fn([a,b].map((p,i)=>({name:'Chapter 8 '+p,number:8,url:'https://demo.test/read/'+i}))).length,2)
   }
+})
+
+test('localized chapter URLs keep decimals and exclude other works and timestamps',async()=>{
+  const links=[
+    ['/series/demo/1178-1-bolum-oku','1178.1 · 12 saat'],
+    ['/series/demo/bolum/18','Oku'],
+    ['/series/demo/leer/30522/','Leer cap. 10.2'],
+    ['/capitulo/demo-capitulo-9/','Capítulo 9'],
+    ['/series/other/capitulo-8','Capítulo 8'],
+    ['/series/demo/chuong-7','7'],
+    ['/series/demo/capitulo-0','Capítulo 0']
+  ].map(([url,textContent])=>({textContent,getAttribute:k=>k==='href'?url:null,
+    querySelector:()=>null,querySelectorAll:()=>[],closest:()=>null}))
+  const content={querySelector:()=>null,querySelectorAll:s=>s==='a[href]'?links:
+    s==='button,[role=tab]'?[{textContent:'Capítulos 232'}]:[]}
+  const document={createElement:()=>({content})}
+  const read=vm.runInNewContext('('+parser+')',{document,URL,TextEncoder,crypto:webcrypto})
+  const data=await read({op:'chapters',manga_url:'https://demo.test/series/demo',source:'1'},[['Demo','https://demo.test','en','1']],async()=>'')
+  assert.deepEqual(Array.from(data.chapters,c=>c.number),[1178.1,18,10.2,9,7,0])
+  assert.equal(data.partial,true)
+})
+test('bundled extension includes the three additional reader hosts',()=>{
+  const state={}
+  vm.runInNewContext(file('extract/source-parser.js').toString(),state)
+  for(const host of ['kaynscans.com','drakecomic.net','www.anzmanga25.com']){
+    assert.ok(state.mtPublicRows.some(row=>row[1]==='https://'+host))
+    assert.ok(file('extract/metadata-worker.js').toString().includes("'"+host+"'"))
+  }
+})
+test('the extension keeps partial chapters when the browser blocks direct access',async()=>{
+  const {MessageChannel}=require('node:worker_threads')
+  const window={document:{getElementById:()=>({hasAttribute:()=>true})},
+    postMessage:(_,origin,[port])=>{
+      port.postMessage({ok:true,result:{chapters:[{number:8}],partial:true}})
+      port.close()
+    }}
+  const {state,calls}=routing({window,location:{origin:'https://demo.test'},MessageChannel,browseMode:'device'})
+  const result=await state.apiOnce({op:'chapters',source})
+  assert.equal(result.chapters[0].number,8)
+  assert.equal(result.partial,true)
+  assert.equal(result.via,'device')
+  assert.deepEqual(calls,['device'])
+})
+
+test('Asura parses the public chapter list, preserving dates and locks separately',async()=>{
+  const base='https://asurascans.com',work=base+'/comics/test-abc123'
+  const props={seriesSlug:[0,'test'],totalChapters:[0,3],chapters:[1,
+    [12,11.5,1].map(n=>[0,{number:[0,n],published_at:[0,'2026-11-22T01:02:03Z'],is_premium:[0,n===12]}])]}
+  const node=p=>({getAttribute:()=>JSON.stringify(p)})
+  const content={querySelector:()=>null,querySelectorAll:s=>s==='astro-island[props]'?
+    [node({...props,seriesSlug:[0,'another']}),node(props)]:[]}
+  const run=vm.runInNewContext('('+parser+')',{URL,TextEncoder,crypto:webcrypto,document:{createElement:()=>({content})}})
+  const d=await run({op:'chapters',manga_url:work,source:'1'},[['Asura Scans',base,'en','1']],async()=>'')
+  assert.deepEqual(Array.from(d.chapters,c=>c.number),[12,11.5,1])
+  assert.equal(d.latest.name,'Chapter 12')
+  assert.equal(d.latest.uploaded,Date.parse('2026-11-22T01:02:03Z'))
+  assert.equal(d.latest.locked,true)
+  assert.equal(d.chapters[1].locked,false)
+  assert.equal(d.partial,false)
+})
+test('chapter ages handle seconds and milliseconds and reject bogus epochs',()=>{
+  const ui=file('manga_app.py').toString()
+  const ago=vm.runInNewContext(ui.slice(ui.indexOf('function ago(ms)'),ui.indexOf('function chNo(c)'))+';ago',{fa:String})
+  const seconds=Math.floor(Date.now()/1000)-7200
+  assert.equal(ago(seconds),'2 ساعت پیش')
+  assert.equal(ago(seconds*1000),ago(seconds))
+  assert.equal(ago(2026),'')
+})
+test('Cloud tries a bookmarked series locally and falls back only in Auto',async()=>{
+  for(const browseMode of ['device','auto']){
+    const {state,calls}=routing({browsing:false,curHash:'#/series/1/3',shellOrigin:'http://127.0.0.1:8000',
+      browseMode,cloudBrowse:async()=>{calls.push('cloud');throw Error('offline')}})
+    const result=state.apiOnce({op:'chapters',source})
+    if(browseMode==='device')await assert.rejects(result)
+    else assert.equal((await result).via,'server')
+    assert.deepEqual(calls,browseMode==='auto'?['cloud','device','server']:['cloud','device'])
+  }
+})
+test('offscreen shelves wait for scrolling, cap simultaneous requests and drop stale work',async()=>{
+  const ui=file('manga_app.py').toString()
+  const start=ui.indexOf('var shelfObserver=')
+  let trigger
+  const state={revision:1,dlg:{open:true},browsing:true,IntersectionObserver:class{
+    constructor(cb){trigger=cb} observe(){} unobserve(){}
+  }}
+  const enqueue=vm.runInNewContext(ui.slice(start,ui.indexOf('function home()',start))+';shelfQueue({})',state)
+  const nodes=Array.from({length:6},()=>({isConnected:true}))
+  const pending=[]
+  nodes.forEach(n=>enqueue(n,()=>new Promise(res=>pending.push(res))))
+  await new Promise(setImmediate)
+  assert.equal(pending.length,2)
+  trigger(nodes.map(target=>({target,isIntersecting:true})))
+  await new Promise(setImmediate)
+  assert.equal(pending.length,3)
+  pending[0]()
+  await new Promise(setImmediate)
+  assert.equal(pending.length,4)
+  state.revision++
+  pending.forEach(f=>f())
+  await new Promise(setImmediate)
+  assert.equal(pending.length,4)
 })

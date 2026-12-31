@@ -2490,6 +2490,32 @@ def _cms_cards(row, soup):
     return {"cards": cards[:60], "more": len(cards) >= 16, "proxy": False}
 
 
+def _ky_localized_number(work, target, label, host):
+    """Match localized reader links to this work, excluding recommendations."""
+    slug = work.rsplit("/", 1)[-1]
+    if not slug or work.count("/") < 2:
+        return None
+    part = target.rstrip("/")
+    if part.startswith(work + "/"):
+        part = part[len(work)+1:]
+    else:
+        part = _ky_re.sub(r"^/(?:leer|ler|oku|capitulo|comic-episode)/", "/", part).lstrip("/")
+        if not part.startswith((slug + "/", slug + "-")):
+            return None
+        part = part[len(slug)+1:]
+        if _ky_re.fullmatch(r"\d+(?:\.\d+)?", part) and _ky_re.match(r"^/(?:leer|ler|oku|capitulo)/", target):
+            return float(part)
+    if _ky_re.fullmatch(r"leer/\d+", part):
+        heading = _ky_re.search(r"\bcap(?:[ií]tulo)?\.?\s*(\d+(?:\.\d+)?)", label, _ky_re.I)
+        if heading:
+            return float(heading[1])
+    if host == "aethonwebcomics.com":
+        part = part.removesuffix("-sneak-peek")
+    match = (_ky_re.fullmatch(r"(?:capitulo/)?(?:capitulo|cap|bolum|chuong|chap|episode|leer)[-_/](\d+(?:\.\d+)?)(?:-son)?", part, _ky_re.I)
+             or _ky_re.fullmatch(r"(\d+(?:[.-]\d+)?)-bolum(?:-oku)?", part, _ky_re.I))
+    return float(match[1].replace("-", ".")) if match else None
+
+
 def _generic_cms_chapters(row, mid):
     from bs4 import BeautifulSoup
 
@@ -2643,6 +2669,18 @@ def _generic_cms_chapters(row, mid):
         except Exception:
             pass
 
+    localized = {}
+    for a in soup.select("a[href]"):
+        try:
+            target = _ky_split(_ky_join(base + "/", a["href"]))
+        except ValueError:
+            continue
+        if target.hostname != series.hostname:
+            continue
+        num = _ky_localized_number(work_path, target.path, a.get_text(" ", strip=True), series.hostname)
+        if num is not None:
+            localized[target.path] = num
+            nodes.append(a)
     rows = []
     seen = set()
     for a in nodes:
@@ -2654,10 +2692,12 @@ def _generic_cms_chapters(row, mid):
                 and not target.startswith(work_path + "/")):
             continue
         text = a.get("data-ch-label") or " ".join(a.get_text(" ", strip=True).split())
+        if not text and target in localized:
+            text = f"Chapter {localized[target]:g}"
         if not text:
             continue
         seen.add(href)
-        num = _ky_extract_ch_num(text, href)
+        num = localized[target] if target in localized else _ky_extract_ch_num(text, href)
         if a.find_parent(id="series-chapters"):
             if not href.startswith(manga_url.rstrip("/") + "/"):
                 continue
@@ -2665,9 +2705,13 @@ def _generic_cms_chapters(row, mid):
             if _ky_re.fullmatch(r"[0-9]+(?:[.][0-9]+)?", part):
                 num = float(part)
         uploaded = _ky_parse_ts(a.get("data-ch-date"))
-        row_box = a.parent
-        for _ in range(2):
+        # Chapter links may be direct children of a list with thousands of
+        # siblings. Never scan that entire list for each link or borrow its date.
+        row_box = a
+        for _ in range(3):
             if uploaded or not row_box:
+                break
+            if row_box is not a and len(row_box.find_all("a", href=True, limit=2)) > 1:
                 break
             for dt_el in row_box.select("time, .chapter-release-date, .chapterdate, span"):
                 dt_raw = dt_el.get("datetime") or dt_el.get_text(" ", strip=True)
@@ -2688,6 +2732,10 @@ def _generic_cms_chapters(row, mid):
         raise _KYMessage("فصلی پیدا نشد.")
     grouped = _ky_group_chapters(rows)
     grouped = _ky_sort_chapters(grouped)
+    for tab in soup.select("button, [role=tab]"):
+        count = _ky_re.fullmatch(r"(?:cap[ií]tulos|chapters|bölümler)\s*\(?\s*(\d+)\s*\)?", tab.get_text(" ", strip=True), _ky_re.I)
+        if count and int(count[1]) > len(rows):
+            partial = True
     return {"chapters": grouped, "latest": grouped[0], "adult": False, "partial": partial}
 
 

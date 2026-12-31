@@ -130,3 +130,38 @@ class ChapterPageTests(unittest.TestCase):
             ch, = lib._asura_chapters(row, 4)["chapters"]
             self.assertEqual(ch["number"], 12)
             self.assertEqual(ch["name"], "Chapter 12")
+
+class LocalizedChapterTests(unittest.TestCase):
+    def test_scoped_localized_links_and_incomplete_list(self):
+        from types import SimpleNamespace
+        work = "https://example.org/series/test"
+        row = ["Test", "https://example.org", "en", "sample"]
+        html = """
+        <button>Capítulos 232</button>
+        <a href="/series/test/1178-1-bolum-oku">1178.1</a>
+        <a href="/series/test/leer/30522/">Leer cap. 10.2</a>
+        <a href="/capitulo/test-capitulo-9/">Capítulo 9</a>
+        <a href="/series/test/chuong-7">7</a>
+        <a href="/series/test/bolum/0">Oku</a>
+        <a href="/series/other/capitulo-8">Capítulo 8</a>
+        <a href="https://other.example/series/test/capitulo-6">Capítulo 6</a>
+        """
+        with patch.object(lib, "_ky_resilient", return_value=SimpleNamespace(text=html)), \
+                patch.dict(lib._KY_KNOWN, {("sample", 4): work}), patch.dict(lib._KY_CHAPTERS):
+            data = lib._generic_cms_chapters(row, 4)
+            self.assertEqual([x["number"] for x in data["chapters"]], [1178.1, 10.2, 9, 7, 0])
+            self.assertTrue(data["partial"])
+
+    def test_sibling_chapters_do_not_share_upload_dates(self):
+        from types import SimpleNamespace
+        work = "https://example.org/series/test"
+        row = ["Test", "https://example.org", "en", "sample"]
+        html = """<section>
+        <a href="/series/test/bolum/3">Bölüm 3<time datetime="2026-03-04"></time></a>
+        <a href="/series/test/bolum/2">Bölüm 2<time datetime="2026-01-05"></time></a>
+        <a href="/series/test/bolum/1">Bölüm 1</a></section>"""
+        with patch.object(lib, "_ky_resilient", return_value=SimpleNamespace(text=html)), \
+                patch.dict(lib._KY_KNOWN, {("sample", 4): work}), patch.dict(lib._KY_CHAPTERS):
+            rows = lib._generic_cms_chapters(row, 4)["chapters"]
+            self.assertEqual([x["uploaded"] for x in rows],
+                             [lib._ky_parse_ts("2026-03-04"), lib._ky_parse_ts("2026-01-05"), 0])

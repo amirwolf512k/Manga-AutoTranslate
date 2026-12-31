@@ -21,9 +21,10 @@
       if (!row || JSON.stringify(req).length > 8192) throw Error()
       if (req.op !== 'browse') {
         const u = new URL(req.manga_url)
+        const homepage = ['drakecomic.net', 'kaynscans.com'].includes(u.hostname) && u.search === '?ref=homepage_latest'
         const reader = u.hostname === 'assortedscans.com' && /^\/reader\/[^/]+\/?$/.test(u.pathname)
         const asmo = u.hostname === 'asmotoon.com' && /^\/[a-zA-Z0-9_-]+\/?$/.test(u.pathname)
-        if ((!asmo && !reader && !/^\/(?:mangas?|comics?|title|series|manhwa|webtoons?|webcomics?)\//i.test(u.pathname)) || u.search) throw Error()
+        if ((!asmo && !reader && !/^\/(?:mangas?|comics?|title|series|manhwa|webtoons?|webcomics?)\//i.test(u.pathname)) || (u.search && !homepage)) throw Error()
       }
       const result = await sourceMetadata(req, [row], async url => {
         if (!active) throw Error()
