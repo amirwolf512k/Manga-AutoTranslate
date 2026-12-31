@@ -417,3 +417,47 @@ test('offscreen shelves wait for scrolling, cap simultaneous requests and drop s
   await new Promise(setImmediate)
   assert.equal(pending.length,4)
 })
+
+test('MangaDex Latest uses chapters with pages and resolves the API language code',async()=>{
+  for(const [lang,code] of Object.entries({'pt-BR':'pt-br','es-419':'es-la','zh-Hans':'zh','zh-Hant':'zh-hk',fil:'tl'})){
+    const row=['MangaDex','https://mangadex.org',lang,'1','SAFE']
+    const read=async url=>{
+      const u=new URL(url)
+      if(u.pathname==='/manga')return JSON.stringify({data:[]})
+      assert.equal(u.pathname,'/chapter')
+      assert.equal(u.searchParams.get('translatedLanguage[]'),code)
+      const title={type:'manga',id:'book',attributes:{title:{en:'Demo'},lastChapter:'2026'}}
+      return JSON.stringify({total:2,data:[0,12].map(pages=>({id:'c'+pages,attributes:{chapter:pages?'41':'42',pages},
+        relationships:[title]}))})
+    }
+    const result=await sources({op:'browse',source:'1',latest:true},[row],read)
+    assert.equal(result.cards.length,1)
+    assert.equal(result.cards[0].last.number,41)
+  }
+})
+test('MangaDex retains a partial feed after a later page fails',async()=>{
+  let n=0
+  const result=await sources({source,op:'chapters',manga_url},rows,async()=>{
+    if(n++)throw Error('offline')
+    return JSON.stringify({total:2,data:[{id:'one',attributes:{chapter:1,pages:30}}]})
+  })
+  assert.equal(result.partial,true)
+  assert.equal(result.chapters.length,1)
+})
+test('XCOMIC follows the selected edition and reads its next page',async()=>{
+  const base='https://xcomic.me'
+  const node=(href,textContent='')=>({textContent,getAttribute:k=>k==='href'?href:'',querySelector:()=>null,querySelectorAll:()=>[]})
+  const card=(url,label)=>({textContent:label,querySelector:()=>node(url)})
+  const pages=[
+    [card('/source/wrong','🇫🇷 Demo 98 chapters'),card('/source/right','🇬🇧 Demo 2 chapters')],
+    [node('/chapter/two','Chapter 2'),node('/source/right?page=2'),node('/source/wrong?page=3')],
+    [node('/chapter/one','Chapter 1')]
+  ]
+  const document={createElement:()=>({content:{querySelectorAll:()=>pages.shift()}})}
+  const run=vm.runInNewContext('('+parser+')',{document,URL,TextEncoder,crypto:webcrypto})
+  const paths=[]
+  const result=await run({source:'x',op:'chapters',manga_url:base+'/title/test'},[['XCOMIC',base,'en','x']],async u=>{paths.push(u);return ''})
+  assert.deepEqual(paths,[base+'/title/test',base+'/source/right',base+'/source/right?page=2'])
+  assert.deepEqual(Array.from(result.chapters,ch=>ch.number),[2,1])
+  assert.equal(result.partial,false)
+})

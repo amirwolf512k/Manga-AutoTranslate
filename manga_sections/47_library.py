@@ -878,8 +878,13 @@ def _md_tag_id(name):
     return _KY_MD_TAGS.get(name.lower())
 
 
+def _md_language(lang):
+    code = (lang or "all").lower()
+    return {"es-419": "es-la", "fil": "tl", "zh-hans": "zh", "zh-hant": "zh-hk"}.get(code, code)
+
+
 def _md_browse(row, payload):
-    sid, lang = row[3], row[2]
+    sid, lang = row[3], _md_language(row[2])
     page = payload["page"]
     limit = 24
     offset = (page - 1) * limit
@@ -1050,7 +1055,7 @@ def _md_browse(row, payload):
 
 def _md_chapters(row, mid):
     _part = False
-    sid, lang = row[3], row[2]
+    sid, lang = row[3], _md_language(row[2])
     uuid = _KY_WORK_REF.get((sid, mid))
     if not uuid:
         m = _ky_re.search(r"/title/([a-f0-9-]+)", _KY_KNOWN.get((sid, mid), ""))
@@ -1061,7 +1066,7 @@ def _md_chapters(row, mid):
     rows = []
     offset = 0
     is_adult = False
-    while offset < 9900:
+    while offset < 10000:
         params = [
             ("manga", uuid),
             ("limit", "100"),
@@ -1135,7 +1140,10 @@ def _md_chapters(row, mid):
             )
         total = int(data.get("total") or 0)
         offset += len(batch)
-        if not batch or offset >= total:
+        if offset >= total:
+            break
+        if not batch or offset >= 10000:
+            _part = True
             break
 
     if not rows:
@@ -2020,7 +2028,7 @@ def _xcomic_browse(row, payload):
 def _xcomic_parse_html_chapters(soup, used_base, manga_url, sid, mid, seen, rows):
     for a in soup.select("a[href*='/chapter/'], a[href*='/title/']"):
         href = _ky_clean_url(a.get("href") or "", used_base).split("?")[0]
-        if href in seen or href.rstrip("/") == manga_url.rstrip("/"):
+        if _ky_split(href).hostname != _ky_split(used_base).hostname or href in seen or href.rstrip("/") == manga_url.rstrip("/"):
             continue
         if "/chapter/" not in href and href.count("/") <= 4:
             continue
@@ -2031,7 +2039,7 @@ def _xcomic_parse_html_chapters(soup, used_base, manga_url, sid, mid, seen, rows
         uploaded = 0
         row_box = a.parent
         for _ in range(3):
-            if not row_box:
+            if not row_box or len(row_box.select("a[href*='/chapter/']", limit=2)) > 1:
                 break
             for nd in row_box.find_all(["time", "span", "div"], recursive=True):
                 nt = " ".join(nd.get_text(" ", strip=True).split())
@@ -2067,6 +2075,7 @@ def _xcomic_chapters(row, mid):
     rows = []
     seen = set()
 
+    partial = False
     rss_resp = None
     for base in bases:
         rss_url = f"{base}/rss{p.path.rstrip('/')}.xml"
@@ -2110,13 +2119,11 @@ def _xcomic_chapters(row, mid):
     for base in [used_base] + [b for b in bases if b != used_base]:
         cand = base + p.path
         r = _ky_resilient(cand, headers={"Referer": base + "/"}, timeout=14.0, impersonate=True, expect="html")
-        if r and len(r.text) > 5000:
+        if r and ("/source/" in r.text or len(r.text) > 5000):
             used_base = base
             break
     if r:
         soup = BeautifulSoup(r.text, "html.parser")
-        _xcomic_parse_html_chapters(soup, used_base, manga_url, sid, mid, seen, rows)
-
         source_cands = []
         fallback_cands = []
         for card in soup.select(".border.border-base-300"):
@@ -2135,24 +2142,44 @@ def _xcomic_chapters(row, mid):
             fallback_cands.append((cnt, src_path))
             if want_lang in ("", "all") or card_lang == want_lang or (want_lang == "es" and card_lang.startswith("es")) or (want_lang == "pt" and card_lang.startswith("pt")):
                 source_cands.append((cnt, src_path))
+        # Title pages only list the newest release in each edition. Walk
+        # the selected edition's own numbered pages, never another title.
         pick_srcs = source_cands if source_cands else fallback_cands
-        pick_srcs.sort(key=lambda x: x[0], reverse=True)
-        pick_urls = [_ky_join(used_base + "/", sh) for _, sh in pick_srcs[:8]]
-        if pick_urls:
-            def _fetch_src_page(su):
-                rs = _ky_resilient(su, headers={"Referer": manga_url}, timeout=12.0, impersonate=True, expect="html")
-                return rs.text if rs and len(rs.text) > 2000 else ""
-            with _KYPool(max_workers=4) as pool:
-                for html_txt in pool.map(_fetch_src_page, pick_urls):
-                    if html_txt:
-                        _xcomic_parse_html_chapters(BeautifulSoup(html_txt, "html.parser"), used_base, manga_url, sid, mid, seen, rows)
+        if not pick_srcs:
+            _xcomic_parse_html_chapters(soup, used_base, manga_url, sid, mid, seen, rows)
+        for expected, src_path in sorted(pick_srcs, reverse=True)[:3]:
+            if not _ky_re.fullmatch(r"/source/[a-zA-Z0-9_-]+", src_path):
+                continue
+            edition, edition_seen = [], set()
+            last = page_no = 1
+            while page_no <= min(25, last):
+                url = used_base + src_path + (f"?page={page_no}" if page_no > 1 else "")
+                rs = _ky_resilient(url, headers={"Referer": manga_url}, timeout=12.0, impersonate=True, expect="html")
+                if not rs:
+                    break
+                part = BeautifulSoup(rs.text, "html.parser")
+                before = len(edition)
+                _xcomic_parse_html_chapters(part, used_base, manga_url, sid, mid, edition_seen, edition)
+                if len(edition) == before:
+                    break
+                for a in part.select("a[href*='page=']"):
+                    dest = _ky_split(_ky_join(url, a["href"]))
+                    if (dest.path == src_path and dest.hostname == _ky_split(used_base).hostname
+                            and _ky_re.fullmatch(r"page=[0-9]{1,4}", dest.query)):
+                        last = max(last, int(dest.query[5:]))
+                page_no += 1
+            if edition:
+                rows = edition
+                count = len({c["number"] for c in edition if c.get("number") is not None})
+                partial = page_no <= last or count < expected
+                break
     elif not rows:
         raise _KYMessage("صفحهٔ اثر در XCOMIC باز نشد.")
 
     if not rows:
         raise _KYMessage("فصلی برای این اثر در XCOMIC پیدا نشد.")
     grouped = _ky_group_chapters(rows)
-    return {"chapters": grouped, "latest": grouped[0], "adult": False}
+    return {"chapters": grouped, "latest": grouped[0], "adult": False, "partial": partial}
 
 
 def _mf_lang(lang):

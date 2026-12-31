@@ -54,12 +54,37 @@ async function sourceMetadata(req, catalog, read) {
   let more=false,coverURL='';
   if(host==='mangadex.org'){
     const api='https://api.mangadex.org/',ratings=adult?['safe','suggestive','erotica','pornographic']:['safe','suggestive'];
-    const translated=lang==='all'?null:lang;
+    const translated=lang==='all'?null:({'es-419':'es-la',fil:'tl','zh-hans':'zh','zh-hant':'zh-hk'}[lang.toLowerCase()]||lang.toLowerCase());
     const image=m=>{
       const f=m.relationships?.find(x=>x.type==='cover_art')?.attributes?.fileName;
       return f?('https://uploads.mangadex.org/covers/'+m.id+'/'+f+'.256.jpg'):'';
     };
     if(op==='browse'){
+      // Title metadata can advertise languages for which the feed is empty.
+      // Build Latest from releases that have pages in the requested language.
+      if(latest&&!q&&!genre){
+        const limit=60,offset=(page-1)*limit;
+        const d=await json(api+'chapter',{limit,offset,'order[publishAt]':'desc','translatedLanguage[]':translated,
+          'includes[]':'manga',includeExternalUrl:0,includeFuturePublishAt:0,'contentRating[]':ratings});
+        for(const entry of d.data){
+          const a=entry.attributes,m=entry.relationships?.find(x=>x.type==='manga');
+          if(!m?.attributes||a.externalUrl||!(a.pages>0))continue;
+          const t=m.attributes.title||{},title=t[translated]||t.en||Object.values(t)[0];
+          card('/title/'+m.id,title,'',{number:a.chapter==null?null:Number(a.chapter),uploaded:date(a.publishAt),url:link('/chapter/'+entry.id)},
+            ['erotica','pornographic'].includes(m.attributes.contentRating));
+        }
+        if(cards.length){
+          const ids=cards.map(c=>c.url.split('/').pop());
+          try{
+            const covers=await json(api+'manga',{'ids[]':ids,limit:ids.length,'includes[]':'cover_art','contentRating[]':ratings});
+            const files=new Map(covers.data.map(m=>[m.id,image(m)]));
+            cards.forEach((c,i)=>c.cover=link(files.get(ids[i]),true));
+          }catch{/* Cover loading can retry separately. */}
+          await assignIds(cards);
+          return {cards,more:offset+d.data.length<Math.min(d.total,10000)};
+        }
+        return {cards:[],more:false};
+      }
       const params={limit:24,offset:(page-1)*24,'includes[]':'cover_art','contentRating[]':ratings,'availableTranslatedLanguage[]':translated,hasAvailableChapters:'true',title:q};
       params[latest?'order[latestUploadedChapter]':q?'order[relevance]':'order[followedCount]']='desc';
       if(genre){
@@ -72,20 +97,32 @@ async function sourceMetadata(req, catalog, read) {
       more=d.total>params.offset+24;
       for(const m of d.data){
         const a=m.attributes,t=a.title||{};
-        card('/title/'+m.id,t[lang]||t.en||Object.values(t)[0],image(m),a.lastChapter?{number:Number(a.lastChapter)||null,uploaded:date(a.updatedAt)}:null,['erotica','pornographic'].includes(a.contentRating));
+        card('/title/'+m.id,t[lang]||t.en||Object.values(t)[0],image(m),null,['erotica','pornographic'].includes(a.contentRating));
       }
     }else{
       const id=new URL(series).pathname.match(/^\/title\/([a-f0-9-]{36})/i)?.[1];if(!id)fail();
       if(op==='cover')return {cover:image((await json(api+'manga/'+id,{'includes[]':'cover_art'})).data)};
       for(let offset=0;offset<10000;){
-        const d=await json(api+'manga/'+id+'/feed',{limit:op==='brief'?10:500,offset,'translatedLanguage[]':translated,'order[chapter]':'desc','contentRating[]':ratings,includeExternalUrl:0,includeFuturePublishAt:0});
+        let d;
+        const limit=Math.min(op==='brief'?10:500,10000-offset);
+        try{
+          d=await json(api+'manga/'+id+'/feed',{limit,offset,'translatedLanguage[]':translated,'order[chapter]':'desc','contentRating[]':ratings,includeExternalUrl:0,includeFuturePublishAt:0});
+        }catch(e){
+          if(!chapters.length)throw e;
+          more=true;break;
+        }
+        const before=chapters.length;
         for(const c of d.data){
           const a=c.attributes;
-          if(a.externalUrl||a.pages===0)continue;
-          chapter('/chapter/'+c.id,a.chapter,['Chapter '+(a.chapter||''),a.title].filter(Boolean).join(' · '),a.publishAt);
+          if(a.externalUrl||!(a.pages>0))continue;
+          const label=a.chapter==null?(a.title||'Oneshot'):['Chapter '+a.chapter,a.title].filter(Boolean).join(' · ');
+          const old=chapters.length;
+          chapter('/chapter/'+c.id,a.chapter,label,a.publishAt);
+          if(chapters.length>old&&!translated)chapters.at(-1).scanlator=a.translatedLanguage;
         }
         offset+=d.data.length;
-        if((op==='brief'&&chapters.length)||!d.data.length||offset>=d.total)break;
+        if((op==='brief'&&chapters.length)||offset>=d.total)break;
+        if(!d.data.length||offset>=10000||(before&&chapters.length===before)){more=true;break}
       }
     }
   }else{
@@ -263,6 +300,44 @@ async function sourceMetadata(req, catalog, read) {
         }
       }
       const seriesPath=new URL(series).pathname.replace(/\/$/,'');
+      if(['xcomic.me','xcomic.net','comik.to'].includes(host)&&/^\/title\/[\w-]+$/.test(seriesPath)){
+        // A title links to editions, each with its own paginated chapter list.
+        const flags={'🇬🇧':'en','🇺🇸':'en','🇦🇺':'en','🇨🇦':'en','🇮🇷':'fa','🇸🇦':'ar','🇪🇬':'ar',
+          '🇫🇷':'fr','🇩🇪':'de','🇮🇹':'it','🇵🇱':'pl','🇪🇸':'es','🇲🇽':'es-419','🇦🇷':'es-419',
+          '🇵🇹':'pt','🇧🇷':'pt-br','🇷🇺':'ru','🇺🇦':'uk','🇹🇷':'tr','🇮🇩':'id','🇻🇳':'vi',
+          '🇹🇭':'th','🇯🇵':'ja','🇰🇷':'ko','🇨🇳':'zh-hans','🇹🇼':'zh-hant','🇭🇰':'zh-hant'};
+        const editions=[];
+        for(const box of root.querySelectorAll('.border.border-base-300')){
+          const a=box.querySelector('a[href*="/source/"]'),url=link(attr(a,'href'));
+          if(!url||!/^\/source\/[\w-]+$/.test(new URL(url).pathname))continue;
+          const label=text(box),code=flags[label.slice(0,4)];
+          const count=Number(label.match(/([\d,]+)\s+chapters?\b/i)?.[1]?.replace(/,/g,'')||0);
+          if(lang==='all'||code===lang.toLowerCase()||code?.split('-')[0]===lang)editions.push({url,count});
+        }
+        if(!editions.length)fail();
+        const edition=editions.sort((a,b)=>b.count-a.count)[0];
+        let last=1;
+        const numbers=new Set();
+        for(let i=1;i<=Math.min(last,25);i++){
+          let part;
+          try{part=doc(await get(edition.url,i===1?{}:{page:i}))}
+          catch(e){if(!chapters.length)throw e;more=true;break}
+          for(const a of part.querySelectorAll('a[href]')){
+            const url=link(attr(a,'href'));if(!url)continue;
+            const target=new URL(url);
+            if(target.pathname===new URL(edition.url).pathname&&/^\?page=\d+$/.test(target.search)){
+              last=Math.max(last,Number(target.searchParams.get('page')));continue;
+            }
+            if(!/^\/chapter\/[\w-]+$/.test(target.pathname))continue;
+            const {n,label,uploaded}=chapterInfo(a);
+            if(n!=null)numbers.add(Number(n));
+            chapter(url,n,label,uploaded);
+          }
+          if(op==='brief'&&chapters.length)break;
+        }
+        if(!chapters.length)fail();
+        more=op!=='brief'&&(last>25||numbers.size<edition.count);
+      }else{
       // Asura embeds its complete public list separately from the rendered
       // links. Keep the chapter number, title and publication date independent.
       let expected=0;
@@ -337,6 +412,7 @@ async function sourceMetadata(req, catalog, read) {
         if(!root.querySelector('a[href]')){more=true;break}
       }
       if(expected>chapters.length||totals.some(n=>n>chapters.length))more=true;
+      }
     }
   }
   if(op==='browse'){await assignIds(cards);return {cards,more}}

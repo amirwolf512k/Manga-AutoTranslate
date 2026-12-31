@@ -165,3 +165,30 @@ class LocalizedChapterTests(unittest.TestCase):
             rows = lib._generic_cms_chapters(row, 4)["chapters"]
             self.assertEqual([x["uploaded"] for x in rows],
                              [lib._ky_parse_ts("2026-03-04"), lib._ky_parse_ts("2026-01-05"), 0])
+
+class FeedLanguageTests(unittest.TestCase):
+    def test_api_language_names(self):
+        for lang, expected in [('zh-Hans','zh'), ('zh-Hant','zh-hk'), ('pt-BR','pt-br'),
+                               ('es-419','es-la'), ('fil','tl'), ('all','all'), ('en','en')]:
+            self.assertEqual(lib._md_language(lang), expected)
+
+    def test_xcomic_reads_edition_pages_and_excludes_other_languages(self):
+        from types import SimpleNamespace
+        base = 'https://xcomic.me'
+        pages = {
+            '/title/demo': '<div class="border border-base-300">🇬🇧 <a href="/source/test">Book</a> 2 chapters</div>'
+                           '<div class="border border-base-300">🇫🇷 <a href="/source/other">Book</a> 65 chapters</div>',
+            '/source/test': '<a href="/chapter/two">Chapter 2</a><a href="/source/test?page=2">2</a>',
+            '/source/test?page=2': '<a href="/chapter/one">Chapter 1</a>',
+        }
+        def read(url, **kwargs):
+            if '/rss/' in url:
+                return None
+            self.assertTrue(url.startswith(base))
+            return SimpleNamespace(text=pages[url[len(base):]], status_code=200)
+
+        with patch.object(lib, "_ky_resilient", read), patch.dict(lib._KY_CHAPTERS), \
+                patch.dict(lib._KY_KNOWN, {('x', 4): base+'/title/demo'}):
+            data = lib._xcomic_chapters(['XCOMIC', base, 'en', 'x'], 4)
+            self.assertEqual([x['number'] for x in data['chapters']], [2, 1])
+            self.assertFalse(data['partial'])
