@@ -18,9 +18,11 @@
 
 ## 🎬 Video tutorials
 
-[Translate your first chapter on Android](https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/refs/tags/tutorials-1.14.665/01-first-chapter-en.mp4) · [Set up Manga Cloud with GitHub](https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/refs/tags/tutorials-1.14.665/02-cloud-en.mp4) · [Build a debug APK on Linux](https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/refs/tags/tutorials-1.14.665/03-build-en.mp4)
+[First page from upload to download](https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/refs/tags/tutorials-live-1.14.665/en/first-page.mp4) · [Open a direct link in Manga Cloud](https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/refs/tags/tutorials-live-1.14.665/en/cloud-direct.mp4)
 
-[Browse 40 settings clips](TUTORIALS.en.md) · [Offline English pack](https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/refs/tags/tutorials-1.14.665/Manga-Settings-en.zip) · [Download all videos in both languages](https://github.com/amirwolf512k/Manga-AutoTranslate/archive/refs/tags/tutorials-1.14.665.zip)
+[Browse all settings](TUTORIALS.en.md) · [All 42 narrated English videos](https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/refs/tags/tutorials-live-1.14.665/Manga-InApp-en.zip)
+
+Narrated captures of the web app and Cloud launcher. The first lesson uses prepared translations for the sample page.
 
 ```sh
 python manga.py -i chapter.zip -o chapter.pdf --ocr-lang en --target-lang ja

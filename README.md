@@ -18,10 +18,11 @@
 
 ## 🎬 آموزش‌های ویدیویی
 
-[ترجمهٔ اولین فصل در اندروید](https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/refs/tags/tutorials-1.14.665/01-first-chapter-fa.mp4) · [راه‌اندازی مانگا کلود با گیت‌هاب](https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/refs/tags/tutorials-1.14.665/02-cloud-fa.mp4) · [ساخت نسخهٔ آزمایشی اندروید روی لینوکس](https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/refs/tags/tutorials-1.14.665/03-build-fa.mp4)
+[اولین صفحه از بارگذاری تا دانلود](https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/refs/tags/tutorials-live-1.14.665/fa/first-page.mp4) · [باز کردن لینک مستقیم در مانگا کلود](https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/refs/tags/tutorials-live-1.14.665/fa/cloud-direct.mp4)
 
-[راهنمای ۴۰ تنظیم با کلیپ‌های جدا](TUTORIALS.md) · [بستهٔ آفلاین فارسی](https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/refs/tags/tutorials-1.14.665/Manga-Settings-fa.zip) · [دانلود همهٔ آموزش‌ها، فارسی و انگلیسی](https://github.com/amirwolf512k/Manga-AutoTranslate/archive/refs/tags/tutorials-1.14.665.zip)
+[فهرست و جست‌وجوی تنظیمات](TUTORIALS.md) · [بستهٔ آفلاین ۴۲ ویدیوی فارسی](https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/refs/tags/tutorials-live-1.14.665/Manga-InApp-fa.zip)
 
+نسخهٔ وب و لانچر کلود با گویندگی و نمونهٔ مرحله‌به‌مرحله. در آموزش اول پاسخ ترجمه از پیش آماده است.
 
 ```sh
 python manga.py -i chapter.zip -o chapter.pdf --ocr-lang en --target-lang ja
