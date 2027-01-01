@@ -2,7 +2,7 @@
 
 # 📖 مترجم خودکار مانگا / مانهوا
 
-[English README](README.en.md) · [فهرست کامل زبان‌ها](LANGUAGES.md) · [🎬 آموزش‌های ویدیویی](TUTORIALS.md)
+[English README](README.en.md) · [فهرست کامل زبان‌ها](LANGUAGES.md)
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/amirwolf5122/Manga-AutoTranslate/blob/main/Manga_Translator_Colab.ipynb)
 [![Open In marimo](https://marimo.io/shield.svg)](https://molab.marimo.io/github/amirwolf5122/Manga-AutoTranslate/blob/main/Manga-AutoTranslate.py/server)
@@ -16,13 +16,6 @@
 
 </div>
 
-## 🎬 آموزش‌های ویدیویی
-
-[اولین صفحه از بارگذاری تا دانلود](https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/refs/tags/tutorials-live-1.14.665/fa/first-page.mp4) · [باز کردن لینک مستقیم در مانگا کلود](https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/refs/tags/tutorials-live-1.14.665/fa/cloud-direct.mp4)
-
-[فهرست و جست‌وجوی تنظیمات](TUTORIALS.md) · [بستهٔ آفلاین ۴۲ ویدیوی فارسی](https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/refs/tags/tutorials-live-1.14.665/Manga-InApp-fa.zip)
-
-نسخهٔ وب و لانچر کلود با گویندگی و نمونهٔ مرحله‌به‌مرحله. در آموزش اول پاسخ ترجمه از پیش آماده است.
 
 ```sh
 python manga.py -i chapter.zip -o chapter.pdf --ocr-lang en --target-lang ja

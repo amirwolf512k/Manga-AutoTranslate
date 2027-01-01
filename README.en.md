@@ -2,7 +2,7 @@
 
 # 📖 Automatic Manga and Manhwa Translator
 
-[راهنمای فارسی](README.md) · [Full list of supported languages](LANGUAGES.md) · [🎬 Video tutorials](TUTORIALS.en.md)
+[راهنمای فارسی](README.md) · [Full list of supported languages](LANGUAGES.md)
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/amirwolf5122/Manga-AutoTranslate/blob/main/Manga_Translator_Colab.ipynb)
 [![Open In marimo](https://marimo.io/shield.svg)](https://molab.marimo.io/github/amirwolf5122/Manga-AutoTranslate/blob/main/Manga-AutoTranslate.py/server)
@@ -15,14 +15,6 @@
 **Input** (folder / images / ZIP / PDF / URL) · **Bubble detection** RT-DETR · **OCR** Paddle / RapidOCR / OpenOCRv2 · **Single-request chapter translation** · **Two-image cleanup** · **Multilingual rendering** · **Output** PDF / ZIP / HTML / PSD
 
 </div>
-
-## 🎬 Video tutorials
-
-[First page from upload to download](https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/refs/tags/tutorials-live-1.14.665/en/first-page.mp4) · [Open a direct link in Manga Cloud](https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/refs/tags/tutorials-live-1.14.665/en/cloud-direct.mp4)
-
-[Browse all settings](TUTORIALS.en.md) · [All 42 narrated English videos](https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/refs/tags/tutorials-live-1.14.665/Manga-InApp-en.zip)
-
-Narrated captures of the web app and Cloud launcher. The first lesson uses prepared translations for the sample page.
 
 ```sh
 python manga.py -i chapter.zip -o chapter.pdf --ocr-lang en --target-lang ja
