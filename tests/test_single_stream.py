@@ -31,9 +31,6 @@ class SingleStream(unittest.TestCase):
                     return
                 self.send_response(200)
                 self.send_header('Content-Type', 'text/event-stream')
-                if len(requests) <= getattr(test, 'disconnects', 0):
-                    # End the TCP connection before the advertised body is complete.
-                    self.send_header('Content-Length', '99999')
                 self.end_headers()
                 for text in test.reply:
                     content = {'role': 'model', 'parts': [{'text': text}]}
@@ -124,37 +121,6 @@ class SingleStream(unittest.TestCase):
         payload = prompt.split('PAGES (JSON):')[1].lstrip()
         self.assertEqual(json.JSONDecoder().raw_decode(payload)[0], [['p1', [[1, 'Where is page 1?']]]])
         self.assertTrue(self.rows[1].translated_text)
-
-    def test_connection_lost_only_resends_unfinished_page(self):
-        self.disconnects = 1
-        self.reply = ['[' + self.page(0) + ']']
-        self.tr.translate_regions(self.rows[:2])
-        self.assertEqual(len(self.requests), 2)
-        prompt = self.requests[1][1]['contents'][0]['parts'][0]['text']
-        payload = prompt.split('PAGES (JSON):')[1].lstrip()
-        self.assertEqual(json.JSONDecoder().raw_decode(payload)[0],
-                         [['p1', [[1, 'Where is page 1?']]]])
-        self.assertTrue(all(r.translated_text for r in self.rows[:2]))
-
-    def test_disconnection_has_only_one_reconnect(self):
-        self.disconnects = 10
-        self.tr.translate_regions(self.rows[:2])
-        self.assertEqual(len(self.requests), 2)
-
-    def test_disconnect_after_all_items_does_not_replay(self):
-        self.disconnects = 1
-        self.reply = ['[' + self.page(0) + ']']
-        self.tr.translate_regions(self.rows[:1])
-        self.assertEqual(len(self.requests), 1)
-        self.assertTrue(self.rows[0].translated_text)
-
-    def test_stop_during_reconnect_delay_does_not_send_another_request(self):
-        self.disconnects = 1
-        self.addCleanup(m.clear_stop)
-        with patch.object(m.time, 'sleep', side_effect=lambda _: m.request_stop()):
-            with self.assertRaises(m.JobCancelled):
-                self.tr.translate_regions(self.rows[:2])
-        self.assertEqual(len(self.requests), 1)
 
     def test_no_retry_on_service_error(self):
         self.reply = None

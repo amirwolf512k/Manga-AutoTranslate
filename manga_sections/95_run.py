@@ -1925,6 +1925,10 @@ class _MangaTranslatorBody_95:
 
         results_by_i = {}
 
+        min_batch = max(1, int(getattr(self, "min_translate_batch", 15) or 15))
+
+        min_batch = max(min_batch, max(1, int(getattr(self, "bubbles_per_request", 15) or 15)))
+
         extracted_map: Dict[int, tuple] = {}
         self._page_ctx_store: Dict[int, dict] = {}
         _page_ctx_lock = threading.Lock()
@@ -2050,10 +2054,6 @@ class _MangaTranslatorBody_95:
                     continue
             return out
 
-        page_group_size = 10
-        free_pipeline = self.provider_type == "gemini-free" and not self.clean_only
-        staged_pages: Dict[int, List[TextRegion]] = {}
-        next_page = 0
         dialogue_buffer: List[TextRegion] = []
         global_id = 0
         pending_by_page: Dict[int, int] = {}
@@ -2177,10 +2177,13 @@ class _MangaTranslatorBody_95:
 
         def _finish_ready_pages() -> None:
             with _qd_lock:
-                ready = [i for i in extracted_map if i not in _qd_inflight
-                         and not pending_by_page.get(i)]
-            for page_i in sorted(ready):
+                _inflight = set(_qd_inflight)
+            for page_i in sorted(list(extracted_map.keys())):
                 if page_i in finished_pages:
+                    continue
+                if page_i in _inflight:
+                    continue
+                if pending_by_page.get(page_i, 0) > 0:
                     continue
                 if not _clean_ready(page_i):
                     continue
@@ -2247,36 +2250,30 @@ class _MangaTranslatorBody_95:
                 except Exception as _perr:
                     print(f"    [!] پیش‌نمایش صفحهٔ {page_i + 1}: {str(_perr)[:80]}")
 
-        def _drain_translation_pages(final: bool = False) -> None:
-            # Workers finish out of order. Use pending positions, not absolute
-            # page numbers, so a resumed chapter can have gaps.
-            nonlocal next_page
-            if self.clean_only or quota_flag["dead"] or _ext_quota["v"] or stop_requested():
+        def _flush_translate_buffer(force: bool = False) -> None:
+            nonlocal dialogue_buffer
+            if not dialogue_buffer:
                 return
-            while next_page < len(pending):
-                group = pending[next_page:next_page + page_group_size]
-                if not final and (len(group) < page_group_size or
-                                  any(i not in staged_pages for i, _, _ in group)):
-                    break
-                chunk = [r for i, _, _ in group for r in staged_pages.pop(i, [])]
-                next_page += len(group)
-                if free_pipeline:
-                    if chunk:
-                        print(f"[*] Gemini Free: ترجمهٔ {len(chunk)} دیالوگ از {len(group)} صفحه…")
-                        _translate_chunk_bg(chunk)
-                else:
-                    # Streaming APIs accept the entire prompt before any output.
-                    dialogue_buffer.extend(chunk)
-                    print(f"[*] آماده‌سازی برای استریم فصل: {next_page}/{len(pending)} صفحه")
-            if final and dialogue_buffer:
-                print(f"[*] ترجمهٔ {len(dialogue_buffer)} دیالوگ در یک درخواست استریم…")
-                _translate_chunk_bg(dialogue_buffer)
+            if not force and len(dialogue_buffer) < min_batch:
+                return
+            n = len(dialogue_buffer)
+            dialogue_buffer.sort(key=lambda r: page_of_region.get(r.id, 0))
+            _groups = [dialogue_buffer]
+            dialogue_buffer = []
+            if self.provider_type == "gemini-free":
+                print(f"[*] ترجمهٔ {n} دیالوگ با Gemini Free در بسته‌های کوچک…")
+            else:
+                print(f"[*] ترجمهٔ {n} دیالوگ در «یک» درخواست (سبکِ مرجع)…")
+            for _g in _groups:
+                _translate_chunk_bg(_g)
 
         def _queue_dialogues(regions: List[TextRegion], page_i: int) -> None:
-            nonlocal global_id
-            if self.clean_only:
+            nonlocal global_id, dialogue_buffer
+            if getattr(self, "clean_only", False):
                 return
-            rows = staged_pages[page_i] = []
+            if not regions:
+                return
+            queued = 0
             for _ri, r in enumerate(regions):
                 if r.kind != "dialogue":
                     continue
@@ -2297,18 +2294,28 @@ class _MangaTranslatorBody_95:
                 r.page_file = (os.path.basename(_pf) if _pf
                                else f"page_{page_i + 1:02d}.png")
                 global_id += 1
-                rows.append(r)
-            if rows:
-                pending_by_page[page_i] = len(rows)
-            _drain_translation_pages()
+                dialogue_buffer.append(r)
+                queued += 1
+            if queued:
+                pending_by_page[page_i] = pending_by_page.get(page_i, 0) + queued
 
-        if self.clean_only:
+        if getattr(self, "clean_only", False):
             print("[*] Clean-only mode — API is not called.")
+            min_batch = 15
         else:
-            schedule = ("ترجمه با Gemini Free پس از هر ۱۰ صفحه، هم‌زمان با استخراج"
-                        if free_pipeline else "یک استریم ترجمه پس از پایان استخراج")
-            device = "GPU" if self.use_gpu else "CPU"
-            print(f"[*] استخراج روی {device}، پاکسازی با {self._clean_label()} و {schedule}.")
+            _dev_style = str(getattr(self, "device_pref", "auto") or "auto").strip().lower()
+            if _dev_style == "cpu" or not self.use_gpu:
+                print(f"[*] استخراج روی CPU با حداکثر {_cpu_ocr_budget()[0]} کارگر، "
+                      f"پاکسازی با {self._clean_label()} و ترجمه پس از پایان استخراج.")
+            else:
+                print(
+                    f"[*] سبکِ پردازش: عکس‌ها با تا سه ورکرِ GPU همزمان "
+                    f"استخراج میشوند (تک‌عکس: حباب‌های همان عکس روی چند "
+                    f"سشنِ GPU همزمان) و هر کارگرِ آزاد عکسِ بعدی را برمی‌دارد؛ "
+                    f"پاکسازی هم هم‌زمان تک‌تک از عکسِ اول تا آخر فقط با "
+                    f"LaMa روی GPU؛ بعد از اتمامِ کاملِ استخراج: ترجمهٔ همه "
+                    + ("در بسته‌های Gemini Free." if self.provider_type == "gemini-free" else "در «یک» درخواست.")
+                )
 
         quota_flag = {"dead": False}
         trans_futures: list = []
@@ -2323,12 +2330,12 @@ class _MangaTranslatorBody_95:
                 try:
                     if stop_requested():
                         raise JobCancelled("لغو توسط کاربر")
-                    if not quota_flag["dead"]:
-                        self.translate_regions(chunk)
+                    self.translate_regions(chunk)
                 except GeminiQuotaExhausted as e:
                     print(f"\n[!] {e}")
                     quota_flag["dead"] = True
                 except JobCancelled:
+                    _account_chunk(chunk)
                     raise
                 except Exception as e:
                     print(f"    [!] خطای ترجمه در پس‌زمینه: {e}", file=sys.stderr)
@@ -2337,8 +2344,7 @@ class _MangaTranslatorBody_95:
                         _trans_store_save(chunk)
                     except Exception:
                         pass
-                    with _qd_lock:
-                        _account_chunk(chunk)
+                    _account_chunk(chunk)
                     try:
                         with _tr_prog239_lock:
                             _tr_prog["n"] += sum(bool((r.translated_text or "").strip()) for r in chunk)
@@ -2665,23 +2671,26 @@ class _MangaTranslatorBody_95:
                     print(f"    [!] خطای کارگرِ استخراج: {e}",
                           file=sys.stderr)
                     _ext_prog_tick()
-                    with _qd_lock:
-                        _queue_dialogues([], item[0])
                     item = _claim_ext(from_bottom=from_bottom)
                     continue
                 _ext_prog_tick()
                 with _qd_lock:
                     _qd_inflight.add(page_i)
-                    extracted_map[page_i] = (out_file, image, None, regions, dbg)
+                extracted_map[page_i] = (out_file, image, None, regions, dbg)
                 if getattr(self, "debug", False) and dbg is not None:
                     try:
                         _live_dump(_original(page_i, dbg), dbg=True, slot=live_slot(page_i))
                     except Exception:
                         pass
                 try:
-                    with _qd_lock:
-                        _queue_dialogues(regions if image is not None and regions else [], page_i)
                     if image is not None and regions:
+                        try:
+                            with _qd_lock:
+                                _queue_dialogues(regions, page_i)
+                        except GeminiQuotaExhausted as e:
+                            print(f"\n[!] {e}")
+                            _ext_quota["v"] = True
+                            return
                         _clean_pages_bg([page_i])
                 finally:
                     with _qd_lock:
@@ -2827,7 +2836,7 @@ class _MangaTranslatorBody_95:
         for _wi, _eng in enumerate(_init_specs):
             if _lo_i > _hi_i:
                 break
-            _from_bot = (not free_pipeline and len(_init_specs) >= 2 and _wi == 1)
+            _from_bot = (len(_init_specs) >= 2 and _wi == 1)
             if _from_bot:
                 _it = pending[_hi_i]
                 _hi_i -= 1
@@ -2856,7 +2865,7 @@ class _MangaTranslatorBody_95:
             _clean_cond.notify_all()
 
         if _ext_err["exc"] is not None:
-            trans_pool.shutdown(wait=False, cancel_futures=True)
+            trans_pool.shutdown(wait=False)
             clean_pool.shutdown(wait=False)
             raise _ext_err["exc"]
 
@@ -2866,22 +2875,22 @@ class _MangaTranslatorBody_95:
             print(f"[*] پاکسازی باقی‌مانده با {self._clean_label()} برای {len(_backlog)} صفحه…")
 
         if stop_requested():
-            trans_pool.shutdown(wait=False, cancel_futures=True)
+            trans_pool.shutdown(wait=False)
             raise JobCancelled("لغو توسط کاربر")
 
         self._extraction_done = True
         _set_extract_phase(False)
-        _n_dlg_total = global_id
+        _n_dlg_total = int(len(dialogue_buffer))
         if not getattr(self, "clean_only", False):
             print(
                 f"[✓] استخراجِ همهٔ {len(pending)} صفحه کامل شد — "
-                f"{_n_dlg_total} دیالوگ برای ترجمه شناسایی شد."
+                f"{_n_dlg_total} دیالوگ آمادهٔ ترجمه است."
             )
         else:
             print(f"[✓] استخراجِ همهٔ {len(pending)} صفحه کامل شد "
                   f"(حالتِ فقط-پاکسازی).")
-        with _qd_lock:
-            _drain_translation_pages(final=True)
+        if dialogue_buffer and not getattr(self, "clean_only", False):
+            _flush_translate_buffer(force=True)
         _t_trw = time.time()
         import concurrent.futures as _cfw
         _seen_f: dict = {}
@@ -2913,7 +2922,7 @@ class _MangaTranslatorBody_95:
         except Exception:
             pass
         if stop_requested():
-            trans_pool.shutdown(wait=False, cancel_futures=True)
+            trans_pool.shutdown(wait=False)
             raise JobCancelled("لغو توسط کاربر")
 
         def _collect_empty_dialogues() -> List[TextRegion]:

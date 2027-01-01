@@ -3,7 +3,6 @@ import io
 import json
 import os
 import tempfile
-import threading
 import unittest
 import zipfile
 from pathlib import Path
@@ -55,72 +54,6 @@ class ContinuousReader(unittest.TestCase):
         buf = io.BytesIO()
         Image.new('RGB', (250, 860), (100, n * 60, 10)).save(buf, 'PNG')
         return buf.getvalue()
-
-    def _run_pages(self, provider, count, blank=(), workers=1):
-        engine = self.engine
-        engine.provider_type = engine.provider = provider
-        engine._chapter_strips = lambda images, _: ((im, True) for im in images)
-        started = threading.Event()
-        extracted = []
-        calls = []
-        overlap = []
-        extract = engine.extract_regions_phase
-
-        def ocr(im, **kw):
-            number = len(extracted)
-            extracted.append(number)
-            if (number == 10 and provider == 'gemini-free' and workers == 1
-                    and not engine.clean_only and 0 not in blank):
-                overlap.append(started.wait(3))
-            return ([], None, {}) if number in blank else extract(im, **kw)
-
-        def translate(rows):
-            calls.append(([r.page_index for r in rows], engine._extraction_done))
-            started.set()
-            for r in rows:
-                r.translated_text = 'چی شد؟'
-
-        engine.extract_regions_phase = ocr
-        engine.translate_regions = translate
-        path = self.root / 'pages.zip'
-        with zipfile.ZipFile(path, 'w') as archive:
-            for i in range(count):
-                archive.writestr(f'{i:03}.png', self.image(i % 4))
-        with patch.dict(os.environ, MANGA_EXT_WORKERS=str(workers)):
-            engine.run(str(path), str(self.output))
-        self.assertEqual(len(extracted), count)
-        self.assertNotIn(False, overlap)
-        with zipfile.ZipFile(self.output) as z:
-            self.assertEqual(len(z.namelist()), count)
-        return calls
-
-    def test_free_ocr_translation_overlap_and_tail(self):
-        calls = self._run_pages('gemini-free', 23)
-        self.assertEqual([pages for pages, _ in calls],
-                         [list(range(10)), list(range(10, 20)), [20, 21, 22]])
-        self.assertFalse(calls[0][1])
-        self.assertTrue(calls[-1][1])
-
-    def test_free_blank_pages_count_and_no_extra_flush(self):
-        calls = self._run_pages('gemini-free', 20, blank=(2, 9))
-        self.assertEqual([pages for pages, _ in calls],
-                         [[0, 1, 3, 4, 5, 6, 7, 8], list(range(10, 20))])
-
-    def test_parallel_ocr_one_ordered_chapter_stream(self):
-        self.assertEqual(self._run_pages('openai', 23, workers=3),
-                         [(list(range(23)), True)])
-
-    def test_empty_group_skips_translation_but_releases_next_pages(self):
-        calls = self._run_pages('gemini-free', 12, blank=range(10))
-        self.assertEqual(calls, [([10, 11], True)])
-
-    def test_clean_only_never_calls_free_provider(self):
-        self.engine.clean_only = True
-        self.assertEqual(self._run_pages('gemini-free', 12), [])
-
-    def test_free_parallel_ocr_keeps_page_order(self):
-        calls = self._run_pages('gemini-free', 13, workers=3)
-        self.assertEqual([pages for pages, _ in calls], [list(range(10)), [10, 11, 12]])
 
     def test_loose_images_stay_together_even_across_strips(self):
         files = []
