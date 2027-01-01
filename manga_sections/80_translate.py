@@ -829,9 +829,35 @@ class _MangaTranslatorBody_80:
             pass
 
     def _single_chapter_stream(self):
-        """One attempt per payload. Only Gemini Free may schedule follow-up payloads."""
+        """One stream per chapter, or per Gemini Free payload."""
         return (getattr(self, "chapter_one_request", False)
                 and not getattr(self, "retouch_mode", False))
+
+    @staticmethod
+    def _stream_disconnected(error: Exception) -> bool:
+        """Retry broken transports only, never HTTP errors or short model output."""
+        import http.client
+        import socket
+        import urllib.error
+
+        seen = set()
+        while error is not None and id(error) not in seen:
+            seen.add(id(error))
+            if isinstance(error, urllib.error.HTTPError) or getattr(error, "status_code", None):
+                return False
+            if isinstance(error, (ConnectionError, http.client.IncompleteRead, socket.gaierror)):
+                return True
+            # SDKs can wrap errors from optional HTTP clients. Don't retry a
+            # local Future timeout: its request may still be running.
+            if any(cls.__module__.split(".")[0] in ("httpx", "httpx2", "httpcore", "httpcore2", "requests", "openai")
+                   and cls.__name__ in ("NetworkError", "RemoteProtocolError", "TimeoutException",
+                                        "ConnectionError", "ChunkedEncodingError", "APIConnectionError")
+                   for cls in type(error).__mro__):
+                return True
+            error = error.reason if isinstance(error, urllib.error.URLError) else error.__cause__
+            if not isinstance(error, Exception):
+                return False
+        return False
 
     def _translate_with_gemini(self, user_prompt: str, system_instruction: str,
                                *, structured: bool = True,
@@ -2280,7 +2306,7 @@ class _MangaTranslatorBody_80:
             print("    [*] Clean-only mode — no API request.")
             return
 
-        if not getattr(self, "_extraction_done", True) \
+        if self.provider_type != "gemini-free" and not getattr(self, "_extraction_done", True) \
                 and not getattr(self, "fake_translate", False):
             print("[!!] رگرسیونِ دو-فازی: مترجم در وسطِ فازِ استخراج صدا "
                   "زده شد — گزارشِ باگ (باید بعد از «استخراجِ همهٔ صفحهها "
@@ -2419,6 +2445,7 @@ class _MangaTranslatorBody_80:
                 print(f"    [*] {len(pending) - len(_pending_u)} متنِ تکراری "
                       f"→ فقط یک‌بار به مدل داده می‌شود")
                 pending = _pending_u
+            stream_error = None
             batches = _make_batches(pending, round_i)
             if len(batches) > 1 or round_i > 1:
                 print(
@@ -2455,7 +2482,7 @@ class _MangaTranslatorBody_80:
                 for bi, batch in enumerate(batches, 1):
                     if len(batches) > 1:
                         print(f"    [*] بسته {bi}/{len(batches)}: {len(batch)} دیالوگ")
-                    self._translate_regions_batch(batch, scope=regions)
+                    stream_error = self._translate_regions_batch(batch, scope=regions)
                     try:
                         self._mt_dupes_record(regions)
                         MangaTranslator._fanout_duplicate_translations(regions)
@@ -2483,6 +2510,15 @@ class _MangaTranslatorBody_80:
                     time.sleep(round_i)
                 continue
             if self._single_chapter_stream():
+                if pending and stream_error is not None:
+                    if (round_i == 1 and self.max_retries > 1
+                            and self._stream_disconnected(stream_error)):
+                        _raise_if_stop()
+                        print(f"    [!] اتصال قطع شد. تلاش مجدد فقط برای {len(pending)} دیالوگ باقی‌مانده…")
+                        time.sleep(1.0)
+                        _raise_if_stop()
+                        continue
+                    print("    برای ادامه، ترجمه را دوباره شروع کنید.")
                 break
             try:
                 if self._style_retry_bookish(regions):
@@ -2530,7 +2566,7 @@ class _MangaTranslatorBody_80:
 
     def _translate_regions_batch(self, regions: List[TextRegion],
                                  scope: Optional[List[TextRegion]] = None
-                                 ) -> None:
+                                 ) -> Optional[Exception]:
         if not regions:
             return
         _scope = scope if scope is not None else regions
@@ -2822,9 +2858,7 @@ class _MangaTranslatorBody_80:
                     if callable(save) and any(r.translated_text for r in work_regions):
                         save(work_regions)
                     print(f"    [!] استریم ترجمه کامل نشد ({type(e).__name__}).")
-                    if self.provider_type != "gemini-free":
-                        print("    برای ادامه، ترجمه را دوباره شروع کنید.")
-                    return
+                    return e
                 last_err = e
                 err_str = str(e).lower()
                 _es = str(e)
