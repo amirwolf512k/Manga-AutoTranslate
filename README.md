@@ -2,7 +2,7 @@
 
 # 📖 مترجم خودکار مانگا / مانهوا
 
-[English README](README.en.md) · [فهرست کامل زبان‌ها](LANGUAGES.md)
+[English README](README.en.md) · [فهرست کامل زبان‌ها](LANGUAGES.md) · [🎬 آموزش‌های ویدیویی](TUTORIALS.md)
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/amirwolf5122/Manga-AutoTranslate/blob/main/Manga_Translator_Colab.ipynb)
 [![Open In marimo](https://marimo.io/shield.svg)](https://molab.marimo.io/github/amirwolf5122/Manga-AutoTranslate/blob/main/Manga-AutoTranslate.py/server)
@@ -15,6 +15,12 @@
 **ورودی** (پوشه / عکس / ZIP / PDF / URL) · **تشخیص حباب** RT-DETR · **OCR** Paddle / RapidOCR / OpenOCRv2 · **ترجمهٔ کل فصل در یک درخواست** · **پاکسازی دو-عکسی** · **رندر چندزبانه** · **خروجی:** PDF / ZIP / HTML / PSD
 
 </div>
+
+## 🎬 آموزش‌های ویدیویی
+
+[ترجمهٔ اولین فصل در اندروید](https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/refs/tags/tutorials-1.14.665/01-first-chapter-fa.mp4) · [راه‌اندازی مانگا کلود با گیت‌هاب](https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/refs/tags/tutorials-1.14.665/02-cloud-fa.mp4) · [ساخت نسخهٔ آزمایشی اندروید روی لینوکس](https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/refs/tags/tutorials-1.14.665/03-build-fa.mp4)
+
+[راهنمای ۴۰ تنظیم با کلیپ‌های جدا](TUTORIALS.md) · [بستهٔ آفلاین فارسی](https://raw.githubusercontent.com/amirwolf512k/Manga-AutoTranslate/refs/tags/tutorials-1.14.665/Manga-Settings-fa.zip) · [دانلود همهٔ آموزش‌ها، فارسی و انگلیسی](https://github.com/amirwolf512k/Manga-AutoTranslate/archive/refs/tags/tutorials-1.14.665.zip)
 
 
 ```sh
