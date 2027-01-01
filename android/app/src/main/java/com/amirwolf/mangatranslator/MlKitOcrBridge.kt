@@ -1,5 +1,6 @@
 package com.amirwolf.mangatranslator
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Looper
 import com.google.android.gms.tasks.Tasks
@@ -37,7 +38,22 @@ object MlKitOcrBridge {
     @Synchronized
     fun recognize(png: ByteArray, lang: String): String {
         check(Looper.myLooper() != Looper.getMainLooper())
-        val bitmap = requireNotNull(BitmapFactory.decodeByteArray(png, 0, png.size))
+        return read(requireNotNull(BitmapFactory.decodeByteArray(png, 0, png.size)), lang)
+    }
+
+    /** The sheet is already grayscale. Keep the original values and avoid two PNG codecs. */
+    @JvmStatic
+    @Synchronized
+    fun recognizeGray(gray: ByteArray, width: Int, height: Int, lang: String): String {
+        check(Looper.myLooper() != Looper.getMainLooper())
+        require(width in 1..1024 && height in 1..1024 && gray.size == width * height)
+        val pixels = IntArray(gray.size) { i ->
+            -0x1000000 or ((gray[i].toInt() and 255) * 0x010101)
+        }
+        return read(Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888), lang)
+    }
+
+    private fun read(bitmap: Bitmap, lang: String): String {
         val task = recognizer(lang).process(InputImage.fromBitmap(bitmap, 0))
         try {
             val result = Tasks.await(task, 12, TimeUnit.SECONDS)

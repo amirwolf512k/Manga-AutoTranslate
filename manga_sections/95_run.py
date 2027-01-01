@@ -160,8 +160,10 @@ class _MangaTranslatorBody_95:
 
     def _ocr_cache_tag(self):
         mobile = getattr(self.ocr, "_mobile", None)
-        engine_tag = ("mlkit2-" + mobile.mlkit_script if getattr(mobile, "mlkit", None)
-                      is not None else "ocr9")
+        engine_tag = "ocr9"
+        if getattr(mobile, "mlkit", None) is not None:
+            fallback = "ov2" if getattr(mobile, "_ov2_rec", None) is not None else "pp"
+            engine_tag = f"mlkit3-{mobile.mlkit_script}-{fallback}"
         return (engine_tag + ":%s:%s:%s:%s:%s:%s") % (
             getattr(getattr(self.ocr, "engine", None), "variant", "default"),
             self.repair_page_seams,

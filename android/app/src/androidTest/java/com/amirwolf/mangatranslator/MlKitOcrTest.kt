@@ -31,19 +31,28 @@ class MlKitOcrTest {
             val png = ByteArrayOutputStream().also {
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
             }.toByteArray()
+            val pixels = IntArray(640 * 172)
+            bitmap.getPixels(pixels, 0, 640, 0, 0, 640, 172)
+            val gray = ByteArray(pixels.size) { pixels[it].toByte() }
             bitmap.recycle()
-            repeat(2) { run ->
+            var baseline = 0
+            repeat(3) { run ->
+                val mode = listOf("cold", "png", "gray")[run]
                 val t = SystemClock.elapsedRealtime()
-                val raw = MlKitOcrBridge.recognize(png, script)
+                val raw = if (run != 2) MlKitOcrBridge.recognize(png, script)
+                          else MlKitOcrBridge.recognizeGray(gray, 640, 172, script)
                 val elapsed = SystemClock.elapsedRealtime()-t
                 val lines = JSONArray(raw)
                 val recognized = (0 until lines.length()).map { lines.getJSONArray(it) }
-                val accepted = recognized.count {
-                    it.length()==10 && it.getDouble(1)>=0.76 &&
+                val exact = recognized.filter {
+                    it.length()==10 && it.getDouble(1) in 0.0..1.0 &&
                         it.getString(0).replace(" ", "")==text.replace(" ", "")
                 }
-                Log.i("MangaOCRTest", "$script run=$run elapsedMs=$elapsed matched=$accepted/2 $raw")
-                if (accepted!=2) failures.add("$script run=$run $raw")
+                // Low confidence routes to OpenOCR even when the text is exact.
+                val fast = exact.count { it.getDouble(1) >= 0.76 }
+                if (run == 1) baseline = fast
+                Log.i("MangaOCRTest", "$script mode=$mode elapsedMs=$elapsed exact=${exact.size}/2 fast=$fast fallback=${2-fast} $raw")
+                if (exact.size != 2 || fast < baseline) failures.add("$script run=$run $raw")
             }
         }
         assertTrue(failures.joinToString(), failures.isEmpty())

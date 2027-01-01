@@ -488,3 +488,61 @@ test('missing dates, chapter numbers and clocks never turn into January 2000',()
   for(const x of ['22 hours ago','22h','22 hrs','22 hr ago'])assert.ok(Math.abs((now-date(x))/3600000-22)<0.001)
   for(const x of ['12-29-2026','29.12.2026','2026-12-29'])assert.equal(date(x),Date.UTC(2026,11,29))
 })
+
+function chapterCart(api) {
+  const ui=file('android/app/src/main/assets/sources.html').toString()
+  const slice=(start,end)=>ui.slice(ui.indexOf(start),ui.indexOf(end))
+  const state={URL,api,busy:false,toast:()=>{},save:()=>{},history:[],library:[],readMap:{}}
+  vm.runInNewContext(slice('const pickLimit=',"const dock=h('div'")+
+    slice('function chapterAddress(','function uniqueChapters(')+
+    slice('function readBetter(', 'function syncRead(')+
+    '\nthis.sel=sel;',state)
+  return state
+}
+test('chapter cart shares 30 slots across titles, ignores locks and keeps earlier selections',()=>{
+  const cart=chapterCart(),r=['A','','en','1'],c={id:'1'}
+  const rows=Array.from({length:40},(_,id)=>({id,locked:id===0,url:'https://a.test/c/'+id}))
+  assert.ok(cart.addPick(r,c,rows[1]))
+  assert.ok(cart.addPick(r,c,{...rows[1],url:rows[1].url+'?utm_source=reader'}))
+  cart.togglePicks(r,{id:'2'},rows.map(x=>({...x,url:x.url.replace('/c/','/d/')})))
+  assert.equal(cart.sel.size,30)
+  assert.equal(cart.pickGroups()[1].length,29)
+  assert.ok(cart.pickGroups().flat().every(p=>!p.x.locked))
+  assert.equal(cart.addPick(r,c,rows[2]),false)
+  cart.togglePicks(r,{id:'2'},rows.map(x=>({...x,url:x.url.replace('/c/','/d/')})))
+  assert.equal(cart.sel.size,1)
+  assert.equal(cart.pickGroups()[0][0].c.id,'1')
+})
+test('each source receives its own sorted chapters, retries only failures and records per-title progress',async()=>{
+  const calls=[]
+  const cart=chapterCart(async(op,r,{items})=>{
+    calls.push([op,r[3],...items.map(x=>x.url)])
+    return {items:items.map(x=>({url:x.url,count:calls.length===1&&x.chapter===2?0:10}))}
+  })
+  const add=(sid,mid,n)=>{
+    const url='https://'+sid+'.test/'+mid
+    cart.addPick([sid,'','en',sid],{id:mid,url},{id:n,number:n,url:url+'/'+n})
+  }
+  for(const n of [3,1,4,2])add('a',1,n)
+  add('b',1,1);add('a',2,1)
+  cart.library=[{k:'a:1'},{k:'b:1'},{k:'a:2'}]
+  const groups=cart.pickGroups()
+  await cart.preparePicks(groups,()=>{})
+  assert.deepEqual(calls,[
+    ['batch','a','https://a.test/1/1','https://a.test/1/2','https://a.test/1/3'],
+    ['batch','a','https://a.test/1/4'],['batch','b','https://b.test/1/1'],['batch','a','https://a.test/2/1']
+  ])
+  assert.equal(groups.flat().filter(x=>!x.ready).length,1)
+  await cart.preparePicks(groups,()=>{})
+  assert.equal(calls.length,5)
+  assert.deepEqual(calls[4],['batch','a','https://a.test/1/2'])
+  cart.recordPicks(groups)
+  assert.deepEqual(cart.library.map(x=>x.read.number),[4,1,1])
+  assert.equal(cart.history.length,3)
+})
+test('Android and extension recognize the same reader image paths',()=>{
+  const selectors=name=>file(name).toString().split('\n').filter(line=>/const (reader=|main=pics\.filter)/.test(line))
+  const shared=selectors('extract/chapters.js')
+  assert.equal(shared.length,2)
+  assert.deepEqual(selectors('android/app/src/main/assets/chapters.js'),shared)
+})

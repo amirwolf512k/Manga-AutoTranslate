@@ -746,7 +746,7 @@ class _MangaTranslatorBody_70:
             return None
 
     @staticmethod
-    def _sweep_ink_coverage(ink, border, line_polys, origin) -> float:
+    def _sweep_ink_coverage(ink, border, line_polys, origin, *, check_gaps=False) -> float:
         
         try:
             if ink is None:
@@ -779,7 +779,18 @@ class _MangaTranslatorBody_70:
             _hit = int((valid & (cov2d > 0)).sum())
             if _hit <= 0:
                 return 0.0
-            return float(_hit) / float(tot)
+            coverage = float(_hit) / float(tot)
+            # A short word can be under 10% of the ink in a long balloon.
+            # Look only at substantial, isolated marks outside recognized lines.
+            if check_gaps and coverage >= .90 and tot - _hit >= 16:
+                residual = (valid & (cov2d == 0)).astype(np.uint8)
+                stats = cv2.connectedComponentsWithStats(residual, connectivity=8)[2]
+                for x, y, w, h, area in stats[1:]:
+                    if (area >= 16 and h >= 7 and w >= 2 and
+                            0 < x < iw_i-w and 0 < y < ih_i-h and
+                            not cov2d[y-1:y+h+1, x-1:x+w+1].any()):
+                        return 0.0
+            return coverage
         except Exception:
             return -1.0
 
@@ -4761,19 +4772,25 @@ class _MangaTranslatorBody_70:
         ocr_results: List[Tuple[str, List[np.ndarray], List[float]]] = [
             ("", [], [], [], [])] * len(cand)
         _sweep_hits: dict = {}
+        _fallback_start = None
         _sw_mode = str(os.environ.get("MANGA_PAGE_SWEEP", "") or
                        "").strip().lower()
         _mobile = getattr(self.ocr, "_mobile", None)
         if cand and getattr(_mobile, "mlkit", None) is not None:
             _start = time.perf_counter()
             try:
+                _metrics = {"lines": 0}
                 _sweep_hits = _mlkit_read(_mobile.mlkit, image,
-                    [t[2:6] for t in cand], _mobile.mlkit_script)
+                    [t[2:6] for t in cand], _mobile.mlkit_script,
+                    getattr(_mobile, "_ov2_rec", None), _metrics)
                 print(f"[OCR] ML Kit {_mobile.mlkit_script}: {len(_sweep_hits)}/{len(cand)} "
-                      f"({time.perf_counter()-_start:.2f}s), fallback={len(cand)-len(_sweep_hits)}")
+                      f"({time.perf_counter()-_start:.2f}s), OpenOCR lines={_metrics['lines']}, "
+                      f"fallback={len(cand)-len(_sweep_hits)}")
+                _fallback_start = time.perf_counter()
+            except JobCancelled:
+                raise
             except Exception as exc:
-                _mobile.mlkit = None
-                print("[OCR] ML Kit unavailable, using full OCR:", type(exc).__name__)
+                print("[OCR] ML Kit page fallback:", type(exc).__name__)
         elif cand and _sw_mode in ("1", "on", "true", "yes", "force"):
             try:
                 _sweep_hits = self._page_sweep_ocr(
@@ -4920,6 +4937,8 @@ class _MangaTranslatorBody_70:
             else:
                 ocr_results = [_ocr_one(k) for k in range(len(cand))]
 
+        if _fallback_start is not None and len(cand) > len(_sweep_hits):
+            print(f"[TIME] Android OCR fallback={time.perf_counter()-_fallback_start:.2f}s")
         for _k in range(len(cand)):
             _t = cand[_k]
             ocr_results[_k] = _clamp_lines_to_det(

@@ -1489,7 +1489,12 @@ def _build_ov2_android_rec(lang: str, threads: int = 4):
 
 
 def _mlkit_script(lang):
-    parts = str(lang).lower().split("+")
+    aliases = {"jp": "ja", "cn": "zh", "chin": "zh", "kr": "ko", "hangul": "ko",
+               "zh-cn": "zh", "zh-hans": "zh", "zh-hant": "zh",
+               "fr": "latin", "de": "latin", "es": "latin", "it": "latin", "pt": "latin",
+               "french": "latin", "german": "latin", "spanish": "latin",
+               "italian": "latin", "portuguese": "latin"}
+    parts = [aliases.get(p, p) for p in re.split(r"[,+\s]+", str(lang).strip().lower())]
     if any(p not in _MOBILE_LANG_MAP or p in ("multi", "fa") for p in parts):
         return None
     scripts = {_mobile_lang(p) for p in parts} - {"latin"}
@@ -1522,50 +1527,85 @@ def _mlkit_sheets(image, rects):
         yield tiles, (bottom+pad, right+pad)
 
 
-def _mlkit_read(bridge, image, rects, script):
-    import json
+def _mlkit_read(bridge, image, rects, script, rec=None, metrics=None):
     hits = {}
     for tiles, shape in _mlkit_sheets(image, rects):
-        sheet = np.full(shape, 255, np.uint8)
-        for i, x, y, w, h, l, t in tiles:
-            sheet[y:y+h, x:x+w] = cv2.cvtColor(image[t:t+h, l:l+w], cv2.COLOR_BGR2GRAY)
+        try:
+            hits.update(_mlkit_sheet_hits(bridge, image, rects, script, tiles, shape, rec, metrics))
+        except JobCancelled:
+            raise
+        except Exception as exc:
+            # One failed sheet must not discard good regions or disable later pages.
+            print("[OCR] ML Kit sheet fallback:", type(exc).__name__)
+    return hits
+
+
+def _mlkit_sheet_hits(bridge, image, rects, script, tiles, shape, rec, metrics):
+    import json
+    hits = {}
+    sheet = np.full(shape, 255, np.uint8)
+    for i, x, y, w, h, l, t in tiles:
+        sheet[y:y+h, x:x+w] = cv2.cvtColor(image[t:t+h, l:l+w], cv2.COLOR_BGR2GRAY)
+    # Older APKs can run newly downloaded Python code.
+    if callable(getattr(bridge, "recognizeGray", None)):
+        raw = bridge.recognizeGray(sheet.tobytes(), shape[1], shape[0], script)
+    else:
         ok, png = cv2.imencode(".png", sheet, [cv2.IMWRITE_PNG_COMPRESSION, 1])
         if not ok:
-            continue
-        groups, rejected = {}, set()
-        for text, confidence, *points in json.loads(str(bridge.recognize(png.tobytes(), script))):
-            poly = np.asarray(points, np.int32).reshape(4, 2)
-            x0, y0 = poly.min(axis=0)
-            x1, y1 = poly.max(axis=0)
-            for i, x, y, w, h, l, t in tiles:
-                if x0 >= x+w or x1 <= x or y0 >= y+h or y1 <= y:
-                    continue
-                # A line spanning adjacent tiles, a rotated caption or uncertain
-                # characters require a fresh pass on the unmodified source crop.
-                if (x0 < x-2 or y0 < y-2 or x1 > x+w+2 or y1 > y+h+2 or
-                        not .76 <= confidence <= 1 or not text.strip() or "�" in text
-                        or min(x1-x0, y1-y0) < 7 or y1-y0 > 1.4*(x1-x0)
-                        or abs(MangaTranslator._poly_long_side_angle(poly)) > 12):
-                    rejected.add(i)
-                    continue
-                poly_page = poly + np.int32([l-x, t-y])
-                groups.setdefault(i, []).append((text.strip(), poly_page))
-        for i, lines in groups.items():
-            if i in rejected:
+            return hits
+        raw = bridge.recognize(png.tobytes(), script)
+    groups, rejected = {}, set()
+    for text, confidence, *points in json.loads(str(raw)):
+        poly = np.asarray(points, np.int32).reshape(4, 2)
+        x0, y0 = poly.min(axis=0)
+        x1, y1 = poly.max(axis=0)
+        for i, x, y, w, h, l, t in tiles:
+            if x0 >= x+w or x1 <= x or y0 >= y+h or y1 <= y:
                 continue
-            lines.sort(key=lambda pair: (pair[1][0, 1], pair[1][0, 0]))
-            words, polys = map(list, zip(*lines))
+            # Do not reuse unreliable geometry across adjacent crops.
+            if (x0 < x-2 or y0 < y-2 or x1 > x+w+2 or y1 > y+h+2 or
+                    not 0 <= confidence <= 1 or min(x1-x0, y1-y0) < 7 or y1-y0 > 1.4*(x1-x0)
+                    or abs(MangaTranslator._poly_long_side_angle(poly)) > 12):
+                rejected.add(i)
+                continue
+            poly_page = poly + np.int32([l-x, t-y])
+            uncertain = confidence < .76 or not text.strip() or "�" in text
+            groups.setdefault(i, []).append((text.strip(), poly_page, uncertain))
+    for i, lines in groups.items():
+        if i in rejected:
+            continue
+        lines.sort(key=lambda pair: (pair[1][0, 1], pair[1][0, 0]))
+        words, polys, uncertain = map(list, zip(*lines))
+        if any(uncertain) and rec is None:
+            continue
+        stats = MangaTranslator._sweep_bubble_ink(image, rects[i])
+        if stats is None:
+            continue
+        origin, ink, border, heights = stats
+        if len(heights) > len(lines) or MangaTranslator._sweep_ink_coverage(
+                ink, border, polys, origin, check_gaps=True) < .90:
+            continue
+        # ML Kit found every line. Reuse the boxes instead of running the detector
+        # and every crop variant again for one low-confidence line.
+        for j, retry in enumerate(uncertain):
+            if not retry:
+                continue
+            try:
+                text, score = rec.recognize(_ov2_crop_quad(image, polys[j]))
+                if not text.strip() or "�" in text or not .76 <= score <= 1:
+                    break
+                words[j] = text.strip()
+                if metrics is not None:
+                    metrics["lines"] += 1
+            except JobCancelled:
+                raise
+            except Exception:
+                break
+        else:
             joined = " ".join(words)
             pattern = {"latin": "[A-Za-z]", "ko": "[가-힣]", "ja": "[ぁ-ヿ一-鿿]",
                        "zh": "[一-鿿]"}[script]
             if not re.search(pattern, joined) or not source_has_letters(joined):
-                continue
-            stats = MangaTranslator._sweep_bubble_ink(image, rects[i])
-            if stats is None:
-                continue
-            origin, ink, border, heights = stats
-            if len(heights) > len(lines) or MangaTranslator._sweep_ink_coverage(
-                    ink, border, polys, origin) < .90:
                 continue
             hits[i] = (joined, polys, [MangaTranslator._poly_long_side_angle(p)
                                      for p in polys], words, [-1]*len(lines))

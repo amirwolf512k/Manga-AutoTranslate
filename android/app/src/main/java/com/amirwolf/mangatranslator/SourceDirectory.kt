@@ -99,9 +99,13 @@ object SourceDirectory {
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         dialog.show()
-        dialog.setOnKeyListener { _, keyCode, _ ->
+        dialog.setOnKeyListener { _, keyCode, event ->
             if (keyCode == android.view.KeyEvent.KEYCODE_BACK) {
-                try { dialog.dismiss() } catch (_: Exception) {}
+                if (event.action == android.view.KeyEvent.ACTION_UP && !destroyed.get()) {
+                    web.evaluateJavascript("typeof window.__mtBackSources==='function' && window.__mtBackSources()") {
+                        if (it != "true" && !destroyed.get()) dialog.dismiss()
+                    }
+                }
                 true
             } else false
         }

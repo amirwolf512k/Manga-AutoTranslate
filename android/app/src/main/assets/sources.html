@@ -227,7 +227,15 @@ img{display:block}
 .dock{position:sticky;bottom:16px;margin-top:22px;display:flex;align-items:center;gap:12px;padding:12px 12px 12px 18px;border-radius:22px;background:rgba(28,26,36,.92);backdrop-filter:blur(18px);border:1px solid var(--ln2);box-shadow:0 20px 50px rgba(0,0,0,.6);transform:translateY(140%);opacity:0;transition:.25s;z-index:4}
 .dock.show{transform:none;opacity:1}
 .dock .btn[hidden]{display:none}
-.dock:not(.show){visibility:hidden}
+.dock:not(.show){display:none}
+.body>.dock{margin:0 14px 12px;flex:none}
+.dock .cnt{color:inherit;background:transparent;border:0;cursor:pointer;direction:ltr}
+.dock .cnt:hover{text-decoration:underline}
+.picks{position:absolute;inset-inline:0;bottom:calc(100% + 6px);max-height:45vh;overflow:auto;background:var(--panel,#191921);border:1px solid var(--ln2);border-radius:16px;padding:6px}
+.picks .btn{display:flex;width:100%;justify-content:space-between;text-align:start;white-space:normal;height:auto;padding:10px}
+.picks .btn+.btn{margin-top:4px}
+.picks .failed{border-color:#e66}
+@media(max-width:820px){.body>.dock{margin:0}.body:has(.dock.show) .view{padding-bottom:200px}}
 @media (max-width:420px){
   .dock.show{flex-wrap:wrap;justify-content:center;gap:6px}
   .dock.show .btn{min-height:40px;padding-inline:9px}
@@ -1679,7 +1687,132 @@ function source(id,mode,q,page,genre){
 }
 
 /* ---------- صفحهٔ اثر ---------- */
-var sel=new Map();
+// Keep one selection across source routes. Chapter IDs are scoped to a series.
+const pickLimit=30, sel=new Map();
+function pickKey(r,c,x){
+  return JSON.stringify([String(r[3]),String(c.id),chapterAddress(x.url)||String(x.id)]);
+}
+function addPick(r,c,x){
+  if(busy||!x||x.locked||!x.url)return false;
+  const key=pickKey(r,c,x);
+  if(sel.has(key))return true;
+  if(sel.size>=pickLimit)return false;
+  sel.set(key,{key,r,c,x});
+  return true;
+}
+function togglePicks(r,c,rows){
+  if(busy)return;
+  const picks=rows.filter(x=>!x.locked&&x.url).slice(0,pickLimit);
+  const selected=picks.filter(x=>sel.has(pickKey(r,c,x)));
+  if(selected.length===picks.length||(selected.length&&sel.size===pickLimit)){
+    for(const x of selected)sel.delete(pickKey(r,c,x));
+    return;
+  }
+  for(const x of picks)if(!addPick(r,c,x)){toast('حداکثر ۳۰ فصل در هر نوبت');break}
+}
+function pickGroups(){
+  const groups=new Map();
+  for(const p of sel.values()){
+    const key=JSON.stringify([String(p.r[3]),String(p.c.id)]);
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(p);
+  }
+  for(const group of groups.values()){
+    if(group.every(p=>p.x.number!=null&&Number.isFinite(+p.x.number)))
+      group.sort((a,b)=>a.x.number-b.x.number);
+  }
+  return [...groups.values()];
+}
+async function preparePicks(groups,progress){
+  let n=0;
+  for(const group of groups){
+    const pending=group.filter(p=>!p.ready);
+    n+=group.length-pending.length;
+    for(let i=0;i<pending.length;i+=3){
+      const chunk=pending.slice(i,i+3);
+      progress(n+chunk.length);
+      let results=[];
+      try{
+        const items=chunk.map(({x,c})=>({chapter:x.id,manga:c.id,url:x.url,manga_url:c.url}));
+        results=(await api('batch',chunk[0].r,{items})).items||[];
+      }catch{}
+      chunk.forEach((p,j)=>{
+        const item=results[j];
+        p.ready=!!(item&&item.count>0&&item.url===p.x.url);
+      });
+      n+=chunk.length;
+    }
+  }
+}
+function recordPicks(groups){
+  for(const group of groups){
+    const {r,c}=group[0],key=r[3]+':'+c.id;
+    let read=null;
+    for(const {x} of group)read=readBetter(read,{url:x.url,number:x.number,name:x.name});
+    read=rememberRead(key,read)||read;
+    history=history.filter(item=>item.src[3]+':'+item.c.id!==key);
+    history.unshift({src:r,c,t:Date.now(),read});
+    const li=library.find(item=>item.k===key);
+    if(li)li.read=read;
+  }
+  history=history.slice(0,40);
+  save('mtV2History',history);save('mtV2Library',library);
+}
+const dock=h('div',{class:'dock'}),picks=h('div',{class:'picks',hidden:true});
+const cnt=h('button',{class:'cnt',type:'button','aria-controls':'mtPicks',onclick:()=>{
+  picks.hidden=!picks.hidden;renderPicks();
+}});
+picks.id='mtPicks';
+const preview=h('button',{class:'btn sm preview',type:'button',hidden:true,title:'نمایش فصل انتخاب‌شده',onclick:()=>{
+  if(busy||sel.size!==1)return;
+  const {x,c,r}=sel.values().next().value;
+  openSiteInternal(x.url,c.url||r[1]);
+}},[ic('ext'),h('span',{text:'نمایش'})]);
+dock.append(picks,cnt,h('button',{class:'btn sm',title:'لغو انتخاب',onclick:()=>{
+  if(!busy){sel.clear();refreshPicks()}
+}},['✕']),preview,h('button',{class:'btn sm pri',onclick:receive},[ic('dl'),h('span',{class:'dlL',text:'دریافت و ترجمه'})]));
+$('.body').append(dock);
+function renderPicks(){
+  dock.classList.toggle('show',sel.size>0);
+  if(!sel.size)picks.hidden=true;
+  preview.hidden=sel.size!==1;
+  if(!busy)cnt.textContent=fa(sel.size)+' / '+fa(pickLimit)+' ⌃';
+  cnt.setAttribute('aria-expanded',String(!picks.hidden));
+  picks.replaceChildren();
+  if(!picks.hidden)for(const {key,r,c,x,ready} of pickGroups().flat()){
+    picks.append(h('button',{type:'button',class:'btn sm'+(ready===false?' failed':''),title:'لغو انتخاب',onclick:()=>{
+      if(!busy){sel.delete(key);refreshPicks()}
+    }},[h('span',{text:(ready===false?'⚠ ':ready?'✓ ':'')+c.title+' · '+(x.name||('فصل '+chNo(x)))+' · '+r[0]}),'✕']));
+  }
+}
+function refreshPicks(){
+  if(window.__mtChapDraw)window.__mtChapDraw();else renderPicks();
+}
+async function receive(){
+  if(busy||!sel.size)return;
+  const groups=pickGroups(),target=native?'گوشی':'سرور';
+  busy=true;picks.hidden=true;dock.classList.add('busy');
+  try{
+    await preparePicks(groups,n=>{cnt.textContent='دریافت روی '+target+' · '+fa(n)+' از '+fa(sel.size)});
+  }finally{
+    busy=false;dock.classList.remove('busy');renderPicks();
+  }
+  const items=groups.flat(),failed=items.filter(p=>!p.ready);
+  // Native handoff closes the WebView. Keep the basket until retry or explicit removal.
+  if(failed.length){
+    picks.hidden=false;renderPicks();
+    toast('خطا در '+fa(failed.length)+' فصل · تلاش دوباره');return;
+  }
+  const links=items.map(p=>p.x.url).join('\n');
+  try{
+    if(!window.__mtFillLinks?.(links))throw Error('کادر لینک پیدا نشد.');
+    recordPicks(groups);
+    if(window.MtAndroid?.finishLinks)window.MtAndroid.finishLinks(links);
+    else if(native)alert('MTLINKS '+links);
+  }catch(e){toast(e.message);return}
+  sel.clear();renderPicks();
+  if(dlg.open&&!native)dlg.close();
+}
 function chapterDigits(s){
   return String(s??'').normalize('NFKC').toLowerCase()
     .replace(/[۰-۹٠-٩]/g,d=>String(d.charCodeAt(0)&15)).replace(/[٫,](?=\d)/g,'.');
@@ -1721,7 +1854,7 @@ function uniqueChapters(rows){
 function series(sid,mid){
     var ent=cards[sid+':'+mid]||library.concat(history).map(function(x){return{src:x.src,c:x.c}}).find(function(x){return x.src[3]===sid&&String(x.c.id)===mid});
     if(!ent){go('#/src/'+sid);return}
-    var r=ent.src,c=ent.c;sel.clear();
+    var r=ent.src,c=ent.c;
     var chapQ='';setTop(r[0],{back:true,nav:'',ph:'جست‌وجوی فصل…',onSearch:function(q){chapQ=q.toLowerCase();if(window.__mtChapDraw)window.__mtChapDraw()}});var v=view();
     var bg=h('img',{class:'bg',alt:''}),pimg=h('img',{alt:''});cover(r,c,bg);cover(r,c,pimg);
     var stats=h('div',{class:'stats'},[stat('…','فصل'),stat(c.last&&c.last.uploaded?ago(c.last.uploaded):'—','به‌روزرسانی')]);
@@ -1755,24 +1888,16 @@ function series(sid,mid){
       head.append(picker);
     }
     var ordB=h('button',{class:'chip',onclick:function(){order=order==='desc'?'asc':'desc';save('mtV2Order',order);draw()}});
-    var allB=h('button',{class:'chip',onclick:function(){var vis=chs.slice(0,30);var all=vis.every(function(x){return sel.has(x.id)});vis.forEach(function(x){if(all)sel.delete(x.id);else sel.set(x.id,x)});draw()}},['انتخاب ۳۰ تا']);
+    var allB=h('button',{class:'chip',onclick:function(){togglePicks(r,c,visibleChapters());draw()}},['انتخاب ۳۰ تا']);
     head.append(ordB,allB);v.append(head);
     var list=h('div',{class:'chList'}),chs=[];for(var i=0;i<8;i++)list.append(h('div',{class:'ch'},[h('div',{class:'no pos sk'}),h('div',{class:'tx'},[h('b',{text:' '}),h('small',{text:'در حال دریافت فهرست فصل‌ها…'})])]));
     v.append(list);
-    var dock=h('div',{class:'dock'}),cnt=h('span',{class:'cnt'});
-    var preview=h('button',{class:'btn sm preview',type:'button',hidden:true,title:'نمایش فصل انتخاب‌شده',onclick:function(){
-      if(busy||sel.size!==1)return;
-      var chapter=sel.values().next().value;
-      openSiteInternal(chapter.url,c.url||r[1]);
-    }},[ic('ext'),h('span',{text:'نمایش'})]);
-    dock.append(cnt,h('button',{class:'btn sm',title:'لغو انتخاب',onclick:function(){sel.clear();draw()}},['✕']),
-      preview,h('button',{class:'btn sm pri',onclick:function(){receive()}},[ic('dl'),h('span',{class:'dlL',text:'دریافت و ترجمه'})]));
-    v.append(dock);
     let shown=0,previous='';
+    function visibleChapters(){return (order==='desc'?chs:chs.slice().reverse()).filter(function(x){return !chapQ||String(x.name||'').toLowerCase().indexOf(chapQ)>=0||String(x.number).indexOf(chapQ)>=0});}
     function draw(focusIndex=-1){
       ordB.textContent=order==='desc'?'جدیدترین ↓':'قدیمی‌ترین ↑';
       window.__mtChapDraw=draw;
-      var arr=(order==='desc'?chs:chs.slice().reverse()).filter(function(x){return !chapQ||String(x.name||'').toLowerCase().indexOf(chapQ)>=0||String(x.number).indexOf(chapQ)>=0});
+      var arr=visibleChapters();
       chapterObserver?.disconnect();
       if(previous!==order+'|'+chapQ)shown=0;
       previous=order+'|'+chapQ;
@@ -1798,49 +1923,15 @@ function series(sid,mid){
       function appendRow(x){
         var locked=!!x.locked,unlockTxt='';
         if(locked){unlockTxt=x.unlock_at&&x.unlock_at>Date.now()?'🔒 قفل است · '+until(x.unlock_at)+' باز می‌شود':'🔒 قفل است · برای دیدن بزن روی فصل'}
-        var row=h('div',{class:'ch'+(window.__mtReadUrl===x.url?' readMark':'')+(sel.has(x.id)?' sel':'')+(x.uploaded&&Date.now()-x.uploaded<864e5*7?' new':''),onclick:function(){
+        var row=h('div',{class:'ch'+(window.__mtReadUrl===x.url?' readMark':'')+(sel.has(pickKey(r,c,x))?' sel':'')+(x.uploaded&&Date.now()-x.uploaded<864e5*7?' new':''),onclick:function(){
           if(locked){openSiteInternal(x.url,c.url||r[1]);return}
-          if(sel.has(x.id))sel.delete(x.id);else if(sel.size>=30){toast('حداکثر ۳۰ فصل در هر نوبت');return}else sel.set(x.id,x);draw()}},[
+          if(busy)return;
+          if(!sel.delete(pickKey(r,c,x))&&!addPick(r,c,x)){toast('حداکثر ۳۰ فصل در هر نوبت');return}
+          draw()}},[
           h('div',{class:'no'},[ic('book')]),h('div',{class:'tx'},[h('b',{text:x.name||('فصل '+chNo(x))}),h('small',{text:locked?unlockTxt:[window.__mtReadUrl===x.url?'تا اینجا خوانده‌ای':ago(x.uploaded),x.scanlator].filter(Boolean).join(' · ')})]),h('span',{class:'ck',text:locked?'🔒':'✓'})]);
         list.append(row)}
       appendRows(Math.max(40,shown,focusIndex+1));
-      preview.hidden=sel.size!==1;
-      cnt.textContent=fa(sel.size)+' فصل';dock.classList.toggle('show',sel.size>0);
-    }
-    function receive(){
-      if(busy||!sel.size)return;
-      var items=Array.from(sel.values()),ok=[],bad=0,i=0;
-      if(items.every(x=>x.number!=null&&Number.isFinite(+x.number)))items.sort((a,b)=>a.number-b.number);
-      busy=true;dock.classList.add('busy');
-      var target=native?'گوشی':'سرور';
-      function step(){
-        if(i>=items.length)return finish();
-        var group=items.slice(i,i+3);cnt.textContent='دریافت روی '+target+' · '+fa(Math.min(i+group.length,items.length))+' از '+fa(items.length);
-        api('batch',r,{items:group.map(function(x){return{chapter:x.id,manga:c.id,url:x.url,manga_url:c.url}})}).then(function(d){
-          group.forEach(function(x,j){var it=(d.items||[])[j];if(it&&it.count&&it.url===x.url)ok.push(x);else bad++})
-        }).catch(function(){bad+=group.length}).then(function(){i+=group.length;step()});
-      }
-      function finish(){
-        busy=false;dock.classList.remove('busy');
-        if(!ok.length){cnt.textContent=fa(sel.size)+' فصل';toast('دریافت نشد؛ دوباره امتحان کنید یا سایت را باز کنید.');return}
-        var links=ok.map(function(x){return x.url}).join('\n');
-        var lastOk=ok.slice().sort(function(a,b){return (b.number||0)-(a.number||0)})[0];
-        var readRec={url:lastOk.url,number:lastOk.number,name:lastOk.name};
-        readRec=rememberRead(sid+':'+c.id,readRec)||readRec;
-        history=history.filter(function(x){return!(x.src[3]===sid&&String(x.c.id)===mid)});history.unshift({src:r,c:c,t:Date.now(),read:readRec});save('mtV2History',history.slice(0,40));
-        var li=library.find(function(x){return x.k===sid+':'+c.id});if(li){li.read=readRec;save('mtV2Library',library)}
-        window.__mtReadUrl=readRec.url;
-        var progEl=v.querySelector('.progLine');
-        if(progEl&&chs.length)progEl.textContent='تا فصل '+chNo(readRec)+' خوانده‌ای · '+fa(Math.round(((chs.findIndex(function(x){return x.url===readRec.url})>=0?(chs.length-chs.findIndex(function(x){return x.url===readRec.url}))/chs.length:1)*100)))+'٪';
-        firstB.textContent='ادامه · فصل '+chNo(readRec);
-        ok.forEach(function(x){sel.delete(x.id)});draw();
-        toast(fa(ok.length)+' فصل آماده شد'+(bad?' · خطا در '+fa(bad):''));
-        try{if(!(window.__mtFillLinks&&window.__mtFillLinks(links)))throw Error('کادر لینک پیدا نشد.')}catch(e){toast(e.message);return}
-        if(window.MtAndroid&&window.MtAndroid.finishLinks){window.MtAndroid.finishLinks(links);return}
-        if(native)alert('MTLINKS '+links);
-        setTimeout(function(){dlg.close()},900);
-      }
-      step();
+      renderPicks();
     }
     const request={manga:c.id,manga_url:c.url};
     function loadChapters(remote){
@@ -1876,12 +1967,12 @@ function series(sid,mid){
           if(progEl)progEl.textContent='تا فصل '+chNo(chs[readIdx])+' خوانده‌ای · '+fa(pct)+'٪';
           var nextIdx=readIdx-1>=0?readIdx-1:readIdx;
           firstB.textContent='ادامه · فصل '+chNo(chs[nextIdx]);
-          firstB.onclick=function(){sel.clear();if(!chs[nextIdx].locked)sel.set(chs[nextIdx].id,chs[nextIdx]);draw(order==='desc'?nextIdx:chs.length-1-nextIdx);
+          firstB.onclick=function(){if(!addPick(r,c,chs[nextIdx])){if(!busy&&!chs[nextIdx].locked)toast('حداکثر ۳۰ فصل در هر نوبت');return}draw(order==='desc'?nextIdx:chs.length-1-nextIdx);
             var rows=list.querySelectorAll('.ch');var target=rows[order==='desc'?nextIdx:chs.length-1-nextIdx];
             if(target)target.scrollIntoView({block:'center'})};
         }else{
           if(progEl)progEl.textContent='';
-          firstB.onclick=function(){sel.clear();var first=chs.slice().reverse().find(x=>!x.locked);if(first)sel.set(first.id,first);draw();dock.scrollIntoView({block:'end'})};
+          firstB.onclick=function(){var first=chs.slice().reverse().find(x=>!x.locked);if(first&&!busy&&!addPick(r,c,first))toast('حداکثر ۳۰ فصل در هر نوبت');draw();dock.scrollIntoView({block:'end'})};
         }
         window.__mtReadUrl=readIdx>=0?chs[readIdx].url:null;
         draw();
@@ -2088,6 +2179,7 @@ function stopChecks(){
   bookJob=null;
 }
 function route(){
+  window.__mtChapDraw=null;picks.hidden=true;renderPicks();
   stopChecks();revision++;
   var p=curHash.slice(2).split('/');stack.push(curHash);if(stack.length>30)stack.shift();
   switch(p[0]){
@@ -2117,7 +2209,15 @@ function closeApp(){
   dlg.close()
 }
 dlg.addEventListener('close',function(){if(!dlg.open){stopChecks();revision++;browsing=false;bookServer=false;dismissGate()}});
-dlg.addEventListener('cancel',function(e){if(pendingRoute){e.preventDefault();dismissGate()}else if(busy)e.preventDefault()});
+window.__mtBackSources=function(){
+  if(!dlg.open)return false;
+  if(pendingRoute)dismissGate();
+  else if(!picks.hidden){picks.hidden=true;renderPicks()}
+  else if(stack.length>1||curHash!=='#/library')history_back();
+  else closeApp();
+  return true;
+};
+dlg.addEventListener('cancel',function(e){e.preventDefault();window.__mtBackSources()});
 $('#start').onclick=openApp;
 try{window.__mtCloseSources=function(){if(dlg.open)closeApp()};window.__mtV2Go=function(hh){openApp();go(hh)}}catch(e){}
 if(native)openApp();
